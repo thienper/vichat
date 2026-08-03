@@ -1,0 +1,235 @@
+// VieChat — Prisma Schema (PostgreSQL)
+// Full schema will be implemented in phases
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ── Auth & User ──────────────────────
+
+model Role {
+  id    Int    @id @default(autoincrement())
+  name  String @unique // admin, orgadmin, manager, staff
+  users User[]
+}
+
+model User {
+  id              String    @id @default(uuid())
+  tenantId        String
+  tenant          Tenant    @relation(fields: [tenantId], references: [id])
+  roleId          Int
+  role            Role      @relation(fields: [roleId], references: [id])
+  username        String
+  email           String
+  phone           String?
+  passwordHash    String
+  displayName     String?
+  avatarUrl       String?
+  isActive        Boolean   @default(true)
+  activatedAt     DateTime?
+  activationToken String?
+  failedLogins    Int       @default(0)
+  lockedUntil     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([tenantId, username])
+  @@unique([tenantId, email])
+  @@index([tenantId])
+}
+
+// ── Tenant & Billing ─────────────────
+
+model Tenant {
+  id            String        @id @default(uuid())
+  name          String
+  slug          String        @unique
+  packageId     Int?
+  package       Package?      @relation(fields: [packageId], references: [id])
+  paidUntil     DateTime?
+  trialEndsAt   DateTime?
+  isActive      Boolean       @default(true)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  users         User[]
+  settings      TenantSetting[]
+}
+
+model Package {
+  id              Int     @id @default(autoincrement())
+  name            String  // trial, starter, pro, enterprise
+  priceMonthly    Int     // VND
+  maxZaloAccounts Int
+  maxStaff        Int
+  featureFlags    Json    // { ai: true, order: true, broadcast: true, ... }
+  tenants         Tenant[]
+}
+
+model TenantSetting {
+  id        Int    @id @default(autoincrement())
+  tenantId  String
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  key       String
+  value     String
+  
+  @@unique([tenantId, key])
+}
+
+model PaymentOrder {
+  id          String   @id @default(uuid())
+  tenantId    String
+  packageId   Int
+  months      Int
+  amount      Int      // VND
+  method      String   // vnpay, momo, vietqr
+  status      String   @default("pending") // pending, paid, failed, cancelled
+  txnRef      String?
+  paidAt      DateTime?
+  createdAt   DateTime @default(now())
+  
+  @@index([tenantId])
+}
+
+// ── Channel ──────────────────────────
+
+model Channel {
+  id              String   @id @default(uuid())
+  tenantId        String
+  platform        String   // zalo, fb_official, fb_cookie, telegram
+  name            String
+  uid             String   // Platform-specific UID
+  avatarUrl       String?
+  encryptedToken  String?  // AES-256-GCM encrypted
+  encryptedCookie String?
+  isConnected     Boolean  @default(false)
+  aiEnabled       Boolean  @default(false)
+  aiLevel         String?  // L1, L2
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([tenantId, platform, uid])
+  @@index([tenantId])
+}
+
+// ── Inbox ────────────────────────────
+
+model Conversation {
+  id              String    @id @default(uuid())
+  tenantId        String
+  channelId       String
+  customerId      String?
+  platform        String
+  remoteId        String    // ID hội thoại trên nền tảng gốc
+  title           String?
+  lastMessageAt   DateTime?
+  lastMessageText String?
+  unreadCount     Int       @default(0)
+  isPinned        Boolean   @default(false)
+  isArchived      Boolean   @default(false)
+  isMuted         Boolean   @default(false)
+  assignedUserId  String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  messages        Message[]
+
+  @@index([tenantId, channelId])
+  @@index([tenantId, lastMessageAt])
+}
+
+model Message {
+  id              String       @id @default(uuid())
+  tenantId        String
+  conversationId  String
+  conversation    Conversation @relation(fields: [conversationId], references: [id])
+  platform        String
+  remoteId        String?
+  direction       String       // inbound, outbound
+  contentType     String       @default("text") // text, image, voice, video, file, sticker, call
+  content         String?
+  mediaUrl        String?
+  isAiGenerated   Boolean      @default(false)
+  aiPersonaVersion String?
+  senderName      String?
+  senderAvatar    String?
+  isRevoked       Boolean      @default(false)
+  createdAt       DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([tenantId])
+}
+
+// ── Customer & CRM ───────────────────
+
+model Customer {
+  id              String   @id @default(uuid())
+  tenantId        String
+  channelId       String?
+  platform        String?
+  remoteId        String?  // UID trên nền tảng
+  name            String?
+  phone           String?
+  gender          String?
+  dateOfBirth     DateTime?
+  avatarUrl       String?
+  pipelineStage   String   @default("new") // new, contacted, interested, quoted, closed, lost
+  estimatedValue  Int?     // VND
+  assignedUserId  String?
+  isFriend        Boolean  @default(false)
+  lastContactAt   DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  tags            CustomerTag[]
+  notes           CustomerNote[]
+
+  @@index([tenantId])
+  @@index([tenantId, pipelineStage])
+}
+
+model CustomerTag {
+  id         Int      @id @default(autoincrement())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id])
+  tagId      Int
+  tag        Tag      @relation(fields: [tagId], references: [id])
+
+  @@unique([customerId, tagId])
+}
+
+model CustomerNote {
+  id         String   @id @default(uuid())
+  tenantId   String
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id])
+  content    String
+  createdBy  String   // userId
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Tag {
+  id        Int           @id @default(autoincrement())
+  tenantId  String
+  name      String
+  color     String        @default("#086AD8")
+  customers CustomerTag[]
+
+  @@unique([tenantId, name])
+}
+
+// ── Additional tables (placeholder) ──
+
+model DailyMessageStat {
+  id          Int      @id @default(autoincrement())
+  tenantId    String
+  channelId   String
+  date        DateTime @db.Date
+  inboundCount Int     @default(0)
+  outboundCount Int    @default(0)
+
+  @@unique([tenantId, channelId, date])
+}

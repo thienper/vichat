@@ -1,0 +1,62 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+
+// Module imports
+import { AuthModule } from './modules/auth/auth.module';
+import { TenantModule } from './modules/tenant/tenant.module';
+import { UserModule } from './modules/user/user.module';
+import { ChannelModule } from './modules/channel/channel.module';
+import { InboxModule } from './modules/inbox/inbox.module';
+import { CustomerModule } from './modules/customer/customer.module';
+import { AiModule } from './modules/ai/ai.module';
+import { OrderModule } from './modules/order/order.module';
+import { ProductModule } from './modules/product/product.module';
+import { ContentModule } from './modules/content/content.module';
+import { BroadcastModule } from './modules/broadcast/broadcast.module';
+import { FollowUpModule } from './modules/follow-up/follow-up.module';
+import { BirthdayModule } from './modules/birthday/birthday.module';
+import { AppointmentModule } from './modules/appointment/appointment.module';
+import { QuickReplyModule } from './modules/quick-reply/quick-reply.module';
+import { TagModule } from './modules/tag/tag.module';
+import { NotificationModule } from './modules/notification/notification.module';
+import { ReportModule } from './modules/report/report.module';
+import { RateLimitModule } from './modules/rate-limit/rate-limit.module';
+import { PaymentModule } from './modules/payment/payment.module';
+import { WatermarkModule } from './modules/watermark/watermark.module';
+import { LandingModule } from './modules/landing/landing.module';
+import { ArticleModule } from './modules/article/article.module';
+import { WebhookModule } from './modules/webhook/webhook.module';
+
+@Module({
+  imports: [
+    // Global config
+    ConfigModule.forRoot({ isGlobal: true }),
+
+    // Feature modules
+    AuthModule,
+    TenantModule,
+    UserModule,
+    ChannelModule,
+    InboxModule,
+    CustomerModule,
+    AiModule,
+    OrderModule,
+    ProductModule,
+    ContentModule,
+    BroadcastModule,
+    FollowUpModule,
+    BirthdayModule,
+    AppointmentModule,
+    QuickReplyModule,
+    TagModule,
+    NotificationModule,
+    ReportModule,
+    RateLimitModule,
+    PaymentModule,
+    WatermarkModule,
+    LandingModule,
+    ArticleModule,
+    WebhookModule,
+  ],
+})
+export class AppModule {}
