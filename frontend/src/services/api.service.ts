@@ -115,6 +115,10 @@ export class ApiService {
     return this.request<T>('PUT', endpoint, body);
   }
 
+  static async patch<T>(endpoint: string, body?: unknown): Promise<T> {
+    return this.request<T>('PATCH', endpoint, body);
+  }
+
   static async delete<T>(endpoint: string): Promise<T> {
     return this.request<T>('DELETE', endpoint);
   }

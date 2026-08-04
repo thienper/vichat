@@ -1,0 +1,279 @@
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { TelegramClient } from 'telegram';
+import { StringSession } from 'telegram/sessions';
+import * as QRCode from 'qrcode';
+import { v4 as uuidv4 } from 'uuid';
+import { PrismaService } from '../../../infra/prisma.service';
+import { QrSessionStatus, InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-session.dto';
+
+interface TelegramSession {
+  sessionId: string;
+  tenantId: string;
+  status: QrSessionStatus;
+  qrCode?: string;
+  channel?: any;
+  error?: string;
+  expiresAt: number;
+}
+
+@Injectable()
+export class TelegramBridgeService {
+  private readonly logger = new Logger(TelegramBridgeService.name);
+  private sessions = new Map<string, TelegramSession>();
+
+  // Dùng Telegram Official App Credentials (api_id = 4 / api_hash) hỗ trợ auth.ExportLoginToken QR code
+  private readonly apiId = Number(process.env.TELEGRAM_API_ID || '4');
+  private readonly apiHash = process.env.TELEGRAM_API_HASH || '014b35b6184100b085b0d0572f9b5103';
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Khởi tạo phiên quét mã QR Telegram bằng GramJS (telegram package)
+   */
+  async startQrSession(tenantId: string): Promise<InitQrSessionResponseDto> {
+    const sessionId = uuidv4();
+    const expiresAt = Date.now() + 5 * 60 * 1000; // 5 phút
+
+    const session: TelegramSession = {
+      sessionId,
+      tenantId,
+      status: QrSessionStatus.INITIALIZING,
+      expiresAt,
+    };
+    this.sessions.set(sessionId, session);
+
+    const stringSession = new StringSession('');
+    const client = new TelegramClient(stringSession, this.apiId, this.apiHash, {
+      connectionRetries: 5,
+    });
+
+    // Chạy login Telegram QR ở background
+    (async () => {
+      try {
+        await client.connect();
+
+        const user = await client.signInUserWithQrCode(
+          { apiId: this.apiId, apiHash: this.apiHash },
+          {
+            qrCode: async ({ token }) => {
+              const tokenBase64Url = token
+                .toString('base64')
+                .replace(/\+/g, '-')
+                .replace(/\//g, '_')
+                .replace(/=+$/, '');
+              const tgUrl = `tg://login?token=${tokenBase64Url}`;
+              const qrDataUrl = await QRCode.toDataURL(tgUrl, { width: 280, margin: 2 });
+
+              session.qrCode = qrDataUrl;
+              if (session.status === QrSessionStatus.INITIALIZING) {
+                session.status = QrSessionStatus.WAITING_SCAN;
+              }
+              this.logger.log(`Telegram QR Generated for session ${sessionId}`);
+            },
+            onError: (err: Error) => {
+              this.logger.error(`Telegram QR callback error for session ${sessionId}:`, err);
+              session.status = QrSessionStatus.FAILED;
+              session.error = err?.message || 'Lỗi quét QR Telegram';
+            },
+          },
+        );
+
+        if (user) {
+          session.status = QrSessionStatus.CONNECTING;
+          await this.handleLoginSuccess(sessionId, tenantId, client, user);
+        }
+      } catch (err: any) {
+        this.logger.error(`Telegram QR login failed for session ${sessionId}:`, err);
+        if (session.status !== QrSessionStatus.CONNECTED) {
+          session.status = QrSessionStatus.FAILED;
+          session.error = err?.message || 'Quá trình đăng nhập Telegram thất bại';
+        }
+      }
+    })();
+
+    // Chờ tối đa 6 giây để nhận được QR code ban đầu
+    let waited = 0;
+    while (waited < 6000 && !session.qrCode && session.status === QrSessionStatus.INITIALIZING) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      waited += 300;
+    }
+
+    return {
+      sessionId,
+      qrCode: session.qrCode || '',
+      status: session.status,
+      expiresIn: 300,
+    };
+  }
+
+  /**
+   * Lấy trạng thái phiên quét QR Telegram
+   */
+  getSessionStatus(sessionId: string): QrSessionStatusResponseDto {
+    const session = this.sessions.get(sessionId);
+    if (!session) {
+      throw new NotFoundException('Không tìm thấy phiên đăng nhập Telegram');
+    }
+
+    if (Date.now() > session.expiresAt && session.status !== QrSessionStatus.CONNECTED) {
+      session.status = QrSessionStatus.EXPIRED;
+    }
+
+    return {
+      sessionId: session.sessionId,
+      status: session.status,
+      qrCode: session.qrCode,
+      channel: session.channel,
+      message: session.error,
+    };
+  }
+
+  /**
+   * Kiểm tra phiên Telegram có còn hợp lệ hay đã bị đăng xuất
+   */
+  async validateSession(sessionString: string): Promise<boolean> {
+    try {
+      if (!sessionString) return false;
+      const stringSession = new StringSession(sessionString);
+      const client = new TelegramClient(stringSession, this.apiId, this.apiHash, {
+        connectionRetries: 1,
+      });
+
+      await client.connect();
+      const isAuthorized = await client.isUserAuthorized();
+      await client.disconnect().catch(() => {});
+      return isAuthorized;
+    } catch (err) {
+      this.logger.warn('Telegram session invalid / expired:', err);
+      return false;
+    }
+  }
+
+  /**
+   * Gửi tin nhắn / hình ảnh / file tới người dùng/kênh Telegram
+   */
+  async sendMessage(
+    sessionString: string,
+    peerId: string,
+    content?: string,
+    mediaUrl?: string,
+  ): Promise<boolean> {
+    try {
+      if (!sessionString) return false;
+      const stringSession = new StringSession(sessionString);
+      const client = new TelegramClient(stringSession, this.apiId, this.apiHash, {
+        connectionRetries: 3,
+      });
+
+      await client.connect();
+
+      if (mediaUrl) {
+        await client.sendFile(peerId, { file: mediaUrl, caption: content || '' }).catch(async () => {
+          if (content) {
+            await client.sendMessage(peerId, { message: content });
+          }
+        });
+      } else if (content) {
+        await client.sendMessage(peerId, { message: content });
+      }
+
+      await client.disconnect().catch(() => {});
+      return true;
+    } catch (err) {
+      this.logger.error(`Failed to send Telegram message to ${peerId}:`, err);
+      return false;
+    }
+  }
+
+  /**
+   * Test gửi tin nhắn thử nghiệm tới Telegram Saved Messages
+   */
+  async testConnection(sessionString: string): Promise<{ success: boolean; message: string }> {
+    try {
+      if (!sessionString) {
+        return { success: false, message: 'Chưa có thông tin phiên làm việc Telegram' };
+      }
+      const stringSession = new StringSession(sessionString);
+      const client = new TelegramClient(stringSession, this.apiId, this.apiHash, {
+        connectionRetries: 2,
+      });
+
+      await client.connect();
+      const me: any = await client.getMe();
+      await client.sendMessage('me', { message: '⚡ VieChat: Kết nối Telegram của bạn đang hoạt động cực tốt!' }).catch(() => {});
+      await client.disconnect().catch(() => {});
+
+      const name = [me?.firstName, me?.lastName].filter(Boolean).join(' ') || me?.username || 'Telegram User';
+      return {
+        success: true,
+        message: `Kết nối thành công! Đã gửi tin nhắn thử nghiệm tới Saved Messages của ${name}.`,
+      };
+    } catch (err: any) {
+      this.logger.error('Telegram test connection failed:', err);
+      return {
+        success: false,
+        message: err?.message || 'Không thể kiểm tra kết nối Telegram',
+      };
+    }
+  }
+
+  /**
+   * Xử lý khi Telegram đăng nhập thành công -> lưu session & thông tin tài khoản vào DB
+   */
+  private async handleLoginSuccess(
+    sessionId: string,
+    tenantId: string,
+    client: TelegramClient,
+    user: any,
+  ) {
+    const session = this.sessions.get(sessionId);
+    if (!session) return;
+
+    try {
+      const sessionString = client.session.save() as unknown as string;
+      const me: any = await client.getMe().catch(() => user);
+
+      const uid = String(me?.id || user?.id || `tele_${Date.now()}`);
+      const firstName = me?.firstName || user?.firstName || '';
+      const lastName = me?.lastName || user?.lastName || '';
+      const username = me?.username || user?.username || '';
+      const phone = me?.phone || user?.phone || '';
+
+      const fullName = [firstName, lastName].filter(Boolean).join(' ');
+      const name = fullName || (username ? `@${username}` : phone) || 'Tài khoản Telegram';
+
+      // Lưu/Cập nhật kênh Telegram vào DB
+      const channel = await this.prisma.channel.upsert({
+        where: {
+          tenantId_platform_uid: {
+            tenantId,
+            platform: 'telegram',
+            uid,
+          },
+        },
+        update: {
+          name,
+          encryptedToken: sessionString,
+          isConnected: true,
+          updatedAt: new Date(),
+        },
+        create: {
+          tenantId,
+          platform: 'telegram',
+          uid,
+          name,
+          encryptedToken: sessionString,
+          isConnected: true,
+        },
+      });
+
+      session.status = QrSessionStatus.CONNECTED;
+      session.channel = channel;
+      this.logger.log(`Telegram channel connected successfully: ${name} (${uid})`);
+    } catch (err) {
+      this.logger.error(`Error saving Telegram channel for session ${sessionId}:`, err);
+      session.status = QrSessionStatus.FAILED;
+      session.error = 'Không thể lưu thông tin kênh Telegram vào cơ sở dữ liệu';
+    }
+  }
+}

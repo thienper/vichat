@@ -1,0 +1,445 @@
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Zalo, LoginQRCallbackEventType, ThreadType } from 'zca-js';
+import { v4 as uuidv4 } from 'uuid';
+import { PrismaService } from '../../../infra/prisma.service';
+import { QrSessionStatus, InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-session.dto';
+
+interface ZaloSession {
+  sessionId: string;
+  tenantId: string;
+  status: QrSessionStatus;
+  qrCode?: string;
+  channel?: any;
+  error?: string;
+  expiresAt: number;
+  credentials?: {
+    cookie: any;
+    imei: string;
+    userAgent: string;
+  };
+}
+
+/**
+ * Trích xuất kích thước thực tế (width, height) từ Buffer hình ảnh PNG/JPEG/GIF/WEBP
+ */
+function getImageDimensions(buffer: Buffer): { width: number; height: number } {
+  try {
+    // PNG
+    if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+      const width = buffer.readUInt32BE(16);
+      const height = buffer.readUInt32BE(20);
+      if (width > 0 && height > 0) return { width, height };
+    }
+
+    // GIF
+    if (buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46) {
+      const width = buffer.readUInt16LE(6);
+      const height = buffer.readUInt16LE(8);
+      if (width > 0 && height > 0) return { width, height };
+    }
+
+    // JPEG
+    if (buffer[0] === 0xff && buffer[1] === 0xd8) {
+      let offset = 2;
+      while (offset < buffer.length - 8) {
+        const marker = buffer.readUInt16BE(offset);
+        if (marker >= 0xffc0 && marker <= 0xffc3) {
+          const height = buffer.readUInt16BE(offset + 5);
+          const width = buffer.readUInt16BE(offset + 7);
+          if (width > 0 && height > 0) return { width, height };
+        }
+        if ((marker & 0xff00) !== 0xff00) break;
+        const length = buffer.readUInt16BE(offset + 2);
+        offset += 2 + length;
+      }
+    }
+
+    // WEBP
+    if (
+      buffer[0] === 0x52 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x46 &&
+      buffer[8] === 0x57 && buffer[9] === 0x45 && buffer[10] === 0x42 && buffer[11] === 0x50
+    ) {
+      if (buffer[12] === 0x56 && buffer[13] === 0x50 && buffer[14] === 0x38 && buffer[15] === 0x58) {
+        const width = 1 + (buffer[24] | (buffer[25] << 8) | (buffer[26] << 16));
+        const height = 1 + (buffer[27] | (buffer[28] << 8) | (buffer[29] << 16));
+        if (width > 0 && height > 0) return { width, height };
+      }
+    }
+  } catch (err) {
+    // Ignore parse error fallback to standard 16:9
+  }
+  return { width: 1200, height: 675 };
+}
+
+@Injectable()
+export class ZaloBridgeService {
+  private readonly logger = new Logger(ZaloBridgeService.name);
+  private sessions = new Map<string, ZaloSession>();
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Khởi tạo phiên quét mã QR Zalo bằng zca-js
+   */
+  async startQrSession(tenantId: string): Promise<InitQrSessionResponseDto> {
+    const sessionId = uuidv4();
+    const expiresAt = Date.now() + 5 * 60 * 1000; // 5 phút
+
+    const session: ZaloSession = {
+      sessionId,
+      tenantId,
+      status: QrSessionStatus.INITIALIZING,
+      expiresAt,
+    };
+    this.sessions.set(sessionId, session);
+
+    const zalo = new Zalo();
+
+    // Chạy loginQR ở background
+    zalo
+      .loginQR(
+        {
+          userAgent:
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
+        },
+        (evt) => {
+          this.handleQrCallback(sessionId, evt);
+        },
+      )
+      .then(async (api) => {
+        await this.handleLoginSuccess(sessionId, tenantId, api);
+      })
+      .catch((err) => {
+        this.logger.error(`Zalo QR login failed for session ${sessionId}:`, err);
+        const current = this.sessions.get(sessionId);
+        if (current && current.status !== QrSessionStatus.CONNECTED) {
+          current.status = QrSessionStatus.FAILED;
+          current.error = err?.message || 'Quá trình đăng nhập Zalo thất bại';
+        }
+      });
+
+    // Chờ tối đa 6 giây để nhận được QR code ban đầu từ callback
+    let waited = 0;
+    while (waited < 6000 && !session.qrCode && session.status === QrSessionStatus.INITIALIZING) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      waited += 300;
+    }
+
+    return {
+      sessionId,
+      qrCode: session.qrCode || '',
+      status: session.status,
+      expiresIn: 300,
+    };
+  }
+
+  /**
+   * Lấy trạng thái phiên quét QR Zalo
+   */
+  getSessionStatus(sessionId: string): QrSessionStatusResponseDto {
+    const session = this.sessions.get(sessionId);
+    if (!session) {
+      throw new NotFoundException('Không tìm thấy phiên đăng nhập Zalo');
+    }
+
+    if (Date.now() > session.expiresAt && session.status !== QrSessionStatus.CONNECTED) {
+      session.status = QrSessionStatus.EXPIRED;
+    }
+
+    return {
+      sessionId: session.sessionId,
+      status: session.status,
+      qrCode: session.qrCode,
+      channel: session.channel,
+      message: session.error,
+    };
+  }
+
+  /**
+   * Kiểm tra phiên đăng nhập Zalo lưu trong DB còn hiệu lực hay không
+   */
+  async validateSession(encryptedCookie: string): Promise<boolean> {
+    try {
+      if (!encryptedCookie) return false;
+      const creds = JSON.parse(encryptedCookie);
+      if (!creds || !creds.cookie) return false;
+
+      const zalo = new Zalo();
+      const api = await zalo.login({
+        cookie: creds.cookie,
+        imei: creds.imei,
+        userAgent: creds.userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
+      });
+
+      if (api && typeof (api as any).fetchAccountInfo === 'function') {
+        const info = await (api as any).fetchAccountInfo().catch(() => null);
+        return !!(info?.profile || info);
+      }
+      return true;
+    } catch (err) {
+      this.logger.warn('Zalo session invalid / expired:', err);
+      return false;
+    }
+  }
+
+  /**
+   * Gửi tin nhắn / hình ảnh / đính kèm tới người dùng Zalo
+   */
+  async sendMessage(
+    encryptedCookie: string,
+    threadId: string,
+    content?: string,
+    mediaUrl?: string,
+  ): Promise<boolean> {
+    try {
+      if (!encryptedCookie) return false;
+      const creds = JSON.parse(encryptedCookie);
+      if (!creds || !creds.cookie) return false;
+
+      const zalo = new Zalo();
+      const api: any = await zalo.login({
+        cookie: creds.cookie,
+        imei: creds.imei,
+        userAgent: creds.userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
+      });
+
+      if (api) {
+        const isGroup = threadId.startsWith('group_') || threadId.startsWith('g_');
+        const cleanThreadId = threadId.replace(/^group_|^user_|^g_/, '');
+        const threadType = isGroup ? ThreadType.Group : ThreadType.User;
+
+        if (mediaUrl) {
+          this.logger.log(`Preparing media attachment for Zalo (Thread: ${cleanThreadId}): ${mediaUrl}`);
+          let attachmentSource: any = mediaUrl;
+
+          try {
+            const res = await fetch(mediaUrl);
+            if (res.ok) {
+              const arrayBuf = await res.arrayBuffer();
+              const buffer = Buffer.from(arrayBuf);
+              const urlPath = new URL(mediaUrl).pathname;
+              let fileName = urlPath.split('/').pop() || `image_${Date.now()}.jpg`;
+              if (!fileName.includes('.')) fileName = `${fileName}.jpg`;
+
+              const { width, height } = getImageDimensions(buffer);
+
+              attachmentSource = {
+                data: buffer,
+                filename: fileName,
+                metadata: {
+                  totalSize: buffer.length,
+                  width,
+                  height,
+                },
+              };
+              this.logger.log(`Parsed real image size for Zalo: ${width}x${height}px (${buffer.length} bytes)`);
+            }
+          } catch (fetchErr) {
+            this.logger.warn(`Failed to fetch mediaUrl buffer, falling back to raw URL:`, fetchErr);
+          }
+
+          await api.sendMessage(
+            {
+              msg: content || '',
+              attachments: [attachmentSource],
+            },
+            cleanThreadId,
+            threadType,
+          ).catch(async (e: any) => {
+            this.logger.error(`Zalo sendMessage with attachment error:`, e);
+            if (content && typeof api.sendMessage === 'function') {
+              await api.sendMessage({ msg: content }, cleanThreadId, threadType);
+            }
+          });
+        } else if (content && typeof api.sendMessage === 'function') {
+          await api.sendMessage({ msg: content }, cleanThreadId, threadType);
+        }
+        return true;
+      }
+      return false;
+    } catch (err) {
+      this.logger.error(`Failed to send Zalo message to ${threadId}:`, err);
+      return false;
+    }
+  }
+
+  /**
+   * Lấy danh sách bạn bè Zalo
+   */
+  async getFriends(encryptedCookie: string): Promise<any[]> {
+    try {
+      if (!encryptedCookie) return [];
+      const creds = JSON.parse(encryptedCookie);
+      if (!creds || !creds.cookie) return [];
+
+      const zalo = new Zalo();
+      const api: any = await zalo.login({
+        cookie: creds.cookie,
+        imei: creds.imei,
+        userAgent: creds.userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
+      });
+
+      if (api && typeof api.getAllFriends === 'function') {
+        const friends = await api.getAllFriends().catch(() => []);
+        return (Array.isArray(friends) ? friends : []).map((f: any) => ({
+          userId: f.userId || f.id || String(f.uid || ''),
+          displayName: f.displayName || f.zaloName || f.name || 'Bạn Zalo',
+          avatar: f.avatar || f.avatarUrl || null,
+          phone: f.phoneNumber || f.phone || null,
+        }));
+      }
+      return [];
+    } catch (err) {
+      this.logger.error('Error fetching Zalo friends:', err);
+      return [];
+    }
+  }
+
+  /**
+   * Xử lý callback sự kiện Zalo QR
+   */
+  private handleQrCallback(sessionId: string, evt: any) {
+    const session = this.sessions.get(sessionId);
+    if (!session) return;
+
+    switch (evt.type) {
+      case LoginQRCallbackEventType.QRCodeGenerated: {
+        const rawImage = evt.data?.image;
+        if (rawImage) {
+          session.qrCode = rawImage.startsWith('data:image')
+            ? rawImage
+            : `data:image/png;base64,${rawImage}`;
+        }
+        session.status = QrSessionStatus.WAITING_SCAN;
+        this.logger.log(`Zalo QR Generated for session ${sessionId}`);
+        break;
+      }
+      case LoginQRCallbackEventType.QRCodeScanned: {
+        session.status = QrSessionStatus.SCANNED;
+        this.logger.log(`Zalo QR Scanned for session ${sessionId}`);
+        break;
+      }
+      case LoginQRCallbackEventType.QRCodeExpired: {
+        session.status = QrSessionStatus.EXPIRED;
+        this.logger.warn(`Zalo QR Expired for session ${sessionId}`);
+        break;
+      }
+      case LoginQRCallbackEventType.QRCodeDeclined: {
+        session.status = QrSessionStatus.DECLINED;
+        this.logger.warn(`Zalo QR Declined for session ${sessionId}`);
+        break;
+      }
+      case LoginQRCallbackEventType.GotLoginInfo: {
+        session.status = QrSessionStatus.CONNECTING;
+        if (evt.data) {
+          session.credentials = {
+            cookie: evt.data.cookie,
+            imei: evt.data.imei,
+            userAgent: evt.data.userAgent,
+          };
+        }
+        this.logger.log(`Zalo GotLoginInfo for session ${sessionId}`);
+        break;
+      }
+    }
+  }
+
+  /**
+   * Xử lý khi Zalo login thành công -> lấy profile chuẩn và lưu vào Prisma DB
+   */
+  private async handleLoginSuccess(sessionId: string, tenantId: string, api: any) {
+    const session = this.sessions.get(sessionId);
+    if (!session) return;
+
+    try {
+      let uid = '';
+      let name = '';
+      let avatarUrl: string | null = null;
+
+      if (api && typeof api.getOwnId === 'function') {
+        try {
+          const ownId = api.getOwnId();
+          if (ownId) uid = String(ownId);
+        } catch (e) {
+          this.logger.warn('api.getOwnId() throw error:', e);
+        }
+      }
+
+      if (api && typeof api.fetchAccountInfo === 'function') {
+        try {
+          const res = await api.fetchAccountInfo();
+          const profile = res?.profile || res;
+          if (profile) {
+            if (profile.userId) uid = String(profile.userId);
+            name = profile.displayName || profile.zaloName || profile.username || name;
+            avatarUrl = profile.avatar || profile.bgavatar || profile.cover || avatarUrl;
+          }
+        } catch (e) {
+          this.logger.warn('api.fetchAccountInfo() throw error:', e);
+        }
+      }
+
+      if (!name && uid && api && typeof api.getUserInfo === 'function') {
+        try {
+          const userRes = await api.getUserInfo(uid);
+          const u = userRes?.[uid] || userRes;
+          if (u) {
+            name = u.displayName || u.zaloName || u.name || name;
+            if (!avatarUrl) avatarUrl = u.avatar || u.avatarUrl || null;
+          }
+        } catch (e) {
+          this.logger.warn('api.getUserInfo() throw error:', e);
+        }
+      }
+
+      if (!uid) uid = `zalo_${Date.now()}`;
+      if (!name) name = 'Tài khoản Zalo';
+
+      const encryptedCookie = session.credentials ? JSON.stringify(session.credentials) : null;
+
+      // Xóa các kênh Zalo chưa có tên/UID chuẩn cũ nếu có
+      await this.prisma.channel.deleteMany({
+        where: {
+          tenantId,
+          platform: 'zalo',
+          uid: { startsWith: 'zalo_' },
+        },
+      }).catch(() => {});
+
+      // Upsert thông tin chuẩn vào DB
+      const channel = await this.prisma.channel.upsert({
+        where: {
+          tenantId_platform_uid: {
+            tenantId,
+            platform: 'zalo',
+            uid: String(uid),
+          },
+        },
+        update: {
+          name,
+          avatarUrl,
+          encryptedCookie: encryptedCookie || undefined,
+          isConnected: true,
+          updatedAt: new Date(),
+        },
+        create: {
+          tenantId,
+          platform: 'zalo',
+          uid: String(uid),
+          name,
+          avatarUrl,
+          encryptedCookie,
+          isConnected: true,
+        },
+      });
+
+      session.status = QrSessionStatus.CONNECTED;
+      session.channel = channel;
+      this.logger.log(`Zalo channel connected with REAL info: ${name} (UID: ${uid}), Avatar: ${avatarUrl}`);
+    } catch (err) {
+      this.logger.error(`Error saving Zalo channel for session ${sessionId}:`, err);
+      session.status = QrSessionStatus.FAILED;
+      session.error = 'Không thể lưu thông tin kênh Zalo vào cơ sở dữ liệu';
+    }
+  }
+}
