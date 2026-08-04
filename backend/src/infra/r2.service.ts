@@ -15,8 +15,14 @@ export class R2Service {
     const secretAccessKey = this.configService.get<string>('R2_SECRET_ACCESS_KEY', 'd62e28be1c5c39f3660d35807a4ffc58e2ba32023fe1048bd4f9967ad3fe54f5');
     this.bucketName = this.configService.get<string>('R2_BUCKET', 'aifa-uploads');
 
-    const defaultPublicUrl = `https://pub-${accountId}.r2.dev`;
-    this.publicUrl = this.configService.get<string>('R2_PUBLIC_URL') || defaultPublicUrl;
+    const port = process.env.PORT || 3001;
+    const backendProxyUrl = process.env.BACKEND_URL ? `${process.env.BACKEND_URL}/inbox/media` : `http://localhost:${port}/api/v1/inbox/media`;
+
+    const customPublicUrl = this.configService.get<string>('R2_PUBLIC_URL', '');
+    // Nếu có R2_PUBLIC_URL tùy chỉnh hợp lệ thì dùng, nếu không sẽ dùng Proxy Backend đã xác thực S3
+    this.publicUrl = (customPublicUrl && customPublicUrl !== 'https://pub-9953582c32dc7d079cd8dae26a4d60be.r2.dev')
+      ? customPublicUrl
+      : backendProxyUrl;
 
     const endpoint = this.configService.get<string>(
       'R2_ENDPOINT',
@@ -32,11 +38,11 @@ export class R2Service {
       },
     });
 
-    this.logger.log(`Cloudflare R2 Storage initialized. Public CDN URL: ${this.publicUrl}`);
+    this.logger.log(`Cloudflare R2 Storage initialized. Active Media Stream URL: ${this.publicUrl}`);
   }
 
   /**
-   * Upload file buffer to Cloudflare R2 và trả về URL Online công khai từ Cloudflare CDN
+   * Upload file buffer to Cloudflare R2
    */
   async uploadFile(key: string, fileBuffer: Buffer, mimeType: string): Promise<string> {
     try {
@@ -49,9 +55,9 @@ export class R2Service {
         }),
       );
 
-      const onlineUrl = `${this.publicUrl}/${key}`;
-      this.logger.log(`Uploaded file to Cloudflare R2: ${key} -> ${onlineUrl}`);
-      return onlineUrl;
+      const mediaUrl = `${this.publicUrl}/${key}`;
+      this.logger.log(`Uploaded file to Cloudflare R2: ${key} -> ${mediaUrl}`);
+      return mediaUrl;
     } catch (error) {
       this.logger.error(`R2 Upload Error for ${key}:`, error);
       throw error;
@@ -59,7 +65,7 @@ export class R2Service {
   }
 
   /**
-   * Tải file từ R2 về dưới dạng Buffer & ContentType
+   * Tải file từ R2 về dưới dạng Buffer & ContentType (Sử dụng AccessKey xác thực S3)
    */
   async getFile(key: string): Promise<{ buffer: Buffer; contentType: string } | null> {
     try {
