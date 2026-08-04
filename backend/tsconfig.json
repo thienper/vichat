@@ -22,5 +22,10 @@
       "@modules/*": ["src/modules/*"],
       "@infra/*": ["src/infra/*"]
     }
+  },
+  "watchOptions": {
+    "watchFile": "PriorityPollingInterval",
+    "watchDirectory": "DynamicPriorityPolling",
+    "synchronousWatchDirectory": true
   }
 }
