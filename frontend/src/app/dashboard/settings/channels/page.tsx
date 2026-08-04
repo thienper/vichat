@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Topbar from '@/components/layout/Topbar';
+import toast from 'react-hot-toast';
+import ConfirmModal from '@/components/common/ConfirmModal';
 import {
   Search,
   Plus,
@@ -57,6 +59,9 @@ export default function ChannelsPage() {
   const [loadingFriends, setLoadingFriends] = useState(false);
   const [friendSearch, setFriendSearch] = useState('');
 
+  // Delete Confirm Modal State
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+
   /**
    * Fetch connected channels from backend
    */
@@ -102,6 +107,7 @@ export default function ChannelsPage() {
       console.error(`Tạo mã QR ${type} thất bại:`, err);
       setQrStatus('failed');
       setStatusMsg(err?.message || 'Không thể tạo mã QR. Vui lòng thử lại sau.');
+      toast.error(err?.message || 'Không thể tạo mã QR kết nối');
     } finally {
       setIsInitializing(false);
     }
@@ -130,9 +136,10 @@ export default function ChannelsPage() {
     try {
       const friends = await ChannelService.getZaloFriends(channel.id);
       setZaloFriends(friends);
+      toast.success(`Đã tải ${friends.length} bạn bè từ Zalo`);
     } catch (err: any) {
       console.error('Lỗi tải danh bạ Zalo:', err);
-      alert(err?.message || 'Không thể tải danh bạ Zalo');
+      toast.error(err?.message || 'Không thể tải danh bạ Zalo');
     } finally {
       setLoadingFriends(false);
     }
@@ -143,15 +150,16 @@ export default function ChannelsPage() {
    */
   const handleTestTelegram = async (channel: ChannelItem) => {
     setTestingId(channel.id);
+    const toastId = toast.loading('Đang kiểm tra kết nối tới Telegram...');
     try {
       const res = await ChannelService.testTelegram(channel.id);
       if (res.success) {
-        alert(`✅ ${res.message}`);
+        toast.success(res.message, { id: toastId });
       } else {
-        alert(`❌ ${res.message}`);
+        toast.error(res.message, { id: toastId });
       }
     } catch (err: any) {
-      alert(`❌ ${err?.message || 'Không thể kiểm tra kết nối Telegram'}`);
+      toast.error(err?.message || 'Không thể kiểm tra kết nối Telegram', { id: toastId });
     } finally {
       setTestingId(null);
     }
@@ -178,6 +186,7 @@ export default function ChannelsPage() {
         if (res.status === 'connected') {
           clearInterval(interval);
           setStatusMsg('Đăng nhập thành công! Đã kết nối tài khoản.');
+          toast.success('Kết nối tài khoản thành công!');
           loadChannels();
           setTimeout(() => {
             handleCloseModal();
@@ -192,47 +201,60 @@ export default function ChannelsPage() {
   }, [modalType, sessionId, qrStatus, loadChannels]);
 
   /**
-   * Bật/Tắt cấu hình nhận tin nhắn (Software switch - không đổi session đăng nhập)
+   * Bật/Tắt cấu hình nhận tin nhắn
    */
   const handleToggleReceive = async (channel: ChannelItem) => {
     try {
       const updated = await ChannelService.toggleReceive(channel.id, !channel.receiveMessages);
       setChannels((prev) => prev.map((c) => (c.id === channel.id ? updated : c)));
+      if (updated.receiveMessages) {
+        toast.success(`Đã MỞ nhận tin nhắn cho tài khoản ${channel.name}`);
+      } else {
+        toast.error(`Đã TẮT nhận tin nhắn cho tài khoản ${channel.name}`, { icon: '⏹️' });
+      }
     } catch (err: any) {
-      alert(err?.message || 'Không thể thay đổi cấu hình nhận tin');
+      toast.error(err?.message || 'Không thể thay đổi cấu hình nhận tin');
     }
   };
 
   /**
-   * Kiểm tra phiên đăng nhập thực tế (Phát hiện hết session / đã bị đăng xuất)
+   * Kiểm tra phiên đăng nhập thực tế
    */
   const handleCheckStatus = async (channelId: string) => {
     setCheckingId(channelId);
+    const toastId = toast.loading('Đang kiểm tra phiên đăng nhập...');
     try {
       const updated = await ChannelService.checkChannelStatus(channelId);
       setChannels((prev) => prev.map((c) => (c.id === channelId ? updated : c)));
       if (!updated.isConnected) {
-        alert('Cảnh báo: Tài khoản này đã hết session hoặc bị đăng xuất trên ứng dụng điện thoại!');
+        toast.error('Cảnh báo: Tài khoản này đã bị hết session hoặc bị đăng xuất!', { id: toastId });
       } else {
-        alert('Phiên đăng nhập vẫn đang hoạt động bình thường!');
+        toast.success('Phiên đăng nhập đang hoạt động bình thường!', { id: toastId });
       }
     } catch (err: any) {
-      alert(err?.message || 'Không thể kiểm tra trạng thái phiên');
+      toast.error(err?.message || 'Không thể kiểm tra trạng thái phiên', { id: toastId });
     } finally {
       setCheckingId(null);
     }
   };
 
   /**
-   * Xóa kênh chat
+   * Xóa kênh chat với Popup Xác nhận ConfirmModal
    */
-  const handleDeleteChannel = async (id: string, name: string) => {
-    if (!confirm(`Bạn có chắc chắn muốn xóa tài khoản "${name}" khỏi danh sách?`)) return;
+  const handleDeleteChannel = (id: string, name: string) => {
+    setDeleteTarget({ id, name });
+  };
+
+  const confirmDeleteChannel = async () => {
+    if (!deleteTarget) return;
     try {
-      await ChannelService.deleteChannel(id);
-      setChannels((prev) => prev.filter((c) => c.id !== id));
+      await ChannelService.deleteChannel(deleteTarget.id);
+      setChannels((prev) => prev.filter((c) => c.id !== deleteTarget.id));
+      toast.success(`Đã xóa tài khoản "${deleteTarget.name}" khỏi hệ thống`);
     } catch (err: any) {
-      alert(err?.message || 'Không thể xóa kênh chat');
+      toast.error(err?.message || 'Không thể xóa kênh chat');
+    } finally {
+      setDeleteTarget(null);
     }
   };
 
@@ -243,8 +265,9 @@ export default function ChannelsPage() {
     try {
       const updated = await ChannelService.toggleAi(channel.id, !channel.aiEnabled);
       setChannels((prev) => prev.map((c) => (c.id === channel.id ? updated : c)));
+      toast.success(updated.aiEnabled ? `Đã BẬT AI tư vấn cho ${channel.name}` : `Đã TẮT AI tư vấn cho ${channel.name}`);
     } catch (err: any) {
-      alert(err?.message || 'Không thể thay đổi trạng thái AI');
+      toast.error(err?.message || 'Không thể thay đổi trạng thái AI');
     }
   };
 
@@ -407,7 +430,7 @@ export default function ChannelsPage() {
                         {/* UID */}
                         <td className="px-4 py-3.5 text-sm text-slate-600 font-mono">{ch.uid}</td>
 
-                        {/* 1. Trạng thái Session (CONNECTED / DISCONNECTED) */}
+                        {/* 1. Trạng thái Session */}
                         <td className="px-4 py-3.5">
                           <div className="flex items-center gap-1.5">
                             {ch.isConnected ? (
@@ -430,7 +453,7 @@ export default function ChannelsPage() {
                           </div>
                         </td>
 
-                        {/* 2. Button Mở / Tắt Nhận Tin nhắn (Mở nhận tin GREEN vs Tắt nhận tin GRAY) */}
+                        {/* 2. Button Mở / Tắt Nhận Tin nhắn */}
                         <td className="px-4 py-3.5">
                           <button
                             onClick={() => handleToggleReceive(ch)}
@@ -517,6 +540,18 @@ export default function ChannelsPage() {
           </div>
         </div>
       </div>
+
+      {/* Confirm Delete Modal */}
+      <ConfirmModal
+        isOpen={!!deleteTarget}
+        title="Xác nhận xóa tài khoản"
+        description={`Bạn có chắc chắn muốn xóa tài khoản "${deleteTarget?.name}" khỏi hệ thống? Thao tác này không thể hoàn tác.`}
+        confirmText="Xóa tài khoản"
+        cancelText="Hủy bỏ"
+        variant="danger"
+        onConfirm={confirmDeleteChannel}
+        onCancel={() => setDeleteTarget(null)}
+      />
 
       {/* QR Login Modal */}
       {modalType && (

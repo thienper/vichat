@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Topbar from '@/components/layout/Topbar';
+import toast from 'react-hot-toast';
 import {
   Search, CheckCheck, Pin, Image as ImageIcon, FileText, Link2,
   Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, Check, Layers, Sparkles, Loader2,
@@ -174,7 +175,7 @@ export default function InboxPage() {
       setMessageInput('');
       loadConversations(true);
     } catch (err: any) {
-      alert(err?.message || 'Không thể gửi tin nhắn');
+      toast.error(err?.message || 'Không thể gửi tin nhắn');
     } finally {
       setSending(false);
     }
@@ -187,8 +188,9 @@ export default function InboxPage() {
       const updated = await FrontendInboxService.togglePin(convId);
       setConversations((prev) => prev.map((c) => (c.id === convId ? updated : c)));
       setActionMenuConvId(null);
+      toast.success(updated.isPinned ? 'Đã ghim hội thoại lên đầu' : 'Đã bỏ ghim hội thoại');
     } catch (err: any) {
-      alert(err?.message || 'Không thể thay đổi trạng thái ghim');
+      toast.error(err?.message || 'Không thể thay đổi trạng thái ghim');
     }
   };
 
@@ -199,9 +201,13 @@ export default function InboxPage() {
       const updated = await FrontendInboxService.toggleMute(convId);
       setConversations((prev) => prev.map((c) => (c.id === convId ? updated : c)));
       setActionMenuConvId(null);
-      alert(updated.isMuted ? 'Đã TẮT nhận tin nhắn từ hội thoại này' : 'Đã MỞ lại nhận tin nhắn từ hội thoại này');
+      if (updated.isMuted) {
+        toast.error('Đã TẮT nhận tin nhắn từ đoạn hội thoại này', { icon: '🔇' });
+      } else {
+        toast.success('Đã MỞ nhận tin nhắn từ đoạn hội thoại này', { icon: '🔊' });
+      }
     } catch (err: any) {
-      alert(err?.message || 'Không thể thay đổi cấu hình nhận tin');
+      toast.error(err?.message || 'Không thể thay đổi cấu hình nhận tin');
     }
   };
 
@@ -218,8 +224,9 @@ export default function InboxPage() {
     try {
       const updated = await FrontendInboxService.updateTags(convId, newTags);
       setConversations((prev) => prev.map((c) => (c.id === convId ? updated : c)));
+      toast.success('Đã cập nhật nhãn hội thoại');
     } catch (err: any) {
-      alert(err?.message || 'Không thể cập nhật nhãn');
+      toast.error(err?.message || 'Không thể cập nhật nhãn');
     }
   };
 
@@ -229,11 +236,13 @@ export default function InboxPage() {
     if (!file || !selectedConvId) return;
 
     setUploadingFile(true);
+    const toastId = toast.loading('Đang tải file lên Cloudflare R2...');
     try {
       const res = await FrontendInboxService.uploadMedia(file);
       await handleSendMessage(res.mediaUrl);
+      toast.success('Đã gửi file thành công', { id: toastId });
     } catch (err: any) {
-      alert(err?.message || 'Không thể tải file lên Cloudflare R2');
+      toast.error(err?.message || 'Không thể tải file lên Cloudflare R2', { id: toastId });
     } finally {
       setUploadingFile(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -291,7 +300,10 @@ export default function InboxPage() {
             </span>
             <div className="flex gap-1">
               <button
-                onClick={() => loadConversations(false)}
+                onClick={() => {
+                  loadConversations(false);
+                  toast.success('Đã làm mới danh sách hội thoại');
+                }}
                 className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 cursor-pointer"
                 title="Làm mới"
               >
