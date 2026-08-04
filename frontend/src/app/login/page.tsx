@@ -80,17 +80,9 @@ export default function LoginPage() {
             </div>
 
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-slate-700 block">
-                  Mật khẩu *
-                </label>
-                <Link
-                  href="/forgot-password"
-                  className="text-xs font-bold text-violet-600 hover:underline cursor-pointer"
-                >
-                  Quên mật khẩu?
-                </Link>
-              </div>
+              <label className="text-xs font-bold text-slate-700 block">
+                Mật khẩu *
+              </label>
               <div className="relative">
                 <Lock className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
                 <input
@@ -102,11 +94,21 @@ export default function LoginPage() {
                 />
                 <button
                   type="button"
+                  tabIndex={-1}
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
+              </div>
+              <div className="flex justify-end pt-0.5">
+                <Link
+                  href="/forgot-password"
+                  tabIndex={-1}
+                  className="text-xs font-bold text-violet-600 hover:underline cursor-pointer"
+                >
+                  Quên mật khẩu?
+                </Link>
               </div>
             </div>
 
