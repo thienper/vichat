@@ -94,7 +94,7 @@ html.dark .bg-violet-50\/40 {
 }
 
 /* 2. Callout Boxes & Accent Cards (Sleek Dark Accent Cards) */
-/* Violet / Blue / Sky Callouts */
+/* Violet / Purple / Blue / Sky Callouts (Includes bg-purple-50/40 AI Generator Callout Box) */
 html.dark .bg-primary-50,
 html.dark .bg-primary-50\/50,
 html.dark .bg-primary-50\/70,
@@ -103,11 +103,23 @@ html.dark .bg-blue-50\/70,
 html.dark .bg-blue-50\/80,
 html.dark .bg-violet-50,
 html.dark .bg-violet-50\/80,
+html.dark .bg-purple-50,
+html.dark .bg-purple-50\/30,
+html.dark .bg-purple-50\/40,
+html.dark .bg-purple-50\/50,
+html.dark .bg-purple-100,
 html.dark .bg-sky-50,
 html.dark .bg-indigo-50 {
   background-color: #1E1B4B !important;
-  border-color: #3730A3 !important;
+  border-color: #4C1D95 !important;
   color: #F8FAFC !important;
+}
+
+html.dark [class*="border-purple-"],
+html.dark .border-purple-100,
+html.dark .border-purple-200,
+html.dark .border-purple-300 {
+  border-color: #4C1D95 !important;
 }
 
 /* Amber / Yellow Warning Callouts (Dark Amber Background #2D1A04 with Bright Gold Text #FDE68A) */
