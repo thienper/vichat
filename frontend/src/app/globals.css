@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   /* ── Primary Color Scale (Vivid Violet SaaS Theme) ── */
   --color-primary: #7C3AED;
@@ -37,7 +39,11 @@
     background-color: #F8FAFC;
     color: #0F172A;
     font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
-    @apply text-sm leading-relaxed overflow-x-hidden min-h-screen;
+    @apply text-sm leading-relaxed overflow-x-hidden min-h-screen transition-colors duration-200;
+  }
+  html.dark body {
+    background-color: #090D16;
+    color: #F8FAFC;
   }
   h1, h2, h3, h4, h5, h6, .font-heading {
     font-family: var(--font-heading), var(--font-sans), system-ui, sans-serif;
@@ -46,12 +52,17 @@
   * { @apply box-border m-0 p-0; }
 }
 
-
 /* ── Crisp Premium Shadow & Card Utilities ── */
 .shadow-clayCard {
   box-shadow: 
     0 10px 30px -5px rgba(124, 58, 237, 0.08),
     0 4px 12px -2px rgba(15, 23, 42, 0.04);
+}
+
+.dark .shadow-clayCard {
+  box-shadow: 
+    0 10px 30px -5px rgba(0, 0, 0, 0.5),
+    0 4px 12px -2px rgba(0, 0, 0, 0.3);
 }
 
 .shadow-clayCardHover {
@@ -77,11 +88,20 @@
   box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.06);
 }
 
+.dark .shadow-clayPressed {
+  background-color: #1E293B;
+  box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.3);
+}
+
 .shadow-claySmall {
   box-shadow: 0 2px 8px 0 rgba(15, 23, 42, 0.06);
 }
 
-/* ── Smooth Floating Animation (Subtle & Non-distracting) ── */
+.dark .shadow-claySmall {
+  box-shadow: 0 2px 8px 0 rgba(0, 0, 0, 0.4);
+}
+
+/* ── Smooth Floating Animation ── */
 @keyframes clay-float {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-8px); }
@@ -101,6 +121,5 @@
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+.dark ::-webkit-scrollbar-thumb { background: #334155; }
 ::-webkit-scrollbar-thumb:hover { background: #7C3AED; }
-
-

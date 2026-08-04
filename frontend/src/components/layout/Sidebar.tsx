@@ -102,17 +102,17 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="w-[270px] h-screen bg-white border-r border-slate-200/80 flex flex-col shrink-0 relative z-50 select-none shadow-xs">
+    <aside className="w-[270px] h-screen bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800 flex flex-col shrink-0 relative z-50 select-none shadow-xs transition-colors duration-200">
       {/* Header Logo section */}
-      <Link href="/dashboard" className="flex items-center gap-3.5 px-5 py-4 border-b border-slate-100 no-underline group">
+      <Link href="/dashboard" className="flex items-center gap-3.5 px-5 py-4 border-b border-slate-100 dark:border-slate-800 no-underline group">
         <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-violet-600 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-violet-500/20 shrink-0">
           <ShieldCheck className="w-5 h-5 stroke-[2.5]" />
         </div>
         <div className="flex flex-col min-w-0">
-          <span className="text-base font-extrabold text-slate-900 tracking-tight truncate leading-tight">
+          <span className="text-base font-extrabold text-slate-900 dark:text-slate-100 tracking-tight truncate leading-tight">
             VieChat
           </span>
-          <span className="text-[11px] font-bold text-violet-600 mt-0.5 tracking-wide uppercase">
+          <span className="text-[11px] font-bold text-violet-600 dark:text-violet-400 mt-0.5 tracking-wide uppercase">
             Platform Đa Kênh AI
           </span>
         </div>
@@ -123,7 +123,7 @@ export default function Sidebar() {
         {menuGroups.map((group, groupIdx) => (
           <div key={groupIdx} className="space-y-0.5">
             {group.title && (
-              <div className="px-3 pt-2 pb-1 text-[11px] font-bold text-slate-400 tracking-wider uppercase">
+              <div className="px-3 pt-2 pb-1 text-[11px] font-bold text-slate-400 dark:text-slate-500 tracking-wider uppercase">
                 {group.title}
               </div>
             )}
@@ -139,12 +139,12 @@ export default function Sidebar() {
                     text-xs font-bold transition-all duration-150 no-underline cursor-pointer mb-0.5
                     ${active
                       ? 'bg-violet-600 text-white shadow-md shadow-violet-500/25 font-extrabold'
-                      : 'text-slate-700 hover:bg-slate-100/80 hover:text-slate-900 font-semibold'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 font-semibold'
                     }
                   `}
                 >
                   <Icon
-                    className={`w-[18px] h-[18px] shrink-0 ${active ? 'text-white' : 'text-slate-500'}`}
+                    className={`w-[18px] h-[18px] shrink-0 ${active ? 'text-white' : 'text-slate-500 dark:text-slate-400'}`}
                     strokeWidth={active ? 2.5 : 2}
                   />
                   <span className="flex-1 truncate leading-snug">{item.label}</span>
