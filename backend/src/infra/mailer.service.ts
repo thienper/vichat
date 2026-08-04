@@ -75,4 +75,53 @@ export class MailerService {
       return false;
     }
   }
+
+  /**
+   * Send 6-digit OTP for Forgot Password reset via Gmail SMTP
+   */
+  async sendForgotPasswordOtpEmail(toEmail: string, otpCode: string, name: string): Promise<boolean> {
+    const from = this.configService.get<string>('SMTP_FROM', 'nghiemchithien471@gmail.com');
+
+    const htmlContent = `
+      <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; background-color: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0;">
+        <div style="text-align: center; padding-bottom: 20px; border-b: 1px solid #f1f5f9;">
+          <h1 style="color: #086AD8; margin: 0; font-size: 28px; font-weight: 800;">VieChat</h1>
+          <p style="color: #64748b; font-size: 13px; margin-top: 4px; font-weight: 600;">Khôi phục mật khẩu tài khoản</p>
+        </div>
+
+        <div style="padding: 24px 0;">
+          <h2 style="color: #0f172a; font-size: 18px; margin-bottom: 12px;">Yêu cầu đặt lại mật khẩu</h2>
+          <p style="color: #334155; font-size: 14px; line-height: 1.6;">Xin chào <strong>${name}</strong>,</p>
+          <p style="color: #334155; font-size: 14px; line-height: 1.6;">Hệ thống nhận được yêu cầu đặt lại mật khẩu cho tài khoản VieChat của bạn. Mã OTP khôi phục mật khẩu là:</p>
+
+          <div style="text-align: center; margin: 28px 0;">
+            <span style="display: inline-block; font-size: 32px; font-weight: 800; color: #dc2626; letter-spacing: 8px; background-color: #fef2f2; padding: 16px 32px; border-radius: 12px; border: 2px dashed #fca5a5;">
+              ${otpCode}
+            </span>
+          </div>
+
+          <p style="color: #64748b; font-size: 13px; line-height: 1.5;">Mã xác thực này có hiệu lực trong <strong>10 phút</strong>. Nếu bạn không yêu cầu đổi mật khẩu, vui lòng bỏ qua email này.</p>
+        </div>
+
+        <div style="text-align: center; padding-top: 20px; border-top: 1px solid #f1f5f9; color: #94a3b8; font-size: 12px;">
+          <p style="margin: 0;">© 2026 VieChat SaaS Platform. All rights reserved.</p>
+        </div>
+      </div>
+    `;
+
+    try {
+      const info = await this.transporter.sendMail({
+        from: `"VieChat Security" <${from}>`,
+        to: toEmail,
+        subject: `[VieChat] Mã OTP khôi phục mật khẩu: ${otpCode}`,
+        html: htmlContent,
+      });
+
+      this.logger.log(`SMTP Forgot Password OTP sent to ${toEmail} (Message ID: ${info.messageId})`);
+      return true;
+    } catch (error) {
+      this.logger.error(`Failed to send SMTP forgot password email to ${toEmail}:`, error);
+      return false;
+    }
+  }
 }

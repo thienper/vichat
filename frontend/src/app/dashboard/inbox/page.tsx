@@ -5,8 +5,8 @@ import Topbar from '@/components/layout/Topbar';
 import toast from 'react-hot-toast';
 import {
   Search, CheckCheck, Pin, Image as ImageIcon, FileText, Link2,
-  Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, Check, Layers, Sparkles, Loader2,
-  Volume2, VolumeX, Users, MoreHorizontal,
+  Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, ChevronUp, Check, Layers, Sparkles, Loader2,
+  Volume2, VolumeX, Users, MoreHorizontal, PanelRightClose, PanelRightOpen, Download, ExternalLink, Globe, X,
 } from 'lucide-react';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import {
@@ -51,6 +51,14 @@ export default function InboxPage() {
   const [messageInput, setMessageInput] = useState('');
   const [sending, setSending] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
+
+  // UI Sidebar & Accordion State
+  const [showRightSidebar, setShowRightSidebar] = useState(true);
+  const [openImages, setOpenImages] = useState(true);
+  const [openFiles, setOpenFiles] = useState(true);
+  const [openLinks, setOpenLinks] = useState(true);
+  const [showAllImages, setShowAllImages] = useState(false);
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
 
   // Tags Popup & Action Menu State
   const [tagDropdownOpen, setTagDropdownOpen] = useState(false);
@@ -276,7 +284,42 @@ export default function InboxPage() {
     : channels.find((c) => c.id === selectedAccountId) || { id: 'all', name: 'Tất cả tài khoản', platform: 'all', count: channels.length, avatar: null };
 
   const selectedConvData = conversations.find((c) => c.id === selectedConvId);
-  const mediaMessages = messages.filter((m) => !!m.mediaUrl);
+
+  // Phân loại đính kèm theo kiểu Zalo (Ảnh/Video, File, Link)
+  const imageMessages = messages.filter((m) => {
+    if (!m.mediaUrl) return false;
+    return (
+      /\.(jpg|jpeg|png|gif|webp|svg)/i.test(m.mediaUrl) ||
+      m.contentType === 'image' ||
+      m.mediaUrl.includes('r2.dev') ||
+      m.mediaUrl.includes('/api/v1/inbox/media')
+    );
+  });
+
+  const fileMessages = messages.filter((m) => {
+    if (!m.mediaUrl) return false;
+    return !/\.(jpg|jpeg|png|gif|webp|svg)/i.test(m.mediaUrl) && m.contentType !== 'image';
+  });
+
+  const extractedLinks = messages.flatMap((m) => {
+    if (!m.content) return [];
+    const urlRegex = /(https?:\/\/[^\s]+)/g;
+    const matches = m.content.match(urlRegex);
+    if (!matches) return [];
+    return matches.map((url) => {
+      let domain = url;
+      try {
+        domain = new URL(url).hostname;
+      } catch (e) {}
+      return {
+        id: `${m.id}_${url}`,
+        url,
+        domain,
+        createdAt: m.createdAt,
+        senderName: m.senderName,
+      };
+    });
+  });
 
   const filteredConversations = conversations.filter((conv) => {
     // 1. Lọc theo Tab (Tất cả, Chưa đọc, Ghim, Nhóm)
@@ -304,6 +347,29 @@ export default function InboxPage() {
     <>
       <Topbar title="Hộp thư" />
       <div className="flex flex-1 overflow-hidden">
+        {/* Lightbox Modal Preview Ảnh */}
+        {previewImage && (
+          <div
+            className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-150"
+            onClick={() => setPreviewImage(null)}
+          >
+            <div className="relative max-w-4xl max-h-[90vh] flex flex-col items-center">
+              <button
+                onClick={() => setPreviewImage(null)}
+                className="absolute -top-11 right-0 text-white hover:text-slate-300 font-bold text-xs bg-slate-800/90 px-3.5 py-1.5 rounded-full cursor-pointer flex items-center gap-1 shadow-md"
+              >
+                <X className="w-4 h-4" /> Đóng
+              </button>
+              <img
+                src={previewImage}
+                alt="Preview"
+                className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl border border-slate-700/50"
+                onClick={(e) => e.stopPropagation()}
+              />
+            </div>
+          </div>
+        )}
+
         {/* Hidden File Input for R2 Upload */}
         <input
           type="file"
@@ -795,6 +861,20 @@ export default function InboxPage() {
                   {selectedConvData.isMuted ? <VolumeX className="w-3.5 h-3.5 text-red-500" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-600" />}
                   {selectedConvData.isMuted ? 'Tắt nhận tin' : 'Đang mở nhận tin'}
                 </button>
+
+                {/* Nút Đóng / Mở Khung thông tin hội thoại */}
+                <button
+                  onClick={() => setShowRightSidebar(!showRightSidebar)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${
+                    showRightSidebar
+                      ? 'bg-primary-50 text-primary-600 border-primary-200 hover:bg-primary-100'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
+                  title={showRightSidebar ? 'Thu gọn khung thông tin hội thoại' : 'Mở rộng khung thông tin hội thoại'}
+                >
+                  {showRightSidebar ? <PanelRightClose className="w-3.5 h-3.5" /> : <PanelRightOpen className="w-3.5 h-3.5" />}
+                  <span className="hidden sm:inline">{showRightSidebar ? 'Ẩn thông tin' : 'Hiện thông tin'}</span>
+                </button>
               </div>
             )}
           </div>
@@ -833,7 +913,7 @@ export default function InboxPage() {
                       alt="Media Attachment"
                       onLoad={() => scrollToBottom('smooth')}
                       className="max-w-xs max-h-60 rounded-2xl object-cover border border-slate-200 shadow-xs cursor-pointer hover:opacity-95 transition"
-                      onClick={() => window.open(msg.mediaUrl!, '_blank')}
+                      onClick={() => setPreviewImage(msg.mediaUrl!)}
                     />
                   )}
 
@@ -914,86 +994,230 @@ export default function InboxPage() {
           </div>
         </div>
 
-        {/* Right — Customer Info Sidebar */}
-        <div className="w-[280px] border-l border-slate-200 bg-white shrink-0 overflow-y-auto">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200">
-            <span className="font-bold text-xs text-slate-800">Thông tin hội thoại</span>
-          </div>
-
-          {selectedConvData ? (
-            <>
-              {/* Header Info */}
-              <div className="flex flex-col items-center py-6 border-b border-slate-100 px-4">
-                {selectedConvData.customer?.avatarUrl ? (
-                  <img
-                    src={selectedConvData.customer.avatarUrl}
-                    alt={selectedConvData.title || ''}
-                    className="w-16 h-16 rounded-full object-cover border border-slate-200 shadow-sm"
-                  />
-                ) : (
-                  <div
-                    className={`w-16 h-16 rounded-full ${
-                      selectedConvData.isGroup ? 'bg-violet-600' : 'bg-primary-500'
-                    } flex items-center justify-center text-white text-xl font-bold`}
-                  >
-                    {selectedConvData.isGroup ? <Users className="w-8 h-8" /> : (selectedConvData.customer?.name || selectedConvData.title || 'K').charAt(0).toUpperCase()}
-                  </div>
-                )}
-                <h3 className="font-bold text-sm text-slate-800 mt-3 text-center">
-                  {selectedConvData.customer?.name || selectedConvData.title || (selectedConvData.isGroup ? 'Nhóm Chat' : 'Khách hàng')}
-                </h3>
-                <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold mt-1">
-                  Nền tảng: {selectedConvData.platform} {selectedConvData.isGroup ? '(Nhóm)' : '(Cá nhân)'}
-                </span>
-              </div>
-
-              {/* Tag Assignment Box */}
-              <div className="p-4 border-b border-slate-100 space-y-2">
-                <p className="text-xs font-bold text-slate-700">Nhãn cuộc hội thoại:</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {tagsList.map((tag) => {
-                    const isSelected = (selectedConvData.tags || []).includes(tag.id);
-                    return (
-                      <button
-                        key={tag.id}
-                        onClick={() => handleToggleTagOnConv(selectedConvData.id, tag.id)}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer flex items-center gap-1 border ${
-                          isSelected
-                            ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        <span className={`w-2 h-2 rounded-full ${tag.color}`} />
-                        {tag.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Attachments Section */}
-              {[
-                { Icon: ImageIcon, label: 'Ảnh/Video', count: mediaMessages.length },
-                { Icon: FileText, label: 'File đính kèm', count: 0 },
-                { Icon: Link2, label: 'Link', count: 0 },
-              ].map(({ Icon, label, count }, idx) => (
-                <div key={idx} className="px-4 py-3 border-b border-slate-50">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="flex items-center gap-2 font-bold text-slate-600">
-                      <Icon className="w-4 h-4 text-slate-400" /> {label}
-                    </span>
-                    <span className="text-slate-400 font-mono">{count}</span>
-                  </div>
-                </div>
-              ))}
-            </>
-          ) : (
-            <div className="text-center py-10 text-slate-400 px-4">
-              <Info className="w-8 h-8 text-slate-300 mx-auto mb-1 stroke-[1.5]" />
-              <p className="text-xs font-semibold text-slate-600">Chưa chọn hội thoại</p>
+        {/* Right — Customer Info Sidebar (Có thể bật/tắt đóng mở) */}
+        {showRightSidebar && (
+          <div className="w-[300px] border-l border-slate-200 bg-white shrink-0 overflow-y-auto animate-in slide-in-from-right duration-200">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200">
+              <span className="font-bold text-xs text-slate-800">Thông tin hội thoại</span>
+              <button
+                onClick={() => setShowRightSidebar(false)}
+                className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:bg-slate-100 cursor-pointer"
+                title="Đóng thông tin"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-          )}
-        </div>
+
+            {selectedConvData ? (
+              <>
+                {/* Header Info */}
+                <div className="flex flex-col items-center py-5 border-b border-slate-100 px-4">
+                  {selectedConvData.customer?.avatarUrl ? (
+                    <img
+                      src={selectedConvData.customer.avatarUrl}
+                      alt={selectedConvData.title || ''}
+                      className="w-16 h-16 rounded-full object-cover border border-slate-200 shadow-sm"
+                    />
+                  ) : (
+                    <div
+                      className={`w-16 h-16 rounded-full ${
+                        selectedConvData.isGroup ? 'bg-violet-600' : 'bg-primary-500'
+                      } flex items-center justify-center text-white text-xl font-bold`}
+                    >
+                      {selectedConvData.isGroup ? <Users className="w-8 h-8" /> : (selectedConvData.customer?.name || selectedConvData.title || 'K').charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                  <h3 className="font-bold text-sm text-slate-800 mt-2.5 text-center">
+                    {selectedConvData.customer?.name || selectedConvData.title || (selectedConvData.isGroup ? 'Nhóm Chat' : 'Khách hàng')}
+                  </h3>
+                  <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold mt-1">
+                    Nền tảng: {selectedConvData.platform} {selectedConvData.isGroup ? '(Nhóm)' : '(Cá nhân)'}
+                  </span>
+                </div>
+
+                {/* Tag Assignment Box */}
+                <div className="p-4 border-b border-slate-100 space-y-2">
+                  <p className="text-xs font-bold text-slate-700">Nhãn cuộc hội thoại:</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {tagsList.map((tag) => {
+                      const isSelected = (selectedConvData.tags || []).includes(tag.id);
+                      return (
+                        <button
+                          key={tag.id}
+                          onClick={() => handleToggleTagOnConv(selectedConvData.id, tag.id)}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer flex items-center gap-1 border ${
+                            isSelected
+                              ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span className={`w-2 h-2 rounded-full ${tag.color}`} />
+                          {tag.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Accordion Zalo-Style Attachments (Ảnh/Video, File, Link) */}
+                <div className="divide-y divide-slate-100">
+                  {/* 1. Accordion Ảnh/Video */}
+                  <div className="p-3.5">
+                    <button
+                      onClick={() => setOpenImages(!openImages)}
+                      className="w-full flex items-center justify-between text-xs font-bold text-slate-700 hover:text-slate-900 transition cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2">
+                        <ImageIcon className="w-4 h-4 text-violet-500" />
+                        <span>Ảnh / Video</span>
+                        <span className="px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold">
+                          {imageMessages.length}
+                        </span>
+                      </div>
+                      {openImages ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                    </button>
+
+                    {openImages && (
+                      <div className="mt-2.5">
+                        {imageMessages.length === 0 ? (
+                          <p className="text-[11px] text-slate-400 italic py-1">Chưa có ảnh/video nào</p>
+                        ) : (
+                          <>
+                            <div className="grid grid-cols-4 gap-1.5">
+                              {(showAllImages ? imageMessages : imageMessages.slice(0, 8)).map((imgMsg) => (
+                                <img
+                                  key={imgMsg.id}
+                                  src={imgMsg.mediaUrl!}
+                                  alt="Attachment"
+                                  onClick={() => setPreviewImage(imgMsg.mediaUrl!)}
+                                  className="w-full h-14 object-cover rounded-lg border border-slate-200 cursor-pointer hover:opacity-80 transition shadow-2xs"
+                                />
+                              ))}
+                            </div>
+                            {imageMessages.length > 8 && (
+                              <button
+                                onClick={() => setShowAllImages(!showAllImages)}
+                                className="w-full py-1 text-center text-[11px] font-bold text-primary-600 hover:bg-primary-50 rounded-lg transition mt-2 cursor-pointer"
+                              >
+                                {showAllImages ? 'Thu gọn' : `Xem tất cả (${imageMessages.length})`}
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. Accordion File đính kèm */}
+                  <div className="p-3.5">
+                    <button
+                      onClick={() => setOpenFiles(!openFiles)}
+                      className="w-full flex items-center justify-between text-xs font-bold text-slate-700 hover:text-slate-900 transition cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2">
+                        <FileText className="w-4 h-4 text-sky-500" />
+                        <span>File đính kèm</span>
+                        <span className="px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold">
+                          {fileMessages.length}
+                        </span>
+                      </div>
+                      {openFiles ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                    </button>
+
+                    {openFiles && (
+                      <div className="mt-2.5">
+                        {fileMessages.length === 0 ? (
+                          <p className="text-[11px] text-slate-400 italic py-1">Chưa có file đính kèm nào</p>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {fileMessages.map((fileMsg) => {
+                              const fileName = fileMsg.mediaUrl?.split('/').pop() || 'File đính kèm';
+                              const ext = fileName.split('.').pop()?.toUpperCase() || 'FILE';
+                              return (
+                                <div key={fileMsg.id} className="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/70 hover:bg-slate-100 transition">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <span className="px-1.5 py-0.5 rounded bg-primary-100 text-primary-700 text-[9px] font-extrabold shrink-0">
+                                      {ext}
+                                    </span>
+                                    <span className="text-[11px] font-semibold text-slate-700 truncate" title={fileName}>
+                                      {fileName}
+                                    </span>
+                                  </div>
+                                  <a
+                                    href={fileMsg.mediaUrl!}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="p-1 text-slate-400 hover:text-primary-600 transition shrink-0"
+                                    title="Tải xuống"
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                  </a>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 3. Accordion Link liên kết */}
+                  <div className="p-3.5">
+                    <button
+                      onClick={() => setOpenLinks(!openLinks)}
+                      className="w-full flex items-center justify-between text-xs font-bold text-slate-700 hover:text-slate-900 transition cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Link2 className="w-4 h-4 text-emerald-500" />
+                        <span>Link liên kết</span>
+                        <span className="px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold">
+                          {extractedLinks.length}
+                        </span>
+                      </div>
+                      {openLinks ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                    </button>
+
+                    {openLinks && (
+                      <div className="mt-2.5">
+                        {extractedLinks.length === 0 ? (
+                          <p className="text-[11px] text-slate-400 italic py-1">Chưa có link nào</p>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {extractedLinks.map((linkItem) => (
+                              <a
+                                key={linkItem.id}
+                                href={linkItem.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/70 hover:bg-primary-50 transition group"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <Globe className="w-3.5 h-3.5 text-slate-400 group-hover:text-primary-500 shrink-0" />
+                                  <div className="flex flex-col min-w-0">
+                                    <span className="text-[11px] font-bold text-slate-800 truncate group-hover:text-primary-600">
+                                      {linkItem.domain}
+                                    </span>
+                                    <span className="text-[9px] text-slate-400 truncate">{linkItem.url}</span>
+                                  </div>
+                                </div>
+                                <ExternalLink className="w-3 h-3 text-slate-400 group-hover:text-primary-500 shrink-0" />
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="text-center py-10 text-slate-400 px-4">
+                <Info className="w-8 h-8 text-slate-300 mx-auto mb-1 stroke-[1.5]" />
+                <p className="text-xs font-semibold text-slate-600">Chưa chọn hội thoại</p>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </>
   );

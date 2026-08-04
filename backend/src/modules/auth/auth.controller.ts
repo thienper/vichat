@@ -11,6 +11,7 @@ import { AuthService, REFRESH_TOKEN_TTL_MS } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterOtpDto } from './dto/register-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
+import { ForgotPasswordDto, ResetPasswordDto } from './dto/forgot-password.dto';
 import { Public } from '../../shared/decorators/public.decorator';
 
 const REFRESH_COOKIE = 'refresh_token';
@@ -44,8 +45,8 @@ function clientMeta(req: Request) {
 }
 
 /**
- * Auth endpoints: login, and the two-step OTP registration flow
- * (register-otp → verify-otp). All public — refresh uses the HttpOnly cookie.
+ * Auth endpoints: login, two-step OTP registration flow, forgot & reset password.
+ * All public — refresh uses the HttpOnly cookie.
  */
 @Public()
 @Controller('auth')
@@ -86,6 +87,16 @@ export class AuthController {
       );
     res.cookie(REFRESH_COOKIE, refreshToken, refreshCookieOptions);
     return { success: true, accessToken, user };
+  }
+
+  @Post('forgot-password-otp')
+  async sendForgotPasswordOtp(@Body() body: ForgotPasswordDto) {
+    return this.authService.sendForgotPasswordOtp(body.email);
+  }
+
+  @Post('reset-password')
+  async resetPassword(@Body() body: ResetPasswordDto) {
+    return this.authService.resetPassword(body);
   }
 
   @Post('refresh')
