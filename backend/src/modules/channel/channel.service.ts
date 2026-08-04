@@ -1,9 +1,245 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../../infra/prisma.service';
+import { ZaloBridgeService } from './zalo-bridge/zalo-bridge.service';
+import { TelegramBridgeService } from './telegram-bridge/telegram-bridge.service';
+import { InitQrSessionResponseDto, QrSessionStatusResponseDto } from './dto/qr-session.dto';
+import { ChannelResponseDto } from './dto/channel-response.dto';
+import { ToggleAiDto } from './dto/toggle-ai.dto';
+import { ToggleReceiveDto } from './dto/toggle-receive.dto';
 
-/**
- * Quản lý kênh chat (Zalo, FB, Telegram)
- */
 @Injectable()
 export class ChannelService {
-  // TODO: Implement business logic
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly zaloBridgeService: ZaloBridgeService,
+    private readonly telegramBridgeService: TelegramBridgeService,
+  ) {}
+
+  /**
+   * Lấy danh sách kênh chat của tenant
+   */
+  async getChannels(tenantId: string): Promise<ChannelResponseDto[]> {
+    const channels = await this.prisma.channel.findMany({
+      where: { tenantId },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return channels.map((c) => ({
+      id: c.id,
+      tenantId: c.tenantId,
+      platform: c.platform,
+      name: c.name,
+      uid: c.uid,
+      avatarUrl: c.avatarUrl,
+      isConnected: c.isConnected,
+      receiveMessages: (c as any).receiveMessages !== undefined ? (c as any).receiveMessages : true,
+      aiEnabled: c.aiEnabled,
+      aiLevel: c.aiLevel,
+      createdAt: c.createdAt,
+      updatedAt: c.updatedAt,
+    }));
+  }
+
+  /**
+   * Khởi tạo phiên kết nối QR Zalo
+   */
+  async createZaloQrSession(tenantId: string): Promise<InitQrSessionResponseDto> {
+    return this.zaloBridgeService.startQrSession(tenantId);
+  }
+
+  /**
+   * Lấy trạng thái phiên kết nối QR Zalo
+   */
+  getZaloQrStatus(sessionId: string): QrSessionStatusResponseDto {
+    return this.zaloBridgeService.getSessionStatus(sessionId);
+  }
+
+  /**
+   * Khởi tạo phiên kết nối QR Telegram
+   */
+  async createTelegramQrSession(tenantId: string): Promise<InitQrSessionResponseDto> {
+    return this.telegramBridgeService.startQrSession(tenantId);
+  }
+
+  /**
+   * Lấy trạng thái phiên kết nối QR Telegram
+   */
+  getTelegramQrStatus(sessionId: string): QrSessionStatusResponseDto {
+    return this.telegramBridgeService.getSessionStatus(sessionId);
+  }
+
+  /**
+   * Lấy danh sách bạn bè Zalo của kênh
+   */
+  async getZaloFriends(tenantId: string, channelId: string): Promise<any[]> {
+    const channel = await this.prisma.channel.findFirst({
+      where: { id: channelId, tenantId, platform: 'zalo' },
+    });
+
+    if (!channel || !channel.encryptedCookie) {
+      throw new NotFoundException('Không tìm thấy tài khoản Zalo hoặc chưa đăng nhập');
+    }
+
+    return this.zaloBridgeService.getFriends(channel.encryptedCookie);
+  }
+
+  /**
+   * Test gửi tin nhắn thử nghiệm Telegram
+   */
+  async testTelegram(tenantId: string, channelId: string): Promise<{ success: boolean; message: string }> {
+    const channel = await this.prisma.channel.findFirst({
+      where: { id: channelId, tenantId, platform: 'telegram' },
+    });
+
+    if (!channel || !channel.encryptedToken) {
+      throw new NotFoundException('Không tìm thấy tài khoản Telegram hoặc chưa đăng nhập');
+    }
+
+    return this.telegramBridgeService.testConnection(channel.encryptedToken);
+  }
+
+  /**
+   * Bật/Tắt nhận tin nhắn từ kênh này (Không ảnh hưởng đến session đăng nhập)
+   */
+  async toggleReceive(
+    tenantId: string,
+    channelId: string,
+    dto?: ToggleReceiveDto,
+  ): Promise<ChannelResponseDto> {
+    const channel = await this.prisma.channel.findFirst({
+      where: { id: channelId, tenantId },
+    });
+
+    if (!channel) {
+      throw new NotFoundException('Không tìm thấy kênh chat');
+    }
+
+    const currentReceive = (channel as any).receiveMessages !== undefined ? (channel as any).receiveMessages : true;
+    const newReceiveMessages = dto?.receiveMessages !== undefined ? dto.receiveMessages : !currentReceive;
+
+    const updated = await this.prisma.channel.update({
+      where: { id: channelId },
+      data: { receiveMessages: newReceiveMessages } as any,
+    });
+
+    return {
+      id: updated.id,
+      tenantId: updated.tenantId,
+      platform: updated.platform,
+      name: updated.name,
+      uid: updated.uid,
+      avatarUrl: updated.avatarUrl,
+      isConnected: updated.isConnected,
+      receiveMessages: (updated as any).receiveMessages ?? true,
+      aiEnabled: updated.aiEnabled,
+      aiLevel: updated.aiLevel,
+      createdAt: updated.createdAt,
+      updatedAt: updated.updatedAt,
+    };
+  }
+
+  /**
+   * Kiểm tra phiên đăng nhập thực tế với Zalo / Telegram (Cập nhật isConnected)
+   */
+  async checkChannelStatus(tenantId: string, channelId: string): Promise<ChannelResponseDto> {
+    const channel = await this.prisma.channel.findFirst({
+      where: { id: channelId, tenantId },
+    });
+
+    if (!channel) {
+      throw new NotFoundException('Không tìm thấy kênh chat');
+    }
+
+    let isValid = true;
+
+    if (channel.platform === 'zalo' && channel.encryptedCookie) {
+      isValid = await this.zaloBridgeService.validateSession(channel.encryptedCookie);
+    } else if (channel.platform === 'telegram' && channel.encryptedToken) {
+      isValid = await this.telegramBridgeService.validateSession(channel.encryptedToken);
+    }
+
+    const updated = await this.prisma.channel.update({
+      where: { id: channelId },
+      data: { isConnected: isValid },
+    });
+
+    return {
+      id: updated.id,
+      tenantId: updated.tenantId,
+      platform: updated.platform,
+      name: updated.name,
+      uid: updated.uid,
+      avatarUrl: updated.avatarUrl,
+      isConnected: updated.isConnected,
+      receiveMessages: (updated as any).receiveMessages ?? true,
+      aiEnabled: updated.aiEnabled,
+      aiLevel: updated.aiLevel,
+      createdAt: updated.createdAt,
+      updatedAt: updated.updatedAt,
+    };
+  }
+
+  /**
+   * Xóa kênh chat
+   */
+  async deleteChannel(tenantId: string, channelId: string): Promise<{ success: boolean; message: string }> {
+    const result = await this.prisma.channel.deleteMany({
+      where: {
+        id: channelId,
+        tenantId,
+      },
+    });
+
+    if (result.count === 0) {
+      throw new NotFoundException('Không tìm thấy kênh chat để xóa');
+    }
+
+    return {
+      success: true,
+      message: 'Đã xóa kênh chat thành công',
+    };
+  }
+
+  /**
+   * Bật/tắt AI tự động cho kênh chat
+   */
+  async toggleAi(
+    tenantId: string,
+    channelId: string,
+    dto?: ToggleAiDto,
+  ): Promise<ChannelResponseDto> {
+    const channel = await this.prisma.channel.findFirst({
+      where: { id: channelId, tenantId },
+    });
+
+    if (!channel) {
+      throw new NotFoundException('Không tìm thấy kênh chat');
+    }
+
+    const newAiEnabled = dto?.aiEnabled !== undefined ? dto.aiEnabled : !channel.aiEnabled;
+    const newAiLevel = dto?.aiLevel !== undefined ? dto.aiLevel : (newAiEnabled ? 'L1' : 'Tắt');
+
+    const updated = await this.prisma.channel.update({
+      where: { id: channelId },
+      data: {
+        aiEnabled: newAiEnabled,
+        aiLevel: newAiLevel,
+      },
+    });
+
+    return {
+      id: updated.id,
+      tenantId: updated.tenantId,
+      platform: updated.platform,
+      name: updated.name,
+      uid: updated.uid,
+      avatarUrl: updated.avatarUrl,
+      isConnected: updated.isConnected,
+      receiveMessages: (updated as any).receiveMessages ?? true,
+      aiEnabled: updated.aiEnabled,
+      aiLevel: updated.aiLevel,
+      createdAt: updated.createdAt,
+      updatedAt: updated.updatedAt,
+    };
+  }
 }

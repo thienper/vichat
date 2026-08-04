@@ -127,6 +127,7 @@ model Channel {
   encryptedToken  String?  // AES-256-GCM encrypted
   encryptedCookie String?
   isConnected     Boolean  @default(false)
+  receiveMessages Boolean  @default(true)
   aiEnabled       Boolean  @default(false)
   aiLevel         String?  // L1, L2
   createdAt       DateTime @default(now())
