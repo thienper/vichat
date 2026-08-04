@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -29,6 +29,7 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
+import { FrontendInboxService } from '@/services/inbox.service';
 
 interface MenuItem {
   icon: React.ElementType;
@@ -42,12 +43,12 @@ interface MenuGroup {
   items: MenuItem[];
 }
 
-const menuGroups: MenuGroup[] = [
+const initialMenuGroups: MenuGroup[] = [
   {
     title: 'CHÍNH',
     items: [
       { icon: LayoutDashboard, label: 'Tổng quan', href: '/dashboard' },
-      { icon: Inbox, label: 'Hộp thư', href: '/dashboard/inbox', badge: 18 },
+      { icon: Inbox, label: 'Hộp thư', href: '/dashboard/inbox' },
       { icon: Kanban, label: 'Pipeline KH', href: '/dashboard/pipeline' },
       { icon: BarChart3, label: 'Báo cáo', href: '/dashboard/reports' },
     ],
@@ -95,6 +96,24 @@ const menuGroups: MenuGroup[] = [
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const [unreadCount, setUnreadCount] = useState<number>(0);
+
+  // Tính số lượng tin nhắn chưa đọc thực tế từ API
+  useEffect(() => {
+    async function fetchUnreadCount() {
+      try {
+        const conversations = await FrontendInboxService.getConversations('all', 'all');
+        const total = conversations.reduce((acc, conv) => acc + (conv.unreadCount || 0), 0);
+        setUnreadCount(total);
+      } catch (err) {
+        // Suppress error
+      }
+    }
+
+    fetchUnreadCount();
+    const interval = setInterval(fetchUnreadCount, 4000);
+    return () => clearInterval(interval);
+  }, []);
 
   const isActive = (href: string) => {
     if (href === '/dashboard') return pathname === '/dashboard';
@@ -120,7 +139,7 @@ export default function Sidebar() {
 
       {/* Navigation — scrollable */}
       <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-3 space-y-3">
-        {menuGroups.map((group, groupIdx) => (
+        {initialMenuGroups.map((group, groupIdx) => (
           <div key={groupIdx} className="space-y-0.5">
             {group.title && (
               <div className="px-3 pt-2.5 pb-1 text-[10px] font-extrabold text-slate-400 tracking-wider uppercase">
@@ -130,6 +149,9 @@ export default function Sidebar() {
             {group.items.map((item) => {
               const Icon = item.icon;
               const active = isActive(item.href);
+              const isInbox = item.href === '/dashboard/inbox';
+              const badgeCount = isInbox ? unreadCount : item.badge;
+
               return (
                 <Link
                   key={item.href}
@@ -150,15 +172,15 @@ export default function Sidebar() {
                     strokeWidth={active ? 2.5 : 2}
                   />
                   <span className="flex-1 truncate leading-snug">{item.label}</span>
-                  {item.badge && item.badge > 0 && (
+                  {badgeCount !== undefined && badgeCount > 0 && (
                     <span
                       className={`min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-black flex items-center justify-center ${
                         active
                           ? 'bg-white text-violet-700 shadow-xs'
-                          : 'bg-rose-500 text-white shadow-xs'
+                          : 'bg-rose-500 text-white shadow-xs animate-pulse'
                       }`}
                     >
-                      {item.badge}
+                      {badgeCount}
                     </span>
                   )}
                 </Link>
