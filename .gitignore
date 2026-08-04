@@ -45,6 +45,9 @@ Thumbs.db
 ehthumbs.db
 Desktop.ini
 
+# Design / binary archives
+*.zip
+
 # Logs & Debug
 *.log
 npm-debug.log*

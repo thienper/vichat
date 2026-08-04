@@ -26,6 +26,7 @@ model User {
   tenant          Tenant    @relation(fields: [tenantId], references: [id])
   roleId          Int
   role            Role      @relation(fields: [roleId], references: [id])
+  refreshTokens   RefreshToken[]
   username        String
   email           String
   phone           String?
@@ -43,6 +44,23 @@ model User {
   @@unique([tenantId, username])
   @@unique([tenantId, email])
   @@index([tenantId])
+}
+
+// ── Refresh Tokens (DB-backed, HttpOnly cookie) ──────
+
+model RefreshToken {
+  id            String    @id @default(uuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash     String    @unique // sha256 of the raw opaque token
+  expiresAt     DateTime
+  revokedAt     DateTime? // null = still active
+  replacedById  String?   // id of the token that replaced this one (rotation chain)
+  userAgent     String?
+  ip            String?
+  createdAt     DateTime  @default(now())
+
+  @@index([userId])
 }
 
 // ── Tenant & Billing ─────────────────

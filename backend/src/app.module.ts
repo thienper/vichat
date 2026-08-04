@@ -1,5 +1,10 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
+
+// Shared kernel
+import { SharedModule } from './shared/shared.module';
+import { JwtAuthGuard } from './shared/guards/jwt-auth.guard';
 
 // Module imports
 import { AuthModule } from './modules/auth/auth.module';
@@ -32,6 +37,9 @@ import { WebhookModule } from './modules/webhook/webhook.module';
     // Global config
     ConfigModule.forRoot({ isGlobal: true }),
 
+    // Shared kernel (JWT passport strategy, guards)
+    SharedModule,
+
     // Feature modules
     AuthModule,
     TenantModule,
@@ -57,6 +65,10 @@ import { WebhookModule } from './modules/webhook/webhook.module';
     LandingModule,
     ArticleModule,
     WebhookModule,
+  ],
+  providers: [
+    // Global JWT auth — every route requires a valid token unless marked @Public()
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
   ],
 })
 export class AppModule {}

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import Sidebar from '@/components/layout/Sidebar';
 import { AuthService } from '@/services/auth.service';
 import { Loader2 } from 'lucide-react';
@@ -10,16 +11,17 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const router = useRouter();
   const [authorized, setAuthorized] = useState(false);
 
   useEffect(() => {
     // Auth Guard check: If not logged in, block access and redirect to /login
     if (!AuthService.isAuthenticated()) {
-      window.location.href = '/login';
+      router.replace('/login');
     } else {
       setAuthorized(true);
     }
-  }, []);
+  }, [router]);
 
   if (!authorized) {
     return (

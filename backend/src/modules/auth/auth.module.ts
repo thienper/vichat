@@ -12,7 +12,7 @@ import { MailerService } from '../../infra/mailer.service';
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => ({
         secret: configService.get<string>('JWT_SECRET', 'GE9z6fGIHHhIzjfBxMz5bFvzFBtX9kmg'),
-        signOptions: { expiresIn: '7d' },
+        signOptions: { expiresIn: '1h' },
       }),
       inject: [ConfigService],
     }),
