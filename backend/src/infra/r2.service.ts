@@ -19,10 +19,7 @@ export class R2Service {
     const backendProxyUrl = process.env.BACKEND_URL ? `${process.env.BACKEND_URL}/inbox/media` : `http://localhost:${port}/api/v1/inbox/media`;
 
     const customPublicUrl = this.configService.get<string>('R2_PUBLIC_URL', '');
-    // Nếu có R2_PUBLIC_URL tùy chỉnh hợp lệ thì dùng, nếu không sẽ dùng Proxy Backend đã xác thực S3
-    this.publicUrl = (customPublicUrl && customPublicUrl !== 'https://pub-9953582c32dc7d079cd8dae26a4d60be.r2.dev')
-      ? customPublicUrl
-      : backendProxyUrl;
+    this.publicUrl = customPublicUrl || backendProxyUrl;
 
     const endpoint = this.configService.get<string>(
       'R2_ENDPOINT',
@@ -38,11 +35,11 @@ export class R2Service {
       },
     });
 
-    this.logger.log(`Cloudflare R2 Storage initialized. Active Media Stream URL: ${this.publicUrl}`);
+    this.logger.log(`Cloudflare R2 Storage initialized. Active Public CDN URL: ${this.publicUrl}`);
   }
 
   /**
-   * Upload file buffer to Cloudflare R2
+   * Upload file buffer to Cloudflare R2 và trả về URL Online công khai
    */
   async uploadFile(key: string, fileBuffer: Buffer, mimeType: string): Promise<string> {
     try {
