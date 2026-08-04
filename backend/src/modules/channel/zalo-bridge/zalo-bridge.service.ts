@@ -119,13 +119,53 @@ export class ZaloBridgeService {
         userAgent: creds.userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
       });
 
-      if (api && typeof api.fetchAccountInfo === 'function') {
-        const info = await api.fetchAccountInfo().catch(() => null);
+      if (api && typeof (api as any).fetchAccountInfo === 'function') {
+        const info = await (api as any).fetchAccountInfo().catch(() => null);
         return !!(info?.profile || info);
       }
       return true;
     } catch (err) {
       this.logger.warn('Zalo session invalid / expired:', err);
+      return false;
+    }
+  }
+
+  /**
+   * Gửi tin nhắn / hình ảnh tới người dùng Zalo
+   */
+  async sendMessage(
+    encryptedCookie: string,
+    threadId: string,
+    content?: string,
+    mediaUrl?: string,
+  ): Promise<boolean> {
+    try {
+      if (!encryptedCookie) return false;
+      const creds = JSON.parse(encryptedCookie);
+      if (!creds || !creds.cookie) return false;
+
+      const zalo = new Zalo();
+      const api: any = await zalo.login({
+        cookie: creds.cookie,
+        imei: creds.imei,
+        userAgent: creds.userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
+      });
+
+      if (api) {
+        if (mediaUrl && typeof api.sendImage === 'function') {
+          await api.sendImage({ imageUrl: mediaUrl, message: content || '' }, threadId).catch(async () => {
+            if (content && typeof api.sendMessage === 'function') {
+              await api.sendMessage(content, threadId);
+            }
+          });
+        } else if (content && typeof api.sendMessage === 'function') {
+          await api.sendMessage(content, threadId);
+        }
+        return true;
+      }
+      return false;
+    } catch (err) {
+      this.logger.error(`Failed to send Zalo message to ${threadId}:`, err);
       return false;
     }
   }
@@ -140,7 +180,7 @@ export class ZaloBridgeService {
       if (!creds || !creds.cookie) return [];
 
       const zalo = new Zalo();
-      const api = await zalo.login({
+      const api: any = await zalo.login({
         cookie: creds.cookie,
         imei: creds.imei,
         userAgent: creds.userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',

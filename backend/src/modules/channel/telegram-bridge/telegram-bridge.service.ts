@@ -150,6 +150,42 @@ export class TelegramBridgeService {
   }
 
   /**
+   * Gửi tin nhắn / hình ảnh / file tới người dùng/kênh Telegram
+   */
+  async sendMessage(
+    sessionString: string,
+    peerId: string,
+    content?: string,
+    mediaUrl?: string,
+  ): Promise<boolean> {
+    try {
+      if (!sessionString) return false;
+      const stringSession = new StringSession(sessionString);
+      const client = new TelegramClient(stringSession, this.apiId, this.apiHash, {
+        connectionRetries: 3,
+      });
+
+      await client.connect();
+
+      if (mediaUrl) {
+        await client.sendFile(peerId, { file: mediaUrl, caption: content || '' }).catch(async () => {
+          if (content) {
+            await client.sendMessage(peerId, { message: content });
+          }
+        });
+      } else if (content) {
+        await client.sendMessage(peerId, { message: content });
+      }
+
+      await client.disconnect().catch(() => {});
+      return true;
+    } catch (err) {
+      this.logger.error(`Failed to send Telegram message to ${peerId}:`, err);
+      return false;
+    }
+  }
+
+  /**
    * Test gửi tin nhắn thử nghiệm tới Telegram Saved Messages
    */
   async testConnection(sessionString: string): Promise<{ success: boolean; message: string }> {
