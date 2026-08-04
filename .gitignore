@@ -73,3 +73,6 @@ coverage/
 
 # TypeScript build info
 *.tsbuildinfo
+
+# Claude Code / AI tooling (settings, skills — local only, never commit)
+.claude/
