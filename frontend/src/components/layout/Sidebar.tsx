@@ -103,8 +103,8 @@ export default function Sidebar() {
 
   return (
     <aside className="w-[270px] h-screen bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800 flex flex-col shrink-0 relative z-50 select-none shadow-xs transition-colors duration-200">
-      {/* Header Logo section */}
-      <Link href="/dashboard" className="flex items-center gap-3.5 px-5 py-4 border-b border-slate-100 dark:border-slate-800 no-underline group">
+      {/* Header Logo section - Fixed h-16 matching Topbar exactly */}
+      <Link href="/dashboard" className="h-16 flex items-center gap-3.5 px-5 border-b border-slate-200/80 dark:border-slate-800 shrink-0 no-underline group">
         <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-violet-600 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-violet-500/20 shrink-0">
           <ShieldCheck className="w-5 h-5 stroke-[2.5]" />
         </div>
