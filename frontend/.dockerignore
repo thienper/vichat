@@ -1,0 +1,34 @@
+# Version control
+.git
+.gitignore
+
+# Dependencies (reinstalled inside the image)
+node_modules
+
+# Build output (rebuilt inside the image)
+.next
+out
+
+# Env files — never bake secrets into the image
+.env
+.env.*
+!.env.example
+
+# Logs & runtime
+*.log
+npm-debug.log*
+
+# Editor / OS
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+
+# Docker
+Dockerfile
+.dockerignore
+
+# Docs / agent notes (not needed at runtime)
+*.md
+AGENTS.md
+CLAUDE.md
