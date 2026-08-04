@@ -14,7 +14,9 @@ export class R2Service {
     const accessKeyId = this.configService.get<string>('R2_ACCESS_KEY_ID', 'f6e7e7fce7e747ee24ff0b4c3dbce00e');
     const secretAccessKey = this.configService.get<string>('R2_SECRET_ACCESS_KEY', 'd62e28be1c5c39f3660d35807a4ffc58e2ba32023fe1048bd4f9967ad3fe54f5');
     this.bucketName = this.configService.get<string>('R2_BUCKET', 'aifa-uploads');
-    this.publicUrl = this.configService.get<string>('R2_PUBLIC_URL', '');
+
+    const defaultPublicUrl = `https://pub-${accountId}.r2.dev`;
+    this.publicUrl = this.configService.get<string>('R2_PUBLIC_URL') || defaultPublicUrl;
 
     const endpoint = this.configService.get<string>(
       'R2_ENDPOINT',
@@ -30,11 +32,11 @@ export class R2Service {
       },
     });
 
-    this.logger.log(`Cloudflare R2 Storage initialized for bucket: ${this.bucketName}`);
+    this.logger.log(`Cloudflare R2 Storage initialized. Public CDN URL: ${this.publicUrl}`);
   }
 
   /**
-   * Upload file buffer to Cloudflare R2
+   * Upload file buffer to Cloudflare R2 và trả về URL Online công khai từ Cloudflare CDN
    */
   async uploadFile(key: string, fileBuffer: Buffer, mimeType: string): Promise<string> {
     try {
@@ -47,12 +49,9 @@ export class R2Service {
         }),
       );
 
-      const port = process.env.PORT || 3001;
-      const backendBaseUrl = process.env.BACKEND_URL || `http://localhost:${port}/api/v1`;
-      const url = this.publicUrl ? `${this.publicUrl}/${key}` : `${backendBaseUrl}/inbox/media/${key}`;
-
-      this.logger.log(`Uploaded file to R2: ${key} -> ${url}`);
-      return url;
+      const onlineUrl = `${this.publicUrl}/${key}`;
+      this.logger.log(`Uploaded file to Cloudflare R2: ${key} -> ${onlineUrl}`);
+      return onlineUrl;
     } catch (error) {
       this.logger.error(`R2 Upload Error for ${key}:`, error);
       throw error;
