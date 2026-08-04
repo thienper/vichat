@@ -82,7 +82,7 @@ export default function OrderDestinationSettingsPage() {
               <div className="flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-primary-500 shrink-0" />
                 <span>
-                  <strong>Hệ thống đơn hàng đích:</strong> Cấu hình các website/CRM nhận đơn của shop bạn. Mỗi tài khoản Zalo có thể link tới 1 hệ thống đích. Khi nhân viên/AI tạo đơn từ chat ➔ Zenbox đẩy đơn tới endpoint này.
+                  <strong>Hệ thống đơn hàng đích:</strong> Cấu hình các website/CRM nhận đơn của shop bạn. Mỗi tài khoản Zalo có thể link tới 1 hệ thống đích. Khi nhân viên/AI tạo đơn từ chat ➔ VieChat đẩy đơn tới endpoint này.
                 </span>
               </div>
             </div>

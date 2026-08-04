@@ -126,6 +126,35 @@ export class ChannelService {
   }
 
   /**
+   * Sinh Facebook OAuth Auth URL từ backend
+   */
+  static async getFacebookAuthUrl(
+    displayName?: string,
+    purpose?: string,
+    note?: string,
+  ): Promise<{ authUrl: string }> {
+    return ApiService.post<{ authUrl: string }>('/channels/fb-bridge/auth-url', {
+      displayName,
+      purpose,
+      note,
+    });
+  }
+
+  /**
+   * Test kiểm tra cấu hình App Meta + Webhook global
+   */
+  static async testAppConfig(): Promise<any> {
+    return ApiService.get<any>('/channels/fb-bridge/test-app');
+  }
+
+  /**
+   * Test kiểm tra quyền & trạng thái hoạt động của một Page
+   */
+  static async testPageConfig(channelId: string): Promise<any> {
+    return ApiService.get<any>(`/channels/fb-bridge/test-page/${channelId}`);
+  }
+
+  /**
    * Bật/Tắt AI tự động phản hồi cho kênh
    */
   static async toggleAi(channelId: string, aiEnabled?: boolean, aiLevel?: string): Promise<ChannelItem> {

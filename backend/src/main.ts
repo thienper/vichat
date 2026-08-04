@@ -5,8 +5,10 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  // Global prefix
-  app.setGlobalPrefix('api/v1');
+  // Global prefix (ngoại trừ đường dẫn callback Webhook / OAuth của Facebook)
+  app.setGlobalPrefix('api/v1', {
+    exclude: ['channels/fb-bridge/callback'],
+  });
 
   // CORS — Cho phép origin linh hoạt để tránh lỗi Failed to fetch
   app.enableCors({

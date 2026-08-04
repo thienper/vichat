@@ -493,7 +493,7 @@ export default function FacebookPostPage() {
                   </button>
 
                   <span className="text-xs text-slate-400 font-medium">
-                    🔗 <strong>Đăng ký webhook:</strong> URL: <code className="text-pink-600">https://zenbox.vn/tg-hook/update</code> (cần HTTPS public)
+                    🔗 <strong>Đăng ký webhook:</strong> URL: <code className="text-pink-600">https://viechat.vn/tg-hook/update</code> (cần HTTPS public)
                   </span>
                 </div>
               </div>

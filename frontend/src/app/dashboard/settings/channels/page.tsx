@@ -271,6 +271,21 @@ export default function ChannelsPage() {
     }
   };
 
+  /**
+   * Kết nối lại kênh bị disconnected
+   */
+  const handleReconnectChannel = (channel: ChannelItem) => {
+    if (channel.platform === 'zalo') {
+      handleOpenQrModal('zalo');
+    } else if (channel.platform === 'telegram') {
+      handleOpenQrModal('telegram');
+    } else if (channel.platform.includes('fb') || channel.platform === 'facebook') {
+      window.location.href = '/dashboard/settings/facebook';
+    } else {
+      handleOpenQrModal('zalo');
+    }
+  };
+
   // Filter channels
   const zaloCount = channels.filter((c) => c.platform === 'zalo').length;
   const fbCount = channels.filter((c) => c.platform === 'facebook' || c.platform === 'fb_official' || c.platform === 'fb_cookie').length;
@@ -503,6 +518,15 @@ export default function ChannelsPage() {
                         {/* Thao tác */}
                         <td className="px-4 py-3.5">
                           <div className="flex items-center gap-1.5">
+                            {!ch.isConnected && (
+                              <button
+                                onClick={() => handleReconnectChannel(ch)}
+                                className="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 text-xs font-bold hover:bg-amber-100 transition cursor-pointer flex items-center gap-1 shadow-2xs"
+                                title="Kết nối lại và quét mã QR"
+                              >
+                                <QrCode className="w-3.5 h-3.5 text-amber-600" /> Kết nối lại
+                              </button>
+                            )}
                             {ch.platform === 'zalo' && (
                               <button
                                 onClick={() => handleOpenZaloFriends(ch)}

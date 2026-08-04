@@ -489,7 +489,7 @@ export default function GoogleBusinessPage() {
               <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium leading-relaxed">
                 <strong>Điều kiện:</strong> cần Google Cloud project + <strong>bật Business Profile API</strong> + <strong>xin quyền (Google duyệt)</strong> — khác Facebook (FB chỉ dán Page token). Redirect URI khai trong Google:{' '}
                 <code className="text-pink-600 font-mono font-bold bg-white px-1.5 py-0.5 rounded border border-amber-200">
-                  https://zenbox.vn/googlebusiness/callback
+                  https://viechat.vn/googlebusiness/callback
                 </code>
               </div>
 
@@ -510,7 +510,7 @@ export default function GoogleBusinessPage() {
                     <p>
                       3. Điền Callback Redirect URI:{' '}
                       <code className="text-primary-600 font-mono">
-                        https://zenbox.vn/googlebusiness/callback
+                        https://viechat.vn/googlebusiness/callback
                       </code>
                     </p>
                   </div>

@@ -1,12 +1,14 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import Topbar from '@/components/layout/Topbar';
 import toast from 'react-hot-toast';
 import {
   Search, CheckCheck, Pin, Image as ImageIcon, FileText, Link2,
   Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, ChevronUp, Check, Layers, Sparkles, Loader2,
   Volume2, VolumeX, Users, MoreHorizontal, PanelRightClose, PanelRightOpen, Download, ExternalLink, Globe, X,
+  WifiOff, QrCode, Lock, AlertTriangle
 } from 'lucide-react';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import {
@@ -30,9 +32,12 @@ const platformLabel: Record<string, { bg: string; text: string; label: string; c
   zalo: { bg: 'bg-emerald-100', text: 'text-emerald-700', label: 'Zalo', color: 'bg-emerald-500' },
   telegram: { bg: 'bg-sky-100', text: 'text-sky-700', label: 'Telegram', color: 'bg-sky-500' },
   facebook: { bg: 'bg-indigo-100', text: 'text-indigo-700', label: 'Facebook', color: 'bg-indigo-500' },
+  fb_official: { bg: 'bg-blue-100', text: 'text-blue-700', label: 'Facebook', color: 'bg-blue-500' },
 };
 
 export default function InboxPage() {
+  const router = useRouter();
+
   // Accounts / Channels State
   const [channels, setChannels] = useState<ChannelItem[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState<string>('all');
@@ -280,10 +285,23 @@ export default function InboxPage() {
   };
 
   const selectedAccount = selectedAccountId === 'all'
-    ? { id: 'all', name: 'Tất cả tài khoản', platform: 'all', count: channels.length, avatar: null }
-    : channels.find((c) => c.id === selectedAccountId) || { id: 'all', name: 'Tất cả tài khoản', platform: 'all', count: channels.length, avatar: null };
+    ? { id: 'all', name: 'Tất cả tài khoản', platform: 'all', count: channels.length, avatar: null, isConnected: true }
+    : channels.find((c) => c.id === selectedAccountId) || { id: 'all', name: 'Tất cả tài khoản', platform: 'all', count: channels.length, avatar: null, isConnected: true };
+
+  const isSelectedAccountDisconnected = selectedAccountId !== 'all' && (selectedAccount as any).isConnected === false;
 
   const selectedConvData = conversations.find((c) => c.id === selectedConvId);
+  const selectedConvChannel = selectedConvData ? channels.find((c) => c.id === selectedConvData.channelId) : null;
+  const isSelectedConvDisconnected = selectedConvChannel ? selectedConvChannel.isConnected === false : isSelectedAccountDisconnected;
+
+  const handleReconnectFromInbox = (ch?: any) => {
+    const targetChannel = ch || selectedConvChannel || (selectedAccount as any);
+    if (targetChannel && (targetChannel.platform === 'facebook' || targetChannel.platform === 'fb_official')) {
+      router.push('/dashboard/settings/facebook');
+    } else {
+      router.push('/dashboard/settings/channels');
+    }
+  };
 
   // Phân loại đính kèm theo kiểu Zalo (Ảnh/Video, File, Link)
   const imageMessages = messages.filter((m) => {
@@ -524,9 +542,33 @@ export default function InboxPage() {
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
+                {(selectedAccount as any).isConnected === false && (
+                  <span className="px-1.5 py-0.5 rounded bg-red-50 text-red-600 font-bold text-[10px] border border-red-200">
+                    Mất kết nối
+                  </span>
+                )}
                 <ChevronDown className="w-4 h-4 text-primary-500" />
               </div>
             </div>
+
+            {/* Banner Cảnh báo mất kết nối nếu chọn tài khoản disconnected */}
+            {isSelectedAccountDisconnected && (
+              <div className="mt-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-medium space-y-2">
+                <div className="flex items-center gap-1.5 font-bold text-amber-800">
+                  <WifiOff className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span>Tài khoản đã mất kết nối</span>
+                </div>
+                <p className="text-[11px] text-amber-700 leading-tight">
+                  Phiên đăng nhập của kênh này đã hết hạn. Vui lòng kết nối lại để tiếp tục xem hội thoại & gửi tin nhắn.
+                </p>
+                <button
+                  onClick={() => handleReconnectFromInbox()}
+                  className="w-full py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] cursor-pointer shadow-xs transition flex items-center justify-center gap-1"
+                >
+                  <QrCode className="w-3.5 h-3.5" /> Kết nối lại ngay
+                </button>
+              </div>
+            )}
 
             {/* Account Selector Popup Dropdown */}
             {accountDropdownOpen && (
@@ -597,6 +639,11 @@ export default function InboxPage() {
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {!acc.isConnected && (
+                            <span className="px-1.5 py-0.5 rounded bg-red-50 text-red-600 font-bold text-[10px] border border-red-200">
+                              Mất kết nối
+                            </span>
+                          )}
                           <span className={`${pf.bg} ${pf.text} text-[9px] font-bold px-1.5 py-0.5 rounded`}>
                             {pf.label}
                           </span>
@@ -806,7 +853,27 @@ export default function InboxPage() {
         </div>
 
         {/* Center — Chat Screen */}
-        <div className="flex-1 flex flex-col bg-slate-50 min-w-0">
+        <div className="flex-1 flex flex-col bg-slate-50 min-w-0 relative">
+          {/* Overlay khóa màn hình chat khi tài khoản bị Mất kết nối (Disconnected) */}
+          {isSelectedConvDisconnected && (
+            <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px] z-30 flex flex-col items-center justify-center p-6 text-center animate-in fade-in duration-150">
+              <div className="bg-white rounded-2xl p-6 max-w-sm shadow-xl space-y-4 border border-slate-200">
+                <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mx-auto shadow-inner">
+                  <WifiOff className="w-6 h-6" />
+                </div>
+                <h4 className="font-bold text-slate-800 text-base">Tài khoản đã mất kết nối</h4>
+                <p className="text-xs text-slate-500 leading-relaxed font-medium">
+                  Kênh <strong>{selectedConvChannel?.name || selectedAccount.name}</strong> đã bị đăng xuất hoặc hết phiên làm việc. Bạn không thể truy cập hội thoại hoặc gửi phản hồi lúc này.
+                </p>
+                <button
+                  onClick={() => handleReconnectFromInbox(selectedConvChannel || selectedAccount)}
+                  className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs cursor-pointer shadow-xs transition flex items-center justify-center gap-1.5"
+                >
+                  <QrCode className="w-4 h-4" /> Kết nối lại tài khoản ngay
+                </button>
+              </div>
+            </div>
+          )}
           {/* Chat Header */}
           <div className="flex items-center justify-between px-5 py-2.5 bg-white border-b border-slate-200">
             {selectedConvData ? (
@@ -953,16 +1020,16 @@ export default function InboxPage() {
             <div className="flex gap-1 mb-2">
               <button
                 onClick={() => fileInputRef.current?.click()}
-                disabled={uploadingFile}
-                className="w-7 h-7 rounded flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer transition"
+                disabled={uploadingFile || isSelectedConvDisconnected}
+                className="w-7 h-7 rounded flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer transition disabled:opacity-40"
                 title="Đính kèm Ảnh/File (Upload lên Cloudflare R2)"
               >
                 {uploadingFile ? <Loader2 className="w-4 h-4 animate-spin text-primary-500" /> : <Paperclip className="w-4 h-4 text-slate-500" />}
               </button>
               <button
                 onClick={() => fileInputRef.current?.click()}
-                disabled={uploadingFile}
-                className="w-7 h-7 rounded flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer transition"
+                disabled={uploadingFile || isSelectedConvDisconnected}
+                className="w-7 h-7 rounded flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer transition disabled:opacity-40"
                 title="Gửi hình ảnh"
               >
                 <ImageIcon className="w-4 h-4 text-slate-500" />
@@ -976,16 +1043,22 @@ export default function InboxPage() {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    handleSendMessage();
+                    if (!isSelectedConvDisconnected) handleSendMessage();
                   }
                 }}
-                disabled={!selectedConvId || sending}
-                placeholder={selectedConvId ? 'Nhập tin nhắn... (Enter để gửi)' : 'Chọn một cuộc hội thoại để chat'}
+                disabled={!selectedConvId || sending || isSelectedConvDisconnected}
+                placeholder={
+                  isSelectedConvDisconnected
+                    ? 'Tài khoản đã mất kết nối — Vui lòng kết nối lại để gửi tin nhắn...'
+                    : selectedConvId
+                    ? 'Nhập tin nhắn... (Enter để gửi)'
+                    : 'Chọn một cuộc hội thoại để chat'
+                }
                 className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:border-primary-400 focus:ring-2 focus:ring-primary-100 outline-none transition disabled:opacity-50"
               />
               <button
                 onClick={() => handleSendMessage()}
-                disabled={!selectedConvId || sending || (!messageInput.trim() && !uploadingFile)}
+                disabled={!selectedConvId || sending || isSelectedConvDisconnected || (!messageInput.trim() && !uploadingFile)}
                 className="w-10 h-10 rounded-full bg-primary-500 text-white flex items-center justify-center hover:bg-primary-600 transition cursor-pointer shadow-md disabled:opacity-40"
               >
                 {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <SendHorizontal className="w-4 h-4" />}
