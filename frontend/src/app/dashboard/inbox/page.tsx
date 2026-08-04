@@ -80,7 +80,7 @@ export default function InboxPage() {
     try {
       const data = await FrontendInboxService.getConversations(
         selectedAccountId,
-        activeTab,
+        'all',
         searchQuery,
         activeTab,
       );
@@ -248,9 +248,18 @@ export default function InboxPage() {
   const mediaMessages = messages.filter((m) => !!m.mediaUrl);
 
   const filteredConversations = conversations.filter((conv) => {
-    if (selectedTagIds.length === 0) return true;
-    const convTags = conv.tags || [];
-    return selectedTagIds.some((t) => convTags.includes(t));
+    // 1. Lọc theo Tab (Tất cả, Chưa đọc, Ghim, Nhóm)
+    if (activeTab === 'unread' && conv.unreadCount <= 0) return false;
+    if (activeTab === 'pinned' && !conv.isPinned) return false;
+    if (activeTab === 'group' && !conv.isGroup) return false;
+
+    // 2. Lọc theo Nhãn (Tags)
+    if (selectedTagIds.length > 0) {
+      const convTags = conv.tags || [];
+      if (!selectedTagIds.some((t) => convTags.includes(t))) return false;
+    }
+
+    return true;
   });
 
   const tabs = [
