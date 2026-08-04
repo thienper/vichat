@@ -812,7 +812,7 @@ export default function InboxPage() {
                   )}
 
                   {/* Text Bubble - Compact & Beautiful */}
-                  {msg.content && (
+                  {msg.content && msg.content.trim() !== '' && msg.content !== '[File/Hình ảnh]' && msg.content !== '[Hình ảnh/File]' && (
                     <div
                       className={`px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line break-words w-fit max-w-full shadow-2xs ${
                         msg.direction === 'outbound'

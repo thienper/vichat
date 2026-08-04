@@ -86,15 +86,16 @@ export class ChannelListenerService implements OnModuleInit {
             let mediaUrl: string | undefined = undefined;
 
             if (typeof data.content === 'string') {
-              text = data.content;
+              text = (data.content === '[File/Hình ảnh]' || data.content === '[Hình ảnh]') ? '' : data.content;
             } else if (data.content && typeof data.content === 'object') {
-              text = data.content.title || data.content.description || '[File/Hình ảnh]';
+              const rawTitle = data.content.title || data.content.description || '';
+              text = (rawTitle === '[File/Hình ảnh]' || rawTitle === '[Hình ảnh]') ? '' : rawTitle;
               if (data.content.href || data.content.thumb) {
                 mediaUrl = data.content.href || data.content.thumb;
               }
             }
 
-            this.logger.log(`Zalo Listener received message (isGroup=${isGroup}): sender=${senderName}, text=${text}`);
+            this.logger.log(`Zalo Listener received message (isGroup=${isGroup}): sender=${senderName}, text=${text}, mediaUrl=${mediaUrl}`);
 
             await this.inboxService.receiveInboundMessage({
               tenantId: channel.tenantId,
