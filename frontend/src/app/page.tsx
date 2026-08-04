@@ -77,6 +77,9 @@ export default function PublicLandingPage() {
             <a href="#faq" className="hover:text-violet-600 dark:hover:text-violet-400 transition-colors no-underline">
               Hỏi đáp FAQ
             </a>
+            <Link href="/policy" className="hover:text-violet-600 dark:hover:text-violet-400 transition-colors no-underline">
+              Quyền riêng tư
+            </Link>
           </nav>
 
           {/* Right Action Buttons */}
@@ -511,8 +514,12 @@ export default function PublicLandingPage() {
           </Link>
         </div>
 
-        <div className="text-xs text-slate-500 dark:text-slate-400 font-bold pt-6 border-t border-slate-100 dark:border-slate-800">
-          © 2026 VieChat SaaS Platform. All rights reserved. Supported with Light & Dark Theme modes.
+        <div className="text-xs text-slate-500 dark:text-slate-400 font-bold pt-6 border-t border-slate-100 dark:border-slate-800 flex items-center justify-center gap-4 flex-wrap">
+          <span>© 2026 VieChat SaaS Platform. All rights reserved.</span>
+          <span>•</span>
+          <Link href="/policy" className="text-violet-600 dark:hover:text-violet-400 hover:underline">
+            Chính sách quyền riêng tư
+          </Link>
         </div>
       </footer>
     </div>
