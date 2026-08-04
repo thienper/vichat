@@ -19,6 +19,58 @@ interface ZaloSession {
   };
 }
 
+/**
+ * Trích xuất kích thước thực tế (width, height) từ Buffer hình ảnh PNG/JPEG/GIF/WEBP
+ */
+function getImageDimensions(buffer: Buffer): { width: number; height: number } {
+  try {
+    // PNG
+    if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+      const width = buffer.readUInt32BE(16);
+      const height = buffer.readUInt32BE(20);
+      if (width > 0 && height > 0) return { width, height };
+    }
+
+    // GIF
+    if (buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46) {
+      const width = buffer.readUInt16LE(6);
+      const height = buffer.readUInt16LE(8);
+      if (width > 0 && height > 0) return { width, height };
+    }
+
+    // JPEG
+    if (buffer[0] === 0xff && buffer[1] === 0xd8) {
+      let offset = 2;
+      while (offset < buffer.length - 8) {
+        const marker = buffer.readUInt16BE(offset);
+        if (marker >= 0xffc0 && marker <= 0xffc3) {
+          const height = buffer.readUInt16BE(offset + 5);
+          const width = buffer.readUInt16BE(offset + 7);
+          if (width > 0 && height > 0) return { width, height };
+        }
+        if ((marker & 0xff00) !== 0xff00) break;
+        const length = buffer.readUInt16BE(offset + 2);
+        offset += 2 + length;
+      }
+    }
+
+    // WEBP
+    if (
+      buffer[0] === 0x52 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x46 &&
+      buffer[8] === 0x57 && buffer[9] === 0x45 && buffer[10] === 0x42 && buffer[11] === 0x50
+    ) {
+      if (buffer[12] === 0x56 && buffer[13] === 0x50 && buffer[14] === 0x38 && buffer[15] === 0x58) {
+        const width = 1 + (buffer[24] | (buffer[25] << 8) | (buffer[26] << 16));
+        const height = 1 + (buffer[27] | (buffer[28] << 8) | (buffer[29] << 16));
+        if (width > 0 && height > 0) return { width, height };
+      }
+    }
+  } catch (err) {
+    // Ignore parse error fallback to standard 16:9
+  }
+  return { width: 1200, height: 675 };
+}
+
 @Injectable()
 export class ZaloBridgeService {
   private readonly logger = new Logger(ZaloBridgeService.name);
@@ -169,16 +221,18 @@ export class ZaloBridgeService {
               let fileName = urlPath.split('/').pop() || `image_${Date.now()}.jpg`;
               if (!fileName.includes('.')) fileName = `${fileName}.jpg`;
 
+              const { width, height } = getImageDimensions(buffer);
+
               attachmentSource = {
                 data: buffer,
                 filename: fileName,
                 metadata: {
                   totalSize: buffer.length,
-                  width: 800,
-                  height: 600,
+                  width,
+                  height,
                 },
               };
-              this.logger.log(`Successfully converted mediaUrl to Buffer attachment: ${fileName} (${buffer.length} bytes)`);
+              this.logger.log(`Parsed real image size for Zalo: ${width}x${height}px (${buffer.length} bytes)`);
             }
           } catch (fetchErr) {
             this.logger.warn(`Failed to fetch mediaUrl buffer, falling back to raw URL:`, fetchErr);
