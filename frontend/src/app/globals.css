@@ -52,6 +52,87 @@
   * { @apply box-border m-0 p-0; }
 }
 
+/* ── Universal Dark Mode Theme System Overrides ── */
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark .bg-white {
+  background-color: #0F172A !important;
+  color: #F8FAFC;
+}
+
+html.dark .bg-slate-50,
+html.dark .bg-slate-50\/80,
+html.dark .bg-slate-50\/50,
+html.dark .bg-slate-50\/90 {
+  background-color: #1E293B !important;
+}
+
+html.dark .bg-slate-100,
+html.dark .bg-slate-100\/80 {
+  background-color: #334155 !important;
+}
+
+html.dark .border-slate-200,
+html.dark .border-slate-200\/90,
+html.dark .border-slate-200\/80,
+html.dark .border-slate-100,
+html.dark .border-slate-100\/80 {
+  border-color: #334155 !important;
+}
+
+html.dark .text-slate-900,
+html.dark .text-slate-800 {
+  color: #F8FAFC !important;
+}
+
+html.dark .text-slate-700,
+html.dark .text-slate-600 {
+  color: #CBD5E1 !important;
+}
+
+html.dark .text-slate-500,
+html.dark .text-slate-400 {
+  color: #94A3B8 !important;
+}
+
+html.dark input:not([type="checkbox"]):not([type="radio"]),
+html.dark select,
+html.dark textarea {
+  background-color: #1E293B !important;
+  color: #F8FAFC !important;
+  border-color: #334155 !important;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #64748B !important;
+}
+
+html.dark table th {
+  background-color: #1E293B !important;
+  color: #E2E8F0 !important;
+  border-color: #334155 !important;
+}
+
+html.dark table td {
+  border-color: #1E293B !important;
+}
+
+html.dark tr:hover {
+  background-color: #1E293B\/70 !important;
+}
+
+/* Preserve active primary buttons */
+html.dark .bg-primary-500,
+html.dark .bg-violet-600,
+html.dark .bg-emerald-600,
+html.dark .bg-rose-600,
+html.dark .bg-amber-500 {
+  color: #FFFFFF !important;
+}
+
 /* ── Crisp Premium Shadow & Card Utilities ── */
 .shadow-clayCard {
   box-shadow: 
