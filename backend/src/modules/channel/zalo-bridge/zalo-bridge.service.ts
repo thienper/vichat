@@ -157,16 +157,42 @@ export class ZaloBridgeService {
         const threadType = isGroup ? ThreadType.Group : ThreadType.User;
 
         if (mediaUrl) {
-          this.logger.log(`Sending Zalo message with attachment to ${cleanThreadId} (Group: ${isGroup}): ${mediaUrl}`);
+          this.logger.log(`Preparing media attachment for Zalo (Thread: ${cleanThreadId}): ${mediaUrl}`);
+          let attachmentSource: any = mediaUrl;
+
+          try {
+            const res = await fetch(mediaUrl);
+            if (res.ok) {
+              const arrayBuf = await res.arrayBuffer();
+              const buffer = Buffer.from(arrayBuf);
+              const urlPath = new URL(mediaUrl).pathname;
+              let fileName = urlPath.split('/').pop() || `image_${Date.now()}.jpg`;
+              if (!fileName.includes('.')) fileName = `${fileName}.jpg`;
+
+              attachmentSource = {
+                data: buffer,
+                filename: fileName,
+                metadata: {
+                  totalSize: buffer.length,
+                  width: 800,
+                  height: 600,
+                },
+              };
+              this.logger.log(`Successfully converted mediaUrl to Buffer attachment: ${fileName} (${buffer.length} bytes)`);
+            }
+          } catch (fetchErr) {
+            this.logger.warn(`Failed to fetch mediaUrl buffer, falling back to raw URL:`, fetchErr);
+          }
+
           await api.sendMessage(
             {
               msg: content || '',
-              attachments: [mediaUrl],
+              attachments: [attachmentSource],
             },
             cleanThreadId,
             threadType,
           ).catch(async (e: any) => {
-            this.logger.error(`Zalo sendMessage with attachment failed, retrying plain content:`, e);
+            this.logger.error(`Zalo sendMessage with attachment error:`, e);
             if (content && typeof api.sendMessage === 'function') {
               await api.sendMessage({ msg: content }, cleanThreadId, threadType);
             }
