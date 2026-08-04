@@ -57,8 +57,13 @@ html.dark {
   color-scheme: dark;
 }
 
-/* 1. Base Canvas & Card Overrides */
-html.dark .bg-white {
+/* 1. Base Canvas & Card Overrides (Includes slash opacity classes like bg-white/70 in tasks, tags, watermark) */
+html.dark .bg-white,
+html.dark .bg-white\/70,
+html.dark .bg-white\/80,
+html.dark .bg-white\/90,
+html.dark .bg-white\/60,
+html.dark .bg-white\/50 {
   background-color: #0F172A !important;
   color: #F8FAFC !important;
 }
@@ -73,14 +78,16 @@ html.dark .bg-slate-50\/90 {
 }
 
 html.dark .bg-slate-100,
+html.dark .bg-slate-100\/70,
 html.dark .bg-slate-100\/80,
 html.dark .bg-slate-200,
-html.dark .bg-slate-200\/70 {
+html.dark .bg-slate-200\/70,
+html.dark .bg-slate-200\/80 {
   background-color: #334155 !important;
   color: #F8FAFC !important;
 }
 
-/* Fix Info Banners, Active Chat Cards, Active Account Pills (bg-primary-50, bg-blue-50/70, bg-violet-50/80) */
+/* Top Info Banners & Active Cards (bg-white/70, bg-primary-50, bg-blue-50/70, bg-violet-50/80) */
 html.dark .bg-primary-50,
 html.dark .bg-primary-50\/50,
 html.dark .bg-primary-50\/70,
