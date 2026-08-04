@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { ShieldCheck, Sparkles, CheckCircle2, Zap, MessageSquare, Star, ArrowRight, Bot, Shield, Cpu } from 'lucide-react';
+import { ShieldCheck, Sparkles, CheckCircle2, Bot, Star } from 'lucide-react';
 
 const carouselItems = [
   {
@@ -35,45 +35,45 @@ export default function AuthLeftBanner() {
   }, []);
 
   return (
-    <div className="hidden lg:flex lg:w-1/2 bg-gradient-to-br from-slate-900 via-blue-950 to-slate-950 text-white p-8 lg:p-12 flex-col justify-between items-center relative overflow-hidden select-none">
-      {/* Ambient Glowing Orbs */}
-      <div className="absolute -top-24 -left-24 w-96 h-96 bg-blue-500/20 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-24 -right-24 w-96 h-96 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none" />
+    <div className="hidden lg:flex lg:w-1/2 bg-slate-900 text-white p-8 lg:p-12 flex-col justify-between items-center relative overflow-hidden select-none border-r border-slate-800">
+      {/* Subtle Background Glows */}
+      <div className="absolute -top-20 -left-20 w-80 h-80 bg-violet-600/20 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute top-1/3 -right-20 w-80 h-80 bg-rose-600/15 rounded-full blur-3xl pointer-events-none" />
 
       {/* Top Brand Header */}
       <div className="relative z-10 flex items-center justify-between gap-4 w-full">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-blue-500 to-indigo-500 text-white flex items-center justify-center shadow-lg shadow-blue-500/30 shrink-0">
+        <div className="flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-violet-600 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-violet-500/30 shrink-0">
             <ShieldCheck className="w-6 h-6 stroke-[2.5]" />
           </div>
           <div>
-            <h1 className="text-lg font-black tracking-tight leading-none text-white">
+            <h1 className="text-xl font-extrabold tracking-tight leading-none text-white">
               VieChat
             </h1>
-            <span className="text-[9px] font-extrabold text-blue-400 tracking-widest uppercase mt-0.5 block">
+            <span className="text-[10px] font-bold text-violet-400 tracking-widest uppercase mt-1 block">
               SAAS PLATFORM DOANH NGHIỆP
             </span>
           </div>
         </div>
 
-        <span className="px-3.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-blue-200 text-xs font-bold backdrop-blur-md flex items-center gap-1.5 shrink-0">
+        <span className="px-3.5 py-1.5 rounded-full bg-slate-800/90 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-2 shrink-0">
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
           Hệ thống 24/7
         </span>
       </div>
 
-      {/* Center Hero Section (Centered Perfectly) */}
+      {/* Center Hero Section */}
       <div className="relative z-10 my-auto py-6 space-y-6 w-full max-w-lg mx-auto text-center flex flex-col items-center justify-center">
         {/* Top Tag Pill */}
-        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-500/15 border border-blue-400/30 text-blue-300 text-xs font-bold backdrop-blur-md mx-auto">
-          <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-          <span>Giải pháp Bán hàng & Tự động hóa AI Đa kênh</span>
+        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-violet-500/15 border border-violet-400/30 text-violet-300 text-xs font-bold mx-auto">
+          <Sparkles className="w-4 h-4 text-violet-400" />
+          <span>Giải pháp Bán hàng & AI Đa kênh Thế hệ mới</span>
         </div>
 
-        {/* Title */}
-        <h2 className="text-2xl lg:text-3xl xl:text-4xl font-extrabold text-white leading-tight tracking-tight text-center">
-          Tối ưu 100% hội thoại &{' '}
-          <span className="bg-gradient-to-r from-blue-400 via-sky-300 to-indigo-300 bg-clip-text text-transparent">
+        {/* Headline */}
+        <h2 className="text-3xl lg:text-4xl font-extrabold text-white leading-tight tracking-tight text-center">
+          Tối ưu hội thoại &{' '}
+          <span className="bg-gradient-to-r from-violet-400 via-sky-300 to-pink-300 bg-clip-text text-transparent">
             bứt phá doanh số
           </span>
         </h2>
@@ -82,12 +82,12 @@ export default function AuthLeftBanner() {
           Nền tảng quản lý tin nhắn Zalo, Facebook, Instagram tập trung kết hợp Trợ lý AI tư vấn tự động, CRM đồng bộ đơn hàng và bộ công cụ Anti-ban an toàn tuyệt đối.
         </p>
 
-        {/* Floating Glassmorphism Showcase Card */}
-        <div className="relative pt-1 w-full max-w-md mx-auto text-left">
-          <div className="bg-white/10 backdrop-blur-xl rounded-3xl p-5 lg:p-6 border border-white/15 shadow-2xl space-y-3.5 transition-all duration-500">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3 gap-2">
+        {/* Showcase Card */}
+        <div className="relative pt-2 w-full max-w-md mx-auto text-left">
+          <div className="bg-slate-800/90 rounded-2xl p-5 border border-slate-700 shadow-xl space-y-3.5">
+            <div className="flex items-center justify-between border-b border-slate-700/80 pb-3 gap-2">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-blue-500/20 text-blue-400 border border-blue-400/30 flex items-center justify-center font-bold shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-violet-500/20 text-violet-400 border border-violet-500/30 flex items-center justify-center font-bold shrink-0">
                   <Bot className="w-5 h-5" />
                 </div>
                 <div>
@@ -95,7 +95,7 @@ export default function AuthLeftBanner() {
                     {carouselItems[activeSlide].title}
                   </div>
                   <div className="text-[10px] text-emerald-400 font-bold flex items-center gap-1 mt-0.5">
-                    <CheckCircle2 className="w-3 h-3" /> {carouselItems[activeSlide].metrics}
+                    <CheckCircle2 className="w-3.5 h-3.5" /> {carouselItems[activeSlide].metrics}
                   </div>
                 </div>
               </div>
@@ -104,24 +104,24 @@ export default function AuthLeftBanner() {
               </span>
             </div>
 
-            <p className="text-xs text-slate-200 leading-relaxed font-medium">
+            <p className="text-xs text-slate-300 leading-relaxed font-medium">
               {carouselItems[activeSlide].subtext}
             </p>
           </div>
 
           {/* Stat Cards Row */}
           <div className="grid grid-cols-3 gap-3 mt-3">
-            <div className="bg-white/5 backdrop-blur-md rounded-2xl p-2.5 text-center border border-white/10">
-              <div className="text-sm font-black text-blue-400">500+</div>
-              <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">DOANH NGHIỆP</div>
+            <div className="bg-slate-800/80 rounded-xl p-3 text-center border border-slate-700">
+              <div className="text-base font-extrabold text-violet-400">500+</div>
+              <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mt-0.5">DOANH NGHIỆP</div>
             </div>
-            <div className="bg-white/5 backdrop-blur-md rounded-2xl p-2.5 text-center border border-white/10">
-              <div className="text-sm font-black text-emerald-400">1.2M+</div>
-              <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">TIN NHẮN / THÁNG</div>
+            <div className="bg-slate-800/80 rounded-xl p-3 text-center border border-slate-700">
+              <div className="text-base font-extrabold text-emerald-400">1.2M+</div>
+              <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mt-0.5">TIN NHẮN / THÁNG</div>
             </div>
-            <div className="bg-white/5 backdrop-blur-md rounded-2xl p-2.5 text-center border border-white/10">
-              <div className="text-sm font-black text-amber-400">99.9%</div>
-              <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">CHÍNH XÁC AI</div>
+            <div className="bg-slate-800/80 rounded-xl p-3 text-center border border-slate-700">
+              <div className="text-base font-extrabold text-amber-400">99.9%</div>
+              <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mt-0.5">CHÍNH XÁC AI</div>
             </div>
           </div>
         </div>
@@ -133,7 +133,7 @@ export default function AuthLeftBanner() {
               key={idx}
               onClick={() => setActiveSlide(idx)}
               className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
-                activeSlide === idx ? 'w-7 bg-blue-400' : 'w-2 bg-white/20 hover:bg-white/40'
+                activeSlide === idx ? 'w-7 bg-violet-500' : 'w-2 bg-slate-700 hover:bg-slate-500'
               }`}
             />
           ))}
@@ -141,7 +141,7 @@ export default function AuthLeftBanner() {
       </div>
 
       {/* Footer Rating */}
-      <div className="relative z-10 flex items-center justify-between pt-4 border-t border-white/10 text-xs text-slate-400 font-semibold w-full">
+      <div className="relative z-10 flex items-center justify-between pt-4 border-t border-slate-800 text-xs text-slate-400 font-semibold w-full">
         <div className="flex items-center gap-2">
           <div className="flex text-amber-400">
             <Star className="w-3.5 h-3.5 fill-amber-400" />
@@ -153,7 +153,7 @@ export default function AuthLeftBanner() {
           <span className="text-[11px]">4.9/5 Đánh giá hài lòng</span>
         </div>
 
-        <div className="flex items-center gap-1 text-emerald-400 font-bold text-[11px]">
+        <div className="flex items-center gap-1.5 text-emerald-400 font-bold text-[11px]">
           <ShieldCheck className="w-4 h-4" /> SaaS Việt Nam
         </div>
       </div>

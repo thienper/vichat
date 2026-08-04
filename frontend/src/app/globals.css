@@ -1,25 +1,32 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
 @import "tailwindcss";
 
 @theme {
-  /* ── Primary Blue ── */
-  --color-primary-50: #EBF3FE;
-  --color-primary-100: #D6E7FD;
-  --color-primary-200: #ADCFFB;
-  --color-primary-300: #6AABF7;
-  --color-primary-400: #2E8BF0;
-  --color-primary-500: #086AD8;
-  --color-primary-600: #0656B0;
-  --color-primary-700: #054388;
-  --color-primary-800: #042F60;
-  --color-primary-900: #031C38;
+  /* ── Primary Color Scale (Vivid Violet SaaS Theme) ── */
+  --color-primary: #7C3AED;
+  --color-primary-50: #F5F3FF;
+  --color-primary-100: #EDE9FE;
+  --color-primary-200: #DDD6FE;
+  --color-primary-300: #C4B5FD;
+  --color-primary-400: #A78BFA;
+  --color-primary-500: #7C3AED;
+  --color-primary-600: #6D28D9;
+  --color-primary-700: #5B21B6;
+  --color-primary-800: #4C1D95;
+  --color-primary-900: #3C0764;
 
-  /* ── Surfaces ── */
-  --color-surface: #FFFFFF;
-  --color-page-bg: #F1F5F9;
+  /* ── High-Contrast Palette ── */
+  --color-clay-bg: #F8FAFC;
+  --color-clay-foreground: #0F172A;
+  --color-clay-muted: #475569;
+  --color-clay-accent: #7C3AED;
+  --color-clay-accent-alt: #E11D48;
+  --color-clay-blue: #0284C7;
+  --color-clay-green: #059669;
+  --color-clay-amber: #D97706;
 
-  /* ── Fonts ── */
-  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  /* ── Crisp Vietnamese Fonts from next/font/google ── */
+  --font-sans: var(--font-sans), system-ui, -apple-system, sans-serif;
+  --font-heading: var(--font-heading), var(--font-sans), system-ui, sans-serif;
 }
 
 @layer base {
@@ -27,14 +34,73 @@
     @apply antialiased scroll-smooth;
   }
   body {
-    @apply bg-page-bg text-slate-800 text-sm leading-relaxed overflow-x-hidden min-h-screen;
-    font-family: var(--font-sans);
+    background-color: #F8FAFC;
+    color: #0F172A;
+    font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+    @apply text-sm leading-relaxed overflow-x-hidden min-h-screen;
+  }
+  h1, h2, h3, h4, h5, h6, .font-heading {
+    font-family: var(--font-heading), var(--font-sans), system-ui, sans-serif;
+    letter-spacing: -0.02em;
   }
   * { @apply box-border m-0 p-0; }
 }
 
+
+/* ── Crisp Premium Shadow & Card Utilities ── */
+.shadow-clayCard {
+  box-shadow: 
+    0 10px 30px -5px rgba(124, 58, 237, 0.08),
+    0 4px 12px -2px rgba(15, 23, 42, 0.04);
+}
+
+.shadow-clayCardHover {
+  box-shadow: 
+    0 20px 40px -10px rgba(124, 58, 237, 0.15),
+    0 8px 16px -4px rgba(15, 23, 42, 0.06);
+}
+
+.shadow-clayButton {
+  box-shadow: 
+    0 10px 20px -3px rgba(124, 58, 237, 0.35),
+    0 4px 6px -2px rgba(124, 58, 237, 0.2);
+}
+
+.shadow-clayButtonHover {
+  box-shadow: 
+    0 14px 28px -4px rgba(124, 58, 237, 0.45),
+    0 6px 10px -2px rgba(124, 58, 237, 0.25);
+}
+
+.shadow-clayPressed {
+  background-color: #F1F5F9;
+  box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.06);
+}
+
+.shadow-claySmall {
+  box-shadow: 0 2px 8px 0 rgba(15, 23, 42, 0.06);
+}
+
+/* ── Smooth Floating Animation (Subtle & Non-distracting) ── */
+@keyframes clay-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+
+.animate-clay-float {
+  animation: clay-float 6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-clay-float {
+    animation: none !important;
+  }
+}
+
 /* ── Scrollbar ── */
-::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background: #7C3AED; }
+
+

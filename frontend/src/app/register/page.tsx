@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import AuthLeftBanner from '@/components/auth/AuthLeftBanner';
@@ -19,7 +19,7 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (AuthService.isAuthenticated()) {
       router.replace('/dashboard');
     }
@@ -47,13 +47,13 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen w-full flex bg-white font-sans antialiased">
+    <div className="min-h-screen w-full flex bg-slate-50 text-slate-900 font-sans antialiased">
       {/* Left Half Showcase Banner */}
       <AuthLeftBanner />
 
       {/* Right Half Form Area */}
-      <div className="w-full lg:w-1/2 flex items-center justify-center p-8 sm:p-12 lg:p-16 bg-white overflow-y-auto">
-        <div className="max-w-[440px] w-full space-y-7 my-auto animate-in fade-in duration-200">
+      <div className="w-full lg:w-1/2 flex items-center justify-center p-6 sm:p-10 lg:p-14 overflow-y-auto bg-white">
+        <div className="max-w-[440px] w-full space-y-6 my-auto">
           {/* Top Back Link */}
           <Link
             href="/login"
@@ -68,7 +68,7 @@ export default function RegisterPage() {
               Đăng ký dùng thử
             </h2>
             <p className="text-xs sm:text-sm text-slate-500 font-medium">
-              Trải nghiệm đầy đủ tính năng trong 30 ngày miễn phí
+              Trải nghiệm đầy đủ 100% tính năng PRO trong 30 ngày miễn phí
             </p>
           </div>
 
@@ -87,7 +87,7 @@ export default function RegisterPage() {
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
                   placeholder="Nhập tên công ty"
-                  className="w-full pl-11 pr-4 py-3 rounded-2xl border border-slate-200 bg-slate-50/40 text-xs font-medium text-slate-800 outline-none focus:border-primary-500 focus:bg-white transition"
+                  className="w-full pl-11 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium text-slate-800 outline-none focus:border-violet-600 focus:bg-white focus:ring-4 focus:ring-violet-500/10 transition"
                 />
               </div>
             </div>
@@ -106,7 +106,7 @@ export default function RegisterPage() {
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Họ và tên"
-                    className="w-full pl-11 pr-4 py-3 rounded-2xl border border-slate-200 bg-slate-50/40 text-xs font-medium text-slate-800 outline-none focus:border-primary-500 focus:bg-white transition"
+                    className="w-full pl-11 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium text-slate-800 outline-none focus:border-violet-600 focus:bg-white focus:ring-4 focus:ring-violet-500/10 transition"
                   />
                 </div>
               </div>
@@ -123,7 +123,7 @@ export default function RegisterPage() {
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="Số điện thoại"
-                    className="w-full pl-11 pr-4 py-3 rounded-2xl border border-slate-200 bg-slate-50/40 text-xs font-medium text-slate-800 outline-none focus:border-primary-500 focus:bg-white transition"
+                    className="w-full pl-11 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium text-slate-800 outline-none focus:border-violet-600 focus:bg-white focus:ring-4 focus:ring-violet-500/10 transition"
                   />
                 </div>
               </div>
@@ -142,7 +142,7 @@ export default function RegisterPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="thienper@gmail.com"
-                  className="w-full pl-11 pr-4 py-3 rounded-2xl border border-slate-200 bg-blue-50/30 text-xs font-bold text-slate-800 outline-none focus:border-primary-500 focus:bg-white transition"
+                  className="w-full pl-11 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 outline-none focus:border-violet-600 focus:bg-white focus:ring-4 focus:ring-violet-500/10 transition"
                 />
               </div>
             </div>
@@ -160,7 +160,7 @@ export default function RegisterPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
-                  className="w-full pl-11 pr-11 py-3 rounded-2xl border border-slate-200 bg-blue-50/30 text-xs font-bold text-slate-800 outline-none focus:border-primary-500 focus:bg-white transition"
+                  className="w-full pl-11 pr-11 py-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 outline-none focus:border-violet-600 focus:bg-white focus:ring-4 focus:ring-violet-500/10 transition"
                 />
                 <button
                   type="button"
@@ -176,7 +176,7 @@ export default function RegisterPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3.5 rounded-2xl bg-primary-500 hover:bg-primary-600 active:bg-primary-700 text-white font-extrabold text-xs uppercase tracking-wider transition cursor-pointer shadow-lg shadow-blue-500/25 flex items-center justify-center gap-2 mt-2"
+              className="w-full py-4 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-extrabold text-xs uppercase tracking-wider transition cursor-pointer shadow-lg shadow-violet-600/25 flex items-center justify-center gap-2 mt-2"
             >
               <span>{loading ? 'Đang khởi tạo...' : 'TẠO TÀI KHOẢN DÙNG THỬ'}</span>
               <ArrowRight className="w-4 h-4" />
@@ -184,13 +184,13 @@ export default function RegisterPage() {
           </form>
 
           {/* Footer Link to Login */}
-          <div className="text-center pt-2">
+          <div className="text-center pt-1">
             <span className="text-xs text-slate-500 font-medium">
               Đã có tài khoản?{' '}
             </span>
             <Link
               href="/login"
-              className="text-xs font-extrabold text-primary-600 hover:underline cursor-pointer"
+              className="text-xs font-extrabold text-violet-600 hover:underline cursor-pointer no-underline"
             >
               Đăng nhập ngay
             </Link>
