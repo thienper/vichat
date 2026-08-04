@@ -1,0 +1,38 @@
+# Version control
+.git
+.gitignore
+
+# Dependencies (reinstalled inside the image)
+node_modules
+
+# Build output (rebuilt inside the image)
+dist
+
+# Env files — never bake secrets into the image
+.env
+.env.*
+!.env.example
+
+# Logs & runtime
+*.log
+logs
+npm-debug.log*
+
+# Prisma local DB artifacts
+prisma/*.db
+prisma/*.db-journal
+
+# Editor / OS
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+
+# Docker
+Dockerfile
+.dockerignore
+
+# Tests
+test
+coverage
+.nyc_output

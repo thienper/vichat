@@ -2,7 +2,9 @@
 // Full schema will be implemented in phases
 
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  // node:alpine (musl + OpenSSL 3) needs this target; "native" covers the dev host.
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
 }
 
 datasource db {
