@@ -3,9 +3,8 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Topbar from '@/components/layout/Topbar';
 import {
-  Search, CheckCheck, Pin, Image as ImageIcon, FileText, Link2, X,
-  Smile, Paperclip, Type, MoreHorizontal, SendHorizontal,
-  Users, Info, Tag, ChevronDown, Check, Layers, Sparkles, Loader2,
+  Search, CheckCheck, Image as ImageIcon, FileText, Link2,
+  Paperclip, SendHorizontal, Info, Tag, ChevronDown, Check, Layers, Sparkles, Loader2,
 } from 'lucide-react';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import {
@@ -13,16 +12,6 @@ import {
   ConversationItem,
   MessageItem,
 } from '@/services/inbox.service';
-
-const tagsList = [
-  { id: 'any', label: 'Có nhãn (mọi)', color: 'bg-slate-400', icon: Layers },
-  { id: 'quoted', label: 'Đã báo giá', color: 'bg-amber-500' },
-  { id: 'closed', label: 'Đã chốt', color: 'bg-emerald-500' },
-  { id: 'contacted', label: 'Đã liên hệ', color: 'bg-cyan-500' },
-  { id: 'new', label: 'Khách mới', color: 'bg-blue-500' },
-  { id: 'lost', label: 'Mất', color: 'bg-red-500' },
-  { id: 'vip', label: 'VIP', color: 'bg-purple-500' },
-];
 
 const quickReplyChips = ['/camon', '/chao', '/diachi'];
 
@@ -52,13 +41,8 @@ export default function InboxPage() {
   const [sending, setSending] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
 
-  // Tags Filter State
-  const [tagDropdownOpen, setTagDropdownOpen] = useState(false);
-  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
-
   // Refs
   const accountRef = useRef<HTMLDivElement>(null);
-  const tagRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -72,9 +56,9 @@ export default function InboxPage() {
     }
   }, []);
 
-  // Tải danh sách cuộc hội thoại
-  const loadConversations = useCallback(async () => {
-    setLoadingConvs(true);
+  // Tải danh sách cuộc hội thoại (isSilent = true để làm mới ngầm không hiện spinner)
+  const loadConversations = useCallback(async (isSilent = false) => {
+    if (!isSilent) setLoadingConvs(true);
     try {
       const data = await FrontendInboxService.getConversations(
         selectedAccountId,
@@ -83,26 +67,28 @@ export default function InboxPage() {
       );
       setConversations(data);
 
-      if (data.length > 0 && !selectedConvId) {
-        setSelectedConvId(data[0].id);
-      }
+      // Tự chọn hội thoại đầu tiên nếu chưa chọn
+      setSelectedConvId((prev) => {
+        if (!prev && data.length > 0) return data[0].id;
+        return prev;
+      });
     } catch (err) {
       console.error('Lỗi khi tải cuộc hội thoại:', err);
     } finally {
-      setLoadingConvs(false);
+      if (!isSilent) setLoadingConvs(false);
     }
-  }, [selectedAccountId, activeTab, searchQuery, selectedConvId]);
+  }, [selectedAccountId, activeTab, searchQuery]);
 
   // Tải lịch sử tin nhắn khi chọn hội thoại
-  const loadMessages = useCallback(async (convId: string) => {
-    setLoadingMessages(true);
+  const loadMessages = useCallback(async (convId: string, isSilent = false) => {
+    if (!isSilent) setLoadingMessages(true);
     try {
       const data = await FrontendInboxService.getMessages(convId);
       setMessages(data);
     } catch (err) {
       console.error('Lỗi khi tải tin nhắn:', err);
     } finally {
-      setLoadingMessages(false);
+      if (!isSilent) setLoadingMessages(false);
     }
   }, []);
 
@@ -111,12 +97,12 @@ export default function InboxPage() {
   }, [loadChannels]);
 
   useEffect(() => {
-    loadConversations();
+    loadConversations(false);
   }, [loadConversations]);
 
   useEffect(() => {
     if (selectedConvId) {
-      loadMessages(selectedConvId);
+      loadMessages(selectedConvId, false);
     } else {
       setMessages([]);
     }
@@ -127,29 +113,22 @@ export default function InboxPage() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  // Polling tự động làm mới tin nhắn mỗi 3 giây
+  // Polling tự động làm mới ngầm (isSilent = true) mỗi 3 giây mà không ảnh hưởng UI
   useEffect(() => {
     const interval = setInterval(() => {
       if (selectedConvId) {
-        FrontendInboxService.getMessages(selectedConvId).then((data) => {
-          if (data.length !== messages.length) {
-            setMessages(data);
-          }
-        });
+        loadMessages(selectedConvId, true);
       }
-      loadConversations();
+      loadConversations(true);
     }, 3000);
     return () => clearInterval(interval);
-  }, [selectedConvId, messages.length, loadConversations]);
+  }, [selectedConvId, loadMessages, loadConversations]);
 
   // Close dropdowns on outside click
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (accountRef.current && !accountRef.current.contains(event.target as Node)) {
         setAccountDropdownOpen(false);
-      }
-      if (tagRef.current && !tagRef.current.contains(event.target as Node)) {
-        setTagDropdownOpen(false);
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
@@ -167,7 +146,7 @@ export default function InboxPage() {
       const newMsg = await FrontendInboxService.sendMessage(selectedConvId, content, mediaUrl);
       setMessages((prev) => [...prev, newMsg]);
       setMessageInput('');
-      loadConversations();
+      loadConversations(true);
     } catch (err: any) {
       alert(err?.message || 'Không thể gửi tin nhắn');
     } finally {
@@ -228,7 +207,7 @@ export default function InboxPage() {
             </span>
             <div className="flex gap-1">
               <button
-                onClick={loadConversations}
+                onClick={() => loadConversations(false)}
                 className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 cursor-pointer"
                 title="Làm mới"
               >
@@ -387,7 +366,7 @@ export default function InboxPage() {
 
           {/* Conversation List Items */}
           <div className="flex-1 overflow-y-auto">
-            {loadingConvs ? (
+            {loadingConvs && conversations.length === 0 ? (
               <div className="flex items-center justify-center py-10 text-slate-400 gap-2">
                 <Loader2 className="w-5 h-5 animate-spin text-primary-500" />
                 <span className="text-xs">Đang tải hội thoại...</span>
@@ -495,7 +474,7 @@ export default function InboxPage() {
 
           {/* Messages Area */}
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
-            {loadingMessages ? (
+            {loadingMessages && messages.length === 0 ? (
               <div className="flex items-center justify-center py-12 text-slate-400 gap-2">
                 <Loader2 className="w-6 h-6 animate-spin text-primary-500" />
                 <span className="text-xs">Đang tải lịch sử tin nhắn...</span>
