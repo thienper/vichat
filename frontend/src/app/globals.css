@@ -57,17 +57,13 @@ html.dark {
   color-scheme: dark;
 }
 
-/* 1. Base Canvas & Card Overrides (Sleek Dark Slate #0F172A / #1E293B - No ash grey) */
+/* 1. Sleek Card & Container Overrides (Deep Dark Navy #0F172A / #1E293B - Eliminates all muddy ash grey) */
 html.dark .bg-white,
 html.dark .bg-white\/70,
 html.dark .bg-white\/80,
 html.dark .bg-white\/90,
 html.dark .bg-white\/60,
-html.dark .bg-white\/50 {
-  background-color: #0F172A !important;
-  color: #F8FAFC !important;
-}
-
+html.dark .bg-white\/50,
 html.dark .bg-slate-50,
 html.dark .bg-slate-50\/50,
 html.dark .bg-slate-50\/70,
@@ -79,11 +75,25 @@ html.dark .bg-slate-100\/80,
 html.dark .bg-slate-200,
 html.dark .bg-slate-200\/70,
 html.dark .bg-slate-200\/80 {
-  background-color: #1E293B !important;
+  background-color: #0F172A !important;
   color: #F8FAFC !important;
 }
 
-/* 2. Callout Boxes & Accent Cards (Dark Mode Themed Callouts) */
+/* Sub-cards and nested containers */
+html.dark .bg-slate-50\/30,
+html.dark .bg-slate-100\/50,
+html.dark .bg-blue-50\/30,
+html.dark .bg-blue-50\/40,
+html.dark .bg-primary-50\/30,
+html.dark .bg-primary-50\/40,
+html.dark .bg-violet-50\/30,
+html.dark .bg-violet-50\/40 {
+  background-color: #1E293B !important;
+  border-color: #334155 !important;
+  color: #F8FAFC !important;
+}
+
+/* 2. Callout Boxes & Accent Cards (Sleek Dark Accent Cards) */
 /* Violet / Blue / Sky Callouts */
 html.dark .bg-primary-50,
 html.dark .bg-primary-50\/50,
@@ -100,20 +110,25 @@ html.dark .bg-indigo-50 {
   color: #F8FAFC !important;
 }
 
-/* Amber / Yellow Warning Callouts */
+/* Amber / Yellow Warning Callouts (Dark Amber Background #2D1A04 with Bright Gold Text #FDE68A) */
 html.dark .bg-amber-50,
 html.dark .bg-amber-50\/60,
 html.dark .bg-amber-50\/70,
 html.dark .bg-amber-50\/80,
+html.dark .bg-amber-100,
 html.dark .bg-yellow-50 {
-  background-color: #311E08 !important;
+  background-color: #2D1A04 !important;
   border-color: #78350F !important;
   color: #FDE68A !important;
 }
 
 html.dark .bg-amber-50 *,
 html.dark .bg-amber-50\/60 *,
-html.dark .bg-yellow-50 * {
+html.dark .bg-amber-100 *,
+html.dark .bg-yellow-50 *,
+html.dark .text-amber-900,
+html.dark .text-amber-800,
+html.dark .text-amber-700 {
   color: #FDE68A !important;
 }
 
@@ -209,25 +224,25 @@ html.dark .text-slate-300 {
   color: #CBD5E1 !important;
 }
 
-/* Vivid Text Boost for Dark Mode Contrast (Emerald, Amber, Violet, Sky) */
+/* Vivid Primary / Violet / Purple Titles & Accents (Bright Pastel Purple #C4B5FD) */
+html.dark .text-primary-700,
+html.dark .text-primary-600,
+html.dark .text-primary-500,
+html.dark .text-violet-700,
+html.dark .text-violet-600,
+html.dark .text-violet-500,
+html.dark .text-purple-700,
+html.dark .text-purple-600,
+html.dark .text-indigo-600 {
+  color: #C4B5FD !important;
+}
+
+/* Vivid Text Boost for Dark Mode Contrast (Emerald, Sky) */
 html.dark .text-emerald-600,
 html.dark .text-emerald-500,
 html.dark .text-emerald-700,
 html.dark .text-green-600 {
   color: #34D399 !important;
-}
-
-html.dark .text-amber-600,
-html.dark .text-amber-500,
-html.dark .text-amber-700,
-html.dark .text-yellow-600 {
-  color: #FBBF24 !important;
-}
-
-html.dark .text-violet-600,
-html.dark .text-violet-500,
-html.dark .text-purple-600 {
-  color: #A78BFA !important;
 }
 
 html.dark .text-sky-600,
@@ -239,9 +254,11 @@ html.dark strong {
   color: #FFFFFF !important;
 }
 
+/* Crisp Inline Code Badges */
 html.dark code {
-  background-color: #334155 !important;
-  color: #F43F5E !important;
+  background-color: #1E293B !important;
+  color: #38BDF8 !important;
+  border: 1px solid #334155 !important;
 }
 
 html.dark strong {
