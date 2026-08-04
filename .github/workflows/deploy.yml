@@ -1,0 +1,81 @@
+name: Deploy VieChat to VPS (CI/CD)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Deploy Backend & Frontend to VPS via PM2
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Deploy to VPS via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          port: ${{ secrets.VPS_PORT }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            set -e
+            echo "🚀 Starting CI/CD Deployment for VieChat..."
+
+            # Navigate to project directory
+            cd ${{ secrets.VPS_TARGET_DIR }}
+
+            # Fetch & pull latest code from Git
+            echo "📥 Pulling latest code..."
+            git fetch --all
+            git reset --hard origin/$(git rev-parse --abbrev-ref HEAD)
+
+            # -------------------------------------------------------------
+            # 1. BUILD & RESTART BACKEND (vichat-backend)
+            # -------------------------------------------------------------
+            echo "⚙️ Building Backend..."
+            cd backend
+            npm install --silent
+            
+            echo "🗄️ Running Prisma Generate & Migrations..."
+            npx prisma generate
+            npx prisma migrate deploy || true
+
+            echo "📦 Compiling NestJS Code..."
+            npm run build
+
+            echo "🔄 Reloading PM2 backend process (vichat-backend)..."
+            if pm2 describe vichat-backend > /dev/null 2>&1; then
+              pm2 reload vichat-backend --update-env
+            else
+              pm2 start dist/main.js --name "vichat-backend"
+            fi
+            cd ..
+
+            # -------------------------------------------------------------
+            # 2. BUILD & RESTART FRONTEND (vichat-frontend)
+            # -------------------------------------------------------------
+            echo "⚙️ Building Frontend (Next.js)..."
+            cd frontend
+            npm install --silent
+
+            echo "📦 Compiling Next.js Application..."
+            npm run build
+
+            echo "🔄 Reloading PM2 frontend process (vichat-frontend)..."
+            if pm2 describe vichat-frontend > /dev/null 2>&1; then
+              pm2 reload vichat-frontend --update-env
+            else
+              pm2 start npm --name "vichat-frontend" -- start
+            fi
+            cd ..
+
+            # Save PM2 process list
+            pm2 save
+
+            echo "🎉 Deployment completed successfully!"
