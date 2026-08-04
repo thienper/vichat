@@ -5,7 +5,7 @@ import Topbar from '@/components/layout/Topbar';
 import {
   Search, CheckCheck, Pin, Image as ImageIcon, FileText, Link2,
   Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, Check, Layers, Sparkles, Loader2,
-  Volume2, VolumeX, Users,
+  Volume2, VolumeX, Users, MoreHorizontal,
 } from 'lucide-react';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import {
@@ -51,13 +51,16 @@ export default function InboxPage() {
   const [sending, setSending] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
 
-  // Tags Popup State
+  // Tags Popup & Action Menu State
   const [tagDropdownOpen, setTagDropdownOpen] = useState(false);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
+  const [actionMenuConvId, setActionMenuConvId] = useState<string | null>(null);
+  const [showTagSubmenu, setShowTagSubmenu] = useState(false);
 
   // Refs
   const accountRef = useRef<HTMLDivElement>(null);
   const tagRef = useRef<HTMLDivElement>(null);
+  const actionMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -149,6 +152,10 @@ export default function InboxPage() {
       if (tagRef.current && !tagRef.current.contains(event.target as Node)) {
         setTagDropdownOpen(false);
       }
+      if (actionMenuRef.current && !actionMenuRef.current.contains(event.target as Node)) {
+        setActionMenuConvId(null);
+        setShowTagSubmenu(false);
+      }
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -174,11 +181,12 @@ export default function InboxPage() {
   };
 
   // Ghim / Bỏ ghim cuộc hội thoại
-  const handleTogglePin = async (convId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleTogglePin = async (convId: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
     try {
       const updated = await FrontendInboxService.togglePin(convId);
       setConversations((prev) => prev.map((c) => (c.id === convId ? updated : c)));
+      setActionMenuConvId(null);
     } catch (err: any) {
       alert(err?.message || 'Không thể thay đổi trạng thái ghim');
     }
@@ -190,6 +198,7 @@ export default function InboxPage() {
     try {
       const updated = await FrontendInboxService.toggleMute(convId);
       setConversations((prev) => prev.map((c) => (c.id === convId ? updated : c)));
+      setActionMenuConvId(null);
       alert(updated.isMuted ? 'Đã TẮT nhận tin nhắn từ hội thoại này' : 'Đã MỞ lại nhận tin nhắn từ hội thoại này');
     } catch (err: any) {
       alert(err?.message || 'Không thể thay đổi cấu hình nhận tin');
@@ -517,14 +526,15 @@ export default function InboxPage() {
                 const title = conv.customer?.name || conv.title || (conv.isGroup ? 'Nhóm Chat' : 'Khách hàng');
                 const avatarUrl = conv.customer?.avatarUrl;
                 const avatarLetter = title.charAt(0).toUpperCase();
+                const isMenuOpen = actionMenuConvId === conv.id;
 
                 return (
                   <div
                     key={conv.id}
                     onClick={() => setSelectedConvId(conv.id)}
-                    className={`flex items-start gap-3 px-3 py-2.5 cursor-pointer transition border-l-3 group relative ${
+                    className={`flex items-start gap-2.5 px-3 py-2.5 cursor-pointer transition border-l-3 group relative ${
                       selectedConvId === conv.id
-                        ? 'bg-primary-50 border-l-primary-500'
+                        ? 'bg-primary-50/80 border-l-primary-500'
                         : 'border-l-transparent hover:bg-slate-50'
                     }`}
                   >
@@ -554,7 +564,7 @@ export default function InboxPage() {
                           </span>
                         )}
                         {conv.isMuted && (
-                          <span title="Tắt nhận tin">
+                          <span title="Đang tắt nhận tin">
                             <VolumeX className="w-3 h-3 text-red-400 shrink-0" />
                           </span>
                         )}
@@ -579,24 +589,102 @@ export default function InboxPage() {
                       </div>
                     </div>
 
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      <span className="text-[10px] text-slate-400">
-                        {conv.lastMessageAt ? new Date(conv.lastMessageAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
-                      </span>
+                    {/* Right Side: Timestamp, Pin Icon & 3-Dots Action Menu */}
+                    <div className="flex flex-col items-end gap-1 shrink-0 relative">
+                      <div className="flex items-center gap-1">
+                        {conv.isPinned && <Pin className="w-3 h-3 text-primary-500 fill-primary-500" />}
+                        <span className="text-[10px] text-slate-400">
+                          {conv.lastMessageAt ? new Date(conv.lastMessageAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                        </span>
+                      </div>
+
                       {conv.unreadCount > 0 && (
                         <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
                           {conv.unreadCount}
                         </span>
                       )}
+
+                      {/* 3-Dots Action Button */}
                       <button
-                        onClick={(e) => handleTogglePin(conv.id, e)}
-                        className={`p-1 rounded hover:bg-slate-200 transition ${
-                          conv.isPinned ? 'text-primary-500 opacity-100' : 'text-slate-300 opacity-0 group-hover:opacity-100'
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActionMenuConvId(isMenuOpen ? null : conv.id);
+                          setShowTagSubmenu(false);
+                        }}
+                        className={`w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:bg-slate-200 transition ${
+                          isMenuOpen ? 'bg-slate-200 text-slate-700' : 'opacity-0 group-hover:opacity-100'
                         }`}
-                        title={conv.isPinned ? 'Bỏ ghim' : 'Ghim lên đầu'}
+                        title="Tùy chọn"
                       >
-                        <Pin className="w-3 h-3" />
+                        <MoreHorizontal className="w-4 h-4" />
                       </button>
+
+                      {/* Action Menu Popup */}
+                      {isMenuOpen && (
+                        <div
+                          ref={actionMenuRef}
+                          onClick={(e) => e.stopPropagation()}
+                          className="absolute right-0 top-8 w-44 bg-white rounded-xl shadow-xl border border-slate-200 p-1 z-50 animate-in fade-in zoom-in-95 duration-100 text-xs font-semibold text-slate-700"
+                        >
+                          <button
+                            onClick={() => handleTogglePin(conv.id)}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left transition cursor-pointer"
+                          >
+                            <Pin className="w-3.5 h-3.5 text-primary-500" />
+                            <span>{conv.isPinned ? 'Bỏ ghim' : 'Ghim hội thoại'}</span>
+                          </button>
+
+                          <button
+                            onClick={() => handleToggleMute(conv.id)}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left transition cursor-pointer"
+                          >
+                            {conv.isMuted ? (
+                              <Volume2 className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <VolumeX className="w-3.5 h-3.5 text-red-500" />
+                            )}
+                            <span>{conv.isMuted ? 'Mở nhận tin' : 'Tắt nhận tin'}</span>
+                          </button>
+
+                          <div className="relative">
+                            <button
+                              onClick={() => setShowTagSubmenu(!showTagSubmenu)}
+                              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left transition cursor-pointer"
+                            >
+                              <div className="flex items-center gap-2">
+                                <TagIcon className="w-3.5 h-3.5 text-amber-500" />
+                                <span>Gán nhãn</span>
+                              </div>
+                              <ChevronDown className="w-3 h-3 text-slate-400" />
+                            </button>
+
+                            {/* Submenu choose tags */}
+                            {showTagSubmenu && (
+                              <div className="p-1.5 border-t border-slate-100 space-y-1 bg-slate-50 rounded-b-lg">
+                                {tagsList.map((tag) => {
+                                  const isTagged = (conv.tags || []).includes(tag.id);
+                                  return (
+                                    <div
+                                      key={tag.id}
+                                      onClick={() => handleToggleTagOnConv(conv.id, tag.id)}
+                                      className="flex items-center gap-2 px-2 py-1 rounded hover:bg-slate-200/60 cursor-pointer"
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={isTagged}
+                                        onChange={() => {}}
+                                        className="w-3 h-3 rounded border-slate-300 text-primary-500 cursor-pointer"
+                                      />
+                                      <span className={`w-2 h-2 rounded-full ${tag.color}`} />
+                                      <span className="text-[11px] font-medium">{tag.label}</span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -665,8 +753,8 @@ export default function InboxPage() {
             )}
           </div>
 
-          {/* Messages Area */}
-          <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {/* Messages Area — Modern Compact Chat Bubbles */}
+          <div className="flex-1 overflow-y-auto p-5 space-y-3">
             {loadingMessages && messages.length === 0 ? (
               <div className="flex items-center justify-center py-12 text-slate-400 gap-2">
                 <Loader2 className="w-6 h-6 animate-spin text-primary-500" />
@@ -682,41 +770,33 @@ export default function InboxPage() {
               messages.map((msg) => (
                 <div
                   key={msg.id}
-                  className={`max-w-[70%] ${msg.direction === 'outbound' ? 'self-end ml-auto' : 'self-start mr-auto'}`}
+                  className={`flex flex-col ${msg.direction === 'outbound' ? 'items-end ml-auto' : 'items-start mr-auto'} max-w-[70%] space-y-1`}
                 >
-                  <div className="text-[10px] text-slate-400 mb-1 italic flex items-center gap-1">
+                  {/* Sender Name & Timestamp Header */}
+                  <div className="text-[10px] text-slate-400 px-1 italic flex items-center gap-1.5">
                     {msg.senderName && msg.direction === 'inbound' && (
-                      <span className="font-bold text-slate-600 not-italic">{msg.senderName} • </span>
+                      <span className="font-bold text-slate-700 not-italic">{msg.senderName}</span>
                     )}
-                    {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    <span>{new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                   </div>
 
-                  {msg.mediaUrl ? (
-                    <div className="space-y-1.5">
-                      <img
-                        src={msg.mediaUrl}
-                        alt="Media Attachment"
-                        className="max-w-xs max-h-60 rounded-xl object-cover border border-slate-200 shadow-xs cursor-pointer"
-                        onClick={() => window.open(msg.mediaUrl!, '_blank')}
-                      />
-                      {msg.content && (
-                        <div
-                          className={`px-4 py-3 rounded-xl text-xs leading-relaxed whitespace-pre-line ${
-                            msg.direction === 'outbound'
-                              ? 'bg-primary-500 text-white font-medium shadow-sm'
-                              : 'bg-white text-slate-700 border border-slate-200 shadow-2xs'
-                          }`}
-                        >
-                          {msg.content}
-                        </div>
-                      )}
-                    </div>
-                  ) : (
+                  {/* Media Attachment */}
+                  {msg.mediaUrl && (
+                    <img
+                      src={msg.mediaUrl}
+                      alt="Media Attachment"
+                      className="max-w-xs max-h-60 rounded-2xl object-cover border border-slate-200 shadow-xs cursor-pointer hover:opacity-95 transition"
+                      onClick={() => window.open(msg.mediaUrl!, '_blank')}
+                    />
+                  )}
+
+                  {/* Text Bubble - Compact & Beautiful */}
+                  {msg.content && (
                     <div
-                      className={`px-4 py-3 rounded-xl text-xs leading-relaxed whitespace-pre-line ${
+                      className={`px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line break-words w-fit max-w-full shadow-2xs ${
                         msg.direction === 'outbound'
-                          ? 'bg-primary-500 text-white font-medium shadow-sm'
-                          : 'bg-white text-slate-700 border border-slate-200 shadow-2xs'
+                          ? 'bg-primary-600 text-white rounded-br-xs font-normal'
+                          : 'bg-white text-slate-800 border border-slate-200/80 rounded-bl-xs font-normal'
                       }`}
                     >
                       {msg.content}
