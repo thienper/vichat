@@ -1,8 +1,9 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Inject, forwardRef } from '@nestjs/common';
 import { Zalo, LoginQRCallbackEventType, ThreadType } from 'zca-js';
 import { v4 as uuidv4 } from 'uuid';
 import { PrismaService } from '../../../infra/prisma.service';
 import { QrSessionStatus, InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-session.dto';
+import { ChannelListenerService } from '../channel-listener.service';
 
 interface ZaloSession {
   sessionId: string;
@@ -76,7 +77,11 @@ export class ZaloBridgeService {
   private readonly logger = new Logger(ZaloBridgeService.name);
   private sessions = new Map<string, ZaloSession>();
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(forwardRef(() => ChannelListenerService))
+    private readonly channelListenerService: ChannelListenerService,
+  ) {}
 
   /**
    * Khởi tạo phiên quét mã QR Zalo bằng zca-js
@@ -436,6 +441,11 @@ export class ZaloBridgeService {
       session.status = QrSessionStatus.CONNECTED;
       session.channel = channel;
       this.logger.log(`Zalo channel connected with REAL info: ${name} (UID: ${uid}), Avatar: ${avatarUrl}`);
+
+      // Tự động bật bộ lắng nghe tin nhắn cho kênh vừa kết nối thành công
+      this.channelListenerService.listenZaloChannel(channel).catch((err) => {
+        this.logger.error(`Lỗi khi khởi chạy listener cho kênh Zalo ${name}:`, err);
+      });
     } catch (err) {
       this.logger.error(`Error saving Zalo channel for session ${sessionId}:`, err);
       session.status = QrSessionStatus.FAILED;
