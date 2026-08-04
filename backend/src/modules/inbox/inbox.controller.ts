@@ -8,25 +8,29 @@ import {
   Query,
   Param,
   Req,
+  Res,
   HttpCode,
   HttpStatus,
   UseInterceptors,
   UploadedFile,
   BadRequestException,
+  NotFoundException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { Request } from 'express';
+import { Request, Response } from 'express';
 import { InboxService } from './inbox.service';
 import { SendMessageDto } from './dto/send-message.dto';
 import { ConversationResponseDto } from './dto/conversation-response.dto';
 import { MessageResponseDto } from './dto/message-response.dto';
 import { PrismaService } from '../../infra/prisma.service';
+import { R2Service } from '../../infra/r2.service';
 
 @Controller('inbox')
 export class InboxController {
   constructor(
     private readonly inboxService: InboxService,
     private readonly prisma: PrismaService,
+    private readonly r2Service: R2Service,
   ) {}
 
   /**
@@ -56,7 +60,7 @@ export class InboxController {
 
   /**
    * GET /api/v1/inbox/conversations
-   * Lấy danh sách hội thoại của tenant (Hỗ trợ lọc theo channelId, platform, search, filterTab, tagId)
+   * Lấy danh sách hội thoại của tenant
    */
   @Get('conversations')
   async getConversations(
@@ -155,5 +159,26 @@ export class InboxController {
       throw new BadRequestException('Vui lòng chọn file để tải lên');
     }
     return this.inboxService.uploadMedia(file.buffer, file.originalname, file.mimetype);
+  }
+
+  /**
+   * GET /api/v1/inbox/media/*
+   * Stream file hình ảnh/file đính kèm từ Cloudflare R2 về cho trình duyệt và Zalo/Telegram
+   */
+  @Get('media/*')
+  async getMediaFile(@Req() req: Request, @Res() res: Response) {
+    const key = (req.params as any)[0];
+    if (!key) {
+      throw new BadRequestException('File key không hợp lệ');
+    }
+
+    const file = await this.r2Service.getFile(key);
+    if (!file) {
+      throw new NotFoundException('Không tìm thấy file trên Cloudflare R2');
+    }
+
+    res.setHeader('Content-Type', file.contentType);
+    res.setHeader('Cache-Control', 'public, max-age=31536000');
+    return res.send(file.buffer);
   }
 }

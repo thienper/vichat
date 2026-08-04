@@ -47,12 +47,45 @@ export class R2Service {
         }),
       );
 
-      const url = this.publicUrl ? `${this.publicUrl}/${key}` : `${this.bucketName}/${key}`;
-      this.logger.log(`Uploaded file to R2: ${key}`);
+      const port = process.env.PORT || 3001;
+      const backendBaseUrl = process.env.BACKEND_URL || `http://localhost:${port}/api/v1`;
+      const url = this.publicUrl ? `${this.publicUrl}/${key}` : `${backendBaseUrl}/inbox/media/${key}`;
+
+      this.logger.log(`Uploaded file to R2: ${key} -> ${url}`);
       return url;
     } catch (error) {
       this.logger.error(`R2 Upload Error for ${key}:`, error);
       throw error;
+    }
+  }
+
+  /**
+   * Tải file từ R2 về dưới dạng Buffer & ContentType
+   */
+  async getFile(key: string): Promise<{ buffer: Buffer; contentType: string } | null> {
+    try {
+      const res = await this.s3Client.send(
+        new GetObjectCommand({
+          Bucket: this.bucketName,
+          Key: key,
+        }),
+      );
+
+      if (!res.Body) return null;
+      const streamToBuffer = async (stream: any): Promise<Buffer> => {
+        const chunks: any[] = [];
+        for await (const chunk of stream) {
+          chunks.push(chunk);
+        }
+        return Buffer.concat(chunks);
+      };
+
+      const buffer = await streamToBuffer(res.Body);
+      const contentType = res.ContentType || 'image/jpeg';
+      return { buffer, contentType };
+    } catch (err) {
+      this.logger.error(`R2 GetFile Error for ${key}:`, err);
+      return null;
     }
   }
 
