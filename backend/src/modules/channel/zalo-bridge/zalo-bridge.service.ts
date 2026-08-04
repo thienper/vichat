@@ -1,5 +1,5 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { Zalo, LoginQRCallbackEventType } from 'zca-js';
+import { Zalo, LoginQRCallbackEventType, ThreadType } from 'zca-js';
 import { v4 as uuidv4 } from 'uuid';
 import { PrismaService } from '../../../infra/prisma.service';
 import { QrSessionStatus, InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-session.dto';
@@ -131,7 +131,7 @@ export class ZaloBridgeService {
   }
 
   /**
-   * Gửi tin nhắn / hình ảnh tới người dùng Zalo
+   * Gửi tin nhắn / hình ảnh / đính kèm tới người dùng Zalo
    */
   async sendMessage(
     encryptedCookie: string,
@@ -152,14 +152,27 @@ export class ZaloBridgeService {
       });
 
       if (api) {
-        if (mediaUrl && typeof api.sendImage === 'function') {
-          await api.sendImage({ imageUrl: mediaUrl, message: content || '' }, threadId).catch(async () => {
+        const isGroup = threadId.startsWith('group_') || threadId.startsWith('g_');
+        const cleanThreadId = threadId.replace(/^group_|^user_|^g_/, '');
+        const threadType = isGroup ? ThreadType.Group : ThreadType.User;
+
+        if (mediaUrl) {
+          this.logger.log(`Sending Zalo message with attachment to ${cleanThreadId} (Group: ${isGroup}): ${mediaUrl}`);
+          await api.sendMessage(
+            {
+              msg: content || '',
+              attachments: [mediaUrl],
+            },
+            cleanThreadId,
+            threadType,
+          ).catch(async (e: any) => {
+            this.logger.error(`Zalo sendMessage with attachment failed, retrying plain content:`, e);
             if (content && typeof api.sendMessage === 'function') {
-              await api.sendMessage(content, threadId);
+              await api.sendMessage({ msg: content }, cleanThreadId, threadType);
             }
           });
         } else if (content && typeof api.sendMessage === 'function') {
-          await api.sendMessage(content, threadId);
+          await api.sendMessage({ msg: content }, cleanThreadId, threadType);
         }
         return true;
       }
