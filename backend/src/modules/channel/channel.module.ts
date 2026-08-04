@@ -4,6 +4,8 @@ import { ChannelService } from './channel.service';
 import { ChannelListenerService } from './channel-listener.service';
 import { ZaloBridgeService } from './zalo-bridge/zalo-bridge.service';
 import { TelegramBridgeService } from './telegram-bridge/telegram-bridge.service';
+import { FbBridgeService } from './fb-bridge/fb-bridge.service';
+import { FbBridgeController } from './fb-bridge/fb-bridge.controller';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
 import { InboxModule } from '../inbox/inbox.module';
@@ -13,15 +15,22 @@ import { InboxModule } from '../inbox/inbox.module';
  */
 @Module({
   imports: [forwardRef(() => InboxModule)],
-  controllers: [ChannelController],
+  controllers: [ChannelController, FbBridgeController],
   providers: [
     ChannelService,
     ChannelListenerService,
     ZaloBridgeService,
     TelegramBridgeService,
+    FbBridgeService,
     PrismaService,
     R2Service,
   ],
-  exports: [ChannelService, ChannelListenerService, ZaloBridgeService, TelegramBridgeService],
+  exports: [
+    ChannelService,
+    ChannelListenerService,
+    ZaloBridgeService,
+    TelegramBridgeService,
+    FbBridgeService,
+  ],
 })
 export class ChannelModule {}

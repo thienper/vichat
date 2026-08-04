@@ -1,0 +1,191 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Query,
+  Body,
+  Req,
+  Res,
+  HttpCode,
+  HttpStatus,
+  All,
+} from '@nestjs/common';
+import { Request, Response } from 'express';
+import { FbBridgeService } from './fb-bridge.service';
+import { PrismaService } from '../../../infra/prisma.service';
+import { Public } from '../../../shared/decorators/public.decorator';
+
+@Public()
+@Controller('channels/fb-bridge')
+export class FbBridgeController {
+  constructor(
+    private readonly fbBridgeService: FbBridgeService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  private async getTenantId(req: Request): Promise<string> {
+    const user = (req as any).user;
+    if (user?.tenantId) return user.tenantId;
+
+    const authHeader = req.headers?.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      try {
+        const token = authHeader.substring(7);
+        const parts = token.split('.');
+        if (parts.length === 3) {
+          const payload = JSON.parse(Buffer.from(parts[1], 'base64').toString());
+          if (payload?.tenantId) return payload.tenantId;
+        }
+      } catch {}
+    }
+
+    const tenant = await this.prisma.tenant.findFirst();
+    return tenant ? tenant.id : 'default-tenant';
+  }
+
+  /**
+   * GET /channels/fb-bridge/auth-url
+   * Sinh OAuth URL kết nối Facebook
+   */
+  @Get('auth-url')
+  async getAuthUrl(
+    @Req() req: Request,
+    @Query('displayName') displayName?: string,
+    @Query('purpose') purpose?: string,
+    @Query('note') note?: string,
+  ) {
+    const tenantId = await this.getTenantId(req);
+    const authUrl = this.fbBridgeService.getAuthUrl(tenantId, displayName, purpose, note);
+    return { authUrl };
+  }
+
+  /**
+   * POST /channels/fb-bridge/auth-url
+   */
+  @Post('auth-url')
+  async postAuthUrl(
+    @Req() req: Request,
+    @Body() body: { displayName?: string; purpose?: string; note?: string },
+  ) {
+    const tenantId = await this.getTenantId(req);
+    const authUrl = this.fbBridgeService.getAuthUrl(
+      tenantId,
+      body?.displayName,
+      body?.purpose,
+      body?.note,
+    );
+    return { authUrl };
+  }
+
+  /**
+   * GET /channels/fb-bridge/test-app
+   * Test cấu hình App Meta + Webhook global
+   */
+  @Get('test-app')
+  async testAppConfig() {
+    return this.fbBridgeService.testAppConfig();
+  }
+
+  /**
+   * GET /channels/fb-bridge/test-page/:id
+   * Test trạng thái & quyền hạn của Page cụ thể
+   */
+  @Get('test-page/:id')
+  async testPageConfig(@Req() req: Request, @Query('channelId') queryChannelId?: string) {
+    const tenantId = await this.getTenantId(req);
+    const id = (req as any).params?.id || queryChannelId;
+    return this.fbBridgeService.testPageConfig(tenantId, id);
+  }
+
+  /**
+   * ALL /channels/fb-bridge/callback
+   * Đường dẫn xử lý 2 việc:
+   * 1. OAuth Redirect Callback từ Facebook (khi có parameter ?code=...)
+   * 2. Webhook verification & incoming events từ Facebook (khi có ?hub.mode=... hoặc POST body)
+   */
+  @All('callback')
+  async handleCallback(@Req() req: Request, @Res() res: Response) {
+    // 1. Kiểm tra Webhook verification từ Meta
+    const hubMode = req.query['hub.mode'] || req.query['hub_mode'];
+    const hubVerifyToken = req.query['hub.verify_token'] || req.query['hub_verify_token'];
+    const hubChallenge = req.query['hub.challenge'] || req.query['hub_challenge'];
+
+    if (hubMode === 'subscribe' && hubChallenge) {
+      return res.status(HttpStatus.OK).send(String(hubChallenge));
+    }
+
+    // 2. Kiểm tra OAuth Callback khi Facebook chuyển hướng về có query param `code`
+    const code = req.query.code as string;
+    const state = req.query.state as string;
+
+    if (code) {
+      try {
+        const result = await this.fbBridgeService.handleOAuthCallback(code, state || '');
+        const html = `
+          <!DOCTYPE html>
+          <html>
+            <head>
+              <meta charset="utf-8" />
+              <title>Liên kết Facebook thành công</title>
+              <style>
+                body { font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #f8fafc; color: #0f172a; }
+                .card { background: white; padding: 2rem; border-radius: 1rem; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1); text-align: center; max-width: 400px; }
+                h2 { color: #16a34a; margin-top: 0; }
+                p { color: #475569; font-size: 14px; }
+              </style>
+            </head>
+            <body>
+              <div class="card">
+                <h2>✓ Kết nối thành công!</h2>
+                <p>${result.message}</p>
+                <p>Cửa sổ này sẽ tự động đóng trong giây lát...</p>
+              </div>
+              <script>
+                try {
+                  if (window.opener) {
+                    window.opener.postMessage({ type: 'FB_AUTH_SUCCESS', count: ${result.addedPagesCount} }, '*');
+                  }
+                } catch(e) {}
+                setTimeout(function() {
+                  window.close();
+                }, 1500);
+              </script>
+            </body>
+          </html>
+        `;
+        return res.status(HttpStatus.OK).send(html);
+      } catch (err: any) {
+        const errorHtml = `
+          <!DOCTYPE html>
+          <html>
+            <head>
+              <meta charset="utf-8" />
+              <title>Lỗi kết nối Facebook</title>
+              <style>
+                body { font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #f8fafc; color: #0f172a; }
+                .card { background: white; padding: 2rem; border-radius: 1rem; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1); text-align: center; max-width: 400px; }
+                h2 { color: #dc2626; margin-top: 0; }
+                p { color: #475569; font-size: 14px; }
+              </style>
+            </head>
+            <body>
+              <div class="card">
+                <h2>❌ Kết nối thất bại</h2>
+                <p>${err?.message || 'Có lỗi xảy ra khi xác thực Facebook'}</p>
+              </div>
+            </body>
+          </html>
+        `;
+        return res.status(HttpStatus.BAD_REQUEST).send(errorHtml);
+      }
+    }
+
+    // 3. Xử lý tin nhắn đến (Webhook POST từ Facebook)
+    if (req.method === 'POST') {
+      await this.fbBridgeService.handleIncomingWebhook(req.body);
+      return res.status(HttpStatus.OK).send('EVENT_RECEIVED');
+    }
+
+    return res.status(HttpStatus.OK).send('OK');
+  }
+}

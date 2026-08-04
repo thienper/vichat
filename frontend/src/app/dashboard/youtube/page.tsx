@@ -455,7 +455,7 @@ export default function YouTubePage() {
               <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium leading-relaxed">
                 Dùng chung Google Client với Google Business — chỉ khác scope. Redirect URI khai trong Google:{' '}
                 <code className="text-pink-600 font-mono font-bold bg-white px-1.5 py-0.5 rounded border border-amber-200">
-                  https://zenbox.vn/youtube/callback
+                  https://viechat.vn/youtube/callback
                 </code>
               </div>
 
@@ -496,7 +496,7 @@ export default function YouTubePage() {
                       <h5 className="font-bold text-slate-800">Bước 3 — OAuth Client ID</h5>
                       <p>
                         1. <strong>Clients</strong> ➔ Create client ➔ Application type Web application ➔ Authorized redirect URIs ➔ Add URI:{' '}
-                        <code className="text-primary-600 font-mono">https://zenbox.vn/youtube/callback</code> (nếu dùng chung project với Google Business thì khai CẢ 2 redirect URI: <code className="text-slate-700 font-mono">/GoogleBusiness/Callback</code> và <code className="text-slate-700 font-mono">/Youtube/Callback</code>)
+                        <code className="text-primary-600 font-mono">https://viechat.vn/youtube/callback</code> (nếu dùng chung project với Google Business thì khai CẢ 2 redirect URI: <code className="text-slate-700 font-mono">/GoogleBusiness/Callback</code> và <code className="text-slate-700 font-mono">/Youtube/Callback</code>)
                       </p>
                       <p>2. Create ➔ copy Client ID + Secret ➔ dán ở dưới ➔ Lưu ➔ rồi bấm Kết nối kênh YouTube.</p>
                     </div>

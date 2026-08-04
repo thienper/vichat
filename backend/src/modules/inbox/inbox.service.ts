@@ -6,6 +6,7 @@ import { MessageResponseDto } from './dto/message-response.dto';
 import { SendMessageDto } from './dto/send-message.dto';
 import { ZaloBridgeService } from '../channel/zalo-bridge/zalo-bridge.service';
 import { TelegramBridgeService } from '../channel/telegram-bridge/telegram-bridge.service';
+import { FbBridgeService } from '../channel/fb-bridge/fb-bridge.service';
 
 @Injectable()
 export class InboxService {
@@ -18,6 +19,8 @@ export class InboxService {
     private readonly zaloBridgeService: ZaloBridgeService,
     @Inject(forwardRef(() => TelegramBridgeService))
     private readonly telegramBridgeService: TelegramBridgeService,
+    @Inject(forwardRef(() => FbBridgeService))
+    private readonly fbBridgeService: FbBridgeService,
   ) {}
 
   /**
@@ -254,7 +257,7 @@ export class InboxService {
     // Tách remote ID (bỏ tiền tố group_ / user_)
     const bridgeRecipientId = conversation.remoteId.replace(/^(group_|user_)/, '');
 
-    // Gửi tin nhắn thực tế qua API của Zalo hoặc Telegram
+    // Gửi tin nhắn thực tế qua API của Zalo, Telegram hoặc Facebook
     let sentSuccess = false;
     if (channel.platform === 'zalo' && channel.encryptedCookie) {
       sentSuccess = await this.zaloBridgeService.sendMessage(
@@ -265,6 +268,16 @@ export class InboxService {
       );
     } else if (channel.platform === 'telegram' && channel.encryptedToken) {
       sentSuccess = await this.telegramBridgeService.sendMessage(
+        channel.encryptedToken,
+        bridgeRecipientId,
+        dto.content,
+        dto.mediaUrl,
+      );
+    } else if (
+      (channel.platform === 'fb_official' || channel.platform === 'facebook') &&
+      channel.encryptedToken
+    ) {
+      sentSuccess = await this.fbBridgeService.sendMessage(
         channel.encryptedToken,
         bridgeRecipientId,
         dto.content,
