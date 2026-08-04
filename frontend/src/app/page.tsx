@@ -61,7 +61,7 @@ export default function PublicLandingPage() {
           </Link>
 
           {/* Nav Links */}
-          <nav className="hidden md:flex items-center gap-8 text-xs font-bold text-slate-600 dark:text-slate-300">
+          <nav className="hidden md:flex items-center gap-3.5 lg:gap-6 text-xs font-bold text-slate-600 dark:text-slate-300">
             <a href="#features" className="hover:text-violet-600 dark:hover:text-violet-400 transition-colors no-underline">
               Ứng dụng
             </a>
