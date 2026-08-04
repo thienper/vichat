@@ -52,6 +52,7 @@ export class AuthService {
   // In-memory store of registrations pending OTP verification.
   // NOTE: Single-instance only. For multi-instance deployments, move this to Redis.
   private pendingRegisters = new Map<string, PendingRegister>();
+  private pendingForgotPasswords = new Map<string, { email: string; otp: string; expiresAt: number }>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -409,5 +410,86 @@ export class AuthService {
 
   private signToken(sub: string, email: string, tenantId: string, role: string) {
     return this.jwtService.sign({ sub, email, tenantId, role });
+  }
+
+  /**
+   * Yêu cầu gửi mã OTP khôi phục mật khẩu qua Email
+   */
+  async sendForgotPasswordOtp(emailInput: string) {
+    const email = emailInput.toLowerCase().trim();
+    const user = await this.prisma.user.findFirst({
+      where: { email },
+    });
+
+    if (!user) {
+      throw new BadRequestException('Email này chưa được đăng ký trên hệ thống!');
+    }
+
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    this.pendingForgotPasswords.set(email, {
+      email,
+      otp,
+      expiresAt: Date.now() + OTP_TTL_MS,
+    });
+
+    const emailSent = await this.mailer.sendForgotPasswordOtpEmail(
+      email,
+      otp,
+      user.displayName || user.username || 'Người dùng',
+    );
+
+    if (!emailSent) {
+      this.logger.warn(`SMTP forgot password OTP send failed for ${email}, dev OTP: ${otp}`);
+    }
+
+    return {
+      success: true,
+      message: 'Mã OTP khôi phục mật khẩu đã được gửi đến Email của bạn.',
+      devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
+    };
+  }
+
+  /**
+   * Xác thực mã OTP và đặt lại mật khẩu mới
+   */
+  async resetPassword(data: { email: string; otp: string; newPassword: string }) {
+    const email = data.email.toLowerCase().trim();
+    const pending = this.pendingForgotPasswords.get(email);
+
+    if (!pending) {
+      throw new BadRequestException('Chưa có yêu cầu khôi phục mật khẩu cho Email này!');
+    }
+
+    if (Date.now() > pending.expiresAt) {
+      this.pendingForgotPasswords.delete(email);
+      throw new BadRequestException('Mã OTP khôi phục mật khẩu đã hết hạn. Vui lòng yêu cầu lại.');
+    }
+
+    if (pending.otp !== data.otp.trim()) {
+      throw new BadRequestException('Mã OTP không chính xác. Vui lòng kiểm tra lại.');
+    }
+
+    const user = await this.prisma.user.findFirst({ where: { email } });
+    if (!user) {
+      throw new BadRequestException('Không tìm thấy người dùng.');
+    }
+
+    const passwordHash = await bcrypt.hash(data.newPassword, 10);
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordHash,
+        failedLogins: 0,
+        lockedUntil: null,
+      },
+    });
+
+    this.pendingForgotPasswords.delete(email);
+    this.logger.log(`Password reset successfully for ${email}`);
+
+    return {
+      success: true,
+      message: 'Đặt lại mật khẩu thành công! Vui lòng đăng nhập bằng mật khẩu mới.',
+    };
   }
 }

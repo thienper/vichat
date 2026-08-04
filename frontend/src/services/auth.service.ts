@@ -67,6 +67,24 @@ export class AuthService {
   }
 
   /**
+   * Yêu cầu gửi mã OTP khôi phục mật khẩu qua Email
+   */
+  static async sendForgotPasswordOtp(email: string): Promise<AuthResponse> {
+    return await ApiService.post<AuthResponse>('/auth/forgot-password-otp', { email });
+  }
+
+  /**
+   * Xác thực mã OTP và đặt lại mật khẩu mới
+   */
+  static async resetPassword(email: string, otp: string, newPassword: string): Promise<AuthResponse> {
+    return await ApiService.post<AuthResponse>('/auth/reset-password', {
+      email,
+      otp,
+      newPassword,
+    });
+  }
+
+  /**
    * Refresh the access token using the HttpOnly refresh cookie.
    * (Also happens automatically via the ApiService interceptor on 401.)
    */
