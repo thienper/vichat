@@ -64,38 +64,43 @@ html.dark .bg-white {
 }
 
 html.dark .bg-slate-50,
-html.dark .bg-slate-50\/80,
 html.dark .bg-slate-50\/50,
+html.dark .bg-slate-50\/70,
+html.dark .bg-slate-50\/80,
 html.dark .bg-slate-50\/90 {
   background-color: #1E293B !important;
   color: #F8FAFC !important;
 }
 
 html.dark .bg-slate-100,
-html.dark .bg-slate-100\/80 {
+html.dark .bg-slate-100\/80,
+html.dark .bg-slate-200,
+html.dark .bg-slate-200\/70 {
   background-color: #334155 !important;
   color: #F8FAFC !important;
 }
 
-/* Light pastel accent background boxes (active tabs, active chat item) */
-html.dark .bg-violet-50,
-html.dark .bg-violet-100,
-html.dark .bg-indigo-50,
+/* Fix Info Banners, Active Chat Cards, Active Account Pills (bg-primary-50, bg-blue-50/70, bg-violet-50/80) */
+html.dark .bg-primary-50,
+html.dark .bg-primary-50\/50,
+html.dark .bg-primary-50\/70,
 html.dark .bg-blue-50,
-html.dark .bg-rose-50,
-html.dark .bg-amber-50,
-html.dark .bg-emerald-50,
-html.dark .bg-purple-50,
-html.dark .bg-sky-50 {
+html.dark .bg-blue-50\/70,
+html.dark .bg-blue-50\/80,
+html.dark .bg-violet-50,
+html.dark .bg-violet-50\/80,
+html.dark .bg-sky-50,
+html.dark .bg-indigo-50 {
   background-color: #1E1B4B !important;
   color: #F8FAFC !important;
 }
 
-/* 2. Hover States Override (Fix white flash on hover) */
-html.dark .hover\:bg-white:hover,
+/* 2. Hover States Override (Fix white flash on hover across all elements) */
 html.dark .hover\:bg-slate-50:hover,
 html.dark .hover\:bg-slate-100:hover,
 html.dark .hover\:bg-slate-200:hover,
+html.dark .hover\:bg-white:hover,
+html.dark .hover\:bg-primary-50:hover,
 html.dark .hover\:bg-violet-50:hover,
 html.dark .hover\:bg-blue-50:hover,
 html.dark tr:hover {
@@ -103,18 +108,16 @@ html.dark tr:hover {
   color: #FFFFFF !important;
 }
 
-/* 3. Divider Lines & Borders (Fix stark white horizontal lines) */
-html.dark [class*="border-slate-"],
-html.dark [class*="border-gray-"],
+/* 3. Divider Lines & Borders */
 html.dark .border-slate-200,
 html.dark .border-slate-100,
-html.dark .border-slate-300 {
+html.dark .border-slate-300,
+html.dark .border-blue-100,
+html.dark .border-primary-200,
+html.dark .border-primary-100 {
   border-color: #334155 !important;
 }
 
-html.dark [class*="divide-"],
-html.dark [class*="divide-y"] > *,
-html.dark [class*="divide-x"] > *,
 html.dark .divide-slate-100 > *,
 html.dark .divide-slate-200 > *,
 html.dark .divide-slate-300 > * {
@@ -136,12 +139,53 @@ html.dark .text-slate-500 {
   color: #E2E8F0 !important;
 }
 
-html.dark .text-slate-400 {
+html.dark .text-slate-400,
+html.dark .text-slate-300 {
   color: #CBD5E1 !important;
 }
 
-html.dark .text-slate-300 {
+html.dark strong {
+  color: #FFFFFF !important;
+}
+
+html.dark code {
+  background-color: #334155 !important;
+  color: #F43F5E !important;
+}
+
+/* 5. Inputs, Selects, Textareas, Tables */
+html.dark input:not([type="checkbox"]):not([type="radio"]),
+html.dark select,
+html.dark textarea {
+  background-color: #1E293B !important;
+  color: #FFFFFF !important;
+  border-color: #334155 !important;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
   color: #94A3B8 !important;
+}
+
+html.dark table th {
+  background-color: #1E293B !important;
+  color: #FFFFFF !important;
+  border-color: #334155 !important;
+}
+
+html.dark table td {
+  border-color: #334155 !important;
+}
+
+/* Preserve active vibrant primary buttons */
+html.dark .bg-primary-500,
+html.dark .bg-violet-600,
+html.dark .bg-emerald-600,
+html.dark .bg-rose-600,
+html.dark .bg-amber-500,
+html.dark .bg-purple-600,
+html.dark .bg-sky-600 {
+  color: #FFFFFF !important;
 }
 
 /* 5. Inputs, Selects, Textareas, Tables */
