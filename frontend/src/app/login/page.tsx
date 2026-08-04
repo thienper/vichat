@@ -9,8 +9,8 @@ import { Mail, Lock, Eye, EyeOff, ArrowRight } from 'lucide-react';
 
 export default function LoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState('thienper@gmail.com');
-  const [password, setPassword] = useState('••••••••••••');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -30,9 +30,7 @@ export default function LoginPage() {
       await AuthService.login(email, password);
       router.push('/dashboard');
     } catch (err: any) {
-      // Mock login fallback if API is unreachable
-      localStorage.setItem('access_token', 'mock_token_' + Date.now());
-      router.push('/dashboard');
+      setErrorMsg(err?.message || 'Đăng nhập thất bại. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }

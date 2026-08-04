@@ -51,6 +51,11 @@ services:
       # shadow the file because dotenv never overrides process.env.
       NODE_ENV: development
       PORT: 3001
+      # Windows / WSL: native inotify events don't fire for bind-mounted
+      # directories, so chokidar (used by `nest start --watch`) must poll.
+      # Without this the backend never detects host-side edits → no reload.
+      CHOKIDAR_USEPOLLING: "1"
+      CHOKIDAR_INTERVAL: "500"
     depends_on:
       postgres:
         condition: service_healthy

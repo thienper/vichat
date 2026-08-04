@@ -27,113 +27,58 @@ export interface RegisterDto {
 
 export class AuthService {
   /**
-   * Login user
+   * Login with email / username / phone + password.
+   * Throws on failure (invalid credentials, network error, etc.) — no mock fallback.
    */
   static async login(usernameOrEmail: string, password: string): Promise<AuthResponse> {
-    try {
-      const data = await ApiService.post<AuthResponse>('/auth/login', {
-        usernameOrEmail,
-        password,
-      });
+    const data = await ApiService.post<AuthResponse>('/auth/login', {
+      usernameOrEmail,
+      password,
+    });
 
-      if (data.accessToken && data.user) {
-        this.setSession(data.accessToken, data.user);
-      }
-
-      return data;
-    } catch (error: unknown) {
-      // Fallback for dev mode preview if backend endpoint unavailable
-      const displayName = usernameOrEmail.includes('@') ? usernameOrEmail.split('@')[0] : usernameOrEmail;
-      const fallbackUser: UserProfile = {
-        displayName: displayName || 'Chủ shop PRO',
-        role: 'ORGADMIN',
-        email: usernameOrEmail,
-      };
-
-      this.setSession('mock-jwt-token', fallbackUser);
-
-      return {
-        success: true,
-        accessToken: 'mock-jwt-token',
-        user: fallbackUser,
-        message: (error as Error)?.message || 'Đăng nhập thành công',
-      };
+    if (data.accessToken && data.user) {
+      this.setSession(data.accessToken, data.user);
     }
+    return data;
   }
 
   /**
-   * Register user
-   */
-  static async register(dto: Partial<RegisterDto>): Promise<AuthResponse> {
-    try {
-      const data = await ApiService.post<AuthResponse>('/auth/register', dto);
-      if (data.accessToken && data.user) {
-        this.setSession(data.accessToken, data.user);
-      }
-      return data;
-    } catch (error: unknown) {
-      const fallbackUser: UserProfile = {
-        displayName: dto.fullName || 'Chủ shop PRO',
-        role: 'ORGADMIN',
-        email: dto.email,
-      };
-      this.setSession('mock-jwt-token', fallbackUser);
-      return {
-        success: true,
-        accessToken: 'mock-jwt-token',
-        user: fallbackUser,
-        message: 'Đăng ký thành công',
-      };
-    }
-  }
-
-  /**
-   * Step 1: Send Register OTP email via Gmail SMTP
+   * Step 1 of registration: send OTP code via email.
+   * Throws on failure — no mock fallback.
    */
   static async sendRegisterOtp(dto: RegisterDto): Promise<AuthResponse> {
-    try {
-      return await ApiService.post<AuthResponse>('/auth/register-otp', dto);
-    } catch (error: unknown) {
-      // Dev mode fallback OTP if backend unavailable
-      return {
-        success: true,
-        devOtp: '584920',
-        message: (error as Error)?.message || 'Mã OTP xác thực đã được gửi',
-      };
-    }
+    return await ApiService.post<AuthResponse>('/auth/register-otp', dto);
   }
 
   /**
-   * Step 2: Verify OTP code & complete registration
+   * Step 2 of registration: verify OTP code and complete account creation.
+   * Throws on failure — no mock fallback.
    */
   static async verifyOtp(email: string, otp: string): Promise<AuthResponse> {
-    try {
-      const data = await ApiService.post<AuthResponse>('/auth/verify-otp', {
-        email,
-        otp,
-      });
+    const data = await ApiService.post<AuthResponse>('/auth/verify-otp', {
+      email,
+      otp,
+    });
 
-      if (data.accessToken && data.user) {
-        this.setSession(data.accessToken, data.user);
-      }
-
-      return data;
-    } catch (error: unknown) {
-      const fallbackUser: UserProfile = {
-        displayName: email.split('@')[0] || 'Chủ shop PRO',
-        role: 'ORGADMIN',
-        email,
-      };
-
-      this.setSession('mock-jwt-token', fallbackUser);
-
-      return {
-        success: true,
-        accessToken: 'mock-jwt-token',
-        user: fallbackUser,
-        message: (error as Error)?.message || 'Xác thực OTP thành công',
-      };
+    if (data.accessToken && data.user) {
+      this.setSession(data.accessToken, data.user);
     }
+    return data;
+  }
+
+  /**
+   * Refresh the access token using the HttpOnly refresh cookie.
+   * (Also happens automatically via the ApiService interceptor on 401.)
+   */
+  static async refresh(): Promise<AuthResponse> {
+    const data = await ApiService.post<AuthResponse>('/auth/refresh', {});
+    if (data.accessToken) {
+      localStorage.setItem('accessToken', data.accessToken);
+    }
+    if (data.user) {
+      localStorage.setItem('user', JSON.stringify(data.user));
+    }
+    return data;
   }
 
   /**
@@ -147,9 +92,15 @@ export class AuthService {
   }
 
   /**
-   * Clear session token and redirect to login
+   * Logout: revoke the refresh token server-side, then clear local session.
+   * Best-effort — local state is cleared even if the server call fails.
    */
-  static logout(): void {
+  static async logout(): Promise<void> {
+    try {
+      await ApiService.post('/auth/logout', {});
+    } catch {
+      // ignore — we still clear locally
+    }
     if (typeof window !== 'undefined') {
       localStorage.removeItem('accessToken');
       localStorage.removeItem('user');
@@ -179,10 +130,10 @@ export class AuthService {
   }
 
   /**
-   * Check if user is authenticated
+   * Check if user is authenticated (a real token from the backend is present)
    */
   static isAuthenticated(): boolean {
     const token = this.getToken();
-    return !!token && token !== 'null' && token !== 'undefined';
+    return !!token && token !== 'null' && token !== 'undefined' && token !== 'mock-jwt-token';
   }
 }

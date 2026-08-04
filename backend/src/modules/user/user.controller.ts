@@ -1,5 +1,6 @@
-import { Controller } from '@nestjs/common';
+import { Controller, Get } from '@nestjs/common';
 import { UserService } from './user.service';
+import { CurrentUser } from '../../shared/decorators/current-user.decorator';
 
 /**
  * Quản lý user, staff, phân quyền
@@ -8,5 +9,9 @@ import { UserService } from './user.service';
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
-  // TODO: Implement endpoints
+  /** Current authenticated user's profile. Protected by the global JwtAuthGuard. */
+  @Get('me')
+  async me(@CurrentUser('id') userId: string) {
+    return this.userService.getMe(userId);
+  }
 }
