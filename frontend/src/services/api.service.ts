@@ -115,20 +115,8 @@ export class ApiService {
     return this.request<T>('PUT', endpoint, body);
   }
 
-  static async patch<T>(endpoint: string, body: unknown): Promise<T> {
-    const res = await fetch(`${API_BASE_URL}${endpoint}`, {
-      method: 'PATCH',
-      headers: this.getHeaders(),
-      body: JSON.stringify(body),
-    });
-
-    const data = await res.json().catch(() => ({}));
-
-    if (!res.ok) {
-      throw new Error(data.message || `API Error (${res.status})`);
-    }
-
-    return data;
+  static async patch<T>(endpoint: string, body?: unknown): Promise<T> {
+    return this.request<T>('PATCH', endpoint, body);
   }
 
   static async delete<T>(endpoint: string): Promise<T> {
