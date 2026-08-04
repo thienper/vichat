@@ -52,14 +52,15 @@
   * { @apply box-border m-0 p-0; }
 }
 
-/* ── Universal Dark Mode Theme System Overrides ── */
+/* ── Universal High-Contrast Dark Mode Theme System ── */
 html.dark {
   color-scheme: dark;
 }
 
+/* 1. Base Canvas & Card Overrides */
 html.dark .bg-white {
   background-color: #0F172A !important;
-  color: #F8FAFC;
+  color: #F8FAFC !important;
 }
 
 html.dark .bg-slate-50,
@@ -67,69 +68,114 @@ html.dark .bg-slate-50\/80,
 html.dark .bg-slate-50\/50,
 html.dark .bg-slate-50\/90 {
   background-color: #1E293B !important;
+  color: #F8FAFC !important;
 }
 
 html.dark .bg-slate-100,
 html.dark .bg-slate-100\/80 {
   background-color: #334155 !important;
+  color: #F8FAFC !important;
 }
 
+/* Light pastel accent background boxes (active tabs, active chat item) */
+html.dark .bg-violet-50,
+html.dark .bg-violet-100,
+html.dark .bg-indigo-50,
+html.dark .bg-blue-50,
+html.dark .bg-rose-50,
+html.dark .bg-amber-50,
+html.dark .bg-emerald-50,
+html.dark .bg-purple-50,
+html.dark .bg-sky-50 {
+  background-color: #1E1B4B !important;
+  color: #F8FAFC !important;
+}
+
+/* 2. Hover States Override (Fix white flash on hover) */
+html.dark .hover\:bg-white:hover,
+html.dark .hover\:bg-slate-50:hover,
+html.dark .hover\:bg-slate-100:hover,
+html.dark .hover\:bg-slate-200:hover,
+html.dark .hover\:bg-violet-50:hover,
+html.dark .hover\:bg-blue-50:hover,
+html.dark tr:hover {
+  background-color: #334155 !important;
+  color: #FFFFFF !important;
+}
+
+/* 3. Divider Lines & Borders (Fix stark white horizontal lines) */
+html.dark [class*="border-slate-"],
+html.dark [class*="border-gray-"],
 html.dark .border-slate-200,
-html.dark .border-slate-200\/90,
-html.dark .border-slate-200\/80,
 html.dark .border-slate-100,
-html.dark .border-slate-100\/80 {
+html.dark .border-slate-300 {
   border-color: #334155 !important;
 }
 
+html.dark [class*="divide-"],
+html.dark [class*="divide-y"] > *,
+html.dark [class*="divide-x"] > *,
+html.dark .divide-slate-100 > *,
+html.dark .divide-slate-200 > *,
+html.dark .divide-slate-300 > * {
+  border-color: #334155 !important;
+}
+
+/* 4. High-Contrast Crisp Typography (Fix dim / blurry text) */
 html.dark .text-slate-900,
 html.dark .text-slate-800 {
-  color: #F8FAFC !important;
+  color: #FFFFFF !important;
 }
 
 html.dark .text-slate-700,
 html.dark .text-slate-600 {
+  color: #F1F5F9 !important;
+}
+
+html.dark .text-slate-500 {
+  color: #E2E8F0 !important;
+}
+
+html.dark .text-slate-400 {
   color: #CBD5E1 !important;
 }
 
-html.dark .text-slate-500,
-html.dark .text-slate-400 {
+html.dark .text-slate-300 {
   color: #94A3B8 !important;
 }
 
+/* 5. Inputs, Selects, Textareas, Tables */
 html.dark input:not([type="checkbox"]):not([type="radio"]),
 html.dark select,
 html.dark textarea {
   background-color: #1E293B !important;
-  color: #F8FAFC !important;
+  color: #FFFFFF !important;
   border-color: #334155 !important;
 }
 
 html.dark input::placeholder,
 html.dark textarea::placeholder {
-  color: #64748B !important;
+  color: #94A3B8 !important;
 }
 
 html.dark table th {
   background-color: #1E293B !important;
-  color: #E2E8F0 !important;
+  color: #FFFFFF !important;
   border-color: #334155 !important;
 }
 
 html.dark table td {
-  border-color: #1E293B !important;
+  border-color: #334155 !important;
 }
 
-html.dark tr:hover {
-  background-color: #1E293B\/70 !important;
-}
-
-/* Preserve active primary buttons */
+/* Preserve active vibrant primary buttons */
 html.dark .bg-primary-500,
 html.dark .bg-violet-600,
 html.dark .bg-emerald-600,
 html.dark .bg-rose-600,
-html.dark .bg-amber-500 {
+html.dark .bg-amber-500,
+html.dark .bg-purple-600,
+html.dark .bg-sky-600 {
   color: #FFFFFF !important;
 }
 
