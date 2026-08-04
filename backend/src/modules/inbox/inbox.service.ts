@@ -1,11 +1,11 @@
-import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, Inject, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
-import { ZaloBridgeService } from '../channel/zalo-bridge/zalo-bridge.service';
-import { TelegramBridgeService } from '../channel/telegram-bridge/telegram-bridge.service';
-import { SendMessageDto } from './dto/send-message.dto';
 import { ConversationResponseDto } from './dto/conversation-response.dto';
 import { MessageResponseDto } from './dto/message-response.dto';
+import { SendMessageDto } from './dto/send-message.dto';
+import { ZaloBridgeService } from '../channel/zalo-bridge/zalo-bridge.service';
+import { TelegramBridgeService } from '../channel/telegram-bridge/telegram-bridge.service';
 
 @Injectable()
 export class InboxService {
@@ -14,12 +14,14 @@ export class InboxService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly r2Service: R2Service,
+    @Inject(forwardRef(() => ZaloBridgeService))
     private readonly zaloBridgeService: ZaloBridgeService,
+    @Inject(forwardRef(() => TelegramBridgeService))
     private readonly telegramBridgeService: TelegramBridgeService,
   ) {}
 
   /**
-   * Lấy danh sách cuộc hội thoại của tenant
+   * Lấy danh sách hội thoại của tenant
    */
   async getConversations(
     tenantId: string,
@@ -34,7 +36,6 @@ export class InboxService {
     if (channelId && channelId !== 'all') {
       where.channelId = channelId;
     }
-
     if (platform && platform !== 'all') {
       where.platform = platform;
     }
@@ -70,7 +71,7 @@ export class InboxService {
 
     const customerMap = new Map(customers.map((cust) => [cust.id, cust]));
 
-    return conversations.map((c) => {
+    return conversations.map((c: any) => {
       const cust = c.customerId ? customerMap.get(c.customerId) : null;
       return {
         id: c.id,
@@ -80,14 +81,16 @@ export class InboxService {
         platform: c.platform,
         remoteId: c.remoteId,
         title: c.title || cust?.name || (c.isGroup ? 'Nhóm Chat' : 'Khách hàng'),
-        isGroup: c.isGroup ?? false,
+        isGroup: !!c.isGroup,
         tags: (c.tags as string[]) || [],
         lastMessageAt: c.lastMessageAt || c.updatedAt,
         lastMessageText: c.lastMessageText || '',
         unreadCount: c.unreadCount,
-        isPinned: c.isPinned,
-        isArchived: c.isArchived,
-        isMuted: c.isMuted,
+        isPinned: !!c.isPinned,
+        isArchived: !!c.isArchived,
+        isMuted: !!c.isMuted,
+        createdAt: c.createdAt || new Date(),
+        updatedAt: c.updatedAt || new Date(),
         customer: cust
           ? {
               id: cust.id,
@@ -96,40 +99,47 @@ export class InboxService {
               avatarUrl: cust.avatarUrl,
               platform: cust.platform,
               remoteId: cust.remoteId,
-              pipelineStage: cust.pipelineStage,
             }
-          : null,
-        createdAt: c.createdAt,
-        updatedAt: c.updatedAt,
+          : undefined,
       };
     });
   }
 
   /**
-   * Bật/Tắt ghim cuộc hội thoại (Pin / Unpin)
+   * Ghim / Bỏ ghim cuộc hội thoại
    */
   async togglePin(tenantId: string, conversationId: string): Promise<ConversationResponseDto> {
-    const conv = await this.prisma.conversation.findFirst({ where: { id: conversationId, tenantId } });
-    if (!conv) throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+    const conversation: any = await this.prisma.conversation.findFirst({
+      where: { id: conversationId, tenantId },
+    });
+
+    if (!conversation) {
+      throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+    }
 
     const updated = await this.prisma.conversation.update({
       where: { id: conversationId },
-      data: { isPinned: !conv.isPinned },
+      data: { isPinned: !conversation.isPinned },
     });
 
     return (await this.getConversations(tenantId)).find((c) => c.id === updated.id)!;
   }
 
   /**
-   * Bật/Tắt nhận tin nhắn từ cuộc hội thoại cụ thể (Mute / Unmute)
+   * Tắt / Mở nhận tin nhắn riêng cho cuộc hội thoại này
    */
   async toggleMute(tenantId: string, conversationId: string): Promise<ConversationResponseDto> {
-    const conv = await this.prisma.conversation.findFirst({ where: { id: conversationId, tenantId } });
-    if (!conv) throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+    const conversation: any = await this.prisma.conversation.findFirst({
+      where: { id: conversationId, tenantId },
+    });
+
+    if (!conversation) {
+      throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+    }
 
     const updated = await this.prisma.conversation.update({
       where: { id: conversationId },
-      data: { isMuted: !conv.isMuted },
+      data: { isMuted: !conversation.isMuted },
     });
 
     return (await this.getConversations(tenantId)).find((c) => c.id === updated.id)!;
@@ -138,13 +148,22 @@ export class InboxService {
   /**
    * Cập nhật nhãn (tags) cho cuộc hội thoại
    */
-  async updateTags(tenantId: string, conversationId: string, tags: string[]): Promise<ConversationResponseDto> {
-    const conv = await this.prisma.conversation.findFirst({ where: { id: conversationId, tenantId } });
-    if (!conv) throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+  async updateTags(
+    tenantId: string,
+    conversationId: string,
+    tags: string[],
+  ): Promise<ConversationResponseDto> {
+    const conversation = await this.prisma.conversation.findFirst({
+      where: { id: conversationId, tenantId },
+    });
+
+    if (!conversation) {
+      throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+    }
 
     const updated = await this.prisma.conversation.update({
       where: { id: conversationId },
-      data: { tags: tags as any },
+      data: { tags },
     });
 
     return (await this.getConversations(tenantId)).find((c) => c.id === updated.id)!;
@@ -253,17 +272,14 @@ export class InboxService {
       );
     }
 
-    this.logger.log(`Sent message via bridge (${channel.platform}): success=${sentSuccess}`);
-
-    // Lưu tin nhắn đi (outbound) vào DB
-    const contentType = dto.contentType || (dto.mediaUrl ? 'image' : 'text');
+    // Tạo bản ghi tin nhắn mới trong DB
     const message = await this.prisma.message.create({
       data: {
         tenantId,
         conversationId: conversation.id,
         platform: channel.platform,
         direction: 'outbound',
-        contentType,
+        contentType: dto.mediaUrl ? 'image' : 'text',
         content: dto.content || null,
         mediaUrl: dto.mediaUrl || null,
         senderName: channel.name,
@@ -344,7 +360,7 @@ export class InboxService {
     const conversationRemoteId = isGroup && groupId ? `group_${groupId}` : `user_${remoteCustomerUid}`;
 
     // 2. Kiểm tra cuộc hội thoại có đang bị Tắt nhận tin không (isMuted = true)
-    let conversation = await this.prisma.conversation.findFirst({
+    let conversation: any = await this.prisma.conversation.findFirst({
       where: { tenantId, channelId, remoteId: conversationRemoteId },
     });
 
