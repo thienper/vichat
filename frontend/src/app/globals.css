@@ -108,7 +108,15 @@ html.dark tr:hover {
   color: #FFFFFF !important;
 }
 
-/* 3. Divider Lines & Borders */
+/* 3. Divider Lines & Borders (Fix stark white horizontal lines & table row borders) */
+html.dark {
+  --tw-divide-color: #334155 !important;
+}
+
+html.dark [class*="border-slate-"],
+html.dark [class*="border-blue-"],
+html.dark [class*="border-gray-"],
+html.dark [class*="border-primary-"],
 html.dark .border-slate-200,
 html.dark .border-slate-100,
 html.dark .border-slate-300,
@@ -118,9 +126,18 @@ html.dark .border-primary-100 {
   border-color: #334155 !important;
 }
 
+html.dark [class*="divide-"] > *,
+html.dark [class*="divide-y"] > *,
+html.dark [class*="divide-x"] > *,
 html.dark .divide-slate-100 > *,
 html.dark .divide-slate-200 > *,
 html.dark .divide-slate-300 > * {
+  border-color: #334155 !important;
+}
+
+html.dark tr,
+html.dark td,
+html.dark th {
   border-color: #334155 !important;
 }
 
