@@ -63,7 +63,20 @@ export default function InboxPage() {
   const tagRef = useRef<HTMLDivElement>(null);
   const actionMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Cuộn xuống dưới cùng của khung chat
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    if (messagesContainerRef.current) {
+      messagesContainerRef.current.scrollTo({
+        top: messagesContainerRef.current.scrollHeight,
+        behavior,
+      });
+    } else if (messagesEndRef.current) {
+      messagesEndRef.current.scrollIntoView({ behavior });
+    }
+  }, []);
 
   // Tải danh sách kênh chat đã kết nối
   const loadChannels = useCallback(async () => {
@@ -128,10 +141,18 @@ export default function InboxPage() {
     }
   }, [selectedConvId, loadMessages]);
 
-  // Auto scroll xuống tin nhắn mới nhất
+  // Auto scroll xuống tin nhắn dưới cùng khi chọn hội thoại hoặc tin nhắn thay đổi
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+    if (messages.length > 0) {
+      scrollToBottom('auto');
+      const timer1 = setTimeout(() => scrollToBottom('smooth'), 100);
+      const timer2 = setTimeout(() => scrollToBottom('smooth'), 300);
+      return () => {
+        clearTimeout(timer1);
+        clearTimeout(timer2);
+      };
+    }
+  }, [messages, selectedConvId, scrollToBottom]);
 
   // Polling tự động làm mới ngầm (isSilent = true) mỗi 3 giây
   useEffect(() => {
@@ -174,6 +195,7 @@ export default function InboxPage() {
       setMessages((prev) => [...prev, newMsg]);
       setMessageInput('');
       loadConversations(true);
+      setTimeout(() => scrollToBottom('smooth'), 100);
     } catch (err: any) {
       toast.error(err?.message || 'Không thể gửi tin nhắn');
     } finally {
@@ -552,7 +574,10 @@ export default function InboxPage() {
                 return (
                   <div
                     key={conv.id}
-                    onClick={() => setSelectedConvId(conv.id)}
+                    onClick={() => {
+                      setSelectedConvId(conv.id);
+                      setTimeout(() => scrollToBottom('auto'), 50);
+                    }}
                     className={`flex items-start gap-2.5 px-3 py-2.5 cursor-pointer transition border-l-3 group relative ${
                       selectedConvId === conv.id
                         ? 'bg-primary-50/80 border-l-primary-500'
@@ -775,7 +800,7 @@ export default function InboxPage() {
           </div>
 
           {/* Messages Area — Modern Compact Chat Bubbles */}
-          <div className="flex-1 overflow-y-auto p-5 space-y-3">
+          <div ref={messagesContainerRef} className="flex-1 overflow-y-auto p-5 space-y-3">
             {loadingMessages && messages.length === 0 ? (
               <div className="flex items-center justify-center py-12 text-slate-400 gap-2">
                 <Loader2 className="w-6 h-6 animate-spin text-primary-500" />
@@ -806,6 +831,7 @@ export default function InboxPage() {
                     <img
                       src={msg.mediaUrl}
                       alt="Media Attachment"
+                      onLoad={() => scrollToBottom('smooth')}
                       className="max-w-xs max-h-60 rounded-2xl object-cover border border-slate-200 shadow-xs cursor-pointer hover:opacity-95 transition"
                       onClick={() => window.open(msg.mediaUrl!, '_blank')}
                     />
