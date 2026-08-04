@@ -1,10 +1,11 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Inject, forwardRef } from '@nestjs/common';
 import { TelegramClient } from 'telegram';
 import { StringSession } from 'telegram/sessions';
 import * as QRCode from 'qrcode';
 import { v4 as uuidv4 } from 'uuid';
 import { PrismaService } from '../../../infra/prisma.service';
 import { QrSessionStatus, InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-session.dto';
+import { ChannelListenerService } from '../channel-listener.service';
 
 interface TelegramSession {
   sessionId: string;
@@ -25,7 +26,11 @@ export class TelegramBridgeService {
   private readonly apiId = Number(process.env.TELEGRAM_API_ID || '4');
   private readonly apiHash = process.env.TELEGRAM_API_HASH || '014b35b6184100b085b0d0572f9b5103';
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(forwardRef(() => ChannelListenerService))
+    private readonly channelListenerService: ChannelListenerService,
+  ) {}
 
   /**
    * Khởi tạo phiên quét mã QR Telegram bằng GramJS (telegram package)
@@ -270,6 +275,11 @@ export class TelegramBridgeService {
       session.status = QrSessionStatus.CONNECTED;
       session.channel = channel;
       this.logger.log(`Telegram channel connected successfully: ${name} (${uid})`);
+
+      // Tự động bật bộ lắng nghe tin nhắn cho kênh vừa kết nối thành công
+      this.channelListenerService.listenTelegramChannel(channel).catch((err) => {
+        this.logger.error(`Lỗi khi khởi chạy listener cho kênh Telegram ${name}:`, err);
+      });
     } catch (err) {
       this.logger.error(`Error saving Telegram channel for session ${sessionId}:`, err);
       session.status = QrSessionStatus.FAILED;
