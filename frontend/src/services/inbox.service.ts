@@ -18,6 +18,8 @@ export interface ConversationItem {
   platform: string;
   remoteId: string;
   title?: string | null;
+  isGroup: boolean;
+  tags: string[];
   lastMessageAt?: string | null;
   lastMessageText?: string | null;
   unreadCount: number;
@@ -53,12 +55,14 @@ export class FrontendInboxService {
     channelId?: string,
     platform?: string,
     search?: string,
+    filterTab?: string,
   ): Promise<ConversationItem[]> {
     try {
       const params = new URLSearchParams();
       if (channelId && channelId !== 'all') params.append('channelId', channelId);
       if (platform && platform !== 'all') params.append('platform', platform);
       if (search) params.append('search', search);
+      if (filterTab && filterTab !== 'all') params.append('filterTab', filterTab);
 
       const queryString = params.toString() ? `?${params.toString()}` : '';
       return await ApiService.get<ConversationItem[]>(`/inbox/conversations${queryString}`);
@@ -66,6 +70,27 @@ export class FrontendInboxService {
       console.warn('Lỗi tải danh sách hội thoại:', err);
       return [];
     }
+  }
+
+  /**
+   * Ghim / Bỏ ghim cuộc hội thoại
+   */
+  static async togglePin(conversationId: string): Promise<ConversationItem> {
+    return ApiService.patch<ConversationItem>(`/inbox/conversations/${conversationId}/toggle-pin`, {});
+  }
+
+  /**
+   * Tắt / Mở nhận tin nhắn từ cuộc hội thoại cụ thể
+   */
+  static async toggleMute(conversationId: string): Promise<ConversationItem> {
+    return ApiService.patch<ConversationItem>(`/inbox/conversations/${conversationId}/toggle-mute`, {});
+  }
+
+  /**
+   * Cập nhật nhãn (tags) cho cuộc hội thoại
+   */
+  static async updateTags(conversationId: string, tags: string[]): Promise<ConversationItem> {
+    return ApiService.patch<ConversationItem>(`/inbox/conversations/${conversationId}/tags`, { tags });
   }
 
   /**

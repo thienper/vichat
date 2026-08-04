@@ -69,9 +69,19 @@ export class ChannelListenerService implements OnModuleInit {
             if (msg.isSelf) return; // Bỏ qua tin nhắn do chính tài khoản gửi đi
 
             const data = msg.data || {};
-            const senderUid = String(data.uidFrom || msg.threadId || 'zalo_user');
+            const senderUid = String(data.uidFrom || 'zalo_user');
             const senderName = data.dName || 'Khách hàng Zalo';
-            
+
+            // Phân biệt chat nhóm và chat riêng 1-on-1
+            const isGroup = !!(
+              msg.type === 1 ||
+              msg.isGroup ||
+              (msg.threadId && msg.threadId !== senderUid)
+            );
+
+            const groupId = isGroup ? String(msg.threadId || data.idTo) : undefined;
+            const groupTitle = isGroup ? (data.dName || `Nhóm Zalo ${groupId}`) : undefined;
+
             let text = '';
             let mediaUrl: string | undefined = undefined;
 
@@ -84,7 +94,7 @@ export class ChannelListenerService implements OnModuleInit {
               }
             }
 
-            this.logger.log(`Zalo Listener received message from ${senderName} (${senderUid}): ${text}`);
+            this.logger.log(`Zalo Listener received message (isGroup=${isGroup}): sender=${senderName}, text=${text}`);
 
             await this.inboxService.receiveInboundMessage({
               tenantId: channel.tenantId,
@@ -94,6 +104,9 @@ export class ChannelListenerService implements OnModuleInit {
               customerName: senderName,
               content: text,
               mediaUrl,
+              isGroup,
+              groupId,
+              groupTitle,
             });
           } catch (e) {
             this.logger.error('Lỗi xử lý tin nhắn Zalo đến:', e);
@@ -140,6 +153,20 @@ export class ChannelListenerService implements OnModuleInit {
           const senderName = [sender?.firstName, sender?.lastName].filter(Boolean).join(' ') || sender?.username || 'Khách Telegram';
           const text = message.text || message.message || '';
 
+          // Phân biệt chat nhóm và chat riêng Telegram
+          const isGroup = !!(
+            message.isGroup ||
+            message.isChannel ||
+            message.peerId?.chatId ||
+            message.peerId?.channelId
+          );
+          const groupId = isGroup
+            ? String(message.peerId?.chatId || message.peerId?.channelId || message.chatId)
+            : undefined;
+
+          const chatInfo = isGroup ? await message.getChat().catch(() => null) : null;
+          const groupTitle = isGroup ? (chatInfo?.title || `Nhóm Telegram ${groupId}`) : undefined;
+
           let mediaUrl: string | undefined = undefined;
 
           // Nếu tin nhắn Telegram có đính kèm ảnh / file
@@ -156,7 +183,7 @@ export class ChannelListenerService implements OnModuleInit {
             }
           }
 
-          this.logger.log(`Telegram Listener received message from ${senderName} (${senderId}): ${text}`);
+          this.logger.log(`Telegram Listener received message (isGroup=${isGroup}): sender=${senderName}, text=${text}`);
 
           await this.inboxService.receiveInboundMessage({
             tenantId: channel.tenantId,
@@ -166,6 +193,9 @@ export class ChannelListenerService implements OnModuleInit {
             customerName: senderName,
             content: text,
             mediaUrl,
+            isGroup,
+            groupId,
+            groupTitle,
           });
         } catch (e) {
           this.logger.error('Lỗi xử lý tin nhắn Telegram đến:', e);

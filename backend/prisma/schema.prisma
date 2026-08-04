@@ -3,7 +3,6 @@
 
 generator client {
   provider      = "prisma-client-js"
-  // node:alpine (musl + OpenSSL 3) needs this target; "native" covers the dev host.
   binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
 }
 
@@ -145,14 +144,16 @@ model Conversation {
   channelId       String
   customerId      String?
   platform        String
-  remoteId        String    // ID hội thoại trên nền tảng gốc
+  remoteId        String    // ID hội thoại trên nền tảng gốc (UID hoặc GroupID)
   title           String?
+  isGroup         Boolean   @default(false)
+  tags            Json?     // Mảng nhãn dạng JSON: ["quoted", "vip", "closed"]
   lastMessageAt   DateTime?
   lastMessageText String?
   unreadCount     Int       @default(0)
   isPinned        Boolean   @default(false)
   isArchived      Boolean   @default(false)
-  isMuted         Boolean   @default(false)
+  isMuted         Boolean   @default(false) // Tắt nhận tin từ riêng cuộc hội thoại này
   assignedUserId  String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
@@ -242,7 +243,7 @@ model Tag {
   @@unique([tenantId, name])
 }
 
-// ── Additional tables (placeholder) ──
+// ── Additional tables ──
 
 model DailyMessageStat {
   id          Int      @id @default(autoincrement())

@@ -26,6 +26,8 @@ export class InboxService {
     channelId?: string,
     platform?: string,
     search?: string,
+    filterTab?: string,
+    tagId?: string,
   ): Promise<ConversationResponseDto[]> {
     const where: any = { tenantId };
 
@@ -37,6 +39,14 @@ export class InboxService {
       where.platform = platform;
     }
 
+    if (filterTab === 'unread') {
+      where.unreadCount = { gt: 0 };
+    } else if (filterTab === 'pinned') {
+      where.isPinned = true;
+    } else if (filterTab === 'group') {
+      where.isGroup = true;
+    }
+
     if (search) {
       where.OR = [
         { title: { contains: search, mode: 'insensitive' } },
@@ -46,7 +56,10 @@ export class InboxService {
 
     const conversations = await this.prisma.conversation.findMany({
       where,
-      orderBy: { lastMessageAt: 'desc' },
+      orderBy: [
+        { isPinned: 'desc' },
+        { lastMessageAt: 'desc' },
+      ],
     });
 
     // Lấy thông tin khách hàng đi kèm
@@ -66,7 +79,9 @@ export class InboxService {
         customerId: c.customerId,
         platform: c.platform,
         remoteId: c.remoteId,
-        title: c.title || cust?.name || 'Khách hàng',
+        title: c.title || cust?.name || (c.isGroup ? 'Nhóm Chat' : 'Khách hàng'),
+        isGroup: c.isGroup ?? false,
+        tags: (c.tags as string[]) || [],
         lastMessageAt: c.lastMessageAt || c.updatedAt,
         lastMessageText: c.lastMessageText || '',
         unreadCount: c.unreadCount,
@@ -88,6 +103,51 @@ export class InboxService {
         updatedAt: c.updatedAt,
       };
     });
+  }
+
+  /**
+   * Bật/Tắt ghim cuộc hội thoại (Pin / Unpin)
+   */
+  async togglePin(tenantId: string, conversationId: string): Promise<ConversationResponseDto> {
+    const conv = await this.prisma.conversation.findFirst({ where: { id: conversationId, tenantId } });
+    if (!conv) throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+
+    const updated = await this.prisma.conversation.update({
+      where: { id: conversationId },
+      data: { isPinned: !conv.isPinned },
+    });
+
+    return (await this.getConversations(tenantId)).find((c) => c.id === updated.id)!;
+  }
+
+  /**
+   * Bật/Tắt nhận tin nhắn từ cuộc hội thoại cụ thể (Mute / Unmute)
+   */
+  async toggleMute(tenantId: string, conversationId: string): Promise<ConversationResponseDto> {
+    const conv = await this.prisma.conversation.findFirst({ where: { id: conversationId, tenantId } });
+    if (!conv) throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+
+    const updated = await this.prisma.conversation.update({
+      where: { id: conversationId },
+      data: { isMuted: !conv.isMuted },
+    });
+
+    return (await this.getConversations(tenantId)).find((c) => c.id === updated.id)!;
+  }
+
+  /**
+   * Cập nhật nhãn (tags) cho cuộc hội thoại
+   */
+  async updateTags(tenantId: string, conversationId: string, tags: string[]): Promise<ConversationResponseDto> {
+    const conv = await this.prisma.conversation.findFirst({ where: { id: conversationId, tenantId } });
+    if (!conv) throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+
+    const updated = await this.prisma.conversation.update({
+      where: { id: conversationId },
+      data: { tags: tags as any },
+    });
+
+    return (await this.getConversations(tenantId)).find((c) => c.id === updated.id)!;
   }
 
   /**
@@ -172,19 +232,22 @@ export class InboxService {
       throw new BadRequestException('Nội dung tin nhắn hoặc URL file media không được để trống');
     }
 
+    // Tách remote ID (bỏ tiền tố group_ / user_)
+    const bridgeRecipientId = conversation.remoteId.replace(/^(group_|user_)/, '');
+
     // Gửi tin nhắn thực tế qua API của Zalo hoặc Telegram
     let sentSuccess = false;
     if (channel.platform === 'zalo' && channel.encryptedCookie) {
       sentSuccess = await this.zaloBridgeService.sendMessage(
         channel.encryptedCookie,
-        conversation.remoteId,
+        bridgeRecipientId,
         dto.content,
         dto.mediaUrl,
       );
     } else if (channel.platform === 'telegram' && channel.encryptedToken) {
       sentSuccess = await this.telegramBridgeService.sendMessage(
         channel.encryptedToken,
-        conversation.remoteId,
+        bridgeRecipientId,
         dto.content,
         dto.mediaUrl,
       );
@@ -248,6 +311,9 @@ export class InboxService {
     content?: string;
     mediaUrl?: string;
     contentType?: string;
+    isGroup?: boolean;
+    groupId?: string;
+    groupTitle?: string;
   }) {
     const {
       tenantId,
@@ -260,9 +326,12 @@ export class InboxService {
       content,
       mediaUrl,
       contentType = 'text',
+      isGroup = false,
+      groupId,
+      groupTitle,
     } = params;
 
-    // Kiểm tra kênh có mở nhận tin nhắn không
+    // 1. Kiểm tra kênh có mở nhận tin nhắn không
     const channel = await this.prisma.channel.findFirst({
       where: { id: channelId, tenantId },
     });
@@ -272,46 +341,60 @@ export class InboxService {
       return null;
     }
 
-    // 1. Upsert Customer
-    let customer = await this.prisma.customer.findFirst({
-      where: { tenantId, platform, remoteId: remoteCustomerUid },
+    const conversationRemoteId = isGroup && groupId ? `group_${groupId}` : `user_${remoteCustomerUid}`;
+
+    // 2. Kiểm tra cuộc hội thoại có đang bị Tắt nhận tin không (isMuted = true)
+    let conversation = await this.prisma.conversation.findFirst({
+      where: { tenantId, channelId, remoteId: conversationRemoteId },
     });
 
-    if (!customer) {
-      customer = await this.prisma.customer.create({
-        data: {
-          tenantId,
-          channelId,
-          platform,
-          remoteId: remoteCustomerUid,
-          name: customerName || 'Khách hàng',
-          phone: customerPhone || null,
-          avatarUrl: customerAvatar || null,
-        },
-      });
-    } else if (customerName && customer.name !== customerName) {
-      customer = await this.prisma.customer.update({
-        where: { id: customer.id },
-        data: { name: customerName, avatarUrl: customerAvatar || customer.avatarUrl },
-      });
+    if (conversation && conversation.isMuted) {
+      this.logger.log(`Cuộc hội thoại ${conversation.title} đang bị TẮT nhận tin nhắn riêng (isMuted = true). Bỏ qua.`);
+      return null;
     }
 
-    // 2. Upsert Conversation
-    let conversation = await this.prisma.conversation.findFirst({
-      where: { tenantId, channelId, remoteId: remoteCustomerUid },
-    });
+    // 3. Upsert Customer (Chỉ tạo Customer nếu là chat riêng 1-on-1)
+    let customerId: string | undefined = undefined;
+    if (!isGroup) {
+      let customer = await this.prisma.customer.findFirst({
+        where: { tenantId, platform, remoteId: remoteCustomerUid },
+      });
 
+      if (!customer) {
+        customer = await this.prisma.customer.create({
+          data: {
+            tenantId,
+            channelId,
+            platform,
+            remoteId: remoteCustomerUid,
+            name: customerName || 'Khách hàng',
+            phone: customerPhone || null,
+            avatarUrl: customerAvatar || null,
+          },
+        });
+      } else if (customerName && customer.name !== customerName) {
+        customer = await this.prisma.customer.update({
+          where: { id: customer.id },
+          data: { name: customerName, avatarUrl: customerAvatar || customer.avatarUrl },
+        });
+      }
+      customerId = customer.id;
+    }
+
+    // 4. Upsert Conversation (Tách biệt hoàn toàn Chat Nhóm và Chat Riêng)
     const lastMsgText = content || (mediaUrl ? '[Hình ảnh/File]' : '');
+    const convTitle = isGroup ? (groupTitle || `Nhóm Chat ${groupId}`) : customerName;
 
     if (!conversation) {
       conversation = await this.prisma.conversation.create({
         data: {
           tenantId,
           channelId,
-          customerId: customer.id,
+          customerId,
           platform,
-          remoteId: remoteCustomerUid,
-          title: customerName || 'Khách hàng',
+          remoteId: conversationRemoteId,
+          title: convTitle,
+          isGroup,
           lastMessageAt: new Date(),
           lastMessageText: lastMsgText,
           unreadCount: 1,
@@ -328,7 +411,7 @@ export class InboxService {
       });
     }
 
-    // 3. Create Message
+    // 5. Create Message
     const message = await this.prisma.message.create({
       data: {
         tenantId,
@@ -343,7 +426,7 @@ export class InboxService {
       },
     });
 
-    this.logger.log(`Received & saved inbound message from ${customerName} (${platform})`);
+    this.logger.log(`Received inbound message: sender=${customerName}, isGroup=${isGroup}, convId=${conversation.id}`);
     return { conversation, message };
   }
 }

@@ -2,6 +2,8 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
+  Put,
   Body,
   Query,
   Param,
@@ -54,7 +56,7 @@ export class InboxController {
 
   /**
    * GET /api/v1/inbox/conversations
-   * Lấy danh sách hội thoại của tenant
+   * Lấy danh sách hội thoại của tenant (Hỗ trợ lọc theo channelId, platform, search, filterTab, tagId)
    */
   @Get('conversations')
   async getConversations(
@@ -62,9 +64,54 @@ export class InboxController {
     @Query('channelId') channelId?: string,
     @Query('platform') platform?: string,
     @Query('search') search?: string,
+    @Query('filterTab') filterTab?: string,
+    @Query('tagId') tagId?: string,
   ): Promise<ConversationResponseDto[]> {
     const tenantId = await this.getTenantId(req);
-    return this.inboxService.getConversations(tenantId, channelId, platform, search);
+    return this.inboxService.getConversations(tenantId, channelId, platform, search, filterTab, tagId);
+  }
+
+  /**
+   * PATCH/PUT /api/v1/inbox/conversations/:id/toggle-pin
+   * Ghim / Bỏ ghim cuộc hội thoại
+   */
+  @Patch('conversations/:id/toggle-pin')
+  @Put('conversations/:id/toggle-pin')
+  async togglePin(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ): Promise<ConversationResponseDto> {
+    const tenantId = await this.getTenantId(req);
+    return this.inboxService.togglePin(tenantId, conversationId);
+  }
+
+  /**
+   * PATCH/PUT /api/v1/inbox/conversations/:id/toggle-mute
+   * Tắt / Mở nhận tin nhắn cho riêng cuộc hội thoại này
+   */
+  @Patch('conversations/:id/toggle-mute')
+  @Put('conversations/:id/toggle-mute')
+  async toggleMute(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ): Promise<ConversationResponseDto> {
+    const tenantId = await this.getTenantId(req);
+    return this.inboxService.toggleMute(tenantId, conversationId);
+  }
+
+  /**
+   * PATCH/PUT /api/v1/inbox/conversations/:id/tags
+   * Cập nhật nhãn (tags) cho cuộc hội thoại
+   */
+  @Patch('conversations/:id/tags')
+  @Put('conversations/:id/tags')
+  async updateTags(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+    @Body('tags') tags: string[],
+  ): Promise<ConversationResponseDto> {
+    const tenantId = await this.getTenantId(req);
+    return this.inboxService.updateTags(tenantId, conversationId, tags || []);
   }
 
   /**

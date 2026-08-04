@@ -3,8 +3,9 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Topbar from '@/components/layout/Topbar';
 import {
-  Search, CheckCheck, Image as ImageIcon, FileText, Link2,
-  Paperclip, SendHorizontal, Info, Tag, ChevronDown, Check, Layers, Sparkles, Loader2,
+  Search, CheckCheck, Pin, Image as ImageIcon, FileText, Link2,
+  Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, Check, Layers, Sparkles, Loader2,
+  Volume2, VolumeX, Users,
 } from 'lucide-react';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import {
@@ -12,6 +13,15 @@ import {
   ConversationItem,
   MessageItem,
 } from '@/services/inbox.service';
+
+const tagsList = [
+  { id: 'quoted', label: 'Đã báo giá', color: 'bg-amber-500' },
+  { id: 'closed', label: 'Đã chốt', color: 'bg-emerald-500' },
+  { id: 'contacted', label: 'Đã liên hệ', color: 'bg-cyan-500' },
+  { id: 'new', label: 'Khách mới', color: 'bg-blue-500' },
+  { id: 'lost', label: 'Mất', color: 'bg-red-500' },
+  { id: 'vip', label: 'VIP', color: 'bg-purple-500' },
+];
 
 const quickReplyChips = ['/camon', '/chao', '/diachi'];
 
@@ -41,8 +51,13 @@ export default function InboxPage() {
   const [sending, setSending] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
 
+  // Tags Popup State
+  const [tagDropdownOpen, setTagDropdownOpen] = useState(false);
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
+
   // Refs
   const accountRef = useRef<HTMLDivElement>(null);
+  const tagRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -56,7 +71,7 @@ export default function InboxPage() {
     }
   }, []);
 
-  // Tải danh sách cuộc hội thoại (isSilent = true để làm mới ngầm không hiện spinner)
+  // Tải danh sách cuộc hội thoại
   const loadConversations = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoadingConvs(true);
     try {
@@ -64,6 +79,7 @@ export default function InboxPage() {
         selectedAccountId,
         activeTab,
         searchQuery,
+        activeTab,
       );
       setConversations(data);
 
@@ -113,7 +129,7 @@ export default function InboxPage() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  // Polling tự động làm mới ngầm (isSilent = true) mỗi 3 giây mà không ảnh hưởng UI
+  // Polling tự động làm mới ngầm (isSilent = true) mỗi 3 giây
   useEffect(() => {
     const interval = setInterval(() => {
       if (selectedConvId) {
@@ -129,6 +145,9 @@ export default function InboxPage() {
     function handleClickOutside(event: MouseEvent) {
       if (accountRef.current && !accountRef.current.contains(event.target as Node)) {
         setAccountDropdownOpen(false);
+      }
+      if (tagRef.current && !tagRef.current.contains(event.target as Node)) {
+        setTagDropdownOpen(false);
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
@@ -151,6 +170,47 @@ export default function InboxPage() {
       alert(err?.message || 'Không thể gửi tin nhắn');
     } finally {
       setSending(false);
+    }
+  };
+
+  // Ghim / Bỏ ghim cuộc hội thoại
+  const handleTogglePin = async (convId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      const updated = await FrontendInboxService.togglePin(convId);
+      setConversations((prev) => prev.map((c) => (c.id === convId ? updated : c)));
+    } catch (err: any) {
+      alert(err?.message || 'Không thể thay đổi trạng thái ghim');
+    }
+  };
+
+  // Tắt / Mở nhận tin nhắn từ riêng cuộc hội thoại đó
+  const handleToggleMute = async (convId: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    try {
+      const updated = await FrontendInboxService.toggleMute(convId);
+      setConversations((prev) => prev.map((c) => (c.id === convId ? updated : c)));
+      alert(updated.isMuted ? 'Đã TẮT nhận tin nhắn từ hội thoại này' : 'Đã MỞ lại nhận tin nhắn từ hội thoại này');
+    } catch (err: any) {
+      alert(err?.message || 'Không thể thay đổi cấu hình nhận tin');
+    }
+  };
+
+  // Cập nhật nhãn cho cuộc hội thoại
+  const handleToggleTagOnConv = async (convId: string, tagId: string) => {
+    const conv = conversations.find((c) => c.id === convId);
+    if (!conv) return;
+
+    const currentTags = conv.tags || [];
+    const newTags = currentTags.includes(tagId)
+      ? currentTags.filter((t) => t !== tagId)
+      : [...currentTags, tagId];
+
+    try {
+      const updated = await FrontendInboxService.updateTags(convId, newTags);
+      setConversations((prev) => prev.map((c) => (c.id === convId ? updated : c)));
+    } catch (err: any) {
+      alert(err?.message || 'Không thể cập nhật nhãn');
     }
   };
 
@@ -178,11 +238,17 @@ export default function InboxPage() {
   const selectedConvData = conversations.find((c) => c.id === selectedConvId);
   const mediaMessages = messages.filter((m) => !!m.mediaUrl);
 
+  const filteredConversations = conversations.filter((conv) => {
+    if (selectedTagIds.length === 0) return true;
+    const convTags = conv.tags || [];
+    return selectedTagIds.some((t) => convTags.includes(t));
+  });
+
   const tabs = [
     { id: 'all', label: 'Tất cả' },
     { id: 'unread', label: 'Chưa đọc' },
-    { id: 'unreplied', label: 'Chưa trả lời' },
     { id: 'pinned', label: 'Ghim' },
+    { id: 'group', label: 'Nhóm' },
   ];
 
   return (
@@ -203,7 +269,7 @@ export default function InboxPage() {
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
             <span className="font-bold text-sm text-slate-800">
-              Hộp thư <span className="text-slate-400 font-medium">({conversations.length})</span>
+              Hộp thư <span className="text-slate-400 font-medium">({filteredConversations.length})</span>
             </span>
             <div className="flex gap-1">
               <button
@@ -245,6 +311,70 @@ export default function InboxPage() {
                 {tab.label}
               </button>
             ))}
+          </div>
+
+          {/* Tag Filter Popup Menu */}
+          <div className="px-3 py-2 border-b border-slate-100 relative" ref={tagRef}>
+            <button
+              onClick={() => setTagDropdownOpen(!tagDropdownOpen)}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-semibold cursor-pointer transition ${
+                selectedTagIds.length > 0
+                  ? 'border-primary-400 bg-primary-50 text-primary-600'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <TagIcon className="w-3.5 h-3.5 text-amber-500" />
+              <span>
+                {selectedTagIds.length > 0 ? `Lọc nhãn (${selectedTagIds.length})` : 'Nhãn lọc...'}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+            </button>
+
+            {tagDropdownOpen && (
+              <div className="absolute left-3 top-10 w-[220px] bg-white rounded-xl shadow-xl border border-slate-200 p-2 z-50 animate-in fade-in zoom-in-95 duration-100">
+                <div className="space-y-1 max-h-52 overflow-y-auto">
+                  {tagsList.map((tag) => {
+                    const isChecked = selectedTagIds.includes(tag.id);
+                    return (
+                      <label
+                        key={tag.id}
+                        onClick={() => {
+                          if (isChecked) {
+                            setSelectedTagIds(selectedTagIds.filter((t) => t !== tag.id));
+                          } else {
+                            setSelectedTagIds([...selectedTagIds, tag.id]);
+                          }
+                        }}
+                        className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer text-xs font-semibold text-slate-700 transition"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => {}}
+                          className="w-3.5 h-3.5 rounded border-slate-300 text-primary-500 focus:ring-primary-400 cursor-pointer"
+                        />
+                        <span className={`w-2.5 h-2.5 rounded-full ${tag.color} shrink-0`} />
+                        <span className="flex-1 truncate">{tag.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center justify-between pt-2 mt-2 border-t border-slate-100 px-1">
+                  <button
+                    onClick={() => setSelectedTagIds([])}
+                    className="text-xs font-semibold text-primary-500 hover:underline cursor-pointer"
+                  >
+                    Bỏ lọc
+                  </button>
+                  <button
+                    onClick={() => setTagDropdownOpen(false)}
+                    className="px-3 py-1 bg-primary-500 text-white rounded-lg text-xs font-bold hover:bg-primary-600 transition cursor-pointer"
+                  >
+                    Đóng
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Account Selector Bar & Dropdown */}
@@ -366,25 +496,25 @@ export default function InboxPage() {
 
           {/* Conversation List Items */}
           <div className="flex-1 overflow-y-auto">
-            {loadingConvs && conversations.length === 0 ? (
+            {loadingConvs && filteredConversations.length === 0 ? (
               <div className="flex items-center justify-center py-10 text-slate-400 gap-2">
                 <Loader2 className="w-5 h-5 animate-spin text-primary-500" />
                 <span className="text-xs">Đang tải hội thoại...</span>
               </div>
-            ) : conversations.length === 0 ? (
+            ) : filteredConversations.length === 0 ? (
               <div className="text-center py-12 text-slate-400 px-4">
                 <p className="text-xs font-semibold text-slate-600">Chưa có hội thoại nào</p>
                 <p className="text-[11px] text-slate-400 mt-1">Khi khách nhắn tin đến Zalo/Telegram, cuộc hội thoại sẽ tự động xuất hiện ở đây.</p>
               </div>
             ) : (
-              conversations.map((conv) => {
+              filteredConversations.map((conv) => {
                 const pf = platformLabel[conv.platform] || {
                   bg: 'bg-slate-100',
                   text: 'text-slate-700',
                   label: conv.platform,
                   color: 'bg-slate-500',
                 };
-                const title = conv.customer?.name || conv.title || 'Khách hàng';
+                const title = conv.customer?.name || conv.title || (conv.isGroup ? 'Nhóm Chat' : 'Khách hàng');
                 const avatarUrl = conv.customer?.avatarUrl;
                 const avatarLetter = title.charAt(0).toUpperCase();
 
@@ -392,12 +522,13 @@ export default function InboxPage() {
                   <div
                     key={conv.id}
                     onClick={() => setSelectedConvId(conv.id)}
-                    className={`flex items-start gap-3 px-3 py-2.5 cursor-pointer transition border-l-3 ${
+                    className={`flex items-start gap-3 px-3 py-2.5 cursor-pointer transition border-l-3 group relative ${
                       selectedConvId === conv.id
                         ? 'bg-primary-50 border-l-primary-500'
                         : 'border-l-transparent hover:bg-slate-50'
                     }`}
                   >
+                    {/* Avatar (Group vs Private) */}
                     {avatarUrl ? (
                       <img
                         src={avatarUrl}
@@ -406,22 +537,48 @@ export default function InboxPage() {
                       />
                     ) : (
                       <div
-                        className={`w-9 h-9 rounded-full ${pf.color} flex items-center justify-center text-white text-xs font-bold shrink-0 shadow-2xs`}
+                        className={`w-9 h-9 rounded-full ${
+                          conv.isGroup ? 'bg-violet-600' : pf.color
+                        } flex items-center justify-center text-white text-xs font-bold shrink-0 shadow-2xs`}
                       >
-                        {avatarLetter}
+                        {conv.isGroup ? <Users className="w-4 h-4" /> : avatarLetter}
                       </div>
                     )}
+
                     <div className="flex-1 min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1.5">
                         <span className="font-bold text-xs text-slate-800 truncate">{title}</span>
+                        {conv.isGroup && (
+                          <span className="px-1.5 py-0.2 rounded bg-violet-100 text-violet-700 text-[9px] font-bold shrink-0">
+                            Nhóm
+                          </span>
+                        )}
+                        {conv.isMuted && (
+                          <span title="Tắt nhận tin">
+                            <VolumeX className="w-3 h-3 text-red-400 shrink-0" />
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-slate-400 truncate">{conv.lastMessageText || 'Chưa có tin nhắn'}</p>
-                      <div className="flex items-center gap-1.5 mt-1">
+
+                      {/* Platform & Tags badges */}
+                      <div className="flex items-center gap-1 mt-1 flex-wrap">
                         <span className={`${pf.bg} ${pf.text} text-[9px] font-semibold px-1.5 py-0.5 rounded`}>
                           {pf.label}
                         </span>
+                        {(conv.tags || []).map((tagId) => {
+                          const tagObj = tagsList.find((t) => t.id === tagId);
+                          return tagObj ? (
+                            <span
+                              key={tagId}
+                              className={`w-2 h-2 rounded-full ${tagObj.color}`}
+                              title={tagObj.label}
+                            />
+                          ) : null;
+                        })}
                       </div>
                     </div>
+
                     <div className="flex flex-col items-end gap-1 shrink-0">
                       <span className="text-[10px] text-slate-400">
                         {conv.lastMessageAt ? new Date(conv.lastMessageAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
@@ -431,6 +588,15 @@ export default function InboxPage() {
                           {conv.unreadCount}
                         </span>
                       )}
+                      <button
+                        onClick={(e) => handleTogglePin(conv.id, e)}
+                        className={`p-1 rounded hover:bg-slate-200 transition ${
+                          conv.isPinned ? 'text-primary-500 opacity-100' : 'text-slate-300 opacity-0 group-hover:opacity-100'
+                        }`}
+                        title={conv.isPinned ? 'Bỏ ghim' : 'Ghim lên đầu'}
+                      >
+                        <Pin className="w-3 h-3" />
+                      </button>
                     </div>
                   </div>
                 );
@@ -452,23 +618,50 @@ export default function InboxPage() {
                     className="w-9 h-9 rounded-full object-cover shrink-0 border border-slate-200"
                   />
                 ) : (
-                  <div className="w-9 h-9 rounded-full bg-primary-500 flex items-center justify-center text-white text-sm font-bold">
-                    {(selectedConvData.customer?.name || selectedConvData.title || 'K').charAt(0).toUpperCase()}
+                  <div
+                    className={`w-9 h-9 rounded-full ${
+                      selectedConvData.isGroup ? 'bg-violet-600' : 'bg-primary-500'
+                    } flex items-center justify-center text-white text-sm font-bold`}
+                  >
+                    {selectedConvData.isGroup ? <Users className="w-4 h-4" /> : (selectedConvData.customer?.name || selectedConvData.title || 'K').charAt(0).toUpperCase()}
                   </div>
                 )}
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-sm text-slate-800">
-                      {selectedConvData.customer?.name || selectedConvData.title || 'Khách hàng'}
+                      {selectedConvData.customer?.name || selectedConvData.title || (selectedConvData.isGroup ? 'Nhóm Chat' : 'Khách hàng')}
                     </span>
                     <span className="px-2 py-0.5 rounded-full bg-primary-50 text-primary-600 text-[10px] font-bold">
                       {selectedConvData.platform}
                     </span>
+                    {selectedConvData.isGroup && (
+                      <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 text-[10px] font-bold flex items-center gap-1">
+                        <Users className="w-3 h-3" /> Nhóm Chat
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
             ) : (
               <div className="text-sm font-semibold text-slate-500">Chọn cuộc hội thoại để bắt đầu chat</div>
+            )}
+
+            {selectedConvData && (
+              <div className="flex items-center gap-2">
+                {/* Nút Bật/Tắt nhận tin nhắn riêng cho đoạn hội thoại */}
+                <button
+                  onClick={() => handleToggleMute(selectedConvData.id)}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${
+                    selectedConvData.isMuted
+                      ? 'bg-red-50 text-red-600 border-red-200 hover:bg-red-100'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                  }`}
+                  title={selectedConvData.isMuted ? 'Bấm để MỞ lại nhận tin nhắn từ đoạn hội thoại này' : 'Bấm để TẮT nhận tin nhắn từ đoạn hội thoại này'}
+                >
+                  {selectedConvData.isMuted ? <VolumeX className="w-3.5 h-3.5 text-red-500" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-600" />}
+                  {selectedConvData.isMuted ? 'Tắt nhận tin' : 'Đang mở nhận tin'}
+                </button>
+              </div>
             )}
           </div>
 
@@ -491,7 +684,10 @@ export default function InboxPage() {
                   key={msg.id}
                   className={`max-w-[70%] ${msg.direction === 'outbound' ? 'self-end ml-auto' : 'self-start mr-auto'}`}
                 >
-                  <div className="text-[10px] text-slate-400 mb-1 italic">
+                  <div className="text-[10px] text-slate-400 mb-1 italic flex items-center gap-1">
+                    {msg.senderName && msg.direction === 'inbound' && (
+                      <span className="font-bold text-slate-600 not-italic">{msg.senderName} • </span>
+                    )}
                     {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </div>
 
@@ -596,45 +792,55 @@ export default function InboxPage() {
           <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200">
             <span className="font-bold text-xs text-slate-800">Thông tin hội thoại</span>
           </div>
-          {selectedConvData?.customer ? (
+
+          {selectedConvData ? (
             <>
-              <div className="flex flex-col items-center py-6 border-b border-slate-100">
-                {selectedConvData.customer.avatarUrl ? (
+              {/* Header Info */}
+              <div className="flex flex-col items-center py-6 border-b border-slate-100 px-4">
+                {selectedConvData.customer?.avatarUrl ? (
                   <img
                     src={selectedConvData.customer.avatarUrl}
-                    alt={selectedConvData.customer.name || ''}
+                    alt={selectedConvData.title || ''}
                     className="w-16 h-16 rounded-full object-cover border border-slate-200 shadow-sm"
                   />
                 ) : (
-                  <div className="w-16 h-16 rounded-full bg-primary-500 flex items-center justify-center text-white text-xl font-bold">
-                    {(selectedConvData.customer.name || 'K').charAt(0).toUpperCase()}
+                  <div
+                    className={`w-16 h-16 rounded-full ${
+                      selectedConvData.isGroup ? 'bg-violet-600' : 'bg-primary-500'
+                    } flex items-center justify-center text-white text-xl font-bold`}
+                  >
+                    {selectedConvData.isGroup ? <Users className="w-8 h-8" /> : (selectedConvData.customer?.name || selectedConvData.title || 'K').charAt(0).toUpperCase()}
                   </div>
                 )}
-                <h3 className="font-bold text-sm text-slate-800 mt-3">
-                  {selectedConvData.customer.name || 'Khách hàng'}
+                <h3 className="font-bold text-sm text-slate-800 mt-3 text-center">
+                  {selectedConvData.customer?.name || selectedConvData.title || (selectedConvData.isGroup ? 'Nhóm Chat' : 'Khách hàng')}
                 </h3>
                 <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold mt-1">
-                  Nền tảng: {selectedConvData.platform}
+                  Nền tảng: {selectedConvData.platform} {selectedConvData.isGroup ? '(Nhóm)' : '(Cá nhân)'}
                 </span>
-                {selectedConvData.customer.phone && (
-                  <span className="text-xs text-slate-500 font-mono mt-1">
-                    SĐT: {selectedConvData.customer.phone}
-                  </span>
-                )}
               </div>
 
-              <div className="px-4 py-3 border-b border-slate-100 space-y-2">
-                <div className="flex justify-between text-xs">
-                  <span className="text-slate-400">UID Khách:</span>
-                  <span className="text-slate-700 font-mono text-[11px] truncate max-w-[140px]">
-                    {selectedConvData.customer.remoteId || '—'}
-                  </span>
-                </div>
-                <div className="flex justify-between text-xs">
-                  <span className="text-slate-400">Giai đoạn CRM:</span>
-                  <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-600 text-[10px] font-bold">
-                    {selectedConvData.customer.pipelineStage || 'Mới'}
-                  </span>
+              {/* Tag Assignment Box */}
+              <div className="p-4 border-b border-slate-100 space-y-2">
+                <p className="text-xs font-bold text-slate-700">Nhãn cuộc hội thoại:</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {tagsList.map((tag) => {
+                    const isSelected = (selectedConvData.tags || []).includes(tag.id);
+                    return (
+                      <button
+                        key={tag.id}
+                        onClick={() => handleToggleTagOnConv(selectedConvData.id, tag.id)}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer flex items-center gap-1 border ${
+                          isSelected
+                            ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${tag.color}`} />
+                        {tag.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -657,7 +863,7 @@ export default function InboxPage() {
           ) : (
             <div className="text-center py-10 text-slate-400 px-4">
               <Info className="w-8 h-8 text-slate-300 mx-auto mb-1 stroke-[1.5]" />
-              <p className="text-xs font-semibold text-slate-600">Chưa chọn khách hàng</p>
+              <p className="text-xs font-semibold text-slate-600">Chưa chọn hội thoại</p>
             </div>
           )}
         </div>
