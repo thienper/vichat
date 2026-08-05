@@ -1,14 +1,15 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Topbar from '@/components/layout/Topbar';
 import toast from 'react-hot-toast';
+import { getInboxSocket, disconnectInboxSocket } from '@/lib/socket';
 import {
   Search, CheckCheck, Pin, Image as ImageIcon, FileText, Link2,
   Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, ChevronUp, Check, Layers, Sparkles, Loader2,
   Volume2, VolumeX, Users, MoreHorizontal, PanelRightClose, PanelRightOpen, Download, ExternalLink, Globe, X,
-  WifiOff, QrCode, Lock, AlertTriangle
+  WifiOff, QrCode, Lock, AlertTriangle, AlertCircle, Trash2, RotateCcw
 } from 'lucide-react';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import {
@@ -37,6 +38,10 @@ const platformLabel: Record<string, { bg: string; text: string; label: string; c
 
 export default function InboxPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const paramConvId = searchParams?.get('convId') || null;
+  const paramCustomerId = searchParams?.get('customerId') || null;
+  const paramRemoteId = searchParams?.get('remoteId') || null;
 
   // Accounts / Channels State
   const [channels, setChannels] = useState<ChannelItem[]>([]);
@@ -64,6 +69,12 @@ export default function InboxPage() {
   const [openLinks, setOpenLinks] = useState(true);
   const [showAllImages, setShowAllImages] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+
+  // Trash & Soft Delete State
+  const [showTrashModal, setShowTrashModal] = useState(false);
+  const [trashItems, setTrashItems] = useState<ConversationItem[]>([]);
+  const [loadingTrash, setLoadingTrash] = useState(false);
+  const [confirmHardDeleteConvId, setConfirmHardDeleteConvId] = useState<string | null>(null);
 
   // Tags Popup & Action Menu State
   const [tagDropdownOpen, setTagDropdownOpen] = useState(false);
@@ -113,8 +124,20 @@ export default function InboxPage() {
       );
       setConversations(data);
 
-      // Tự chọn hội thoại đầu tiên nếu chưa chọn
+      // Tự chọn hội thoại phù hợp từ URL query params (convId / remoteId / customerId) hoặc hội thoại đầu tiên
       setSelectedConvId((prev) => {
+        let matched: ConversationItem | undefined;
+        if (paramConvId) {
+          matched = data.find((c) => c.id === paramConvId);
+        }
+        if (!matched && paramRemoteId) {
+          matched = data.find((c) => c.remoteId === paramRemoteId);
+        }
+        if (!matched && paramCustomerId) {
+          matched = data.find((c) => c.customerId === paramCustomerId || c.customer?.id === paramCustomerId);
+        }
+
+        if (matched) return matched.id;
         if (!prev && data.length > 0) return data[0].id;
         return prev;
       });
@@ -123,7 +146,7 @@ export default function InboxPage() {
     } finally {
       if (!isSilent) setLoadingConvs(false);
     }
-  }, [selectedAccountId, activeTab, searchQuery]);
+  }, [selectedAccountId, activeTab, searchQuery, paramConvId, paramRemoteId, paramCustomerId]);
 
   // Tải lịch sử tin nhắn khi chọn hội thoại
   const loadMessages = useCallback(async (convId: string, isSilent = false) => {
@@ -146,6 +169,25 @@ export default function InboxPage() {
     loadConversations(false);
   }, [loadConversations]);
 
+  // Tự động chuyển hội thoại active nếu URL param thay đổi khi conversations đã có sẵn
+  useEffect(() => {
+    if (conversations.length === 0) return;
+    let matched: ConversationItem | undefined;
+    if (paramConvId) {
+      matched = conversations.find((c) => c.id === paramConvId);
+    }
+    if (!matched && paramRemoteId) {
+      matched = conversations.find((c) => c.remoteId === paramRemoteId);
+    }
+    if (!matched && paramCustomerId) {
+      matched = conversations.find((c) => c.customerId === paramCustomerId || c.customer?.id === paramCustomerId);
+    }
+
+    if (matched) {
+      setSelectedConvId(matched.id);
+    }
+  }, [paramConvId, paramRemoteId, paramCustomerId, conversations]);
+
   useEffect(() => {
     if (selectedConvId) {
       loadMessages(selectedConvId, false);
@@ -167,16 +209,77 @@ export default function InboxPage() {
     }
   }, [messages, selectedConvId, scrollToBottom]);
 
-  // Polling tự động làm mới ngầm (isSilent = true) mỗi 3 giây
+  // Polling fallback: chỉ cập nhật danh sách hội thoại mỗi 30s (WebSocket là kênh chính)
+  // KHÔNG poll loadMessages — WebSocket push tin nhắn mới realtime
   useEffect(() => {
     const interval = setInterval(() => {
-      if (selectedConvId) {
-        loadMessages(selectedConvId, true);
-      }
       loadConversations(true);
-    }, 3000);
+    }, 30000);
     return () => clearInterval(interval);
-  }, [selectedConvId, loadMessages, loadConversations]);
+  }, [loadConversations]);
+
+  // WebSocket realtime: nhận tin nhắn mới & cập nhật hội thoại qua Socket.IO
+  useEffect(() => {
+    const socket = getInboxSocket();
+
+    const handleNewMessage = (msg: MessageItem) => {
+      // Nếu tin nhắn thuộc conversation đang xem → append vào messages
+      if (msg.conversationId === selectedConvId) {
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === msg.id)) return prev;
+          return [...prev, msg];
+        });
+        setTimeout(() => scrollToBottom('smooth'), 100);
+      }
+
+      // Cập nhật conversation list IN-MEMORY (không gọi API)
+      setConversations((prev) => {
+        const updated = prev.map((conv) => {
+          if (conv.id === msg.conversationId) {
+            return {
+              ...conv,
+              lastMessageText: msg.content || (msg.mediaUrl ? '[Hình ảnh/File]' : ''),
+              lastMessageAt: msg.createdAt,
+              unreadCount: msg.direction === 'inbound' && conv.id !== selectedConvId
+                ? (conv.unreadCount || 0) + 1
+                : conv.unreadCount,
+            };
+          }
+          return conv;
+        });
+        // Sắp xếp lại: pinned trước, lastMessageAt mới nhất trước
+        return updated.sort((a, b) => {
+          if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+          return new Date(b.lastMessageAt || 0).getTime() - new Date(a.lastMessageAt || 0).getTime();
+        });
+      });
+    };
+
+    const handleConversationUpdated = (data: { id: string; lastMessageAt?: string; lastMessageText?: string; unreadCount?: number }) => {
+      // Patch in-memory (không gọi API)
+      setConversations((prev) =>
+        prev.map((conv) => {
+          if (conv.id === data.id) {
+            return {
+              ...conv,
+              ...(data.lastMessageText !== undefined && { lastMessageText: data.lastMessageText }),
+              ...(data.lastMessageAt !== undefined && { lastMessageAt: data.lastMessageAt }),
+              ...(data.unreadCount !== undefined && { unreadCount: data.unreadCount }),
+            };
+          }
+          return conv;
+        }),
+      );
+    };
+
+    socket.on('new_message', handleNewMessage);
+    socket.on('conversation_updated', handleConversationUpdated);
+
+    return () => {
+      socket.off('new_message', handleNewMessage);
+      socket.off('conversation_updated', handleConversationUpdated);
+    };
+  }, [selectedConvId, scrollToBottom]);
 
   // Close dropdowns on outside click
   useEffect(() => {
@@ -196,20 +299,122 @@ export default function InboxPage() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Xử lý gửi tin nhắn
-  const handleSendMessage = async (mediaUrl?: string) => {
+  // Tải danh sách thùng rác
+  const loadTrashItems = async () => {
+    setLoadingTrash(true);
+    try {
+      const items = await FrontendInboxService.getTrashItems();
+      setTrashItems(items);
+    } catch (err) {
+      console.error('Lỗi khi tải thùng rác:', err);
+    } finally {
+      setLoadingTrash(false);
+    }
+  };
+
+  // Xóa mềm cuộc hội thoại (Chuyển vào thùng rác)
+  const handleSoftDeleteConv = async (convId: string) => {
+    try {
+      await FrontendInboxService.softDeleteConversation(convId);
+      toast.success('Đã chuyển cuộc hội thoại vào Thùng rác');
+      setActionMenuConvId(null);
+      if (selectedConvId === convId) {
+        setSelectedConvId(null);
+      }
+      loadConversations(true);
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể xóa cuộc hội thoại');
+    }
+  };
+
+  // Khôi phục cuộc hội thoại từ thùng rác
+  const handleRestoreConv = async (convId: string) => {
+    try {
+      await FrontendInboxService.restoreConversation(convId);
+      toast.success('Đã khôi phục cuộc hội thoại');
+      loadTrashItems();
+      loadConversations(true);
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể khôi phục cuộc hội thoại');
+    }
+  };
+
+  // Xóa vĩnh viễn (Xóa cứng sạch DB)
+  const handleHardDeleteConv = async (convId: string) => {
+    try {
+      await FrontendInboxService.hardDeleteConversation(convId);
+      toast.success('Đã xóa vĩnh viễn dữ liệu khỏi cơ sở dữ liệu');
+      setConfirmHardDeleteConvId(null);
+      loadTrashItems();
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể xóa vĩnh viễn');
+    }
+  };
+
+  // Xử lý gửi tin nhắn lạc quan (Optimistic Message Sending 0ms delay)
+  const handleSendMessage = async (mediaUrl?: string, retryMsgId?: string) => {
     if (!selectedConvId) return;
-    const content = messageInput.trim();
-    if (!content && !mediaUrl) return;
+    let targetContent = messageInput.trim();
+    let targetMediaUrl = mediaUrl;
+
+    if (retryMsgId) {
+      const existing = messages.find((m) => m.id === retryMsgId);
+      if (existing) {
+        targetContent = existing.content || '';
+        targetMediaUrl = existing.mediaUrl || undefined;
+      }
+    }
+
+    if (!targetContent && !targetMediaUrl) return;
+
+    const tempId = retryMsgId || `temp-${Date.now()}`;
+    const selectedConv = conversations.find((c) => c.id === selectedConvId);
+
+    const tempMsg: MessageItem = {
+      id: tempId,
+      tenantId: selectedConv?.tenantId || '',
+      conversationId: selectedConvId,
+      platform: selectedConv?.platform || 'zalo',
+      direction: 'outbound',
+      contentType: targetMediaUrl ? 'media' : 'text',
+      content: targetContent,
+      mediaUrl: targetMediaUrl,
+      isAiGenerated: false,
+      createdAt: new Date().toISOString(),
+      status: 'sending',
+    };
+
+    // 1. Render ngay lập tức tin nhắn lên màn hình chat (0ms)
+    setMessages((prev) => {
+      const exists = prev.some((m) => m.id === tempId);
+      if (exists) {
+        return prev.map((m) => (m.id === tempId ? { ...tempMsg, status: 'sending' } : m));
+      }
+      return [...prev, tempMsg];
+    });
+
+    if (!retryMsgId) {
+      setMessageInput('');
+    }
+
+    setTimeout(() => scrollToBottom('smooth'), 50);
 
     setSending(true);
     try {
-      const newMsg = await FrontendInboxService.sendMessage(selectedConvId, content, mediaUrl);
-      setMessages((prev) => [...prev, newMsg]);
-      setMessageInput('');
+      // 2. Gửi API bất đồng bộ ở background
+      const realMsg = await FrontendInboxService.sendMessage(selectedConvId, targetContent, targetMediaUrl);
+
+      // 3. Cập nhật trạng thái thành công (Đã gửi)
+      setMessages((prev) =>
+        prev.map((m) => (m.id === tempId ? { ...realMsg, status: 'sent' } : m)),
+      );
+
       loadConversations(true);
-      setTimeout(() => scrollToBottom('smooth'), 100);
     } catch (err: any) {
+      // 4. Cập nhật trạng thái thất bại (Gửi thất bại -> có nút Thử lại)
+      setMessages((prev) =>
+        prev.map((m) => (m.id === tempId ? { ...m, status: 'failed' } : m)),
+      );
       toast.error(err?.message || 'Không thể gửi tin nhắn');
     } finally {
       setSending(false);
@@ -449,8 +654,8 @@ export default function InboxPage() {
             ))}
           </div>
 
-          {/* Tag Filter Popup Menu */}
-          <div className="px-3 py-2 border-b border-slate-100 relative" ref={tagRef}>
+          {/* Tag Filter Popup Menu & Trash Button */}
+          <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between relative" ref={tagRef}>
             <button
               onClick={() => setTagDropdownOpen(!tagDropdownOpen)}
               className={`flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-semibold cursor-pointer transition ${
@@ -464,6 +669,18 @@ export default function InboxPage() {
                 {selectedTagIds.length > 0 ? `Lọc nhãn (${selectedTagIds.length})` : 'Nhãn lọc...'}
               </span>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+            </button>
+
+            <button
+              onClick={() => {
+                setShowTrashModal(true);
+                loadTrashItems();
+              }}
+              className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-slate-200 bg-white text-slate-600 hover:bg-red-50 hover:text-red-600 hover:border-red-200 text-xs font-semibold cursor-pointer transition shadow-2xs"
+              title="Mở thùng rác để khôi phục hoặc xóa vĩnh viễn"
+            >
+              <Trash2 className="w-3.5 h-3.5 text-red-500" />
+              <span>Thùng rác</span>
             </button>
 
             {tagDropdownOpen && (
@@ -842,6 +1059,15 @@ export default function InboxPage() {
                               </div>
                             )}
                           </div>
+
+                          <div className="border-t border-slate-100 my-1" />
+                          <button
+                            onClick={() => handleSoftDeleteConv(conv.id)}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-red-50 text-red-600 text-left transition cursor-pointer font-bold"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                            <span>Xóa cuộc hội thoại</span>
+                          </button>
                         </div>
                       )}
                     </div>
@@ -960,44 +1186,66 @@ export default function InboxPage() {
                 <p className="text-xs text-slate-400">Gửi tin nhắn đầu tiên cho khách hàng bên dưới.</p>
               </div>
             ) : (
-              messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col ${msg.direction === 'outbound' ? 'items-end ml-auto' : 'items-start mr-auto'} max-w-[70%] space-y-1`}
-                >
-                  {/* Sender Name & Timestamp Header */}
-                  <div className="text-[10px] text-slate-400 px-1 italic flex items-center gap-1.5">
-                    {msg.senderName && msg.direction === 'inbound' && (
-                      <span className="font-bold text-slate-700 not-italic">{msg.senderName}</span>
-                    )}
-                    <span>{new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                  </div>
+              (() => {
+                const lastOutboundMsgId = [...messages].reverse().find((m) => m.direction === 'outbound')?.id;
 
-                  {/* Media Attachment */}
-                  {msg.mediaUrl && (
-                    <img
-                      src={msg.mediaUrl}
-                      alt="Media Attachment"
-                      onLoad={() => scrollToBottom('smooth')}
-                      className="max-w-xs max-h-60 rounded-2xl object-cover border border-slate-200 shadow-xs cursor-pointer hover:opacity-95 transition"
-                      onClick={() => setPreviewImage(msg.mediaUrl!)}
-                    />
-                  )}
-
-                  {/* Text Bubble - Compact & Beautiful */}
-                  {msg.content && msg.content.trim() !== '' && msg.content !== '[File/Hình ảnh]' && msg.content !== '[Hình ảnh/File]' && (
-                    <div
-                      className={`px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line break-words w-fit max-w-full shadow-2xs ${
-                        msg.direction === 'outbound'
-                          ? 'bg-primary-600 text-white rounded-br-xs font-normal'
-                          : 'bg-white text-slate-800 border border-slate-200/80 rounded-bl-xs font-normal'
-                      }`}
-                    >
-                      {msg.content}
+                return messages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`flex flex-col ${msg.direction === 'outbound' ? 'items-end ml-auto' : 'items-start mr-auto'} max-w-[70%] space-y-1`}
+                  >
+                    {/* Sender Name & Timestamp Header */}
+                    <div className="text-[10px] text-slate-400 px-1 italic flex items-center gap-1.5">
+                      {msg.senderName && msg.direction === 'inbound' && (
+                        <span className="font-bold text-slate-700 not-italic">{msg.senderName}</span>
+                      )}
+                      <span>{new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                     </div>
-                  )}
-                </div>
-              ))
+
+                    {/* Media Attachment */}
+                    {msg.mediaUrl && (
+                      <img
+                        src={msg.mediaUrl}
+                        alt="Media Attachment"
+                        onLoad={() => scrollToBottom('smooth')}
+                        className="max-w-xs max-h-60 rounded-2xl object-cover border border-slate-200 shadow-xs cursor-pointer hover:opacity-95 transition"
+                        onClick={() => setPreviewImage(msg.mediaUrl!)}
+                      />
+                    )}
+
+                    {/* Text Bubble - Compact & Beautiful */}
+                    {msg.content && msg.content.trim() !== '' && msg.content !== '[File/Hình ảnh]' && msg.content !== '[Hình ảnh/File]' && (
+                      <div
+                        className={`px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line break-words w-fit max-w-full shadow-2xs ${
+                          msg.direction === 'outbound'
+                            ? 'bg-primary-600 text-white rounded-br-xs font-normal'
+                            : 'bg-white text-slate-800 border border-slate-200/80 rounded-bl-xs font-normal'
+                        }`}
+                      >
+                        {msg.content}
+                      </div>
+                    )}
+
+                    {/* Outbound Message Status Indicator (Chỉ hiển thị khi gửi THẤT BẠI để bấm Thử lại) */}
+                    {msg.direction === 'outbound' && msg.status === 'failed' && (
+                      <div className="flex items-center gap-1 text-[10px] justify-end mt-0.5 px-1 select-none">
+                        <div className="flex items-center gap-1 bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
+                          <span className="text-red-600 font-bold flex items-center gap-0.5">
+                            <AlertCircle className="w-3 h-3 text-red-500" /> Gửi thất bại
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleSendMessage(undefined, msg.id)}
+                            className="text-[10px] text-red-700 underline font-bold hover:text-red-900 cursor-pointer ml-1"
+                          >
+                            Thử lại
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ));
+              })()
             )}
             <div ref={messagesEndRef} />
           </div>
@@ -1292,6 +1540,127 @@ export default function InboxPage() {
           </div>
         )}
       </div>
+      {/* Trash Management Modal */}
+      {showTrashModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-100 max-h-[85vh] flex flex-col">
+            {/* Header */}
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-red-500 text-white flex items-center justify-center font-bold shadow-xs">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-800 text-base">Thùng rác & Khôi phục cuộc hội thoại</h3>
+                  <p className="text-xs text-slate-500">Khôi phục về vị trí cũ hoặc Xóa vĩnh viễn dữ liệu khỏi hệ thống</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowTrashModal(false)}
+                className="w-8 h-8 rounded-full hover:bg-slate-200/60 text-slate-400 hover:text-slate-600 flex items-center justify-center transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Content List */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-3">
+              {loadingTrash ? (
+                <div className="py-12 flex items-center justify-center text-slate-400 gap-2">
+                  <Loader2 className="w-5 h-5 animate-spin text-primary-500" />
+                  <span className="text-xs">Đang tải danh sách thùng rác...</span>
+                </div>
+              ) : trashItems.length === 0 ? (
+                <div className="py-12 text-center text-slate-400 space-y-2">
+                  <Trash2 className="w-10 h-10 mx-auto text-slate-300 stroke-[1.5]" />
+                  <p className="text-sm font-semibold text-slate-600">Thùng rác trống</p>
+                  <p className="text-xs text-slate-400">Không có cuộc hội thoại nào bị xóa mềm.</p>
+                </div>
+              ) : (
+                trashItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition gap-4"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center font-bold text-sm shrink-0 border border-slate-200">
+                        {(item.customer?.name || item.title || 'K').charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-sm text-slate-800 truncate">{item.customer?.name || item.title || 'Khách hàng'}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold uppercase">
+                            {item.platform}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-400 truncate mt-0.5">{item.lastMessageText || 'Chưa có tin nhắn'}</p>
+                      </div>
+                    </div>
+
+                    {/* Action Buttons */}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => handleRestoreConv(item.id)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white border border-emerald-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" /> Khôi phục
+                      </button>
+                      <button
+                        onClick={() => setConfirmHardDeleteConvId(item.id)}
+                        className="px-3 py-1.5 rounded-xl bg-red-50 text-red-600 hover:bg-red-600 hover:text-white border border-red-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Xóa vĩnh viễn
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="px-6 py-3 border-t border-slate-100 bg-slate-50/50 flex justify-between items-center text-xs text-slate-500">
+              <span>Tổng số mục: <b>{trashItems.length}</b></span>
+              <button
+                onClick={() => setShowTrashModal(false)}
+                className="px-4 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold transition cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Hard Delete Confirm Modal */}
+      {confirmHardDeleteConvId && (
+        <div className="fixed inset-0 z-60 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 border border-slate-100 text-center">
+            <div className="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto shadow-inner">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <h4 className="font-bold text-slate-800 text-lg">Xác nhận Xóa Vĩnh Viễn?</h4>
+            <p className="text-xs text-slate-500 leading-relaxed font-medium">
+              Hành động này sẽ <strong>XÓA SẠCH VĨNH VIỄN</strong> toàn bộ dữ liệu cuộc hội thoại, lịch sử tin nhắn và khách hàng liên quan khỏi cơ sở dữ liệu.
+              <br />
+              <span className="text-red-600 font-bold">Thao tác này KHÔNG THỂ KHÔI PHỤC!</span>
+            </p>
+            <div className="flex gap-2 pt-2">
+              <button
+                onClick={() => setConfirmHardDeleteConvId(null)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 font-bold text-xs cursor-pointer transition"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                onClick={() => handleHardDeleteConv(confirmHardDeleteConvId)}
+                className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer transition shadow-xs"
+              >
+                Xóa vĩnh viễn ngay
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

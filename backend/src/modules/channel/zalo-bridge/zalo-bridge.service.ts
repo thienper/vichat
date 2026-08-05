@@ -161,11 +161,22 @@ export class ZaloBridgeService {
   }
 
   /**
-   * Kiểm tra phiên đăng nhập Zalo lưu trong DB còn hiệu lực hay không
+   * Kiểm tra phiên đăng nhập Zalo lưu trong DB còn hiệu lực hay không.
+   * Ưu tiên kiểm tra qua active listener API để tránh tạo session xung đột.
    */
-  async validateSession(encryptedCookie: string): Promise<boolean> {
+  async validateSession(encryptedCookie: string, channelId?: string): Promise<boolean> {
     try {
       if (!encryptedCookie) return false;
+
+      // Ưu tiên kiểm tra active listener API (không tạo login session mới)
+      if (channelId) {
+        const activeApi = this.channelListenerService.getActiveZaloApi(channelId);
+        if (activeApi) {
+          return true; // Listener đang hoạt động → session hợp lệ
+        }
+      }
+
+      // Fallback: tạo login session mới để kiểm tra (chỉ khi chưa có listener)
       const creds = JSON.parse(encryptedCookie);
       if (!creds || !creds.cookie) return false;
 
@@ -188,25 +199,40 @@ export class ZaloBridgeService {
   }
 
   /**
-   * Gửi tin nhắn / hình ảnh / đính kèm tới người dùng Zalo
+   * Gửi tin nhắn / hình ảnh / đính kèm tới người dùng Zalo.
+   * Tái sử dụng active listener API để tránh xung đột session (giống Telegram fix).
    */
   async sendMessage(
     encryptedCookie: string,
     threadId: string,
     content?: string,
     mediaUrl?: string,
+    channelId?: string,
   ): Promise<boolean> {
     try {
       if (!encryptedCookie) return false;
       const creds = JSON.parse(encryptedCookie);
       if (!creds || !creds.cookie) return false;
 
-      const zalo = new Zalo();
-      const api: any = await zalo.login({
-        cookie: creds.cookie,
-        imei: creds.imei,
-        userAgent: creds.userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
-      });
+      // Ưu tiên tái sử dụng active Zalo API từ listener
+      let api: any = null;
+      if (channelId) {
+        api = this.channelListenerService.getActiveZaloApi(channelId);
+        if (api) {
+          this.logger.log(`Tái sử dụng active Zalo API để gửi tin nhắn (channel=${channelId})`);
+        }
+      }
+
+      // Fallback: tạo login session mới nếu chưa có listener
+      if (!api) {
+        this.logger.warn(`Không tìm thấy active Zalo API cho channel ${channelId}, tạo session mới...`);
+        const zalo = new Zalo();
+        api = await zalo.login({
+          cookie: creds.cookie,
+          imei: creds.imei,
+          userAgent: creds.userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
+        });
+      }
 
       if (api) {
         const isGroup = threadId.startsWith('group_') || threadId.startsWith('g_');

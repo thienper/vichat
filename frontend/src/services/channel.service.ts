@@ -9,6 +9,7 @@ export interface ChannelItem {
   avatarUrl?: string | null;
   isConnected: boolean; // Trạng thái session đăng nhập (connected / disconnected)
   receiveMessages: boolean; // Cấu hình bật/tắt nhận tin từ phần mềm (Mở nhận tin / Tắt nhận tin)
+  receiveGroupMessages: boolean; // Cấu hình bật/tắt nhận tin nhóm (Mở nhận tin nhóm / Tắt nhận tin nhóm)
   aiEnabled: boolean;
   aiLevel?: string | null;
   createdAt: string;
@@ -108,6 +109,15 @@ export class ChannelService {
   static async toggleReceive(channelId: string, receiveMessages?: boolean): Promise<ChannelItem> {
     return ApiService.patch<ChannelItem>(`/channel/${channelId}/toggle-receive`, {
       receiveMessages,
+    });
+  }
+
+  /**
+   * Bật/Tắt nhận tin nhắn nhóm từ kênh này (Mở nhận tin nhóm / Tắt nhận tin nhóm)
+   */
+  static async toggleReceiveGroup(channelId: string, receiveGroupMessages?: boolean): Promise<ChannelItem> {
+    return ApiService.patch<ChannelItem>(`/channel/${channelId}/toggle-receive-group`, {
+      receiveGroupMessages,
     });
   }
 

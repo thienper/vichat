@@ -7,6 +7,7 @@ import {
   Body,
   Query,
   Param,
+  Delete,
   Req,
   Res,
   HttpCode,
@@ -180,5 +181,87 @@ export class InboxController {
     res.setHeader('Content-Type', file.contentType);
     res.setHeader('Cache-Control', 'public, max-age=31536000');
     return res.send(file.buffer);
+  }
+
+  /**
+   * GET /api/v1/inbox/trash
+   * Lấy danh sách cuộc hội thoại trong thùng rác (đã xóa mềm)
+   */
+  @Get('trash')
+  async getTrashItems(@Req() req: Request): Promise<ConversationResponseDto[]> {
+    const tenantId = await this.getTenantId(req);
+    return this.inboxService.getTrashItems(tenantId);
+  }
+
+  /**
+   * DELETE /api/v1/inbox/conversations/:id
+   * Xóa mềm cuộc hội thoại (và ẩn khỏi danh sách khách hàng CRM)
+   */
+  @Delete('conversations/:id')
+  async softDeleteConversation(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ): Promise<{ success: boolean; message: string }> {
+    const tenantId = await this.getTenantId(req);
+    await this.inboxService.softDeleteConversation(tenantId, conversationId);
+    return { success: true, message: 'Đã chuyển cuộc hội thoại vào thùng rác' };
+  }
+
+  /**
+   * POST /api/v1/inbox/conversations/:id/delete
+   * Alias POST cho soft delete (frontend dùng POST)
+   */
+  @Post('conversations/:id/delete')
+  @HttpCode(HttpStatus.OK)
+  async softDeleteConversationPost(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ): Promise<{ success: boolean; message: string }> {
+    const tenantId = await this.getTenantId(req);
+    await this.inboxService.softDeleteConversation(tenantId, conversationId);
+    return { success: true, message: 'Đã chuyển cuộc hội thoại vào thùng rác' };
+  }
+
+  /**
+   * POST /api/v1/inbox/conversations/:id/restore
+   * Khôi phục cuộc hội thoại từ thùng rác (và hiển thị lại khách hàng CRM)
+   */
+  @Post('conversations/:id/restore')
+  async restoreConversation(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ): Promise<{ success: boolean; message: string }> {
+    const tenantId = await this.getTenantId(req);
+    await this.inboxService.restoreConversation(tenantId, conversationId);
+    return { success: true, message: 'Đã khôi phục cuộc hội thoại' };
+  }
+
+  /**
+   * DELETE /api/v1/inbox/conversations/:id/permanent
+   * Xóa vĩnh viễn (xóa cứng) sạch hết data cuộc hội thoại & khách hàng từ DB
+   */
+  @Delete('conversations/:id/permanent')
+  async hardDeleteConversation(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ): Promise<{ success: boolean; message: string }> {
+    const tenantId = await this.getTenantId(req);
+    await this.inboxService.hardDeleteConversation(tenantId, conversationId);
+    return { success: true, message: 'Đã xóa vĩnh viễn dữ liệu cuộc hội thoại và khách hàng' };
+  }
+
+  /**
+   * POST /api/v1/inbox/conversations/:id/permanent
+   * Alias POST cho hard delete (frontend dùng POST)
+   */
+  @Post('conversations/:id/permanent')
+  @HttpCode(HttpStatus.OK)
+  async hardDeleteConversationPost(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ): Promise<{ success: boolean; message: string }> {
+    const tenantId = await this.getTenantId(req);
+    await this.inboxService.hardDeleteConversation(tenantId, conversationId);
+    return { success: true, message: 'Đã xóa vĩnh viễn dữ liệu cuộc hội thoại và khách hàng' };
   }
 }

@@ -6,6 +6,8 @@ import { InitQrSessionResponseDto, QrSessionStatusResponseDto } from './dto/qr-s
 import { ChannelResponseDto } from './dto/channel-response.dto';
 import { ToggleAiDto } from './dto/toggle-ai.dto';
 import { ToggleReceiveDto } from './dto/toggle-receive.dto';
+import { ToggleReceiveGroupDto } from './dto/toggle-receive-group.dto';
+import { ChannelListenerService } from './channel-listener.service';
 
 @Injectable()
 export class ChannelService {
@@ -13,10 +15,13 @@ export class ChannelService {
     private readonly prisma: PrismaService,
     private readonly zaloBridgeService: ZaloBridgeService,
     private readonly telegramBridgeService: TelegramBridgeService,
+    private readonly channelListenerService: ChannelListenerService,
   ) {}
 
   /**
-   * Lấy danh sách kênh chat của tenant
+   * Lấy danh sách kênh chat của tenant.
+   * KHÔNG gọi validateSession() mỗi request để tránh tạo session xung đột & tốn tài nguyên.
+   * Chỉ kiểm tra nhanh qua active listener map (O(1) in-memory) + DB isConnected.
    */
   async getChannels(tenantId: string): Promise<ChannelResponseDto[]> {
     const channels = await this.prisma.channel.findMany({
@@ -24,20 +29,31 @@ export class ChannelService {
       orderBy: { createdAt: 'desc' },
     });
 
-    return channels.map((c) => ({
-      id: c.id,
-      tenantId: c.tenantId,
-      platform: c.platform,
-      name: c.name,
-      uid: c.uid,
-      avatarUrl: c.avatarUrl,
-      isConnected: c.isConnected,
-      receiveMessages: (c as any).receiveMessages !== undefined ? (c as any).receiveMessages : true,
-      aiEnabled: c.aiEnabled,
-      aiLevel: c.aiLevel,
-      createdAt: c.createdAt,
-      updatedAt: c.updatedAt,
-    }));
+    return channels.map((c) => {
+      // Kiểm tra nhanh qua active listener (in-memory, O(1), không tạo connection mới)
+      let isConnected = c.isConnected;
+      if (c.platform === 'telegram' && c.encryptedToken) {
+        isConnected = this.channelListenerService.isClientActive(c.id) || c.isConnected;
+      } else if (c.platform === 'zalo' && c.encryptedCookie) {
+        isConnected = !!this.channelListenerService.getActiveZaloApi(c.id) || c.isConnected;
+      }
+
+      return {
+        id: c.id,
+        tenantId: c.tenantId,
+        platform: c.platform,
+        name: c.name,
+        uid: c.uid,
+        avatarUrl: c.avatarUrl,
+        isConnected,
+        receiveMessages: c.receiveMessages ?? true,
+        receiveGroupMessages: c.receiveGroupMessages ?? true,
+        aiEnabled: c.aiEnabled,
+        aiLevel: c.aiLevel,
+        createdAt: c.createdAt,
+        updatedAt: c.updatedAt,
+      };
+    });
   }
 
   /**
@@ -130,7 +146,49 @@ export class ChannelService {
       uid: updated.uid,
       avatarUrl: updated.avatarUrl,
       isConnected: updated.isConnected,
-      receiveMessages: (updated as any).receiveMessages ?? true,
+      receiveMessages: updated.receiveMessages ?? true,
+      receiveGroupMessages: updated.receiveGroupMessages ?? true,
+      aiEnabled: updated.aiEnabled,
+      aiLevel: updated.aiLevel,
+      createdAt: updated.createdAt,
+      updatedAt: updated.updatedAt,
+    };
+  }
+
+  /**
+   * Bật/Tắt nhận tin nhắn nhóm từ kênh này
+   */
+  async toggleReceiveGroup(
+    tenantId: string,
+    channelId: string,
+    dto?: ToggleReceiveGroupDto,
+  ): Promise<ChannelResponseDto> {
+    const channel = await this.prisma.channel.findFirst({
+      where: { id: channelId, tenantId },
+    });
+
+    if (!channel) {
+      throw new NotFoundException('Không tìm thấy kênh chat');
+    }
+
+    const currentReceiveGroup = channel.receiveGroupMessages ?? true;
+    const newReceiveGroupMessages = dto?.receiveGroupMessages !== undefined ? dto.receiveGroupMessages : !currentReceiveGroup;
+
+    const updated = await this.prisma.channel.update({
+      where: { id: channelId },
+      data: { receiveGroupMessages: newReceiveGroupMessages },
+    });
+
+    return {
+      id: updated.id,
+      tenantId: updated.tenantId,
+      platform: updated.platform,
+      name: updated.name,
+      uid: updated.uid,
+      avatarUrl: updated.avatarUrl,
+      isConnected: updated.isConnected,
+      receiveMessages: updated.receiveMessages ?? true,
+      receiveGroupMessages: updated.receiveGroupMessages ?? true,
       aiEnabled: updated.aiEnabled,
       aiLevel: updated.aiLevel,
       createdAt: updated.createdAt,
@@ -153,9 +211,10 @@ export class ChannelService {
     let isValid = true;
 
     if (channel.platform === 'zalo' && channel.encryptedCookie) {
-      isValid = await this.zaloBridgeService.validateSession(channel.encryptedCookie);
+      isValid = await this.zaloBridgeService.validateSession(channel.encryptedCookie, channelId);
     } else if (channel.platform === 'telegram' && channel.encryptedToken) {
-      isValid = await this.telegramBridgeService.validateSession(channel.encryptedToken);
+      isValid = this.channelListenerService.isClientActive(channelId)
+        || await this.telegramBridgeService.validateSession(channel.encryptedToken, channelId);
     }
 
     const updated = await this.prisma.channel.update({
@@ -171,7 +230,8 @@ export class ChannelService {
       uid: updated.uid,
       avatarUrl: updated.avatarUrl,
       isConnected: updated.isConnected,
-      receiveMessages: (updated as any).receiveMessages ?? true,
+      receiveMessages: updated.receiveMessages ?? true,
+      receiveGroupMessages: updated.receiveGroupMessages ?? true,
       aiEnabled: updated.aiEnabled,
       aiLevel: updated.aiLevel,
       createdAt: updated.createdAt,
@@ -235,7 +295,8 @@ export class ChannelService {
       uid: updated.uid,
       avatarUrl: updated.avatarUrl,
       isConnected: updated.isConnected,
-      receiveMessages: (updated as any).receiveMessages ?? true,
+      receiveMessages: updated.receiveMessages ?? true,
+      receiveGroupMessages: updated.receiveGroupMessages ?? true,
       aiEnabled: updated.aiEnabled,
       aiLevel: updated.aiLevel,
       createdAt: updated.createdAt,

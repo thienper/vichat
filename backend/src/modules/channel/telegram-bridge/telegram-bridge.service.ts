@@ -134,11 +134,22 @@ export class TelegramBridgeService {
   }
 
   /**
-   * Kiểm tra phiên Telegram có còn hợp lệ hay đã bị đăng xuất
+   * Kiểm tra phiên Telegram có còn hợp lệ hay đã bị đăng xuất.
+   * Ưu tiên kiểm tra qua active listener client để tránh tạo session xung đột.
    */
-  async validateSession(sessionString: string): Promise<boolean> {
+  async validateSession(sessionString: string, channelId?: string): Promise<boolean> {
     try {
       if (!sessionString) return false;
+
+      // Ưu tiên kiểm tra active listener client (không tạo connection mới)
+      if (channelId) {
+        const activeClient = this.channelListenerService.getActiveClient(channelId);
+        if (activeClient) {
+          return true; // Client đang connected và lắng nghe → session hợp lệ
+        }
+      }
+
+      // Fallback: tạo client tạm để kiểm tra (chỉ khi chưa có active listener)
       const stringSession = new StringSession(sessionString);
       const client = new TelegramClient(stringSession, this.apiId, this.apiHash, {
         connectionRetries: 1,
@@ -155,34 +166,56 @@ export class TelegramBridgeService {
   }
 
   /**
-   * Gửi tin nhắn / hình ảnh / file tới người dùng/kênh Telegram
+   * Gửi tin nhắn / hình ảnh / file tới người dùng/kênh Telegram.
+   * Tái sử dụng active listener client để tránh xung đột session (nguyên nhân gốc lỗi mất nhận tin nhắn).
    */
   async sendMessage(
     sessionString: string,
     peerId: string,
     content?: string,
     mediaUrl?: string,
+    channelId?: string,
   ): Promise<boolean> {
     try {
       if (!sessionString) return false;
-      const stringSession = new StringSession(sessionString);
-      const client = new TelegramClient(stringSession, this.apiId, this.apiHash, {
-        connectionRetries: 3,
-      });
 
-      await client.connect();
+      // Ưu tiên tái sử dụng active listener client (KHÔNG tạo client mới)
+      let client: TelegramClient | null = null;
+      let isReusedClient = false;
+
+      if (channelId) {
+        client = this.channelListenerService.getActiveClient(channelId);
+        if (client) {
+          isReusedClient = true;
+          this.logger.log(`Tái sử dụng active listener client để gửi tin nhắn Telegram (channel=${channelId})`);
+        }
+      }
+
+      // Fallback: tạo client tạm nếu chưa có listener (vd: channel vừa tạo)
+      if (!client) {
+        this.logger.warn(`Không tìm thấy active listener client cho channel ${channelId}, tạo client tạm để gửi...`);
+        const stringSession = new StringSession(sessionString);
+        client = new TelegramClient(stringSession, this.apiId, this.apiHash, {
+          connectionRetries: 3,
+        });
+        await client.connect();
+      }
 
       if (mediaUrl) {
         await client.sendFile(peerId, { file: mediaUrl, caption: content || '' }).catch(async () => {
           if (content) {
-            await client.sendMessage(peerId, { message: content });
+            await client!.sendMessage(peerId, { message: content });
           }
         });
       } else if (content) {
         await client.sendMessage(peerId, { message: content });
       }
 
-      await client.disconnect().catch(() => {});
+      // CHỈ disconnect nếu là client tạm (không phải listener client)
+      if (!isReusedClient) {
+        await client.disconnect().catch(() => {});
+      }
+
       return true;
     } catch (err) {
       this.logger.error(`Failed to send Telegram message to ${peerId}:`, err);

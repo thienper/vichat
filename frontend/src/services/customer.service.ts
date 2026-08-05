@@ -1,342 +1,156 @@
 import { ApiService } from './api.service';
 
-export interface Customer {
+export interface CustomerNoteItem {
+  id: string;
+  content: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface CustomerGroupItem {
   id: string;
   name: string;
-  phone?: string;
+  description?: string | null;
+  color: string;
+  count: number;
+  createdAt: string;
+}
+
+export interface Customer {
+  id: string;
+  tenantId?: string;
+  channelId?: string | null;
+  platform?: string | null;
+  remoteId?: string | null;
+  conversationId?: string | null;
+  name: string;
+  phone?: string | null;
   avatar?: string;
+  avatarUrl?: string | null;
   color?: string;
-  tagBadge?: string;
-  source: 'telegram' | 'facebook' | 'zalo';
-  pipelineStage: 'new' | 'contacted' | 'interested' | 'quoted' | 'closed' | 'lost';
+  tagBadge?: string | null;
+  source: 'telegram' | 'facebook' | 'zalo' | string;
+  pipelineStage: 'new' | 'contacted' | 'interested' | 'quoted' | 'closed' | 'lost' | string;
   pipelineStageLabel: string;
   pipelineStageColor: string;
   tags: string[];
   accountName: string;
   assignedStaff?: string;
   createdAt: string;
+  notesCount?: number;
+  notes?: CustomerNoteItem[];
+  groups?: { id: string; name: string }[];
+}
+
+export interface GetCustomersResponse {
+  customers: Customer[];
+  total: number;
+  page: number;
+  limit: number;
+  countsByStage: Record<string, number>;
 }
 
 export class CustomerService {
+  /**
+   * Lấy danh sách khách hàng từ Backend kèm bộ lọc & thống kê
+   */
   static async getCustomers(params?: {
     search?: string;
     stage?: string;
-    account?: string;
-    tag?: string;
+    platform?: string;
+    channelId?: string;
+    groupId?: string;
+    tagId?: string;
     page?: number;
     limit?: number;
-  }): Promise<{ customers: Customer[]; total: number }> {
+  }): Promise<GetCustomersResponse> {
     try {
-      return await ApiService.get<{ customers: Customer[]; total: number }>('/customer');
-    } catch {
-      // Mock data matching the design in user image
-      const mockCustomers: Customer[] = [
-        {
-          id: 'cust-1',
-          name: 'Nguyễn Thị Kim Linh',
-          phone: 'Chưa có SĐT',
-          avatar: 'NL',
-          color: 'bg-emerald-600',
-          tagBadge: 'KR?',
-          source: 'telegram',
-          pipelineStage: 'new',
-          pipelineStageLabel: 'Mới',
-          pipelineStageColor: 'bg-blue-500 text-white',
-          tags: [],
-          accountName: 'Chí Thiện 🔥',
-          createdAt: '29/07/2026',
-        },
-        {
-          id: 'cust-2',
-          name: 'Nguyễn Thanh Nhàn',
-          phone: 'Chưa có SĐT',
-          avatar: 'NN',
-          color: 'bg-amber-600',
-          tagBadge: 'KB?',
-          source: 'telegram',
-          pipelineStage: 'new',
-          pipelineStageLabel: 'Mới',
-          pipelineStageColor: 'bg-blue-500 text-white',
-          tags: [],
-          accountName: 'Chí Thiện 🔥',
-          createdAt: '25/07/2026',
-        },
-        {
-          id: 'cust-3',
-          name: 'Quỳnh Hương',
-          phone: 'Chưa có SĐT',
-          avatar: 'QH',
-          color: 'bg-teal-600',
-          tagBadge: 'KB?',
-          source: 'telegram',
-          pipelineStage: 'new',
-          pipelineStageLabel: 'Mới',
-          pipelineStageColor: 'bg-blue-500 text-white',
-          tags: [],
-          accountName: 'Chí Thiện 🔥',
-          createdAt: '20/07/2026',
-        },
-        {
-          id: 'cust-4',
-          name: 'Nghiêm Chí Thiện',
-          phone: 'Chưa có SĐT',
-          avatar: 'NT',
-          color: 'bg-lime-600',
-          tagBadge: 'KB?',
-          source: 'facebook',
-          pipelineStage: 'new',
-          pipelineStageLabel: 'Mới',
-          pipelineStageColor: 'bg-blue-500 text-white',
-          tags: [],
-          accountName: 'Trang của Thiện',
-          createdAt: '28/07/2026',
-        },
-        {
-          id: 'cust-5',
-          name: 'Ánh My',
-          phone: 'Chưa có SĐT',
-          avatar: 'ÁM',
-          color: 'bg-emerald-600',
-          tagBadge: 'KB?',
-          source: 'telegram',
-          pipelineStage: 'new',
-          pipelineStageLabel: 'Mới',
-          pipelineStageColor: 'bg-blue-500 text-white',
-          tags: [],
-          accountName: 'Chí Thiện 🔥',
-          createdAt: '27/07/2026',
-        },
-        {
-          id: 'cust-6',
-          name: 'Hạ Vy',
-          phone: 'Chưa có SĐT',
-          avatar: 'HV',
-          color: 'bg-amber-600',
-          tagBadge: 'KR?',
-          source: 'telegram',
-          pipelineStage: 'new',
-          pipelineStageLabel: 'Mới',
-          pipelineStageColor: 'bg-blue-500 text-white',
-          tags: [],
-          accountName: 'Chí Thiện 🔥',
-          createdAt: '26/07/2026',
-        },
-        {
-          id: 'cust-7',
-          name: 'VocabPi',
-          phone: 'Chưa có SĐT',
-          avatar: 'V',
-          color: 'bg-violet-600',
-          tagBadge: 'KB?',
-          source: 'telegram',
-          pipelineStage: 'new',
-          pipelineStageLabel: 'Mới',
-          pipelineStageColor: 'bg-blue-500 text-white',
-          tags: [],
-          accountName: 'Chí Thiện 🔥',
-          createdAt: '23/07/2026',
-        },
-        {
-          id: 'cust-8',
-          name: 'ShopAiKey - Support Account',
-          phone: 'Chưa có SĐT',
-          avatar: 'SA',
-          color: 'bg-orange-500',
-          tagBadge: 'KB?',
-          source: 'telegram',
-          pipelineStage: 'new',
-          pipelineStageLabel: 'Mới',
-          pipelineStageColor: 'bg-blue-500 text-white',
-          tags: [],
-          accountName: 'Chí Thiện 🔥',
-          createdAt: '21/07/2026',
-        },
-        {
-          id: 'cust-9',
-          name: 'Bảo Mây',
-          phone: '0567485286',
-          avatar: 'BM',
-          color: 'bg-pink-600',
-          tagBadge: 'KD?',
-          source: 'telegram',
-          pipelineStage: 'new',
-          pipelineStageLabel: 'Mới',
-          pipelineStageColor: 'bg-blue-500 text-white',
-          tags: [],
-          accountName: 'Chí Thiện 🔥',
-          createdAt: '20/07/2026',
-        },
-        {
-          id: 'cust-10',
-          name: 'Mai Anh',
-          phone: 'Chưa có SĐT',
-          avatar: 'MA',
-          color: 'bg-blue-600',
-          tagBadge: 'KB?',
-          source: 'telegram',
-          pipelineStage: 'new',
-          pipelineStageLabel: 'Mới',
-          pipelineStageColor: 'bg-blue-500 text-white',
-          tags: [],
-          accountName: 'Chí Thiện 🔥',
-          createdAt: '19/07/2026',
-        },
-        {
-          id: 'cust-11',
-          name: 'Vi',
-          phone: 'Chưa có SĐT',
-          avatar: 'V',
-          color: 'bg-green-600',
-          tagBadge: 'KB?',
-          source: 'telegram',
-          pipelineStage: 'new',
-          pipelineStageLabel: 'Mới',
-          pipelineStageColor: 'bg-blue-500 text-white',
-          tags: [],
-          accountName: 'Chí Thiện 🔥',
-          createdAt: '17/07/2026',
-        },
-        {
-          id: 'cust-12',
-          name: 'Minh Đức',
-          phone: 'Chưa có SĐT',
-          avatar: 'MĐ',
-          color: 'bg-indigo-600',
-          tagBadge: 'KB?',
-          source: 'telegram',
-          pipelineStage: 'quoted',
-          pipelineStageLabel: 'Đã báo giá',
-          pipelineStageColor: 'bg-amber-500 text-white',
-          tags: ['Đã báo giá'],
-          accountName: 'Chí Thiện 🔥',
-          createdAt: '15/07/2026',
-        },
-        {
-          id: 'cust-13',
-          name: 'Trọ Lý Hàng Moon',
-          phone: 'Chưa có SĐT',
-          avatar: 'TM',
-          color: 'bg-red-500',
-          tagBadge: 'KB?',
-          source: 'telegram',
-          pipelineStage: 'new',
-          pipelineStageLabel: 'Mới',
-          pipelineStageColor: 'bg-blue-500 text-white',
-          tags: [],
-          accountName: 'Chí Thiện 🔥',
-          createdAt: '09/07/2026',
-        },
-        {
-          id: 'cust-14',
-          name: 'huxiong',
-          phone: 'Chưa có SĐT',
-          avatar: 'H',
-          color: 'bg-amber-500',
-          tagBadge: 'KB?',
-          source: 'telegram',
-          pipelineStage: 'contacted',
-          pipelineStageLabel: 'Đã liên hệ',
-          pipelineStageColor: 'bg-violet-500 text-white',
-          tags: [],
-          accountName: 'Chí Thiện 🔥',
-          createdAt: '06/07/2026',
-        },
-        {
-          id: 'cust-15',
-          name: 'Thành',
-          phone: '0932350274',
-          avatar: 'T',
-          color: 'bg-blue-500',
-          tagBadge: 'Chưa KB',
-          source: 'zalo',
-          pipelineStage: 'new',
-          pipelineStageLabel: 'Mới',
-          pipelineStageColor: 'bg-blue-500 text-white',
-          tags: [],
-          accountName: 'Nguyen Thi Ha',
-          createdAt: '04/07/2026',
-        },
-        {
-          id: 'cust-16',
-          name: 'Nguyễn Thành',
-          phone: '0906924688',
-          avatar: 'NT',
-          color: 'bg-emerald-600',
-          tagBadge: 'Bạn',
-          source: 'zalo',
-          pipelineStage: 'contacted',
-          pipelineStageLabel: 'Đã liên hệ',
-          pipelineStageColor: 'bg-violet-500 text-white',
-          tags: [],
-          accountName: 'Nguyen Thi Ha',
-          createdAt: '04/07/2026',
-        },
-        {
-          id: 'cust-17',
-          name: 'Thanh Dinh',
-          phone: 'Chưa có SĐT',
-          avatar: 'TD',
-          color: 'bg-blue-600',
-          tagBadge: 'KB?',
-          source: 'telegram',
-          pipelineStage: 'interested',
-          pipelineStageLabel: 'Quan tâm',
-          pipelineStageColor: 'bg-purple-500 text-white',
-          tags: [],
-          accountName: 'Chí Thiện 🔥',
-          createdAt: '04/07/2026',
-        },
-        {
-          id: 'cust-18',
-          name: 'Nguyễn Thành',
-          phone: 'Chưa có SĐT',
-          avatar: 'NT',
-          color: 'bg-violet-600',
-          tagBadge: 'KB?',
-          source: 'telegram',
-          pipelineStage: 'quoted',
-          pipelineStageLabel: 'Đã báo giá',
-          pipelineStageColor: 'bg-amber-500 text-white',
-          tags: [],
-          accountName: 'Chí Thiện 🔥',
-          createdAt: '04/07/2026',
-        },
-        {
-          id: 'cust-19',
-          name: 'Nguyen Tien Dung',
-          phone: 'Chưa có SĐT',
-          avatar: 'ND',
-          color: 'bg-emerald-600',
-          tagBadge: 'Chưa KB',
-          source: 'zalo',
-          pipelineStage: 'closed',
-          pipelineStageLabel: 'Đã chốt',
-          pipelineStageColor: 'bg-emerald-500 text-white',
-          tags: [],
-          accountName: 'Nguyen Thi Ha',
-          createdAt: '02/07/2026',
-        },
-        {
-          id: 'cust-20',
-          name: 'Ngọc Hân',
-          phone: 'Chưa có SĐT',
-          avatar: 'NH',
-          color: 'bg-teal-600',
-          tagBadge: 'Bạn',
-          source: 'zalo',
-          pipelineStage: 'interested',
-          pipelineStageLabel: 'Quan tâm',
-          pipelineStageColor: 'bg-purple-500 text-white',
-          tags: [],
-          accountName: 'Nguyen Thi Ha',
-          createdAt: '28/06/2026',
-        },
-      ];
+      const searchParams = new URLSearchParams();
+      if (params?.search) searchParams.append('search', params.search);
+      if (params?.stage) searchParams.append('stage', params.stage);
+      if (params?.platform) searchParams.append('platform', params.platform);
+      if (params?.channelId) searchParams.append('channelId', params.channelId);
+      if (params?.groupId) searchParams.append('groupId', params.groupId);
+      if (params?.tagId) searchParams.append('tagId', params.tagId);
+      if (params?.page) searchParams.append('page', String(params.page));
+      if (params?.limit) searchParams.append('limit', String(params.limit));
 
+      const queryString = searchParams.toString();
+      const endpoint = queryString ? `/customer?${queryString}` : '/customer';
+
+      return await ApiService.get<GetCustomersResponse>(endpoint);
+    } catch (error) {
+      console.warn('Lấy danh sách khách hàng từ backend thất bại:', error);
       return {
-        customers: mockCustomers,
-        total: mockCustomers.length,
+        customers: [],
+        total: 0,
+        page: 1,
+        limit: 50,
+        countsByStage: { all: 0, new: 0, contacted: 0, interested: 0, quoted: 0, closed: 0, lost: 0 },
       };
     }
+  }
+
+  /**
+   * Lấy chi tiết thông tin 1 khách hàng
+   */
+  static async getCustomerDetail(id: string): Promise<Customer> {
+    return ApiService.get<Customer>(`/customer/${id}`);
+  }
+
+  /**
+   * Cập nhật thông tin khách hàng (tên, SĐT, pipeline stage, nhãn...)
+   */
+  static async updateCustomer(
+    id: string,
+    dto: { name?: string; phone?: string; pipelineStage?: string; estimatedValue?: number; tags?: string[] },
+  ): Promise<Customer> {
+    return ApiService.patch<Customer>(`/customer/${id}`, dto);
+  }
+
+  /**
+   * Thêm ghi chú mới cho khách hàng
+   */
+  static async addNote(customerId: string, content: string): Promise<CustomerNoteItem> {
+    return ApiService.post<CustomerNoteItem>(`/customer/${customerId}/notes`, { content });
+  }
+
+  /**
+   * Xóa ghi chú của khách hàng
+   */
+  static async deleteNote(customerId: string, noteId: string): Promise<{ success: boolean; message: string }> {
+    return ApiService.delete<{ success: boolean; message: string }>(`/customer/${customerId}/notes/${noteId}`);
+  }
+
+  /**
+   * Lấy danh sách nhóm đối tượng khách hàng (Customer Audience Groups)
+   */
+  static async getCustomerGroups(): Promise<CustomerGroupItem[]> {
+    try {
+      return await ApiService.get<CustomerGroupItem[]>('/customer/groups');
+    } catch (error) {
+      console.warn('Lấy nhóm đối tượng từ backend thất bại:', error);
+      return [];
+    }
+  }
+
+  /**
+   * Tạo nhóm đối tượng khách hàng mới
+   */
+  static async createCustomerGroup(dto: {
+    name: string;
+    description?: string;
+    color?: string;
+    customerIds?: string[];
+    pipelineStage?: string;
+  }): Promise<CustomerGroupItem> {
+    return ApiService.post<CustomerGroupItem>('/customer/groups', dto);
+  }
+
+  /**
+   * Xóa nhóm đối tượng khách hàng
+   */
+  static async deleteCustomerGroup(groupId: string): Promise<{ success: boolean; message: string }> {
+    return ApiService.delete<{ success: boolean; message: string }>(`/customer/groups/${groupId}`);
   }
 }

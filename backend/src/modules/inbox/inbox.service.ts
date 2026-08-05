@@ -7,6 +7,7 @@ import { SendMessageDto } from './dto/send-message.dto';
 import { ZaloBridgeService } from '../channel/zalo-bridge/zalo-bridge.service';
 import { TelegramBridgeService } from '../channel/telegram-bridge/telegram-bridge.service';
 import { FbBridgeService } from '../channel/fb-bridge/fb-bridge.service';
+import { InboxGateway } from './inbox.gateway';
 
 @Injectable()
 export class InboxService {
@@ -21,6 +22,7 @@ export class InboxService {
     private readonly telegramBridgeService: TelegramBridgeService,
     @Inject(forwardRef(() => FbBridgeService))
     private readonly fbBridgeService: FbBridgeService,
+    private readonly inboxGateway: InboxGateway,
   ) {}
 
   /**
@@ -34,7 +36,7 @@ export class InboxService {
     filterTab?: string,
     tagId?: string,
   ): Promise<ConversationResponseDto[]> {
-    const where: any = { tenantId };
+    const where: any = { tenantId, isDeleted: false };
 
     if (channelId && channelId !== 'all') {
       where.channelId = channelId;
@@ -64,6 +66,7 @@ export class InboxService {
         { isPinned: 'desc' },
         { lastMessageAt: 'desc' },
       ],
+      take: 100, // Giới hạn để tránh tải toàn bộ DB (scalability)
     });
 
     // Lấy thông tin khách hàng đi kèm
@@ -169,6 +172,46 @@ export class InboxService {
       data: { tags },
     });
 
+    // Đồng bộ nhãn sang bảng CustomerTag nếu có thông tin khách hàng
+    let customerId = conversation.customerId;
+    if (!customerId && conversation.remoteId) {
+      const cust = await this.prisma.customer.findFirst({
+        where: { tenantId, remoteId: conversation.remoteId },
+        select: { id: true },
+      });
+      if (cust) customerId = cust.id;
+    }
+
+    if (customerId) {
+      const tagCodeToLabel: Record<string, string> = {
+        new: 'Khách mới',
+        contacted: 'Đã liên hệ',
+        interested: 'Quan tâm',
+        quoted: 'Đã báo giá',
+        closed: 'Đã chốt',
+        lost: 'Mất',
+        vip: 'VIP',
+      };
+
+      await this.prisma.customerTag.deleteMany({
+        where: { customerId },
+      }).catch(() => {});
+
+      for (const tCode of tags) {
+        if (!tCode) continue;
+        const tagName = tagCodeToLabel[tCode] || tCode;
+        const tag = await this.prisma.tag.upsert({
+          where: { tenantId_name: { tenantId, name: tagName } },
+          update: {},
+          create: { tenantId, name: tagName, color: '#086AD8' },
+        });
+
+        await this.prisma.customerTag.create({
+          data: { customerId, tagId: tag.id },
+        }).catch(() => {});
+      }
+    }
+
     return (await this.getConversations(tenantId)).find((c) => c.id === updated.id)!;
   }
 
@@ -265,6 +308,7 @@ export class InboxService {
         bridgeRecipientId,
         dto.content,
         dto.mediaUrl,
+        channel.id,
       );
     } else if (channel.platform === 'telegram' && channel.encryptedToken) {
       sentSuccess = await this.telegramBridgeService.sendMessage(
@@ -272,6 +316,7 @@ export class InboxService {
         bridgeRecipientId,
         dto.content,
         dto.mediaUrl,
+        channel.id,
       );
     } else if (
       (channel.platform === 'fb_official' || channel.platform === 'facebook') &&
@@ -309,7 +354,7 @@ export class InboxService {
       },
     });
 
-    return {
+    const messageResponse: MessageResponseDto = {
       id: message.id,
       tenantId: message.tenantId,
       conversationId: message.conversationId,
@@ -324,6 +369,11 @@ export class InboxService {
       senderAvatar: message.senderAvatar,
       createdAt: message.createdAt,
     };
+
+    // Phát sự kiện WebSocket realtime
+    this.inboxGateway.emitNewMessage(tenantId, messageResponse as unknown as Record<string, unknown>);
+
+    return messageResponse;
   }
 
   /**
@@ -367,6 +417,11 @@ export class InboxService {
 
     if (channel && (channel as any).receiveMessages === false) {
       this.logger.log(`Kênh ${channel.name} đang TẮT nhận tin nhắn. Bỏ qua tin nhắn này.`);
+      return null;
+    }
+
+    if (isGroup && channel && channel.receiveGroupMessages === false) {
+      this.logger.log(`Kênh ${channel.name} đang TẮT nhận tin nhắn nhóm. Bỏ qua tin nhắn nhóm này.`);
       return null;
     }
 
@@ -456,6 +511,148 @@ export class InboxService {
     });
 
     this.logger.log(`Received inbound message: sender=${customerName}, isGroup=${isGroup}, convId=${conversation.id}`);
+
+    // Phát sự kiện WebSocket realtime cho tin nhắn đến
+    this.inboxGateway.emitNewMessage(tenantId, {
+      id: message.id,
+      tenantId: message.tenantId,
+      conversationId: message.conversationId,
+      platform: message.platform,
+      direction: message.direction,
+      contentType: message.contentType,
+      content: message.content,
+      mediaUrl: message.mediaUrl,
+      senderName: message.senderName,
+      senderAvatar: message.senderAvatar,
+      createdAt: message.createdAt,
+    });
+    this.inboxGateway.emitConversationUpdated(tenantId, {
+      id: conversation.id,
+      lastMessageAt: conversation.lastMessageAt,
+      lastMessageText: conversation.lastMessageText,
+      unreadCount: conversation.unreadCount,
+    });
+
     return { conversation, message };
+  }
+
+  /**
+   * Xóa mềm cuộc hội thoại (và khách hàng tương ứng)
+   */
+  async softDeleteConversation(tenantId: string, convId: string): Promise<boolean> {
+    const conv = await this.prisma.conversation.findFirst({
+      where: { id: convId, tenantId },
+    });
+    if (!conv) throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+
+    const now = new Date();
+
+    await this.prisma.$transaction([
+      this.prisma.conversation.update({
+        where: { id: convId },
+        data: { isDeleted: true, deletedAt: now },
+      }),
+      ...(conv.customerId
+        ? [
+            this.prisma.customer.updateMany({
+              where: { id: conv.customerId, tenantId },
+              data: { isDeleted: true, deletedAt: now },
+            }),
+          ]
+        : []),
+    ]);
+
+    this.logger.log(`Soft deleted conversation ${convId} and matching customer`);
+    return true;
+  }
+
+  /**
+   * Khôi phục cuộc hội thoại đã xóa mềm (và khách hàng tương ứng)
+   */
+  async restoreConversation(tenantId: string, convId: string): Promise<boolean> {
+    const conv = await this.prisma.conversation.findFirst({
+      where: { id: convId, tenantId },
+    });
+    if (!conv) throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+
+    await this.prisma.$transaction([
+      this.prisma.conversation.update({
+        where: { id: convId },
+        data: { isDeleted: false, deletedAt: null },
+      }),
+      ...(conv.customerId
+        ? [
+            this.prisma.customer.updateMany({
+              where: { id: conv.customerId, tenantId },
+              data: { isDeleted: false, deletedAt: null },
+            }),
+          ]
+        : []),
+    ]);
+
+    this.logger.log(`Restored conversation ${convId} and matching customer`);
+    return true;
+  }
+
+  /**
+   * Xóa vĩnh viễn (xóa cứng) sạch toàn bộ data cuộc hội thoại & khách hàng từ DB
+   */
+  async hardDeleteConversation(tenantId: string, convId: string): Promise<boolean> {
+    const conv = await this.prisma.conversation.findFirst({
+      where: { id: convId, tenantId },
+    });
+    if (!conv) throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+
+    const customerId = conv.customerId;
+
+    await this.prisma.conversation.delete({
+      where: { id: convId },
+    });
+
+    if (customerId) {
+      await this.prisma.customer.delete({
+        where: { id: customerId },
+      }).catch(() => {});
+    }
+
+    this.logger.log(`Permanently deleted conversation ${convId} and customer ${customerId}`);
+    return true;
+  }
+
+  /**
+   * Lấy danh sách các mục trong Thùng rác (các cuộc hội thoại đã xóa mềm)
+   */
+  async getTrashItems(tenantId: string): Promise<ConversationResponseDto[]> {
+    const conversations = await this.prisma.conversation.findMany({
+      where: { tenantId, isDeleted: true },
+      orderBy: { deletedAt: 'desc' },
+    });
+
+    const custIds = conversations.map((c) => c.customerId).filter(Boolean) as string[];
+    const customers = await this.prisma.customer.findMany({
+      where: { id: { in: custIds } },
+    });
+    const custMap = new Map(customers.map((c) => [c.id, c]));
+
+    return conversations.map((c) => ({
+      id: c.id,
+      tenantId: c.tenantId,
+      channelId: c.channelId,
+      customerId: c.customerId,
+      platform: c.platform,
+      remoteId: c.remoteId,
+      title: c.title,
+      isGroup: c.isGroup,
+      tags: Array.isArray(c.tags) ? (c.tags as string[]) : [],
+      lastMessageAt: c.lastMessageAt ? c.lastMessageAt.toISOString() : null,
+      lastMessageText: c.lastMessageText,
+      unreadCount: c.unreadCount,
+      isPinned: c.isPinned,
+      isArchived: c.isArchived,
+      isMuted: c.isMuted,
+      customer: c.customerId && custMap.has(c.customerId) ? custMap.get(c.customerId) : null,
+      createdAt: c.createdAt.toISOString(),
+      updatedAt: c.updatedAt.toISOString(),
+    }));
   }
 }

@@ -127,6 +127,7 @@ model Channel {
   encryptedCookie String?
   isConnected     Boolean  @default(false)
   receiveMessages Boolean  @default(true)
+  receiveGroupMessages Boolean @default(true)
   aiEnabled       Boolean  @default(false)
   aiLevel         String?  // L1, L2
   createdAt       DateTime @default(now())
@@ -154,6 +155,8 @@ model Conversation {
   isPinned        Boolean   @default(false)
   isArchived      Boolean   @default(false)
   isMuted         Boolean   @default(false) // Tắt nhận tin từ riêng cuộc hội thoại này
+  isDeleted       Boolean   @default(false) // Xóa mềm cuộc hội thoại
+  deletedAt       DateTime?
   assignedUserId  String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
@@ -161,13 +164,14 @@ model Conversation {
 
   @@index([tenantId, channelId])
   @@index([tenantId, lastMessageAt])
+  @@index([tenantId, isDeleted])
 }
 
 model Message {
   id              String       @id @default(uuid())
   tenantId        String
   conversationId  String
-  conversation    Conversation @relation(fields: [conversationId], references: [id])
+  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   platform        String
   remoteId        String?
   direction       String       // inbound, outbound
@@ -202,22 +206,26 @@ model Customer {
   estimatedValue  Int?     // VND
   assignedUserId  String?
   isFriend        Boolean  @default(false)
+  isDeleted       Boolean  @default(false) // Xóa mềm khách hàng
+  deletedAt       DateTime?
   lastContactAt   DateTime?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   tags            CustomerTag[]
   notes           CustomerNote[]
+  groups          CustomerGroupMember[]
 
   @@index([tenantId])
   @@index([tenantId, pipelineStage])
+  @@index([tenantId, isDeleted])
 }
 
 model CustomerTag {
   id         Int      @id @default(autoincrement())
   customerId String
-  customer   Customer @relation(fields: [customerId], references: [id])
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
   tagId      Int
-  tag        Tag      @relation(fields: [tagId], references: [id])
+  tag        Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
 
   @@unique([customerId, tagId])
 }
@@ -226,7 +234,7 @@ model CustomerNote {
   id         String   @id @default(uuid())
   tenantId   String
   customerId String
-  customer   Customer @relation(fields: [customerId], references: [id])
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
   content    String
   createdBy  String   // userId
   createdAt  DateTime @default(now())
@@ -241,6 +249,32 @@ model Tag {
   customers CustomerTag[]
 
   @@unique([tenantId, name])
+}
+
+model CustomerGroup {
+  id          String   @id @default(uuid())
+  tenantId    String
+  name        String
+  description String?
+  color       String   @default("#086AD8")
+  filterCriteria Json? // e.g. { pipelineStage: "quoted" }
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  members     CustomerGroupMember[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model CustomerGroupMember {
+  id         Int           @id @default(autoincrement())
+  groupId    String
+  group      CustomerGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  customerId String
+  customer   Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdAt  DateTime      @default(now())
+
+  @@unique([groupId, customerId])
 }
 
 // ── Additional tables ──

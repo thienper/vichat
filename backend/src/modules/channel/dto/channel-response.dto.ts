@@ -27,6 +27,9 @@ export class ChannelResponseDto {
   receiveMessages: boolean; // Software setting (true = Mở nhận tin, false = Tắt nhận tin)
 
   @IsBoolean()
+  receiveGroupMessages: boolean; // Software setting (true = Mở nhận tin nhóm, false = Tắt nhận tin nhóm)
+
+  @IsBoolean()
   aiEnabled: boolean;
 
   @IsOptional()

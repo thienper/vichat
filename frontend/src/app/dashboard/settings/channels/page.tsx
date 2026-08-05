@@ -22,6 +22,7 @@ import {
   Power,
   UserCheck,
   Phone,
+  Users,
 } from 'lucide-react';
 import {
   ChannelService,
@@ -70,6 +71,16 @@ export default function ChannelsPage() {
     try {
       const data = await ChannelService.getChannels();
       setChannels(data);
+
+      const disconnected = data.filter((c) => !c.isConnected);
+      if (disconnected.length > 0) {
+        disconnected.forEach((c) => {
+          toast.error(`Cảnh báo: Tài khoản "${c.name}" (${c.platform}) bị ngắt kết nối!`, {
+            duration: 5000,
+            icon: '⚠️',
+          });
+        });
+      }
     } catch (err) {
       console.error('Lỗi khi tải danh sách kênh:', err);
     } finally {
@@ -214,6 +225,23 @@ export default function ChannelsPage() {
       }
     } catch (err: any) {
       toast.error(err?.message || 'Không thể thay đổi cấu hình nhận tin');
+    }
+  };
+
+  /**
+   * Bật/Tắt cấu hình nhận tin nhắn nhóm
+   */
+  const handleToggleReceiveGroup = async (channel: ChannelItem) => {
+    try {
+      const updated = await ChannelService.toggleReceiveGroup(channel.id, !channel.receiveGroupMessages);
+      setChannels((prev) => prev.map((c) => (c.id === channel.id ? updated : c)));
+      if (updated.receiveGroupMessages) {
+        toast.success(`Đã MỞ nhận tin nhắn nhóm cho ${channel.name}`);
+      } else {
+        toast.error(`Đã TẮT nhận tin nhắn nhóm cho ${channel.name}`, { icon: '👥' });
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể thay đổi cấu hình nhận tin nhóm');
     }
   };
 
@@ -371,7 +399,7 @@ export default function ChannelsPage() {
             <table className="w-full">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80">
-                  {['#', 'Tài khoản', 'UID', 'Phiên Đăng nhập', 'Nhận tin nhắn', 'AI tự động', 'Hệ thống đơn', 'Owner', 'Thao tác'].map(
+                  {['#', 'Tài khoản', 'UID', 'Phiên Đăng nhập', 'Nhận tin nhắn', 'Nhận tin nhóm', 'AI tự động', 'Hệ thống đơn', 'Owner', 'Thao tác'].map(
                     (h) => (
                       <th
                         key={h}
@@ -386,7 +414,7 @@ export default function ChannelsPage() {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={9} className="text-center py-8 text-slate-400">
+                    <td colSpan={10} className="text-center py-8 text-slate-400">
                       <div className="flex items-center justify-center gap-2">
                         <Loader2 className="w-5 h-5 animate-spin text-primary-500" />
                         <span>Đang tải danh sách tài khoản...</span>
@@ -395,7 +423,7 @@ export default function ChannelsPage() {
                   </tr>
                 ) : filteredChannels.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="text-center py-10 text-slate-400">
+                    <td colSpan={10} className="text-center py-10 text-slate-400">
                       <div className="flex flex-col items-center gap-2">
                         <QrCode className="w-10 h-10 text-slate-300 stroke-[1.5]" />
                         <p className="font-medium text-slate-600">Chưa có tài khoản nào được kết nối</p>
@@ -468,20 +496,48 @@ export default function ChannelsPage() {
                           </div>
                         </td>
 
-                        {/* 2. Button Mở / Tắt Nhận Tin nhắn */}
+                        {/* 2. Toggle Switch Mở / Tắt Nhận Tin nhắn */}
                         <td className="px-4 py-3.5">
-                          <button
-                            onClick={() => handleToggleReceive(ch)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer border shadow-2xs ${
-                              ch.receiveMessages
-                                ? 'bg-emerald-500 text-white border-emerald-600 hover:bg-emerald-600'
-                                : 'bg-slate-200 text-slate-600 border-slate-300 hover:bg-slate-300'
-                            }`}
-                            title={ch.receiveMessages ? 'Bấm để Tắt nhận tin từ tài khoản này' : 'Bấm để Mở nhận tin từ tài khoản này'}
-                          >
-                            <Power className="w-3.5 h-3.5" />
-                            {ch.receiveMessages ? 'Mở nhận tin' : 'Tắt nhận tin'}
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <div
+                              onClick={() => handleToggleReceive(ch)}
+                              className={`relative w-9 h-5 rounded-full cursor-pointer transition-colors ${
+                                ch.receiveMessages ? 'bg-primary-500' : 'bg-slate-200'
+                              }`}
+                              title={ch.receiveMessages ? 'Bấm để Tắt nhận tin từ tài khoản này' : 'Bấm để Mở nhận tin từ tài khoản này'}
+                            >
+                              <div
+                                className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                                  ch.receiveMessages ? 'translate-x-4' : ''
+                                }`}
+                              />
+                            </div>
+                            <span className="text-xs font-medium text-slate-600">
+                              {ch.receiveMessages ? 'Bật' : 'Tắt'}
+                            </span>
+                          </div>
+                        </td>
+
+                        {/* 3. Toggle Switch Mở / Tắt Nhận Tin nhắn Nhóm */}
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center gap-2">
+                            <div
+                              onClick={() => handleToggleReceiveGroup(ch)}
+                              className={`relative w-9 h-5 rounded-full cursor-pointer transition-colors ${
+                                ch.receiveGroupMessages !== false ? 'bg-primary-500' : 'bg-slate-200'
+                              }`}
+                              title={ch.receiveGroupMessages !== false ? 'Bấm để Tắt nhận tin nhóm từ tài khoản này' : 'Bấm để Mở nhận tin nhóm cho tài khoản này'}
+                            >
+                              <div
+                                className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                                  ch.receiveGroupMessages !== false ? 'translate-x-4' : ''
+                                }`}
+                              />
+                            </div>
+                            <span className="text-xs font-medium text-slate-600">
+                              {ch.receiveGroupMessages !== false ? 'Bật' : 'Tắt'}
+                            </span>
+                          </div>
                         </td>
 
                         {/* AI tự động */}
