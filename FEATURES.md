@@ -1,12 +1,12 @@
-# 🚀 HỆ THỐNG PHẦN MỀM VIECHAT - TÀI LIỆU CHỨC NĂNG TOÀN BỘ DỰ ÁN
+# 🚀 HỆ THỐNG PHẦN MỀM VICHAT - TÀI LIỆU CHỨC NĂNG TOÀN BỘ DỰ ÁN
 
-> **VieChat (VIETNAM CHAT )** là nền tảng **SaaS Quản lý Bán hàng & Chăm sóc Khách hàng Đa kênh Hợp nhất (Omnichannel CRM & AI Assistant)** chuyên nghiệp dành cho Doanh nghiệp vừa & nhỏ (SME), Chủ Shop Online và Đội ngũ Telesales/Tư vấn viên tại Việt Nam.
+> **ViChat (VIETNAM CHAT )** là nền tảng **SaaS Quản lý Bán hàng & Chăm sóc Khách hàng Đa kênh Hợp nhất (Omnichannel CRM & AI Assistant)** chuyên nghiệp dành cho Doanh nghiệp vừa & nhỏ (SME), Chủ Shop Online và Đội ngũ Telesales/Tư vấn viên tại Việt Nam.
 
 ---
 
 ## 📌 THÔNG TIN TỔNG QUAN
 
-- **Tên dự án**: VieChat (  VIETNAM CHAT  SaaS Platform)
+- **Tên dự án**: ViChat (  VIETNAM CHAT  SaaS Platform)
 - **Kiến trúc Hệ thống**: Frontend Next.js 16 (App Router, Turbopack, Tailwind CSS v4) + Backend API Services (Node.js/Express, Real-time Webhooks, AI Integration)
 - **Giao diện người dùng**: Phong cách **Modern Claymorphism & Glassmorphic Neo-SaaS**, tích hợp bộ Chuyển đổi Giao diện Sáng/Tối (Light/Dark Theme System) tự động lưu trạng thái, phông chữ Tiếng Việt chuẩn tự lưu trữ (`Be Vietnam Pro` & `Plus Jakarta Sans`).
 
@@ -18,7 +18,7 @@
 
 ### 1. 🏠 Trang Chủ & Hệ Thống Xác Thực (Landing & Authentication)
 - **Trang chủ (`/`)**:
-  - Giới thiệu tổng quan giải pháp VieChat với hiệu ứng hình ảnh Claymorphic hiện đại.
+  - Giới thiệu tổng quan giải pháp ViChat với hiệu ứng hình ảnh Claymorphic hiện đại.
   - Tích hợp nút **Chuyển đổi Theme Sáng/Tối (Light/Dark Mode Toggle)** trực tiếp trên Thanh điều hướng.
   - Trình bày bảng giá các gói dịch vụ (Starter, Pro, Enterprise), các tính năng nổi bật và đối tác tích hợp.
 - **Trang Đăng nhập (`/login`)**:
@@ -206,4 +206,4 @@
    - Tối ưu hóa trải nghiệm người dùng không bị nhấp nháy giao diện (FOUC Prevention inline script).
 
 ---
-*Tài liệu được cập nhật tự động từ cấu hình hệ thống mã nguồn dự án VieChat SaaS.*
+*Tài liệu được cập nhật tự động từ cấu hình hệ thống mã nguồn dự án ViChat SaaS.*

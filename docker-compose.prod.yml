@@ -1,4 +1,4 @@
-# VieChat — Production stack.
+# ViChat — Production stack.
 #
 # Usage:
 #   1. cp .env.production.example .env.production   # then fill in real secrets
@@ -9,21 +9,21 @@
 #   - Postgres is NOT published to the host by default (uncomment to expose).
 #   - API applies DB migrations automatically on startup (prisma migrate deploy).
 
-name: viechat-prod
+name: vichat-prod
 
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: viechat-postgres
+    container_name: vichat-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-viechat}
-      POSTGRES_USER: ${POSTGRES_USER:-viechat}
+      POSTGRES_DB: ${POSTGRES_DB:-vichat}
+      POSTGRES_USER: ${POSTGRES_USER:-vichat}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required in .env.production}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-viechat} -d ${POSTGRES_DB:-viechat}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vichat} -d ${POSTGRES_DB:-vichat}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -32,7 +32,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: viechat-redis
+    container_name: vichat-redis
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
@@ -47,7 +47,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: viechat-backend
+    container_name: vichat-backend
     restart: unless-stopped
     depends_on:
       postgres:
@@ -75,7 +75,7 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?NEXT_PUBLIC_API_URL is required in .env.production}
-    container_name: viechat-frontend
+    container_name: vichat-frontend
     restart: unless-stopped
     depends_on:
       api:

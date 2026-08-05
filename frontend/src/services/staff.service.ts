@@ -70,7 +70,7 @@ export class StaffService {
         id: 'staff-' + Date.now(),
         username: dto.username,
         fullName: dto.fullName || dto.username,
-        email: dto.email || `${dto.username}@viechat.vn`,
+        email: dto.email || `${dto.username}@vichat.vn`,
         phone: dto.phone,
         role: (dto.role as 'staff' | 'admin') || 'staff',
         roleLabel: dto.role || 'staff',

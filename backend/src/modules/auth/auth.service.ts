@@ -380,7 +380,7 @@ export class AuthService {
       email: user.email,
       displayName: user.displayName || user.username,
       phone: user.phone,
-      tenantName: user.tenant?.name || 'VieChat Store',
+      tenantName: user.tenant?.name || 'ViChat Store',
       role: user.role.name.toUpperCase(),
     };
   }

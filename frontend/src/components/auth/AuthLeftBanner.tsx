@@ -48,7 +48,7 @@ export default function AuthLeftBanner() {
           </div>
           <div>
             <h1 className="text-xl font-extrabold tracking-tight leading-none text-white">
-              VieChat
+              ViChat
             </h1>
             <span className="text-[10px] font-bold text-violet-400 tracking-widest uppercase mt-1 block">
               SAAS PLATFORM DOANH NGHIỆP

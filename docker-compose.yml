@@ -1,21 +1,21 @@
-name: viechat-dev
+name: vichat-dev
 
 services:
   # PostgreSQL 16
   postgres:
     image: postgres:16-alpine
-    container_name: viechat-postgres
+    container_name: vichat-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: viechat
-      POSTGRES_USER: viechat
-      POSTGRES_PASSWORD: viechat_secret_2026
+      POSTGRES_DB: vichat
+      POSTGRES_USER: vichat
+      POSTGRES_PASSWORD: vichat_secret_2026
     ports:
       - "5409:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U viechat"]
+      test: ["CMD-SHELL", "pg_isready -U vichat"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -23,7 +23,7 @@ services:
   # Redis 7
   redis:
     image: redis:7-alpine
-    container_name: viechat-redis
+    container_name: vichat-redis
     restart: unless-stopped
     ports:
       - "6379:6379"
@@ -41,7 +41,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
       target: dev
-    container_name: viechat-backend
+    container_name: vichat-backend
     restart: unless-stopped
     ports:
       - "3001:3001"
@@ -75,7 +75,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       target: dev
-    container_name: viechat-frontend
+    container_name: vichat-frontend
     restart: unless-stopped
     ports:
       - "3000:3000"

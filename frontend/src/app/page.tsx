@@ -13,15 +13,15 @@ import {
 
 const faqList = [
   {
-    q: 'VieChat có bảo vệ tài khoản Zalo khỏi bị khóa không (Anti-ban)?',
-    a: 'Có! VieChat tích hợp sẵn bộ thuật toán Anti-ban độc quyền: tự động điều tiết tần suất gửi tin, phân bổ giờ làm việc, giới hạn dồn tin (burst guard) và cảnh báo sớm trên Inbox giúp tài khoản Zalo của bạn luôn an toàn.',
+    q: 'ViChat có bảo vệ tài khoản Zalo khỏi bị khóa không (Anti-ban)?',
+    a: 'Có! ViChat tích hợp sẵn bộ thuật toán Anti-ban độc quyền: tự động điều tiết tần suất gửi tin, phân bổ giờ làm việc, giới hạn dồn tin (burst guard) và cảnh báo sớm trên Inbox giúp tài khoản Zalo của bạn luôn an toàn.',
   },
   {
     q: 'Tôi có cần biết lập trình để cài đặt Trợ lý AI không?',
-    a: 'Hoàn toàn không! Bạn chỉ cần gõ yêu cầu hoặc tài liệu sản phẩm vào trình chỉnh sửa Persona, AI của VieChat (hỗ trợ Claude, OpenAI & Gemini) sẽ tự động học và trả lời khách hàng chuẩn giọng văn shop của bạn.',
+    a: 'Hoàn toàn không! Bạn chỉ cần gõ yêu cầu hoặc tài liệu sản phẩm vào trình chỉnh sửa Persona, AI của ViChat (hỗ trợ Claude, OpenAI & Gemini) sẽ tự động học và trả lời khách hàng chuẩn giọng văn shop của bạn.',
   },
   {
-    q: 'VieChat có đẩy đơn trực tiếp về CRM hoặc Google Sheet của tôi được không?',
+    q: 'ViChat có đẩy đơn trực tiếp về CRM hoặc Google Sheet của tôi được không?',
     a: 'Rất dễ dàng! Bạn chỉ cần khai báo URL của website/CRM (POST JSON) hoặc chọn kết nối Google Sheet không cần lập trình. Mỗi khi tạo đơn từ chat, hệ thống tự động đẩy đơn về endpoint của bạn.',
   },
   {
@@ -52,7 +52,7 @@ export default function PublicLandingPage() {
             </div>
             <div>
               <div className="text-xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight leading-none">
-                VieChat
+                ViChat
               </div>
               <div className="text-[10px] font-bold text-violet-600 dark:text-violet-400 tracking-widest uppercase mt-1">
                 PLATFORM BÁN HÀNG & AI ĐA KÊNH
@@ -136,7 +136,7 @@ export default function PublicLandingPage() {
 
           {/* Subtitle */}
           <p className="text-base sm:text-lg text-slate-600 dark:text-slate-400 font-medium leading-relaxed max-w-3xl mx-auto">
-            VieChat tự động hóa 100% quy trình tư vấn Zalo, Facebook Fanpage & Instagram DM. Tự động trả lời comment, chốt đơn tức thì và tích hợp bộ công cụ Anti-ban bảo vệ tài khoản cá nhân.
+            ViChat tự động hóa 100% quy trình tư vấn Zalo, Facebook Fanpage & Instagram DM. Tự động trả lời comment, chốt đơn tức thì và tích hợp bộ công cụ Anti-ban bảo vệ tài khoản cá nhân.
           </p>
 
           {/* CTA Buttons */}
@@ -242,7 +242,7 @@ export default function PublicLandingPage() {
                 <span>Zalo Cá nhân · Đã chốt 2 đơn</span>
               </div>
               <div className="bg-white dark:bg-slate-900 rounded-xl p-3 border border-slate-200/80 dark:border-slate-800 text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center justify-between shadow-xs">
-                <span>"Shop ơi tư vấn cho mình gói dịch vụ VieChat Pro với!"</span>
+                <span>"Shop ơi tư vấn cho mình gói dịch vụ ViChat Pro với!"</span>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 text-[10px]">Vừa xong</span>
               </div>
             </div>
@@ -455,7 +455,7 @@ export default function PublicLandingPage() {
             <span>CÂU HỎI THƯỜNG GẶP</span>
           </div>
           <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
-            Giải đáp thắc mắc về VieChat
+            Giải đáp thắc mắc về ViChat
           </h2>
         </div>
 
@@ -499,7 +499,7 @@ export default function PublicLandingPage() {
             <ShieldCheck className="w-7 h-7 stroke-[2.5]" />
           </div>
           <h2 className="text-3xl font-extrabold text-slate-900 dark:text-slate-100">
-            Sẵn sàng bứt phá doanh số cùng VieChat?
+            Sẵn sàng bứt phá doanh số cùng ViChat?
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-400 font-medium max-w-xl mx-auto">
             Đăng ký dùng thử 30 ngày hoàn toàn miễn phí. Khởi tạo tài khoản chỉ trong 30 giây.
@@ -515,7 +515,7 @@ export default function PublicLandingPage() {
         </div>
 
         <div className="text-xs text-slate-500 dark:text-slate-400 font-bold pt-6 border-t border-slate-100 dark:border-slate-800 flex items-center justify-center gap-4 flex-wrap">
-          <span>© 2026 VieChat SaaS Platform. All rights reserved.</span>
+          <span>© 2026 ViChat SaaS Platform. All rights reserved.</span>
           <span>•</span>
           <Link href="/policy" className="text-violet-600 dark:hover:text-violet-400 hover:underline">
             Chính sách quyền riêng tư

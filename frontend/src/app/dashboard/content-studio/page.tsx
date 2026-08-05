@@ -240,7 +240,7 @@ export default function FacebookPostPage() {
                       className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700 outline-none cursor-pointer"
                     >
                       <option value="none">— Không dùng —</option>
-                      <option value="logo">Logo VieChat</option>
+                      <option value="logo">Logo ViChat</option>
                     </select>
                   </div>
                 </div>
@@ -493,7 +493,7 @@ export default function FacebookPostPage() {
                   </button>
 
                   <span className="text-xs text-slate-400 font-medium">
-                    🔗 <strong>Đăng ký webhook:</strong> URL: <code className="text-pink-600">https://viechat.vn/tg-hook/update</code> (cần HTTPS public)
+                    🔗 <strong>Đăng ký webhook:</strong> URL: <code className="text-pink-600">https://vichat.vn/tg-hook/update</code> (cần HTTPS public)
                   </span>
                 </div>
               </div>

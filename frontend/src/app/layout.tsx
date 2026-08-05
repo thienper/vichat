@@ -19,7 +19,7 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "VieChat — Unified Inbox & AI Sales Assistant",
+  title: "ViChat — Unified Inbox & AI Sales Assistant",
   description: "Nền tảng SaaS hợp nhất đa kênh chat tích hợp AI tư vấn tự động cho doanh nghiệp Việt Nam",
 };
 
@@ -35,7 +35,7 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{
             __html: `
               try {
-                var t = localStorage.getItem('viechat_theme');
+                var t = localStorage.getItem('vichat_theme');
                 var s = window.matchMedia('(prefers-color-scheme: dark)').matches;
                 if (t === 'dark' || (!t && s)) {
                   document.documentElement.classList.add('dark');
