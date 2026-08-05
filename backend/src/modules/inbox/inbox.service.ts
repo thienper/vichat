@@ -66,6 +66,7 @@ export class InboxService {
         { isPinned: 'desc' },
         { lastMessageAt: 'desc' },
       ],
+      take: 100, // Giới hạn để tránh tải toàn bộ DB (scalability)
     });
 
     // Lấy thông tin khách hàng đi kèm

@@ -19,7 +19,9 @@ export class ChannelService {
   ) {}
 
   /**
-   * Lấy danh sách kênh chat của tenant
+   * Lấy danh sách kênh chat của tenant.
+   * KHÔNG gọi validateSession() mỗi request để tránh tạo session xung đột & tốn tài nguyên.
+   * Chỉ kiểm tra nhanh qua active listener map (O(1) in-memory) + DB isConnected.
    */
   async getChannels(tenantId: string): Promise<ChannelResponseDto[]> {
     const channels = await this.prisma.channel.findMany({
@@ -27,50 +29,31 @@ export class ChannelService {
       orderBy: { createdAt: 'desc' },
     });
 
-    const updatedChannels = await Promise.all(
-      channels.map(async (c) => {
-        let isValid = c.isConnected;
-        try {
-          if (c.platform === 'zalo' && c.encryptedCookie) {
-            isValid = await this.zaloBridgeService.validateSession(c.encryptedCookie, c.id);
-          } else if (c.platform === 'telegram' && c.encryptedToken) {
-            // Ưu tiên kiểm tra qua active listener (không tạo session xung đột)
-            isValid = this.channelListenerService.isClientActive(c.id)
-              || await this.telegramBridgeService.validateSession(c.encryptedToken, c.id);
-          }
-        } catch {
-          isValid = false;
-        }
+    return channels.map((c) => {
+      // Kiểm tra nhanh qua active listener (in-memory, O(1), không tạo connection mới)
+      let isConnected = c.isConnected;
+      if (c.platform === 'telegram' && c.encryptedToken) {
+        isConnected = this.channelListenerService.isClientActive(c.id) || c.isConnected;
+      } else if (c.platform === 'zalo' && c.encryptedCookie) {
+        isConnected = !!this.channelListenerService.getActiveZaloApi(c.id) || c.isConnected;
+      }
 
-        if (isValid !== c.isConnected) {
-          await this.prisma.channel.update({
-            where: { id: c.id },
-            data: { isConnected: isValid },
-          }).catch(() => {});
-        }
-
-        return {
-          ...c,
-          isConnected: isValid,
-        };
-      }),
-    );
-
-    return updatedChannels.map((c) => ({
-      id: c.id,
-      tenantId: c.tenantId,
-      platform: c.platform,
-      name: c.name,
-      uid: c.uid,
-      avatarUrl: c.avatarUrl,
-      isConnected: c.isConnected,
-      receiveMessages: c.receiveMessages ?? true,
-      receiveGroupMessages: c.receiveGroupMessages ?? true,
-      aiEnabled: c.aiEnabled,
-      aiLevel: c.aiLevel,
-      createdAt: c.createdAt,
-      updatedAt: c.updatedAt,
-    }));
+      return {
+        id: c.id,
+        tenantId: c.tenantId,
+        platform: c.platform,
+        name: c.name,
+        uid: c.uid,
+        avatarUrl: c.avatarUrl,
+        isConnected,
+        receiveMessages: c.receiveMessages ?? true,
+        receiveGroupMessages: c.receiveGroupMessages ?? true,
+        aiEnabled: c.aiEnabled,
+        aiLevel: c.aiLevel,
+        createdAt: c.createdAt,
+        updatedAt: c.updatedAt,
+      };
+    });
   }
 
   /**

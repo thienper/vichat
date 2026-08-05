@@ -209,16 +209,14 @@ export default function InboxPage() {
     }
   }, [messages, selectedConvId, scrollToBottom]);
 
-  // Polling fallback tự động làm mới ngầm (isSilent = true) mỗi 15 giây (giảm từ 3s nhờ WebSocket realtime)
+  // Polling fallback: chỉ cập nhật danh sách hội thoại mỗi 30s (WebSocket là kênh chính)
+  // KHÔNG poll loadMessages — WebSocket push tin nhắn mới realtime
   useEffect(() => {
     const interval = setInterval(() => {
-      if (selectedConvId) {
-        loadMessages(selectedConvId, true);
-      }
       loadConversations(true);
-    }, 15000);
+    }, 30000);
     return () => clearInterval(interval);
-  }, [selectedConvId, loadMessages, loadConversations]);
+  }, [loadConversations]);
 
   // WebSocket realtime: nhận tin nhắn mới & cập nhật hội thoại qua Socket.IO
   useEffect(() => {
@@ -228,19 +226,50 @@ export default function InboxPage() {
       // Nếu tin nhắn thuộc conversation đang xem → append vào messages
       if (msg.conversationId === selectedConvId) {
         setMessages((prev) => {
-          // Tránh duplicate
           if (prev.some((m) => m.id === msg.id)) return prev;
           return [...prev, msg];
         });
-        // Scroll xuống tin nhắn mới
         setTimeout(() => scrollToBottom('smooth'), 100);
       }
-      // Cập nhật danh sách hội thoại (lastMessage, ordering)
-      loadConversations(true);
+
+      // Cập nhật conversation list IN-MEMORY (không gọi API)
+      setConversations((prev) => {
+        const updated = prev.map((conv) => {
+          if (conv.id === msg.conversationId) {
+            return {
+              ...conv,
+              lastMessageText: msg.content || (msg.mediaUrl ? '[Hình ảnh/File]' : ''),
+              lastMessageAt: msg.createdAt,
+              unreadCount: msg.direction === 'inbound' && conv.id !== selectedConvId
+                ? (conv.unreadCount || 0) + 1
+                : conv.unreadCount,
+            };
+          }
+          return conv;
+        });
+        // Sắp xếp lại: pinned trước, lastMessageAt mới nhất trước
+        return updated.sort((a, b) => {
+          if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+          return new Date(b.lastMessageAt || 0).getTime() - new Date(a.lastMessageAt || 0).getTime();
+        });
+      });
     };
 
-    const handleConversationUpdated = () => {
-      loadConversations(true);
+    const handleConversationUpdated = (data: { id: string; lastMessageAt?: string; lastMessageText?: string; unreadCount?: number }) => {
+      // Patch in-memory (không gọi API)
+      setConversations((prev) =>
+        prev.map((conv) => {
+          if (conv.id === data.id) {
+            return {
+              ...conv,
+              ...(data.lastMessageText !== undefined && { lastMessageText: data.lastMessageText }),
+              ...(data.lastMessageAt !== undefined && { lastMessageAt: data.lastMessageAt }),
+              ...(data.unreadCount !== undefined && { unreadCount: data.unreadCount }),
+            };
+          }
+          return conv;
+        }),
+      );
     };
 
     socket.on('new_message', handleNewMessage);
@@ -250,7 +279,7 @@ export default function InboxPage() {
       socket.off('new_message', handleNewMessage);
       socket.off('conversation_updated', handleConversationUpdated);
     };
-  }, [selectedConvId, loadConversations, scrollToBottom]);
+  }, [selectedConvId, scrollToBottom]);
 
   // Close dropdowns on outside click
   useEffect(() => {
