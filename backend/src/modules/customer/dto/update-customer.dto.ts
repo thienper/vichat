@@ -25,4 +25,8 @@ export class UpdateCustomerDto {
   @IsOptional()
   @IsString()
   gender?: string;
+
+  @IsOptional()
+  @IsString({ each: true })
+  tags?: string[];
 }

@@ -59,6 +59,7 @@ export class CustomerService {
     platform?: string;
     channelId?: string;
     groupId?: string;
+    tagId?: string;
     page?: number;
     limit?: number;
   }): Promise<GetCustomersResponse> {
@@ -69,6 +70,7 @@ export class CustomerService {
       if (params?.platform) searchParams.append('platform', params.platform);
       if (params?.channelId) searchParams.append('channelId', params.channelId);
       if (params?.groupId) searchParams.append('groupId', params.groupId);
+      if (params?.tagId) searchParams.append('tagId', params.tagId);
       if (params?.page) searchParams.append('page', String(params.page));
       if (params?.limit) searchParams.append('limit', String(params.limit));
 
@@ -96,11 +98,11 @@ export class CustomerService {
   }
 
   /**
-   * Cập nhật thông tin khách hàng (tên, SĐT, pipeline stage...)
+   * Cập nhật thông tin khách hàng (tên, SĐT, pipeline stage, nhãn...)
    */
   static async updateCustomer(
     id: string,
-    dto: { name?: string; phone?: string; pipelineStage?: string; estimatedValue?: number },
+    dto: { name?: string; phone?: string; pipelineStage?: string; estimatedValue?: number; tags?: string[] },
   ): Promise<Customer> {
     return ApiService.patch<Customer>(`/customer/${id}`, dto);
   }

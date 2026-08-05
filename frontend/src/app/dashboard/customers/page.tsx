@@ -19,17 +19,15 @@ import {
   Eye,
   Filter,
   Save,
-  ChevronLeft,
-  ChevronRight,
   Plus,
   Tag,
   Layers,
   X,
   Loader2,
   Trash2,
-  Phone,
   User,
   CheckCircle2,
+  Clock,
 } from 'lucide-react';
 
 const pipelineStageFilters = [
@@ -40,6 +38,16 @@ const pipelineStageFilters = [
   { id: 'quoted', label: 'Đã báo giá', dot: 'bg-amber-500' },
   { id: 'closed', label: 'Đã chốt', dot: 'bg-emerald-500' },
   { id: 'lost', label: 'Mất', dot: 'bg-red-500' },
+];
+
+const availableTags = [
+  { id: 'Khách mới', label: 'Khách mới', bg: 'bg-blue-500 text-white', dot: 'bg-blue-500' },
+  { id: 'Đã liên hệ', label: 'Đã liên hệ', bg: 'bg-cyan-500 text-white', dot: 'bg-cyan-500' },
+  { id: 'Quan tâm', label: 'Quan tâm', bg: 'bg-purple-500 text-white', dot: 'bg-purple-500' },
+  { id: 'Đã báo giá', label: 'Đã báo giá', bg: 'bg-amber-500 text-white', dot: 'bg-amber-500' },
+  { id: 'Đã chốt', label: 'Đã chốt', bg: 'bg-emerald-500 text-white', dot: 'bg-emerald-500' },
+  { id: 'Mất', label: 'Mất', bg: 'bg-red-500 text-white', dot: 'bg-red-500' },
+  { id: 'VIP', label: 'VIP', bg: 'bg-purple-600 text-white', dot: 'bg-purple-600' },
 ];
 
 const sourcePill: Record<string, { bg: string; text: string; label: string }> = {
@@ -61,6 +69,7 @@ export default function CustomersPage() {
   const [selectedStage, setSelectedStage] = useState('all');
   const [selectedChannelId, setSelectedChannelId] = useState('all');
   const [selectedGroupId, setSelectedGroupId] = useState('all');
+  const [selectedTagId, setSelectedTagId] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [countsByStage, setCountsByStage] = useState<Record<string, number>>({
@@ -73,17 +82,18 @@ export default function CustomersPage() {
     lost: 0,
   });
 
-  // Modal states
-  const [activeNotesCustomer, setActiveNotesCustomer] = useState<Customer | null>(null);
-  const [newNoteText, setNewNoteText] = useState('');
-  const [addingNote, setAddingNote] = useState(false);
-
+  // Combined Customer Detail & Notes Modal state
   const [activeDetailCustomer, setActiveDetailCustomer] = useState<Customer | null>(null);
   const [editName, setEditName] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editStage, setEditStage] = useState('');
+  const [editTags, setEditTags] = useState<string[]>([]);
+  const [detailNotes, setDetailNotes] = useState<CustomerNoteItem[]>([]);
+  const [newNoteText, setNewNoteText] = useState('');
+  const [addingNote, setAddingNote] = useState(false);
   const [updatingDetail, setUpdatingDetail] = useState(false);
 
+  // Create Audience Group Modal state
   const [showCreateGroupModal, setShowCreateGroupModal] = useState(false);
   const [groupName, setGroupName] = useState('');
   const [groupDesc, setGroupDesc] = useState('');
@@ -125,6 +135,7 @@ export default function CustomersPage() {
         stage: selectedStage,
         channelId: selectedChannelId,
         groupId: selectedGroupId,
+        tagId: selectedTagId,
       });
       setCustomers(res.customers);
       if (res.countsByStage) {
@@ -136,7 +147,7 @@ export default function CustomersPage() {
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, selectedStage, selectedChannelId, selectedGroupId]);
+  }, [searchQuery, selectedStage, selectedChannelId, selectedGroupId, selectedTagId]);
 
   useEffect(() => {
     loadChannels();
@@ -177,24 +188,43 @@ export default function CustomersPage() {
   };
 
   /**
-   * Handler 2: Ghi chú khách hàng
+   * Handler 2 & 3: Mở Modal Chi Tiết Khách Hàng (Tích hợp Ghi Chú & Nhiều Nhãn)
    */
-  const handleOpenNotesModal = (customer: Customer) => {
-    setActiveNotesCustomer(customer);
+  const handleOpenDetailModal = (customer: Customer) => {
+    setActiveDetailCustomer(customer);
+    setEditName(customer.name || '');
+    setEditPhone(customer.phone || '');
+    setEditStage(customer.pipelineStage || 'new');
+    setEditTags(customer.tags || []);
+    setDetailNotes(customer.notes || []);
     setNewNoteText('');
   };
 
-  const handleAddNote = async () => {
-    if (!activeNotesCustomer || !newNoteText.trim()) return;
+  /**
+   * Bật/Tắt chọn 1 nhãn (Toggle tag inclusion)
+   */
+  const toggleEditTag = (tagName: string) => {
+    if (editTags.includes(tagName)) {
+      setEditTags(editTags.filter((t) => t !== tagName));
+    } else {
+      setEditTags([...editTags, tagName]);
+    }
+  };
+
+  /**
+   * Thêm ghi chú trực tiếp trong Modal Chi Tiết Khách Hàng
+   */
+  const handleAddDetailNote = async () => {
+    if (!activeDetailCustomer || !newNoteText.trim()) return;
     setAddingNote(true);
     try {
-      const newNote = await CustomerService.addNote(activeNotesCustomer.id, newNoteText.trim());
-      setActiveNotesCustomer((prev) => {
+      const newNote = await CustomerService.addNote(activeDetailCustomer.id, newNoteText.trim());
+      setDetailNotes((prev) => [newNote, ...prev]);
+      setActiveDetailCustomer((prev) => {
         if (!prev) return null;
-        const currentNotes = prev.notes || [];
         return {
           ...prev,
-          notes: [newNote, ...currentNotes],
+          notes: [newNote, ...(prev.notes || [])],
           notesCount: (prev.notesCount || 0) + 1,
         };
       });
@@ -208,11 +238,15 @@ export default function CustomersPage() {
     }
   };
 
-  const handleDeleteNote = async (noteId: string) => {
-    if (!activeNotesCustomer) return;
+  /**
+   * Xóa ghi chú trực tiếp trong Modal Chi Tiết Khách Hàng
+   */
+  const handleDeleteDetailNote = async (noteId: string) => {
+    if (!activeDetailCustomer) return;
     try {
-      await CustomerService.deleteNote(activeNotesCustomer.id, noteId);
-      setActiveNotesCustomer((prev) => {
+      await CustomerService.deleteNote(activeDetailCustomer.id, noteId);
+      setDetailNotes((prev) => prev.filter((n) => n.id !== noteId));
+      setActiveDetailCustomer((prev) => {
         if (!prev) return null;
         return {
           ...prev,
@@ -228,23 +262,17 @@ export default function CustomersPage() {
   };
 
   /**
-   * Handler 3: Xem & Chỉnh sửa chi tiết khách hàng
+   * Lưu thông tin khách hàng (Tên, SĐT, Pipeline stage, Các nhãn đã chọn)
    */
-  const handleOpenDetailModal = (customer: Customer) => {
-    setActiveDetailCustomer(customer);
-    setEditName(customer.name);
-    setEditPhone(customer.phone || '');
-    setEditStage(customer.pipelineStage);
-  };
-
   const handleSaveCustomerDetail = async () => {
     if (!activeDetailCustomer) return;
     setUpdatingDetail(true);
     try {
-      const updated = await CustomerService.updateCustomer(activeDetailCustomer.id, {
+      await CustomerService.updateCustomer(activeDetailCustomer.id, {
         name: editName,
         phone: editPhone,
         pipelineStage: editStage,
+        tags: editTags,
       });
       toast.success('Đã cập nhật thông tin khách hàng');
       setActiveDetailCustomer(null);
@@ -331,7 +359,7 @@ export default function CustomersPage() {
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
-                💡 Click thẳng vào Mở nhắn tin / Ghi chú / Chi tiết để tương tác với khách hàng
+                💡 Click vào Mở nhắn tin hoặc dòng Khách hàng để xem chi tiết, gán nhiều nhãn và thêm nhiều ghi chú
               </p>
             </div>
           </div>
@@ -453,11 +481,11 @@ export default function CustomersPage() {
           })}
         </div>
 
-        {/* Search, Filter Bar & Segment Action Button */}
+        {/* Search, Filter Bar & Tag Filter Selector */}
         <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-3 shadow-xs">
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-2 flex-1 min-w-[300px]">
-              <div className="relative flex-1 max-w-[420px]">
+              <div className="relative flex-1 max-w-[380px]">
                 <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
@@ -466,6 +494,22 @@ export default function CustomersPage() {
                   placeholder="Tìm theo tên hoặc số điện thoại..."
                   className="w-full pl-10 pr-4 py-2 border border-slate-200 rounded-xl text-xs font-medium focus:border-primary-400 focus:ring-2 focus:ring-primary-100 outline-none transition bg-slate-50/50"
                 />
+              </div>
+
+              {/* Functional Tag Filter Selector */}
+              <div className="relative">
+                <select
+                  value={selectedTagId}
+                  onChange={(e) => setSelectedTagId(e.target.value)}
+                  className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none focus:border-primary-400 cursor-pointer transition shadow-2xs"
+                >
+                  <option value="all">🏷️ Tất cả nhãn</option>
+                  {availableTags.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <button
@@ -509,7 +553,7 @@ export default function CustomersPage() {
                   <th className="py-3 px-4 min-w-[200px]">KHÁCH HÀNG</th>
                   <th className="py-3 px-4">NGUỒN</th>
                   <th className="py-3 px-4">PIPELINE</th>
-                  <th className="py-3 px-4">NHÃN</th>
+                  <th className="py-3 px-4 min-w-[160px]">NHÃN (NHIỀU NHÃN)</th>
                   <th className="py-3 px-4 min-w-[150px]">TÀI KHOẢN · NV</th>
                   <th className="py-3 px-4">NGÀY TẠO</th>
                   <th className="py-3 px-4 text-right pr-6">THAO TÁC</th>
@@ -521,7 +565,7 @@ export default function CustomersPage() {
                     <td colSpan={8} className="py-12 text-center text-slate-400 font-medium">
                       <div className="flex items-center justify-center gap-2">
                         <Loader2 className="w-5 h-5 animate-spin text-primary-500" />
-                        <span>Đang tải danh sách khách hàng thực tế...</span>
+                        <span>Đang tải danh sách khách hàng...</span>
                       </div>
                     </td>
                   </tr>
@@ -566,14 +610,7 @@ export default function CustomersPage() {
                               </div>
                             )}
                             <div className="flex flex-col min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-bold text-slate-800 truncate">{cust.name}</span>
-                                {cust.tagBadge && (
-                                  <span className="px-1.5 py-0.2 rounded-md bg-slate-100 text-slate-500 text-[10px] font-bold border border-slate-200">
-                                    {cust.tagBadge}
-                                  </span>
-                                )}
-                              </div>
+                              <span className="font-bold text-slate-800 truncate">{cust.name}</span>
                               <span className="text-[11px] text-slate-400 font-mono">
                                 {cust.phone || 'Chưa có SĐT'}
                               </span>
@@ -595,27 +632,33 @@ export default function CustomersPage() {
                           <span
                             onClick={() => handleOpenDetailModal(cust)}
                             className={`px-2.5 py-1 rounded-full text-[11px] font-bold inline-block cursor-pointer hover:opacity-90 transition ${cust.pipelineStageColor}`}
-                            title="Click để thay đổi giai đoạn pipeline"
+                            title="Click để thay đổi chi tiết"
                           >
                             {cust.pipelineStageLabel}
                           </span>
                         </td>
 
-                        {/* Tags */}
+                        {/* Multiple Tags Rendering */}
                         <td className="py-3 px-4">
                           {cust.tags && cust.tags.length > 0 ? (
                             <div className="flex gap-1 flex-wrap">
                               {cust.tags.map((t, idx) => (
                                 <span
                                   key={idx}
-                                  className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold"
+                                  onClick={() => handleOpenDetailModal(cust)}
+                                  className="px-2 py-0.5 rounded-full bg-slate-800 text-white text-[10px] font-bold cursor-pointer hover:bg-slate-700 transition"
                                 >
-                                  {t}
+                                  🏷️ {t}
                                 </span>
                               ))}
                             </div>
                           ) : (
-                            <span className="text-slate-400 text-[11px]">Chưa có nhãn</span>
+                            <button
+                              onClick={() => handleOpenDetailModal(cust)}
+                              className="text-slate-400 hover:text-primary-500 text-[11px] font-semibold flex items-center gap-0.5 cursor-pointer"
+                            >
+                              + Gán nhãn
+                            </button>
                           )}
                         </td>
 
@@ -644,27 +687,19 @@ export default function CustomersPage() {
                               <MessageCircle className="w-4 h-4" />
                             </button>
 
-                            {/* Action 2: Ghi chú */}
+                            {/* Unified Action 2 & 3: Xem chi tiết & Ghi chú */}
                             <button
-                              onClick={() => handleOpenNotesModal(cust)}
-                              className="relative w-8 h-8 rounded-lg border border-slate-200 text-slate-500 flex items-center justify-center hover:bg-slate-50 hover:text-slate-800 transition cursor-pointer"
-                              title="Ghi chú thông tin khách hàng"
+                              onClick={() => handleOpenDetailModal(cust)}
+                              className="relative px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 font-bold hover:bg-slate-50 transition cursor-pointer text-xs flex items-center gap-1 shadow-2xs"
+                              title="Xem chi tiết, gán nhiều nhãn & xem/thêm ghi chú"
                             >
-                              <FileText className="w-4 h-4" />
+                              <Eye className="w-3.5 h-3.5 text-slate-500" />
+                              <span>Chi tiết</span>
                               {(cust.notesCount || 0) > 0 && (
-                                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-500 text-white text-[9px] font-bold flex items-center justify-center">
+                                <span className="ml-1 px-1.5 py-0.2 rounded-full bg-amber-500 text-white text-[10px] font-extrabold">
                                   {cust.notesCount}
                                 </span>
                               )}
-                            </button>
-
-                            {/* Action 3: Xem chi tiết */}
-                            <button
-                              onClick={() => handleOpenDetailModal(cust)}
-                              className="w-8 h-8 rounded-lg border border-slate-200 text-slate-500 flex items-center justify-center hover:bg-slate-50 hover:text-slate-800 transition cursor-pointer"
-                              title="Xem & Chỉnh sửa chi tiết thông tin khách hàng"
-                            >
-                              <Eye className="w-4 h-4" />
                             </button>
                           </div>
                         </td>
@@ -690,108 +725,21 @@ export default function CustomersPage() {
         </div>
       </div>
 
-      {/* Modal 1: Ghi Chú Khách Hàng */}
-      {activeNotesCustomer && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-100">
-            {/* Header */}
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center font-bold shadow-xs">
-                  <FileText className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-800 text-base">
-                    Ghi chú khách hàng — {activeNotesCustomer.name}
-                  </h3>
-                  <p className="text-xs text-slate-500">Xem và lưu các ghi chú quan trọng về khách hàng này</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setActiveNotesCustomer(null)}
-                className="w-8 h-8 rounded-full hover:bg-slate-200/60 text-slate-400 hover:text-slate-600 flex items-center justify-center transition cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Input Add Note */}
-            <div className="p-4 border-b border-slate-100 bg-slate-50/30 space-y-2">
-              <textarea
-                value={newNoteText}
-                onChange={(e) => setNewNoteText(e.target.value)}
-                placeholder="Nhập ghi chú mới (ví dụ: Khách hẹn gửi báo giá lại vào 15h chiều)..."
-                className="w-full p-3 border border-slate-200 rounded-xl text-xs outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100 transition bg-white resize-none h-20"
-              />
-              <div className="flex justify-end">
-                <button
-                  onClick={handleAddNote}
-                  disabled={addingNote || !newNoteText.trim()}
-                  className="px-4 py-1.5 rounded-lg bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5 shadow-xs"
-                >
-                  {addingNote ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-                  Thêm ghi chú
-                </button>
-              </div>
-            </div>
-
-            {/* Notes List */}
-            <div className="max-h-80 overflow-y-auto p-4 space-y-2.5">
-              {!activeNotesCustomer.notes || activeNotesCustomer.notes.length === 0 ? (
-                <div className="text-center py-8 text-slate-400 text-xs">
-                  Chưa có ghi chú nào cho khách hàng này.
-                </div>
-              ) : (
-                activeNotesCustomer.notes.map((note) => (
-                  <div
-                    key={note.id}
-                    className="p-3 rounded-xl border border-amber-100 bg-amber-50/30 flex items-start justify-between gap-3 text-xs"
-                  >
-                    <div className="space-y-1 flex-1">
-                      <p className="text-slate-800 font-medium leading-relaxed">{note.content}</p>
-                      <div className="flex items-center gap-2 text-[10px] text-slate-400">
-                        <span>Bởi: <b>{note.createdBy}</b></span>
-                        <span>·</span>
-                        <span>{new Date(note.createdAt).toLocaleString('vi-VN')}</span>
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => handleDeleteNote(note.id)}
-                      className="text-slate-400 hover:text-red-500 transition p-1"
-                      title="Xóa ghi chú"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="px-6 py-3 bg-slate-50 border-t border-slate-100 flex justify-end">
-              <button
-                onClick={() => setActiveNotesCustomer(null)}
-                className="px-4 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold transition cursor-pointer"
-              >
-                Đóng
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal 2: Chi tiết & Chỉnh sửa Khách Hàng */}
+      {/* Unified Customer Detail & Notes Modal */}
       {activeDetailCustomer && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-100">
-            {/* Header */}
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden border border-slate-100 max-h-[90vh] flex flex-col">
+            {/* Modal Header */}
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50 shrink-0">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-primary-500 text-white flex items-center justify-center font-bold shadow-xs">
-                  <User className="w-4 h-4" />
+                <div className="w-9 h-9 rounded-xl bg-primary-500 text-white flex items-center justify-center font-bold shadow-xs">
+                  <User className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-800 text-base">Thông tin chi tiết khách hàng</h3>
-                  <p className="text-xs text-slate-500">Xem và chỉnh sửa các trường dữ liệu</p>
+                  <h3 className="font-bold text-slate-800 text-base flex items-center gap-2">
+                    <span>{editName || 'Thông tin chi tiết khách hàng'}</span>
+                  </h3>
+                  <p className="text-xs text-slate-500">Chỉnh sửa thông tin, gán nhiều nhãn & ghi chú cho khách hàng</p>
                 </div>
               </div>
               <button
@@ -802,35 +750,39 @@ export default function CustomersPage() {
               </button>
             </div>
 
-            {/* Form Body */}
-            <div className="p-6 space-y-4 text-xs">
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">Họ và tên khách hàng</label>
-                <input
-                  type="text"
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100 font-semibold"
-                />
+            {/* Modal Scrollable Content Body */}
+            <div className="p-6 overflow-y-auto space-y-5 text-xs">
+              {/* Form Row 1: Name & Phone */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-700">Họ và tên khách hàng</label>
+                  <input
+                    type="text"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full px-3.5 py-2 border border-slate-200 rounded-xl outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100 font-semibold"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-700">Số điện thoại liên hệ</label>
+                  <input
+                    type="text"
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    placeholder="Nhập số điện thoại..."
+                    className="w-full px-3.5 py-2 border border-slate-200 rounded-xl outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100 font-mono"
+                  />
+                </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">Số điện thoại liên hệ</label>
-                <input
-                  type="text"
-                  value={editPhone}
-                  onChange={(e) => setEditPhone(e.target.value)}
-                  placeholder="Nhập số điện thoại..."
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100 font-mono"
-                />
-              </div>
-
+              {/* Form Row 2: Pipeline Stage */}
               <div className="space-y-1">
                 <label className="font-bold text-slate-700">Giai đoạn Pipeline KH</label>
                 <select
                   value={editStage}
                   onChange={(e) => setEditStage(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100 font-bold bg-white"
+                  className="w-full px-3.5 py-2 border border-slate-200 rounded-xl outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100 font-bold bg-white"
                 >
                   <option value="new">Mới</option>
                   <option value="contacted">Đã liên hệ</option>
@@ -841,36 +793,138 @@ export default function CustomersPage() {
                 </select>
               </div>
 
+              {/* Form Row 3: Multiple Tags Selection (Nhãn cuộc hội thoại) */}
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <div className="flex items-center justify-between">
+                  <label className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+                    <Tag className="w-3.5 h-3.5 text-amber-500" /> Nhãn cuộc hội thoại (Gán nhiều nhãn cho 1 KH):
+                  </label>
+                  <span className="text-[11px] text-slate-400 font-semibold">Đã chọn: {editTags.length} nhãn</span>
+                </div>
+
+                <div className="flex gap-1.5 flex-wrap bg-slate-50 p-3 rounded-xl border border-slate-200/80">
+                  {availableTags.map((tagObj) => {
+                    const isSelected = editTags.includes(tagObj.id);
+                    return (
+                      <button
+                        key={tagObj.id}
+                        type="button"
+                        onClick={() => toggleEditTag(tagObj.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 border ${
+                          isSelected
+                            ? 'bg-slate-800 text-white border-slate-800 shadow-xs'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${tagObj.dot}`} />
+                        <span>{tagObj.label}</span>
+                        {isSelected && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 ml-0.5" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Section: Customer Notes (Tích hợp Ghi chú trực tiếp) */}
+              <div className="space-y-3 pt-3 border-t border-slate-100">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+                    <FileText className="w-4 h-4 text-amber-500" />
+                    <span>Ghi chú thông tin khách hàng (Có thể thêm 1 hoặc nhiều ghi chú)</span>
+                  </h4>
+                  <span className="text-[11px] text-slate-400 font-semibold">{detailNotes.length} ghi chú</span>
+                </div>
+
+                {/* Input Add Note */}
+                <div className="space-y-2 bg-amber-50/40 p-3 rounded-xl border border-amber-100">
+                  <textarea
+                    value={newNoteText}
+                    onChange={(e) => setNewNoteText(e.target.value)}
+                    placeholder="Nhập ghi chú mới cho khách hàng (ví dụ: Đã báo giá 5TR, hẹn tư vấn lại)..."
+                    className="w-full p-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-100 transition bg-white resize-none h-18"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleAddDetailNote}
+                      disabled={addingNote || !newNoteText.trim()}
+                      className="px-3.5 py-1.5 rounded-lg bg-amber-500 text-white text-xs font-bold hover:bg-amber-600 transition cursor-pointer disabled:opacity-50 flex items-center gap-1 shadow-2xs"
+                    >
+                      {addingNote ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                      Thêm ghi chú
+                    </button>
+                  </div>
+                </div>
+
+                {/* Notes History List */}
+                <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
+                  {detailNotes.length === 0 ? (
+                    <p className="text-center py-4 text-slate-400 text-[11px] italic">
+                      Chưa có ghi chú nào. Hãy nhập ghi chú ở trên để lưu lại thông tin.
+                    </p>
+                  ) : (
+                    detailNotes.map((note) => (
+                      <div
+                        key={note.id}
+                        className="p-2.5 rounded-xl border border-slate-200/90 bg-white flex items-start justify-between gap-2 text-xs shadow-2xs"
+                      >
+                        <div className="space-y-1 flex-1">
+                          <p className="text-slate-800 font-medium leading-relaxed">{note.content}</p>
+                          <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-mono">
+                            <Clock className="w-3 h-3 text-slate-400" />
+                            <span>{new Date(note.createdAt).toLocaleString('vi-VN')}</span>
+                            <span>·</span>
+                            <span>Bởi: {note.createdBy}</span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDetailNote(note.id)}
+                          className="text-slate-400 hover:text-red-500 transition p-1"
+                          title="Xóa ghi chú này"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* Meta Info */}
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1 text-[11px] text-slate-500">
                 <p>Nền tảng: <b className="uppercase text-slate-700">{activeDetailCustomer.source}</b></p>
                 <p>Kênh chat: <b className="text-slate-700">{activeDetailCustomer.accountName}</b></p>
-                <p>Ngày tạo: <b className="text-slate-700">{activeDetailCustomer.createdAt}</b></p>
+                <p>Ngày khởi tạo: <b className="text-slate-700">{activeDetailCustomer.createdAt}</b></p>
               </div>
             </div>
 
-            {/* Footer */}
-            <div className="px-6 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
+            {/* Modal Footer */}
+            <div className="px-6 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between shrink-0">
               <button
+                type="button"
                 onClick={() => handleOpenInbox(activeDetailCustomer)}
-                className="px-3.5 py-1.5 rounded-lg bg-primary-50 text-primary-600 border border-primary-200 font-bold hover:bg-primary-100 transition cursor-pointer flex items-center gap-1 text-xs"
+                className="px-3.5 py-1.5 rounded-lg bg-primary-50 text-primary-600 border border-primary-200 font-bold hover:bg-primary-100 transition cursor-pointer flex items-center gap-1.5 text-xs"
               >
-                <MessageCircle className="w-3.5 h-3.5" /> Mở hội thoại chat
+                <MessageCircle className="w-3.5 h-3.5" /> Mở nhắn tin
               </button>
 
               <div className="flex gap-2">
                 <button
+                  type="button"
                   onClick={() => setActiveDetailCustomer(null)}
-                  className="px-3.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold transition cursor-pointer text-xs"
+                  className="px-4 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold transition cursor-pointer text-xs"
                 >
                   Hủy
                 </button>
                 <button
+                  type="button"
                   onClick={handleSaveCustomerDetail}
                   disabled={updatingDetail}
-                  className="px-4 py-1.5 rounded-lg bg-primary-500 text-white font-bold hover:bg-primary-600 transition cursor-pointer disabled:opacity-50 text-xs flex items-center gap-1 shadow-xs"
+                  className="px-4 py-1.5 rounded-lg bg-primary-500 text-white font-bold hover:bg-primary-600 transition cursor-pointer disabled:opacity-50 text-xs flex items-center gap-1.5 shadow-xs"
                 >
                   {updatingDetail ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                  Cập nhật
+                  Cập nhật thông tin
                 </button>
               </div>
             </div>
@@ -878,7 +932,7 @@ export default function CustomersPage() {
         </div>
       )}
 
-      {/* Modal 3: Tạo Nhóm Đối Tượng Khách Hàng (Audience Group Modal) */}
+      {/* Modal: Tạo Nhóm Đối Tượng Khách Hàng (Audience Group Modal) */}
       {showCreateGroupModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-100">

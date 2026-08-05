@@ -24,7 +24,7 @@ export class CustomerService {
    * Lấy danh sách khách hàng (chỉ khách hàng 1-on-1) kèm bộ lọc & thống kê
    */
   async getCustomers(tenantId: string, query: QueryCustomerDto) {
-    const { search, stage, platform, channelId, groupId, page = 1, limit = 50 } = query;
+    const { search, stage, platform, channelId, groupId, tagId, page = 1, limit = 50 } = query;
     const skip = (page - 1) * limit;
 
     const where: any = { tenantId };
@@ -45,6 +45,16 @@ export class CustomerService {
       where.groups = {
         some: {
           groupId,
+        },
+      };
+    }
+
+    if (tagId && tagId !== 'all') {
+      where.tags = {
+        some: {
+          tag: {
+            name: { equals: tagId, mode: 'insensitive' },
+          },
         },
       };
     }
@@ -230,6 +240,29 @@ export class CustomerService {
       throw new NotFoundException('Không tìm thấy thông tin khách hàng');
     }
 
+    if (dto.tags !== undefined) {
+      await this.prisma.customerTag.deleteMany({
+        where: { customerId },
+      });
+
+      for (const tagName of dto.tags) {
+        if (!tagName.trim()) continue;
+        const cleanName = tagName.trim();
+        const tag = await this.prisma.tag.upsert({
+          where: { tenantId_name: { tenantId, name: cleanName } },
+          update: {},
+          create: { tenantId, name: cleanName, color: '#086AD8' },
+        });
+
+        await this.prisma.customerTag.create({
+          data: {
+            customerId,
+            tagId: tag.id,
+          },
+        }).catch(() => {});
+      }
+    }
+
     const updated = await this.prisma.customer.update({
       where: { id: customerId },
       data: {
@@ -239,6 +272,10 @@ export class CustomerService {
         ...(dto.estimatedValue !== undefined && { estimatedValue: dto.estimatedValue }),
         ...(dto.assignedUserId !== undefined && { assignedUserId: dto.assignedUserId }),
         ...(dto.gender !== undefined && { gender: dto.gender }),
+      },
+      include: {
+        tags: { include: { tag: true } },
+        notes: { orderBy: { createdAt: 'desc' } },
       },
     });
 
