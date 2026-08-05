@@ -538,6 +538,67 @@ export class InboxService {
   }
 
   /**
+   * Lưu tin nhắn outbound do chủ kênh tự nhắn từ điện thoại / ứng dụng bên ngoài vào VieChat
+   */
+  async saveOutboundMessageFromExternalApp(params: {
+    tenantId: string;
+    channelId: string;
+    platform: string;
+    remoteCustomerUid: string;
+    senderName?: string;
+    content?: string;
+    mediaUrl?: string;
+    isGroup?: boolean;
+    groupId?: string;
+    groupTitle?: string;
+  }) {
+    const {
+      tenantId,
+      channelId,
+      platform,
+      remoteCustomerUid,
+      senderName,
+      content,
+      mediaUrl,
+      isGroup = false,
+      groupId,
+      groupTitle,
+    } = params;
+
+    const conversationRemoteId = isGroup && groupId ? `group_${groupId}` : `user_${remoteCustomerUid}`;
+
+    let conversation: any = await this.prisma.conversation.findFirst({
+      where: { tenantId, remoteId: conversationRemoteId },
+    });
+
+    if (!conversation) return null;
+
+    const lastMsgText = content || (mediaUrl ? '[Hình ảnh/File]' : '');
+    await this.prisma.conversation.update({
+      where: { id: conversation.id },
+      data: {
+        lastMessageAt: new Date(),
+        lastMessageText: lastMsgText,
+      },
+    });
+
+    const message = await this.prisma.message.create({
+      data: {
+        tenantId,
+        conversationId: conversation.id,
+        platform,
+        direction: 'outbound',
+        contentType: mediaUrl ? 'image' : 'text',
+        content: content || null,
+        mediaUrl: mediaUrl || null,
+        senderName: senderName || 'Chủ tài khoản',
+      },
+    });
+
+    return message;
+  }
+
+  /**
    * Xóa mềm cuộc hội thoại (và khách hàng tương ứng)
    */
   async softDeleteConversation(tenantId: string, convId: string): Promise<boolean> {
