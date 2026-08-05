@@ -194,15 +194,25 @@ export class InboxController {
   }
 
   /**
+   * POST /api/v1/inbox/conversations/:id/delete
+   * Xóa mềm cuộc hội thoại (và ẩn khỏi danh sách khách hàng CRM)
+   */
+  @Post('conversations/:id/delete')
+  async softDeleteConversationPost(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ): Promise<{ success: boolean; message: string }> {
+    const tenantId = await this.getTenantId(req);
+    await this.inboxService.softDeleteConversation(tenantId, conversationId);
+    return { success: true, message: 'Đã chuyển cuộc hội thoại vào thùng rác' };
+  }
+
+  /**
    * DELETE /api/v1/inbox/conversations/:id
    * Xóa mềm cuộc hội thoại (và ẩn khỏi danh sách khách hàng CRM)
    */
   @Delete('conversations/:id')
-  @Delete('conversations/:id/delete')
-  @Patch('conversations/:id/delete')
-  @Put('conversations/:id/delete')
-  @Post('conversations/:id/delete')
-  async softDeleteConversation(
+  async softDeleteConversationDelete(
     @Req() req: Request,
     @Param('id') conversationId: string,
   ): Promise<{ success: boolean; message: string }> {
@@ -226,12 +236,25 @@ export class InboxController {
   }
 
   /**
+   * POST /api/v1/inbox/conversations/:id/permanent
+   * Xóa vĩnh viễn (xóa cứng) sạch hết data cuộc hội thoại & khách hàng từ DB
+   */
+  @Post('conversations/:id/permanent')
+  async hardDeleteConversationPost(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ): Promise<{ success: boolean; message: string }> {
+    const tenantId = await this.getTenantId(req);
+    await this.inboxService.hardDeleteConversation(tenantId, conversationId);
+    return { success: true, message: 'Đã xóa vĩnh viễn dữ liệu cuộc hội thoại và khách hàng' };
+  }
+
+  /**
    * DELETE /api/v1/inbox/conversations/:id/permanent
    * Xóa vĩnh viễn (xóa cứng) sạch hết data cuộc hội thoại & khách hàng từ DB
    */
   @Delete('conversations/:id/permanent')
-  @Post('conversations/:id/permanent')
-  async hardDeleteConversation(
+  async hardDeleteConversationDelete(
     @Req() req: Request,
     @Param('id') conversationId: string,
   ): Promise<{ success: boolean; message: string }> {

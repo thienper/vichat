@@ -273,43 +273,42 @@ export class FbBridgeService {
 
         if (!messageText && !mediaUrl) continue;
 
-        for (const channel of channels) {
-          if ((channel as any).receiveMessages === false) continue;
+        const targetChannel = channels.find((c: any) => c.isConnected !== false && c.receiveMessages !== false) || channels[0];
+        if (!targetChannel || (targetChannel as any).receiveMessages === false) continue;
 
-          // Lấy tên và avatar khách hàng từ Facebook Graph API
-          let customerName = 'Khách hàng Facebook';
-          let customerAvatar: string | undefined = undefined;
+        // Lấy tên và avatar khách hàng từ Facebook Graph API
+        let customerName = 'Khách hàng Facebook';
+        let customerAvatar: string | undefined = undefined;
 
-          if (channel.encryptedToken) {
-            try {
-              const custRes = await fetch(
-                `https://graph.facebook.com/v20.0/${senderId}?fields=name,profile_pic&access_token=${channel.encryptedToken}`,
-              );
-              const custData: any = await custRes.json();
-              if (custData.name) customerName = custData.name;
-              if (custData.profile_pic) customerAvatar = custData.profile_pic;
-            } catch (err) {
-              this.logger.warn(`Không lấy được profile khách FB ${senderId}`);
-            }
+        if (targetChannel.encryptedToken) {
+          try {
+            const custRes = await fetch(
+              `https://graph.facebook.com/v20.0/${senderId}?fields=name,profile_pic&access_token=${targetChannel.encryptedToken}`,
+            );
+            const custData: any = await custRes.json();
+            if (custData.name) customerName = custData.name;
+            if (custData.profile_pic) customerAvatar = custData.profile_pic;
+          } catch (err) {
+            this.logger.warn(`Không lấy được profile khách FB ${senderId}`);
           }
-
-          this.logger.log(
-            `Đang nạp tin nhắn FB vào Inbox: Sender=${customerName} (${senderId}), Content=${messageText}`,
-          );
-
-          // Đưa tin nhắn vào InboxService
-          await this.inboxService.receiveInboundMessage({
-            tenantId: channel.tenantId,
-            channelId: channel.id,
-            platform: channel.platform || 'facebook',
-            remoteCustomerUid: senderId,
-            customerName,
-            customerAvatar,
-            content: messageText,
-            mediaUrl,
-            contentType: mediaUrl ? 'image' : 'text',
-          });
         }
+
+        this.logger.log(
+          `Đang nạp tin nhắn FB vào Inbox: Sender=${customerName} (${senderId}), Content=${messageText}`,
+        );
+
+        // Đưa tin nhắn vào InboxService (chỉ nạp 1 lần duy nhất)
+        await this.inboxService.receiveInboundMessage({
+          tenantId: targetChannel.tenantId,
+          channelId: targetChannel.id,
+          platform: targetChannel.platform || 'facebook',
+          remoteCustomerUid: senderId,
+          customerName,
+          customerAvatar,
+          content: messageText,
+          mediaUrl,
+          contentType: mediaUrl ? 'image' : 'text',
+        });
       }
     }
   }

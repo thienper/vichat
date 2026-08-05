@@ -143,16 +143,18 @@ export class ChannelListenerService implements OnModuleInit {
       });
 
       await client.connect();
+      await client.getMe().catch(() => {}); // Kích hoạt MTProto update loop nhận tin nhắn Telegram
       this.activeTelegramClients.set(channel.id, client);
 
       client.addEventHandler((event: any) => {
-        // Tách xử lý bất đồng bộ trong background để tránh nghẽn vòng lặp event listener của GramJS (tránh Error: TIMEOUT)
+        // Tách xử lý bất đồng bộ trong background để tránh nghẽn vòng lặp event listener của GramJS
         (async () => {
           try {
             const message = event.message;
             if (!message || message.out) return; // Bỏ qua tin nhắn do bản thân gửi
 
-            const senderId = String(message.senderId || message.peerId?.userId || 'tele_user');
+            const rawSenderId = message.senderId || message.peerId?.userId || message.fromId?.userId;
+            const senderId = rawSenderId ? String(rawSenderId) : 'tele_user';
             let senderName = 'Khách Telegram';
 
             // Lấy thông tin người gửi với timeout an toàn 3 giây
