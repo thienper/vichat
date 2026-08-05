@@ -109,6 +109,27 @@ export class CustomerService {
       }
     });
 
+    // Query conversations for these customers to map conversationId
+    const custIds = rawCustomers.map((c) => c.id);
+    const remoteIds = rawCustomers.map((c) => c.remoteId).filter((id): id is string => Boolean(id));
+
+    const conversations = await this.prisma.conversation.findMany({
+      where: {
+        tenantId,
+        OR: [
+          { customerId: { in: custIds } },
+          { remoteId: { in: remoteIds } },
+        ],
+      },
+      select: { id: true, customerId: true, remoteId: true },
+    });
+
+    const convMap = new Map<string, string>();
+    conversations.forEach((conv) => {
+      if (conv.customerId) convMap.set(conv.customerId, conv.id);
+      if (conv.remoteId) convMap.set(conv.remoteId, conv.id);
+    });
+
     const customers = rawCustomers.map((cust) => {
       const stageConfig = pipelineStageLabels[cust.pipelineStage] || pipelineStageLabels.new;
       const accountName = cust.channelId && channelMap.has(cust.channelId)
@@ -124,12 +145,15 @@ export class CustomerService {
             .join('')
         : 'KH';
 
+      const conversationId = convMap.get(cust.id) || (cust.remoteId ? convMap.get(cust.remoteId) : undefined) || null;
+
       return {
         id: cust.id,
         tenantId: cust.tenantId,
         channelId: cust.channelId,
         platform: cust.platform || 'zalo',
         remoteId: cust.remoteId,
+        conversationId,
         name: cust.name || 'Khách hàng',
         phone: cust.phone || null,
         avatar: avatarLetters,

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Topbar from '@/components/layout/Topbar';
 import toast from 'react-hot-toast';
 import {
@@ -37,6 +37,10 @@ const platformLabel: Record<string, { bg: string; text: string; label: string; c
 
 export default function InboxPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const paramConvId = searchParams?.get('convId') || null;
+  const paramCustomerId = searchParams?.get('customerId') || null;
+  const paramRemoteId = searchParams?.get('remoteId') || null;
 
   // Accounts / Channels State
   const [channels, setChannels] = useState<ChannelItem[]>([]);
@@ -113,8 +117,20 @@ export default function InboxPage() {
       );
       setConversations(data);
 
-      // Tự chọn hội thoại đầu tiên nếu chưa chọn
+      // Tự chọn hội thoại phù hợp từ URL query params (convId / remoteId / customerId) hoặc hội thoại đầu tiên
       setSelectedConvId((prev) => {
+        let matched: ConversationItem | undefined;
+        if (paramConvId) {
+          matched = data.find((c) => c.id === paramConvId);
+        }
+        if (!matched && paramRemoteId) {
+          matched = data.find((c) => c.remoteId === paramRemoteId);
+        }
+        if (!matched && paramCustomerId) {
+          matched = data.find((c) => c.customerId === paramCustomerId || c.customer?.id === paramCustomerId);
+        }
+
+        if (matched) return matched.id;
         if (!prev && data.length > 0) return data[0].id;
         return prev;
       });
@@ -123,7 +139,7 @@ export default function InboxPage() {
     } finally {
       if (!isSilent) setLoadingConvs(false);
     }
-  }, [selectedAccountId, activeTab, searchQuery]);
+  }, [selectedAccountId, activeTab, searchQuery, paramConvId, paramRemoteId, paramCustomerId]);
 
   // Tải lịch sử tin nhắn khi chọn hội thoại
   const loadMessages = useCallback(async (convId: string, isSilent = false) => {
@@ -145,6 +161,25 @@ export default function InboxPage() {
   useEffect(() => {
     loadConversations(false);
   }, [loadConversations]);
+
+  // Tự động chuyển hội thoại active nếu URL param thay đổi khi conversations đã có sẵn
+  useEffect(() => {
+    if (conversations.length === 0) return;
+    let matched: ConversationItem | undefined;
+    if (paramConvId) {
+      matched = conversations.find((c) => c.id === paramConvId);
+    }
+    if (!matched && paramRemoteId) {
+      matched = conversations.find((c) => c.remoteId === paramRemoteId);
+    }
+    if (!matched && paramCustomerId) {
+      matched = conversations.find((c) => c.customerId === paramCustomerId || c.customer?.id === paramCustomerId);
+    }
+
+    if (matched) {
+      setSelectedConvId(matched.id);
+    }
+  }, [paramConvId, paramRemoteId, paramCustomerId, conversations]);
 
   useEffect(() => {
     if (selectedConvId) {

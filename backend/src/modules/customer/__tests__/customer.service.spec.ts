@@ -52,6 +52,7 @@ describe('CustomerService', () => {
     },
     conversation: {
       findFirst: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
     },
     customerNote: {
       create: jest.fn(),

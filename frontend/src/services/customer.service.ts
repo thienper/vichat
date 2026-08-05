@@ -20,6 +20,8 @@ export interface Customer {
   id: string;
   tenantId?: string;
   channelId?: string | null;
+  remoteId?: string | null;
+  conversationId?: string | null;
   name: string;
   phone?: string | null;
   avatar?: string;
@@ -37,7 +39,6 @@ export interface Customer {
   notesCount?: number;
   notes?: CustomerNoteItem[];
   groups?: { id: string; name: string }[];
-  conversationId?: string | null;
 }
 
 export interface GetCustomersResponse {

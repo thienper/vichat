@@ -167,7 +167,13 @@ export default function CustomersPage() {
    * Handler 1: Mở Nhắn tin tới Inbox
    */
   const handleOpenInbox = (customer: Customer) => {
-    router.push(`/dashboard/inbox?customerId=${customer.id}`);
+    if (customer.conversationId) {
+      router.push(`/dashboard/inbox?convId=${customer.conversationId}`);
+    } else if (customer.remoteId) {
+      router.push(`/dashboard/inbox?remoteId=${encodeURIComponent(customer.remoteId)}`);
+    } else {
+      router.push(`/dashboard/inbox?customerId=${customer.id}`);
+    }
   };
 
   /**
