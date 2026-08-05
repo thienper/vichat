@@ -146,4 +146,32 @@ export class FrontendInboxService {
 
     return res.json();
   }
+
+  /**
+   * Xóa mềm cuộc hội thoại (và ẩn khách hàng CRM)
+   */
+  static async softDeleteConversation(conversationId: string): Promise<{ success: boolean; message: string }> {
+    return ApiService.post<{ success: boolean; message: string }>(`/inbox/conversations/${conversationId}/delete`, {});
+  }
+
+  /**
+   * Khôi phục cuộc hội thoại từ thùng rác (và hiển thị lại khách hàng CRM)
+   */
+  static async restoreConversation(conversationId: string): Promise<{ success: boolean; message: string }> {
+    return ApiService.post<{ success: boolean; message: string }>(`/inbox/conversations/${conversationId}/restore`, {});
+  }
+
+  /**
+   * Xóa vĩnh viễn (xóa cứng) sạch toàn bộ dữ liệu cuộc hội thoại & khách hàng từ DB
+   */
+  static async hardDeleteConversation(conversationId: string): Promise<{ success: boolean; message: string }> {
+    return ApiService.post<{ success: boolean; message: string }>(`/inbox/conversations/${conversationId}/permanent`, {});
+  }
+
+  /**
+   * Lấy danh sách cuộc hội thoại trong Thùng rác
+   */
+  static async getTrashItems(): Promise<ConversationItem[]> {
+    return ApiService.get<ConversationItem[]>('/inbox/trash');
+  }
 }

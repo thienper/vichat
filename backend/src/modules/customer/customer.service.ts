@@ -27,7 +27,7 @@ export class CustomerService {
     const { search, stage, platform, channelId, groupId, tagId, page = 1, limit = 50 } = query;
     const skip = (page - 1) * limit;
 
-    const where: any = { tenantId };
+    const where: any = { tenantId, isDeleted: false };
 
     if (stage && stage !== 'all') {
       where.pipelineStage = stage;

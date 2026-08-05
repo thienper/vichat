@@ -10,18 +10,24 @@ describe('InboxService - receiveGroupMessages Logic', () => {
   let service: InboxService;
 
   const mockPrismaService = {
+    $transaction: jest.fn(),
     channel: {
       findFirst: jest.fn(),
     },
     conversation: {
       findFirst: jest.fn(),
+      findMany: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      delete: jest.fn(),
     },
     customer: {
       findFirst: jest.fn(),
+      findMany: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
+      delete: jest.fn(),
     },
     message: {
       create: jest.fn(),
@@ -148,6 +154,56 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       expect(result).toBeDefined();
       expect(mockPrismaService.conversation.create).toHaveBeenCalled();
       expect(mockPrismaService.message.create).toHaveBeenCalled();
+    });
+  });
+
+  describe('softDeleteConversation & restoreConversation & hardDeleteConversation', () => {
+    it('should soft delete conversation and customer', async () => {
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        tenantId: 'tenant-1',
+        customerId: 'cust-1',
+      });
+      mockPrismaService.conversation.update.mockResolvedValue({ id: 'conv-1', isDeleted: true });
+      mockPrismaService.customer.updateMany.mockResolvedValue({ count: 1 });
+      mockPrismaService.$transaction.mockResolvedValue([{}, {}]);
+
+      const result = await service.softDeleteConversation('tenant-1', 'conv-1');
+
+      expect(result).toBe(true);
+      expect(mockPrismaService.$transaction).toHaveBeenCalled();
+    });
+
+    it('should restore conversation and customer', async () => {
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        tenantId: 'tenant-1',
+        customerId: 'cust-1',
+      });
+      mockPrismaService.conversation.update.mockResolvedValue({ id: 'conv-1', isDeleted: false });
+      mockPrismaService.customer.updateMany.mockResolvedValue({ count: 1 });
+      mockPrismaService.$transaction.mockResolvedValue([{}, {}]);
+
+      const result = await service.restoreConversation('tenant-1', 'conv-1');
+
+      expect(result).toBe(true);
+      expect(mockPrismaService.$transaction).toHaveBeenCalled();
+    });
+
+    it('should hard delete conversation and customer from DB', async () => {
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        tenantId: 'tenant-1',
+        customerId: 'cust-1',
+      });
+      mockPrismaService.conversation.delete.mockResolvedValue({ id: 'conv-1' });
+      mockPrismaService.customer.delete.mockResolvedValue({ id: 'cust-1' });
+
+      const result = await service.hardDeleteConversation('tenant-1', 'conv-1');
+
+      expect(result).toBe(true);
+      expect(mockPrismaService.conversation.delete).toHaveBeenCalledWith({ where: { id: 'conv-1' } });
+      expect(mockPrismaService.customer.delete).toHaveBeenCalledWith({ where: { id: 'cust-1' } });
     });
   });
 });

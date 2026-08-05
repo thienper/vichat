@@ -8,7 +8,7 @@ import {
   Search, CheckCheck, Pin, Image as ImageIcon, FileText, Link2,
   Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, ChevronUp, Check, Layers, Sparkles, Loader2,
   Volume2, VolumeX, Users, MoreHorizontal, PanelRightClose, PanelRightOpen, Download, ExternalLink, Globe, X,
-  WifiOff, QrCode, Lock, AlertTriangle, AlertCircle
+  WifiOff, QrCode, Lock, AlertTriangle, AlertCircle, Trash2, RotateCcw
 } from 'lucide-react';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import {
@@ -68,6 +68,12 @@ export default function InboxPage() {
   const [openLinks, setOpenLinks] = useState(true);
   const [showAllImages, setShowAllImages] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+
+  // Trash & Soft Delete State
+  const [showTrashModal, setShowTrashModal] = useState(false);
+  const [trashItems, setTrashItems] = useState<ConversationItem[]>([]);
+  const [loadingTrash, setLoadingTrash] = useState(false);
+  const [confirmHardDeleteConvId, setConfirmHardDeleteConvId] = useState<string | null>(null);
 
   // Tags Popup & Action Menu State
   const [tagDropdownOpen, setTagDropdownOpen] = useState(false);
@@ -230,6 +236,58 @@ export default function InboxPage() {
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  // Tải danh sách thùng rác
+  const loadTrashItems = async () => {
+    setLoadingTrash(true);
+    try {
+      const items = await FrontendInboxService.getTrashItems();
+      setTrashItems(items);
+    } catch (err) {
+      console.error('Lỗi khi tải thùng rác:', err);
+    } finally {
+      setLoadingTrash(false);
+    }
+  };
+
+  // Xóa mềm cuộc hội thoại (Chuyển vào thùng rác)
+  const handleSoftDeleteConv = async (convId: string) => {
+    try {
+      await FrontendInboxService.softDeleteConversation(convId);
+      toast.success('Đã chuyển cuộc hội thoại vào Thùng rác');
+      setActionMenuConvId(null);
+      if (selectedConvId === convId) {
+        setSelectedConvId(null);
+      }
+      loadConversations(true);
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể xóa cuộc hội thoại');
+    }
+  };
+
+  // Khôi phục cuộc hội thoại từ thùng rác
+  const handleRestoreConv = async (convId: string) => {
+    try {
+      await FrontendInboxService.restoreConversation(convId);
+      toast.success('Đã khôi phục cuộc hội thoại');
+      loadTrashItems();
+      loadConversations(true);
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể khôi phục cuộc hội thoại');
+    }
+  };
+
+  // Xóa vĩnh viễn (Xóa cứng sạch DB)
+  const handleHardDeleteConv = async (convId: string) => {
+    try {
+      await FrontendInboxService.hardDeleteConversation(convId);
+      toast.success('Đã xóa vĩnh viễn dữ liệu khỏi cơ sở dữ liệu');
+      setConfirmHardDeleteConvId(null);
+      loadTrashItems();
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể xóa vĩnh viễn');
+    }
+  };
 
   // Xử lý gửi tin nhắn lạc quan (Optimistic Message Sending 0ms delay)
   const handleSendMessage = async (mediaUrl?: string, retryMsgId?: string) => {
@@ -534,8 +592,8 @@ export default function InboxPage() {
             ))}
           </div>
 
-          {/* Tag Filter Popup Menu */}
-          <div className="px-3 py-2 border-b border-slate-100 relative" ref={tagRef}>
+          {/* Tag Filter Popup Menu & Trash Button */}
+          <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between relative" ref={tagRef}>
             <button
               onClick={() => setTagDropdownOpen(!tagDropdownOpen)}
               className={`flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-semibold cursor-pointer transition ${
@@ -549,6 +607,18 @@ export default function InboxPage() {
                 {selectedTagIds.length > 0 ? `Lọc nhãn (${selectedTagIds.length})` : 'Nhãn lọc...'}
               </span>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+            </button>
+
+            <button
+              onClick={() => {
+                setShowTrashModal(true);
+                loadTrashItems();
+              }}
+              className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-slate-200 bg-white text-slate-600 hover:bg-red-50 hover:text-red-600 hover:border-red-200 text-xs font-semibold cursor-pointer transition shadow-2xs"
+              title="Mở thùng rác để khôi phục hoặc xóa vĩnh viễn"
+            >
+              <Trash2 className="w-3.5 h-3.5 text-red-500" />
+              <span>Thùng rác</span>
             </button>
 
             {tagDropdownOpen && (
@@ -927,6 +997,15 @@ export default function InboxPage() {
                               </div>
                             )}
                           </div>
+
+                          <div className="border-t border-slate-100 my-1" />
+                          <button
+                            onClick={() => handleSoftDeleteConv(conv.id)}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-red-50 text-red-600 text-left transition cursor-pointer font-bold"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                            <span>Xóa cuộc hội thoại</span>
+                          </button>
                         </div>
                       )}
                     </div>
@@ -1399,6 +1478,127 @@ export default function InboxPage() {
           </div>
         )}
       </div>
+      {/* Trash Management Modal */}
+      {showTrashModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-100 max-h-[85vh] flex flex-col">
+            {/* Header */}
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-red-500 text-white flex items-center justify-center font-bold shadow-xs">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-800 text-base">Thùng rác & Khôi phục cuộc hội thoại</h3>
+                  <p className="text-xs text-slate-500">Khôi phục về vị trí cũ hoặc Xóa vĩnh viễn dữ liệu khỏi hệ thống</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowTrashModal(false)}
+                className="w-8 h-8 rounded-full hover:bg-slate-200/60 text-slate-400 hover:text-slate-600 flex items-center justify-center transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Content List */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-3">
+              {loadingTrash ? (
+                <div className="py-12 flex items-center justify-center text-slate-400 gap-2">
+                  <Loader2 className="w-5 h-5 animate-spin text-primary-500" />
+                  <span className="text-xs">Đang tải danh sách thùng rác...</span>
+                </div>
+              ) : trashItems.length === 0 ? (
+                <div className="py-12 text-center text-slate-400 space-y-2">
+                  <Trash2 className="w-10 h-10 mx-auto text-slate-300 stroke-[1.5]" />
+                  <p className="text-sm font-semibold text-slate-600">Thùng rác trống</p>
+                  <p className="text-xs text-slate-400">Không có cuộc hội thoại nào bị xóa mềm.</p>
+                </div>
+              ) : (
+                trashItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition gap-4"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center font-bold text-sm shrink-0 border border-slate-200">
+                        {(item.customer?.name || item.title || 'K').charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-sm text-slate-800 truncate">{item.customer?.name || item.title || 'Khách hàng'}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold uppercase">
+                            {item.platform}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-400 truncate mt-0.5">{item.lastMessageText || 'Chưa có tin nhắn'}</p>
+                      </div>
+                    </div>
+
+                    {/* Action Buttons */}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => handleRestoreConv(item.id)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white border border-emerald-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" /> Khôi phục
+                      </button>
+                      <button
+                        onClick={() => setConfirmHardDeleteConvId(item.id)}
+                        className="px-3 py-1.5 rounded-xl bg-red-50 text-red-600 hover:bg-red-600 hover:text-white border border-red-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Xóa vĩnh viễn
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="px-6 py-3 border-t border-slate-100 bg-slate-50/50 flex justify-between items-center text-xs text-slate-500">
+              <span>Tổng số mục: <b>{trashItems.length}</b></span>
+              <button
+                onClick={() => setShowTrashModal(false)}
+                className="px-4 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold transition cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Hard Delete Confirm Modal */}
+      {confirmHardDeleteConvId && (
+        <div className="fixed inset-0 z-60 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 border border-slate-100 text-center">
+            <div className="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto shadow-inner">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <h4 className="font-bold text-slate-800 text-lg">Xác nhận Xóa Vĩnh Viễn?</h4>
+            <p className="text-xs text-slate-500 leading-relaxed font-medium">
+              Hành động này sẽ <strong>XÓA SẠCH VĨNH VIỄN</strong> toàn bộ dữ liệu cuộc hội thoại, lịch sử tin nhắn và khách hàng liên quan khỏi cơ sở dữ liệu.
+              <br />
+              <span className="text-red-600 font-bold">Thao tác này KHÔNG THỂ KHÔI PHỤC!</span>
+            </p>
+            <div className="flex gap-2 pt-2">
+              <button
+                onClick={() => setConfirmHardDeleteConvId(null)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 font-bold text-xs cursor-pointer transition"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                onClick={() => handleHardDeleteConv(confirmHardDeleteConvId)}
+                className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer transition shadow-xs"
+              >
+                Xóa vĩnh viễn ngay
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

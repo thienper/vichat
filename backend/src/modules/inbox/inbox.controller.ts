@@ -7,6 +7,7 @@ import {
   Body,
   Query,
   Param,
+  Delete,
   Req,
   Res,
   HttpCode,
@@ -180,5 +181,62 @@ export class InboxController {
     res.setHeader('Content-Type', file.contentType);
     res.setHeader('Cache-Control', 'public, max-age=31536000');
     return res.send(file.buffer);
+  }
+
+  /**
+   * GET /api/v1/inbox/trash
+   * Lấy danh sách cuộc hội thoại trong thùng rác (đã xóa mềm)
+   */
+  @Get('trash')
+  async getTrashItems(@Req() req: Request): Promise<ConversationResponseDto[]> {
+    const tenantId = await this.getTenantId(req);
+    return this.inboxService.getTrashItems(tenantId);
+  }
+
+  /**
+   * DELETE /api/v1/inbox/conversations/:id
+   * Xóa mềm cuộc hội thoại (và ẩn khỏi danh sách khách hàng CRM)
+   */
+  @Delete('conversations/:id')
+  @Delete('conversations/:id/delete')
+  @Patch('conversations/:id/delete')
+  @Put('conversations/:id/delete')
+  @Post('conversations/:id/delete')
+  async softDeleteConversation(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ): Promise<{ success: boolean; message: string }> {
+    const tenantId = await this.getTenantId(req);
+    await this.inboxService.softDeleteConversation(tenantId, conversationId);
+    return { success: true, message: 'Đã chuyển cuộc hội thoại vào thùng rác' };
+  }
+
+  /**
+   * POST /api/v1/inbox/conversations/:id/restore
+   * Khôi phục cuộc hội thoại từ thùng rác (và hiển thị lại khách hàng CRM)
+   */
+  @Post('conversations/:id/restore')
+  async restoreConversation(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ): Promise<{ success: boolean; message: string }> {
+    const tenantId = await this.getTenantId(req);
+    await this.inboxService.restoreConversation(tenantId, conversationId);
+    return { success: true, message: 'Đã khôi phục cuộc hội thoại' };
+  }
+
+  /**
+   * DELETE /api/v1/inbox/conversations/:id/permanent
+   * Xóa vĩnh viễn (xóa cứng) sạch hết data cuộc hội thoại & khách hàng từ DB
+   */
+  @Delete('conversations/:id/permanent')
+  @Post('conversations/:id/permanent')
+  async hardDeleteConversation(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ): Promise<{ success: boolean; message: string }> {
+    const tenantId = await this.getTenantId(req);
+    await this.inboxService.hardDeleteConversation(tenantId, conversationId);
+    return { success: true, message: 'Đã xóa vĩnh viễn dữ liệu cuộc hội thoại và khách hàng' };
   }
 }

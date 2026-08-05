@@ -34,7 +34,7 @@ export class InboxService {
     filterTab?: string,
     tagId?: string,
   ): Promise<ConversationResponseDto[]> {
-    const where: any = { tenantId };
+    const where: any = { tenantId, isDeleted: false };
 
     if (channelId && channelId !== 'all') {
       where.channelId = channelId;
@@ -502,5 +502,125 @@ export class InboxService {
 
     this.logger.log(`Received inbound message: sender=${customerName}, isGroup=${isGroup}, convId=${conversation.id}`);
     return { conversation, message };
+  }
+
+  /**
+   * Xóa mềm cuộc hội thoại (và khách hàng tương ứng)
+   */
+  async softDeleteConversation(tenantId: string, convId: string): Promise<boolean> {
+    const conv = await this.prisma.conversation.findFirst({
+      where: { id: convId, tenantId },
+    });
+    if (!conv) throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+
+    const now = new Date();
+
+    await this.prisma.$transaction([
+      this.prisma.conversation.update({
+        where: { id: convId },
+        data: { isDeleted: true, deletedAt: now },
+      }),
+      ...(conv.customerId
+        ? [
+            this.prisma.customer.updateMany({
+              where: { id: conv.customerId, tenantId },
+              data: { isDeleted: true, deletedAt: now },
+            }),
+          ]
+        : []),
+    ]);
+
+    this.logger.log(`Soft deleted conversation ${convId} and matching customer`);
+    return true;
+  }
+
+  /**
+   * Khôi phục cuộc hội thoại đã xóa mềm (và khách hàng tương ứng)
+   */
+  async restoreConversation(tenantId: string, convId: string): Promise<boolean> {
+    const conv = await this.prisma.conversation.findFirst({
+      where: { id: convId, tenantId },
+    });
+    if (!conv) throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+
+    await this.prisma.$transaction([
+      this.prisma.conversation.update({
+        where: { id: convId },
+        data: { isDeleted: false, deletedAt: null },
+      }),
+      ...(conv.customerId
+        ? [
+            this.prisma.customer.updateMany({
+              where: { id: conv.customerId, tenantId },
+              data: { isDeleted: false, deletedAt: null },
+            }),
+          ]
+        : []),
+    ]);
+
+    this.logger.log(`Restored conversation ${convId} and matching customer`);
+    return true;
+  }
+
+  /**
+   * Xóa vĩnh viễn (xóa cứng) sạch toàn bộ data cuộc hội thoại & khách hàng từ DB
+   */
+  async hardDeleteConversation(tenantId: string, convId: string): Promise<boolean> {
+    const conv = await this.prisma.conversation.findFirst({
+      where: { id: convId, tenantId },
+    });
+    if (!conv) throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+
+    const customerId = conv.customerId;
+
+    await this.prisma.conversation.delete({
+      where: { id: convId },
+    });
+
+    if (customerId) {
+      await this.prisma.customer.delete({
+        where: { id: customerId },
+      }).catch(() => {});
+    }
+
+    this.logger.log(`Permanently deleted conversation ${convId} and customer ${customerId}`);
+    return true;
+  }
+
+  /**
+   * Lấy danh sách các mục trong Thùng rác (các cuộc hội thoại đã xóa mềm)
+   */
+  async getTrashItems(tenantId: string): Promise<ConversationResponseDto[]> {
+    const conversations = await this.prisma.conversation.findMany({
+      where: { tenantId, isDeleted: true },
+      orderBy: { deletedAt: 'desc' },
+    });
+
+    const custIds = conversations.map((c) => c.customerId).filter(Boolean) as string[];
+    const customers = await this.prisma.customer.findMany({
+      where: { id: { in: custIds } },
+    });
+    const custMap = new Map(customers.map((c) => [c.id, c]));
+
+    return conversations.map((c) => ({
+      id: c.id,
+      tenantId: c.tenantId,
+      channelId: c.channelId,
+      customerId: c.customerId,
+      platform: c.platform,
+      remoteId: c.remoteId,
+      title: c.title,
+      isGroup: c.isGroup,
+      tags: Array.isArray(c.tags) ? (c.tags as string[]) : [],
+      lastMessageAt: c.lastMessageAt ? c.lastMessageAt.toISOString() : null,
+      lastMessageText: c.lastMessageText,
+      unreadCount: c.unreadCount,
+      isPinned: c.isPinned,
+      isArchived: c.isArchived,
+      isMuted: c.isMuted,
+      customer: c.customerId && custMap.has(c.customerId) ? custMap.get(c.customerId) : null,
+      createdAt: c.createdAt.toISOString(),
+      updatedAt: c.updatedAt.toISOString(),
+    }));
   }
 }

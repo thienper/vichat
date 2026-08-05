@@ -28,6 +28,7 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import { FrontendInboxService } from '@/services/inbox.service';
 
@@ -58,6 +59,7 @@ const initialMenuGroups: MenuGroup[] = [
       { icon: Users, label: 'Khách hàng', href: '/dashboard/customers' },
       { icon: ClipboardList, label: 'Giao việc', href: '/dashboard/tasks' },
       { icon: Link2, label: 'Tài khoản kênh', href: '/dashboard/settings/channels' },
+      { icon: Trash2, label: 'Thùng rác', href: '/dashboard/trash' },
     ],
   },
   {

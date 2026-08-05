@@ -155,6 +155,8 @@ model Conversation {
   isPinned        Boolean   @default(false)
   isArchived      Boolean   @default(false)
   isMuted         Boolean   @default(false) // Tắt nhận tin từ riêng cuộc hội thoại này
+  isDeleted       Boolean   @default(false) // Xóa mềm cuộc hội thoại
+  deletedAt       DateTime?
   assignedUserId  String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
@@ -162,13 +164,14 @@ model Conversation {
 
   @@index([tenantId, channelId])
   @@index([tenantId, lastMessageAt])
+  @@index([tenantId, isDeleted])
 }
 
 model Message {
   id              String       @id @default(uuid())
   tenantId        String
   conversationId  String
-  conversation    Conversation @relation(fields: [conversationId], references: [id])
+  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   platform        String
   remoteId        String?
   direction       String       // inbound, outbound
@@ -203,6 +206,8 @@ model Customer {
   estimatedValue  Int?     // VND
   assignedUserId  String?
   isFriend        Boolean  @default(false)
+  isDeleted       Boolean  @default(false) // Xóa mềm khách hàng
+  deletedAt       DateTime?
   lastContactAt   DateTime?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -212,6 +217,7 @@ model Customer {
 
   @@index([tenantId])
   @@index([tenantId, pipelineStage])
+  @@index([tenantId, isDeleted])
 }
 
 model CustomerTag {
