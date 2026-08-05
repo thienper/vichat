@@ -169,6 +169,46 @@ export class InboxService {
       data: { tags },
     });
 
+    // Đồng bộ nhãn sang bảng CustomerTag nếu có thông tin khách hàng
+    let customerId = conversation.customerId;
+    if (!customerId && conversation.remoteId) {
+      const cust = await this.prisma.customer.findFirst({
+        where: { tenantId, remoteId: conversation.remoteId },
+        select: { id: true },
+      });
+      if (cust) customerId = cust.id;
+    }
+
+    if (customerId) {
+      const tagCodeToLabel: Record<string, string> = {
+        new: 'Khách mới',
+        contacted: 'Đã liên hệ',
+        interested: 'Quan tâm',
+        quoted: 'Đã báo giá',
+        closed: 'Đã chốt',
+        lost: 'Mất',
+        vip: 'VIP',
+      };
+
+      await this.prisma.customerTag.deleteMany({
+        where: { customerId },
+      }).catch(() => {});
+
+      for (const tCode of tags) {
+        if (!tCode) continue;
+        const tagName = tagCodeToLabel[tCode] || tCode;
+        const tag = await this.prisma.tag.upsert({
+          where: { tenantId_name: { tenantId, name: tagName } },
+          update: {},
+          create: { tenantId, name: tagName, color: '#086AD8' },
+        });
+
+        await this.prisma.customerTag.create({
+          data: { customerId, tagId: tag.id },
+        }).catch(() => {});
+      }
+    }
+
     return (await this.getConversations(tenantId)).find((c) => c.id === updated.id)!;
   }
 

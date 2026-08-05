@@ -54,6 +54,7 @@ const sourcePill: Record<string, { bg: string; text: string; label: string }> = 
   telegram: { bg: 'bg-sky-500 text-white', text: 'Telegram', label: 'Telegram' },
   zalo: { bg: 'bg-blue-600 text-white', text: 'Zalo', label: 'Zalo' },
   facebook: { bg: 'bg-indigo-600 text-white', text: 'Facebook', label: 'Facebook' },
+  fb_official: { bg: 'bg-indigo-600 text-white', text: 'Facebook', label: 'Facebook' },
 };
 
 export default function CustomersPage() {
@@ -572,7 +573,8 @@ export default function CustomersPage() {
                 ) : customers.length > 0 ? (
                   customers.map((cust) => {
                     const isSelected = selectedIds.includes(cust.id);
-                    const sourceInfo = sourcePill[cust.source] || sourcePill.zalo;
+                    const sourceKey = (cust.source || cust.platform || 'zalo').toLowerCase();
+                    const sourceInfo = sourcePill[sourceKey] || sourcePill.zalo;
 
                     return (
                       <tr

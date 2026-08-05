@@ -20,6 +20,7 @@ export interface Customer {
   id: string;
   tenantId?: string;
   channelId?: string | null;
+  platform?: string | null;
   remoteId?: string | null;
   conversationId?: string | null;
   name: string;

@@ -94,13 +94,14 @@ export class CustomerService {
       }),
     ]);
 
-    // Fetch channel names for avatar mapping
+    // Fetch channel names and platforms for avatar & source mapping
     const channels = await this.prisma.channel.findMany({
       where: { tenantId },
       select: { id: true, name: true, platform: true },
     });
 
     const channelMap = new Map(channels.map((c) => [c.id, c.name]));
+    const channelPlatformMap = new Map(channels.map((c) => [c.id, c.platform]));
 
     // Counts by pipeline stage
     const countsByStage: Record<string, number> = {
@@ -119,7 +120,7 @@ export class CustomerService {
       }
     });
 
-    // Query conversations for these customers to map conversationId
+    // Query conversations for these customers to map conversationId & tags
     const custIds = rawCustomers.map((c) => c.id);
     const remoteIds = rawCustomers.map((c) => c.remoteId).filter((id): id is string => Boolean(id));
 
@@ -131,14 +132,35 @@ export class CustomerService {
           { remoteId: { in: remoteIds } },
         ],
       },
-      select: { id: true, customerId: true, remoteId: true },
+      select: { id: true, customerId: true, remoteId: true, platform: true, tags: true },
     });
 
     const convMap = new Map<string, string>();
+    const convPlatformMap = new Map<string, string>();
+    const convTagsMap = new Map<string, string[]>();
+
     conversations.forEach((conv) => {
-      if (conv.customerId) convMap.set(conv.customerId, conv.id);
-      if (conv.remoteId) convMap.set(conv.remoteId, conv.id);
+      if (conv.customerId) {
+        convMap.set(conv.customerId, conv.id);
+        if (conv.platform) convPlatformMap.set(conv.customerId, conv.platform);
+        if (conv.tags) convTagsMap.set(conv.customerId, (conv.tags as string[]) || []);
+      }
+      if (conv.remoteId) {
+        convMap.set(conv.remoteId, conv.id);
+        if (conv.platform) convPlatformMap.set(conv.remoteId, conv.platform);
+        if (conv.tags) convTagsMap.set(conv.remoteId, (conv.tags as string[]) || []);
+      }
     });
+
+    const tagCodeToLabel: Record<string, string> = {
+      new: 'Khách mới',
+      contacted: 'Đã liên hệ',
+      interested: 'Quan tâm',
+      quoted: 'Đã báo giá',
+      closed: 'Đã chốt',
+      lost: 'Mất',
+      vip: 'VIP',
+    };
 
     const customers = rawCustomers.map((cust) => {
       const stageConfig = pipelineStageLabels[cust.pipelineStage] || pipelineStageLabels.new;
@@ -157,11 +179,26 @@ export class CustomerService {
 
       const conversationId = convMap.get(cust.id) || (cust.remoteId ? convMap.get(cust.remoteId) : undefined) || null;
 
+      // Suy luận chính xác Nguồn/Platform của khách hàng
+      const rawPlatform = cust.platform
+        || (cust.channelId ? channelPlatformMap.get(cust.channelId) : null)
+        || convPlatformMap.get(cust.id)
+        || (cust.remoteId ? convPlatformMap.get(cust.remoteId) : null)
+        || 'zalo';
+
+      const normalizedPlatform = (rawPlatform === 'fb_official' ? 'facebook' : rawPlatform).toLowerCase();
+
+      // Đồng bộ nhãn từ CustomerTag và Conversation.tags
+      const dbTagNames = cust.tags.map((t) => t.tag.name);
+      const convTags = convTagsMap.get(cust.id) || (cust.remoteId ? convTagsMap.get(cust.remoteId) : []) || [];
+      const translatedConvTags = convTags.map((t) => tagCodeToLabel[t] || t);
+      const combinedTags = Array.from(new Set([...dbTagNames, ...translatedConvTags]));
+
       return {
         id: cust.id,
         tenantId: cust.tenantId,
         channelId: cust.channelId,
-        platform: cust.platform || 'zalo',
+        platform: normalizedPlatform,
         remoteId: cust.remoteId,
         conversationId,
         name: cust.name || 'Khách hàng',
@@ -169,12 +206,12 @@ export class CustomerService {
         avatar: avatarLetters,
         avatarUrl: cust.avatarUrl || null,
         color: 'bg-primary-500',
-        tagBadge: cust.tags.length > 0 ? cust.tags[0].tag.name : null,
-        source: (cust.platform || 'zalo').toLowerCase(),
+        tagBadge: combinedTags.length > 0 ? combinedTags[0] : null,
+        source: normalizedPlatform,
         pipelineStage: cust.pipelineStage,
         pipelineStageLabel: stageConfig.label,
         pipelineStageColor: stageConfig.color,
-        tags: cust.tags.map((t) => t.tag.name),
+        tags: combinedTags,
         accountName,
         assignedStaff: cust.assignedUserId || 'Quản trị viên',
         createdAt: new Date(cust.createdAt).toLocaleDateString('vi-VN'),
@@ -261,6 +298,14 @@ export class CustomerService {
           },
         }).catch(() => {});
       }
+
+      // Đồng bộ tags sang Conversation của khách hàng này
+      const whereConv: any = { tenantId, OR: [{ customerId }] };
+      if (cust.remoteId) whereConv.OR.push({ remoteId: cust.remoteId });
+      await this.prisma.conversation.updateMany({
+        where: whereConv,
+        data: { tags: dto.tags },
+      }).catch(() => {});
     }
 
     const updated = await this.prisma.customer.update({
