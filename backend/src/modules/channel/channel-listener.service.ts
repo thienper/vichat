@@ -151,29 +151,22 @@ export class ChannelListenerService implements OnModuleInit {
         (async () => {
           try {
             const message = event.message;
-            if (!message) return;
+            if (!message || message.out) return; // Bỏ qua tin nhắn do bản thân gửi
 
             const rawSenderId = message.senderId || message.peerId?.userId || message.fromId?.userId;
             const senderId = rawSenderId ? String(rawSenderId) : 'tele_user';
-            
-            // Xác định chính xác tin nhắn đến từ Khách hàng (inbound) hay do Chủ kênh gửi (outbound)
-            const isSelf = String(senderId) === String(channel.uid);
-            const isOutbound = message.out || isSelf;
+            let senderName = 'Khách Telegram';
 
-            let senderName = isOutbound ? channel.name : 'Khách Telegram';
-
-            // Lấy thông tin người gửi nếu là tin nhắn đến từ khách hàng
-            if (!isOutbound) {
-              try {
-                const senderPromise = message.getSender();
-                const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 3000));
-                const sender: any = await Promise.race([senderPromise, timeoutPromise]);
-                if (sender) {
-                  senderName = [sender.firstName, sender.lastName].filter(Boolean).join(' ') || sender.username || senderName;
-                }
-              } catch (e) {
-                // Ignore error fallback senderName
+            // Lấy thông tin người gửi với timeout an toàn 3 giây
+            try {
+              const senderPromise = message.getSender();
+              const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 3000));
+              const sender: any = await Promise.race([senderPromise, timeoutPromise]);
+              if (sender) {
+                senderName = [sender.firstName, sender.lastName].filter(Boolean).join(' ') || sender.username || senderName;
               }
+            } catch (e) {
+              // Ignore error fallback senderName
             }
 
             // Phân biệt chat nhóm và chat riêng Telegram
@@ -223,39 +216,22 @@ export class ChannelListenerService implements OnModuleInit {
               }
             }
 
-            this.logger.log(`Telegram Listener received message (isOutbound=${isOutbound}, isGroup=${isGroup}): sender=${senderName}, text=${text}, mediaUrl=${mediaUrl}`);
+            this.logger.log(`Telegram Listener received message (isGroup=${isGroup}): sender=${senderName}, text=${text}, mediaUrl=${mediaUrl}`);
 
-            if (isOutbound) {
-              // Lưu tin nhắn outbound gửi từ điện thoại/Telegram app vào VieChat
-              await this.inboxService.saveOutboundMessageFromExternalApp({
-                tenantId: channel.tenantId,
-                channelId: channel.id,
-                platform: 'telegram',
-                remoteCustomerUid: senderId,
-                senderName,
-                content: text,
-                mediaUrl,
-                isGroup,
-                groupId,
-                groupTitle,
-              });
-            } else {
-              // Lưu tin nhắn inbound gửi từ khách hàng vào VieChat
-              await this.inboxService.receiveInboundMessage({
-                tenantId: channel.tenantId,
-                channelId: channel.id,
-                platform: 'telegram',
-                remoteCustomerUid: senderId,
-                customerName: senderName,
-                content: text,
-                mediaUrl,
-                isGroup,
-                groupId,
-                groupTitle,
-              });
-            }
+            await this.inboxService.receiveInboundMessage({
+              tenantId: channel.tenantId,
+              channelId: channel.id,
+              platform: 'telegram',
+              remoteCustomerUid: senderId,
+              customerName: senderName,
+              content: text,
+              mediaUrl,
+              isGroup,
+              groupId,
+              groupTitle,
+            });
           } catch (e) {
-            this.logger.error('Lỗi xử lý tin nhắn Telegram:', e);
+            this.logger.error('Lỗi xử lý tin nhắn Telegram đến:', e);
           }
         })();
       }, new NewMessage({}));
