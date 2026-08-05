@@ -7,6 +7,7 @@ import { SendMessageDto } from './dto/send-message.dto';
 import { ZaloBridgeService } from '../channel/zalo-bridge/zalo-bridge.service';
 import { TelegramBridgeService } from '../channel/telegram-bridge/telegram-bridge.service';
 import { FbBridgeService } from '../channel/fb-bridge/fb-bridge.service';
+import { InboxGateway } from './inbox.gateway';
 
 @Injectable()
 export class InboxService {
@@ -21,6 +22,7 @@ export class InboxService {
     private readonly telegramBridgeService: TelegramBridgeService,
     @Inject(forwardRef(() => FbBridgeService))
     private readonly fbBridgeService: FbBridgeService,
+    private readonly inboxGateway: InboxGateway,
   ) {}
 
   /**
@@ -305,6 +307,7 @@ export class InboxService {
         bridgeRecipientId,
         dto.content,
         dto.mediaUrl,
+        channel.id,
       );
     } else if (channel.platform === 'telegram' && channel.encryptedToken) {
       sentSuccess = await this.telegramBridgeService.sendMessage(
@@ -312,6 +315,7 @@ export class InboxService {
         bridgeRecipientId,
         dto.content,
         dto.mediaUrl,
+        channel.id,
       );
     } else if (
       (channel.platform === 'fb_official' || channel.platform === 'facebook') &&
@@ -349,7 +353,7 @@ export class InboxService {
       },
     });
 
-    return {
+    const messageResponse: MessageResponseDto = {
       id: message.id,
       tenantId: message.tenantId,
       conversationId: message.conversationId,
@@ -364,6 +368,11 @@ export class InboxService {
       senderAvatar: message.senderAvatar,
       createdAt: message.createdAt,
     };
+
+    // Phát sự kiện WebSocket realtime
+    this.inboxGateway.emitNewMessage(tenantId, messageResponse as unknown as Record<string, unknown>);
+
+    return messageResponse;
   }
 
   /**
@@ -501,6 +510,28 @@ export class InboxService {
     });
 
     this.logger.log(`Received inbound message: sender=${customerName}, isGroup=${isGroup}, convId=${conversation.id}`);
+
+    // Phát sự kiện WebSocket realtime cho tin nhắn đến
+    this.inboxGateway.emitNewMessage(tenantId, {
+      id: message.id,
+      tenantId: message.tenantId,
+      conversationId: message.conversationId,
+      platform: message.platform,
+      direction: message.direction,
+      contentType: message.contentType,
+      content: message.content,
+      mediaUrl: message.mediaUrl,
+      senderName: message.senderName,
+      senderAvatar: message.senderAvatar,
+      createdAt: message.createdAt,
+    });
+    this.inboxGateway.emitConversationUpdated(tenantId, {
+      id: conversation.id,
+      lastMessageAt: conversation.lastMessageAt,
+      lastMessageText: conversation.lastMessageText,
+      unreadCount: conversation.unreadCount,
+    });
+
     return { conversation, message };
   }
 

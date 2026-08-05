@@ -7,6 +7,7 @@ import { ChannelResponseDto } from './dto/channel-response.dto';
 import { ToggleAiDto } from './dto/toggle-ai.dto';
 import { ToggleReceiveDto } from './dto/toggle-receive.dto';
 import { ToggleReceiveGroupDto } from './dto/toggle-receive-group.dto';
+import { ChannelListenerService } from './channel-listener.service';
 
 @Injectable()
 export class ChannelService {
@@ -14,6 +15,7 @@ export class ChannelService {
     private readonly prisma: PrismaService,
     private readonly zaloBridgeService: ZaloBridgeService,
     private readonly telegramBridgeService: TelegramBridgeService,
+    private readonly channelListenerService: ChannelListenerService,
   ) {}
 
   /**
@@ -30,9 +32,11 @@ export class ChannelService {
         let isValid = c.isConnected;
         try {
           if (c.platform === 'zalo' && c.encryptedCookie) {
-            isValid = await this.zaloBridgeService.validateSession(c.encryptedCookie);
+            isValid = await this.zaloBridgeService.validateSession(c.encryptedCookie, c.id);
           } else if (c.platform === 'telegram' && c.encryptedToken) {
-            isValid = await this.telegramBridgeService.validateSession(c.encryptedToken);
+            // Ưu tiên kiểm tra qua active listener (không tạo session xung đột)
+            isValid = this.channelListenerService.isClientActive(c.id)
+              || await this.telegramBridgeService.validateSession(c.encryptedToken, c.id);
           }
         } catch {
           isValid = false;
@@ -224,9 +228,10 @@ export class ChannelService {
     let isValid = true;
 
     if (channel.platform === 'zalo' && channel.encryptedCookie) {
-      isValid = await this.zaloBridgeService.validateSession(channel.encryptedCookie);
+      isValid = await this.zaloBridgeService.validateSession(channel.encryptedCookie, channelId);
     } else if (channel.platform === 'telegram' && channel.encryptedToken) {
-      isValid = await this.telegramBridgeService.validateSession(channel.encryptedToken);
+      isValid = this.channelListenerService.isClientActive(channelId)
+        || await this.telegramBridgeService.validateSession(channel.encryptedToken, channelId);
     }
 
     const updated = await this.prisma.channel.update({

@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Topbar from '@/components/layout/Topbar';
 import toast from 'react-hot-toast';
+import { getInboxSocket, disconnectInboxSocket } from '@/lib/socket';
 import {
   Search, CheckCheck, Pin, Image as ImageIcon, FileText, Link2,
   Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, ChevronUp, Check, Layers, Sparkles, Loader2,
@@ -208,16 +209,48 @@ export default function InboxPage() {
     }
   }, [messages, selectedConvId, scrollToBottom]);
 
-  // Polling tự động làm mới ngầm (isSilent = true) mỗi 3 giây
+  // Polling fallback tự động làm mới ngầm (isSilent = true) mỗi 15 giây (giảm từ 3s nhờ WebSocket realtime)
   useEffect(() => {
     const interval = setInterval(() => {
       if (selectedConvId) {
         loadMessages(selectedConvId, true);
       }
       loadConversations(true);
-    }, 3000);
+    }, 15000);
     return () => clearInterval(interval);
   }, [selectedConvId, loadMessages, loadConversations]);
+
+  // WebSocket realtime: nhận tin nhắn mới & cập nhật hội thoại qua Socket.IO
+  useEffect(() => {
+    const socket = getInboxSocket();
+
+    const handleNewMessage = (msg: MessageItem) => {
+      // Nếu tin nhắn thuộc conversation đang xem → append vào messages
+      if (msg.conversationId === selectedConvId) {
+        setMessages((prev) => {
+          // Tránh duplicate
+          if (prev.some((m) => m.id === msg.id)) return prev;
+          return [...prev, msg];
+        });
+        // Scroll xuống tin nhắn mới
+        setTimeout(() => scrollToBottom('smooth'), 100);
+      }
+      // Cập nhật danh sách hội thoại (lastMessage, ordering)
+      loadConversations(true);
+    };
+
+    const handleConversationUpdated = () => {
+      loadConversations(true);
+    };
+
+    socket.on('new_message', handleNewMessage);
+    socket.on('conversation_updated', handleConversationUpdated);
+
+    return () => {
+      socket.off('new_message', handleNewMessage);
+      socket.off('conversation_updated', handleConversationUpdated);
+    };
+  }, [selectedConvId, loadConversations, scrollToBottom]);
 
   // Close dropdowns on outside click
   useEffect(() => {

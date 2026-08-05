@@ -7,10 +7,18 @@ import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
 import { InboxService } from '../inbox/inbox.service';
 
+/** Khoảng thời gian kiểm tra kết nối Telegram và tự động reconnect (ms) */
+const TELEGRAM_RECONNECT_INTERVAL_MS = 30_000;
+
 @Injectable()
 export class ChannelListenerService implements OnModuleInit {
   private readonly logger = new Logger(ChannelListenerService.name);
   private activeTelegramClients = new Map<string, TelegramClient>();
+  /** Lưu active Zalo API instance để tái sử dụng (tránh tạo login session mới) */
+  private activeZaloApis = new Map<string, any>();
+  /** Lưu thông tin channel để hỗ trợ auto-reconnect */
+  private telegramChannelMeta = new Map<string, { tenantId: string; name: string; uid: string; encryptedToken: string }>();
+  private reconnectTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -19,9 +27,57 @@ export class ChannelListenerService implements OnModuleInit {
     private readonly inboxService: InboxService,
   ) {}
 
-  async onModuleInit() {
+  async onModuleInit(): Promise<void> {
     this.logger.log('Khởi chạy ChannelListenerService: Tự động kết nối bộ lắng nghe tin nhắn...');
     await this.startAllActiveListeners();
+    this.startAutoReconnect();
+  }
+
+  // ───────────────────────── Public API cho TelegramBridgeService / ChannelService ─────────────────────────
+
+  /**
+   * Lấy active TelegramClient đang lắng nghe cho channel, trả null nếu không có hoặc client đã ngắt kết nối
+   */
+  getActiveClient(channelId: string): TelegramClient | null {
+    const client = this.activeTelegramClients.get(channelId);
+    if (!client) return null;
+    try {
+      if (client.connected) return client;
+    } catch {
+      // client.connected có thể throw nếu internal state bị hỏng
+    }
+    return null;
+  }
+
+  /**
+   * Kiểm tra nhanh xem channel Telegram có listener đang hoạt động hay không
+   */
+  isClientActive(channelId: string): boolean {
+    return this.getActiveClient(channelId) !== null;
+  }
+
+  /**
+   * Dừng listener Telegram cho channel (khi xóa kênh, disconnect, v.v.)
+   */
+  async stopTelegramListener(channelId: string): Promise<void> {
+    const client = this.activeTelegramClients.get(channelId);
+    if (client) {
+      try {
+        await client.disconnect();
+      } catch {
+        // Bỏ qua lỗi disconnect
+      }
+      this.activeTelegramClients.delete(channelId);
+      this.telegramChannelMeta.delete(channelId);
+      this.logger.log(`Đã dừng listener Telegram cho channel ${channelId}`);
+    }
+  }
+
+  /**
+   * Lấy active Zalo API instance đang lắng nghe cho channel
+   */
+  getActiveZaloApi(channelId: string): any | null {
+    return this.activeZaloApis.get(channelId) || null;
   }
 
   /**
@@ -64,6 +120,9 @@ export class ChannelListenerService implements OnModuleInit {
       });
 
       if (api && api.listener) {
+        // Lưu active Zalo API instance để tái sử dụng cho sendMessage/validateSession
+        this.activeZaloApis.set(channel.id, api);
+
         api.listener.on('message', async (msg: any) => {
           try {
             if (msg.isSelf) return; // Bỏ qua tin nhắn do chính tài khoản gửi đi
@@ -125,12 +184,24 @@ export class ChannelListenerService implements OnModuleInit {
   /**
    * Lắng nghe tin nhắn từ Telegram Channel
    */
-  async listenTelegramChannel(channel: any) {
+  async listenTelegramChannel(channel: any): Promise<void> {
     try {
       if (!channel.encryptedToken) return;
 
-      if (this.activeTelegramClients.has(channel.id)) {
-        return;
+      // Nếu đã có client đang connected thì không tạo lại
+      const existingClient = this.activeTelegramClients.get(channel.id);
+      if (existingClient) {
+        try {
+          if (existingClient.connected) {
+            this.logger.log(`Telegram listener cho ${channel.name} đã active, bỏ qua.`);
+            return;
+          }
+        } catch {
+          // client.connected throw → client bị hỏng, xóa và tạo lại
+        }
+        // Client cũ đã chết → cleanup trước khi tạo mới
+        this.activeTelegramClients.delete(channel.id);
+        try { await existingClient.disconnect(); } catch { /* ignore */ }
       }
 
       const apiId = Number(process.env.TELEGRAM_API_ID || '4');
@@ -144,6 +215,14 @@ export class ChannelListenerService implements OnModuleInit {
 
       await client.connect();
       this.activeTelegramClients.set(channel.id, client);
+
+      // Lưu metadata để hỗ trợ auto-reconnect
+      this.telegramChannelMeta.set(channel.id, {
+        tenantId: channel.tenantId,
+        name: channel.name,
+        uid: channel.uid,
+        encryptedToken: channel.encryptedToken,
+      });
 
       client.addEventHandler((event: any) => {
         // Tách xử lý bất đồng bộ trong background để tránh nghẽn vòng lặp event listener của GramJS (tránh Error: TIMEOUT)
@@ -234,9 +313,56 @@ export class ChannelListenerService implements OnModuleInit {
         })();
       }, new NewMessage({}));
 
-      this.logger.log(`Đã kích hoạt bộ lắng hệ Telegram cho tài khoản: ${channel.name} (${channel.uid})`);
+      this.logger.log(`Đã kích hoạt bộ lắng nghe Telegram cho tài khoản: ${channel.name} (${channel.uid})`);
     } catch (err) {
       this.logger.error(`Lỗi khi khởi tạo bộ lắng nghe Telegram cho ${channel.name}:`, err);
+      // Cleanup client hỏng khỏi map
+      this.activeTelegramClients.delete(channel.id);
     }
+  }
+
+  // ───────────────────────── Auto-Reconnect ─────────────────────────
+
+  /**
+   * Khởi chạy bộ kiểm tra định kỳ: nếu client Telegram bị ngắt kết nối, tự động reconnect
+   */
+  private startAutoReconnect(): void {
+    this.reconnectTimer = setInterval(async () => {
+      for (const [channelId, client] of this.activeTelegramClients.entries()) {
+        try {
+          if (client.connected) continue;
+        } catch {
+          // client.connected throw → coi như mất kết nối
+        }
+
+        const meta = this.telegramChannelMeta.get(channelId);
+        if (!meta) {
+          this.activeTelegramClients.delete(channelId);
+          continue;
+        }
+
+        this.logger.warn(`Telegram listener cho ${meta.name} (${meta.uid}) bị mất kết nối. Đang tự động reconnect...`);
+
+        // Xóa client cũ trước khi tạo mới
+        this.activeTelegramClients.delete(channelId);
+        try { await client.disconnect(); } catch { /* ignore */ }
+
+        // Tải lại channel từ DB để đảm bảo session mới nhất
+        try {
+          const freshChannel = await this.prisma.channel.findFirst({
+            where: { id: channelId, isConnected: true },
+          });
+          if (freshChannel && freshChannel.encryptedToken) {
+            await this.listenTelegramChannel(freshChannel);
+            this.logger.log(`Auto-reconnect thành công cho ${meta.name}`);
+          } else {
+            this.telegramChannelMeta.delete(channelId);
+            this.logger.warn(`Channel ${meta.name} không còn connected trong DB, bỏ qua reconnect.`);
+          }
+        } catch (reconnectErr) {
+          this.logger.error(`Auto-reconnect thất bại cho ${meta.name}:`, reconnectErr);
+        }
+      }
+    }, TELEGRAM_RECONNECT_INTERVAL_MS);
   }
 }
