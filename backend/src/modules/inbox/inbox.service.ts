@@ -282,27 +282,9 @@ export class InboxService {
       throw new NotFoundException('Không tìm thấy cuộc hội thoại');
     }
 
-    let channel = await this.prisma.channel.findFirst({
+    const channel = await this.prisma.channel.findFirst({
       where: { id: conversation.channelId, tenantId },
     });
-
-    if (!channel) {
-      const targetPlatform = conversation.platform === 'fb_official' ? 'facebook' : conversation.platform;
-      channel = await this.prisma.channel.findFirst({
-        where: {
-          tenantId,
-          platform: { in: [targetPlatform, 'fb_official', 'facebook'] },
-          isConnected: true,
-        },
-      });
-
-      if (channel) {
-        await this.prisma.conversation.update({
-          where: { id: conversation.id },
-          data: { channelId: channel.id },
-        });
-      }
-    }
 
     if (!channel) {
       throw new NotFoundException('Không tìm thấy kênh chat tương ứng');
@@ -436,24 +418,9 @@ export class InboxService {
     const conversationRemoteId = isGroup && groupId ? `group_${groupId}` : `user_${remoteCustomerUid}`;
 
     // 2. Kiểm tra cuộc hội thoại có đang bị Tắt nhận tin không (isMuted = true)
-    // 2. Tìm cuộc hội thoại đã tồn tại cho remoteId này để tránh trùng lặp
     let conversation: any = await this.prisma.conversation.findFirst({
-      where: { tenantId, remoteId: conversationRemoteId },
+      where: { tenantId, channelId, remoteId: conversationRemoteId },
     });
-
-    if (conversation) {
-      if (conversation.channelId !== channelId) {
-        await this.prisma.conversation.update({
-          where: { id: conversation.id },
-          data: { channelId },
-        });
-        conversation.channelId = channelId;
-      }
-    } else {
-      conversation = await this.prisma.conversation.findFirst({
-        where: { tenantId, channelId, remoteId: conversationRemoteId },
-      });
-    }
 
     if (conversation && conversation.isMuted) {
       this.logger.log(`Cuộc hội thoại ${conversation.title} đang bị TẮT nhận tin nhắn riêng (isMuted = true). Bỏ qua.`);

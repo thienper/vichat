@@ -50,10 +50,10 @@ describe('InboxController - Soft Delete & Trash Endpoints', () => {
     expect(controller).toBeDefined();
   });
 
-  it('should call softDeleteConversationPost on controller method', async () => {
+  it('should call softDeleteConversation on controller method', async () => {
     mockInboxService.softDeleteConversation.mockResolvedValue(true);
 
-    const result = await controller.softDeleteConversationPost(mockReq, 'conv-123');
+    const result = await controller.softDeleteConversation(mockReq, 'conv-123');
 
     expect(mockInboxService.softDeleteConversation).toHaveBeenCalledWith('tenant-1', 'conv-123');
     expect(result).toEqual({ success: true, message: 'Đã chuyển cuộc hội thoại vào thùng rác' });
@@ -68,10 +68,10 @@ describe('InboxController - Soft Delete & Trash Endpoints', () => {
     expect(result).toEqual({ success: true, message: 'Đã khôi phục cuộc hội thoại' });
   });
 
-  it('should call hardDeleteConversationPost on controller method', async () => {
+  it('should call hardDeleteConversation on controller method', async () => {
     mockInboxService.hardDeleteConversation.mockResolvedValue(true);
 
-    const result = await controller.hardDeleteConversationPost(mockReq, 'conv-123');
+    const result = await controller.hardDeleteConversation(mockReq, 'conv-123');
 
     expect(mockInboxService.hardDeleteConversation).toHaveBeenCalledWith('tenant-1', 'conv-123');
     expect(result).toEqual({ success: true, message: 'Đã xóa vĩnh viễn dữ liệu cuộc hội thoại và khách hàng' });
