@@ -560,7 +560,7 @@ export default function CustomersPage() {
                   <th className="py-3 px-4 text-right pr-6">THAO TÁC</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
+              <tbody className="bg-white text-xs">
                 {loading ? (
                   <tr>
                     <td colSpan={7} className="py-12 text-center text-slate-400 font-medium">
@@ -579,7 +579,7 @@ export default function CustomersPage() {
                     return (
                       <tr
                         key={cust.id}
-                        className={`hover:bg-slate-50/80 transition-colors ${
+                        className={`border-b border-slate-100/80 hover:bg-slate-50/80 ${
                           isSelected ? 'bg-primary-50/40' : ''
                         }`}
                       >
