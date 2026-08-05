@@ -19,10 +19,10 @@ const prisma = new PrismaClient();
 const TRIAL_DURATION_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 
 async function main() {
-  const email = (process.env.SEED_EMAIL || 'admin@viechat.vn').toLowerCase().trim();
+  const email = (process.env.SEED_EMAIL || 'admin@vichat.vn').toLowerCase().trim();
   const password = process.env.SEED_PASSWORD || '123456';
   const fullName = process.env.SEED_FULLNAME || 'Quản trị viên';
-  const companyName = process.env.SEED_COMPANY || 'VieChat Store';
+  const companyName = process.env.SEED_COMPANY || 'ViChat Store';
   const phone = process.env.SEED_PHONE || '0987654321';
 
   const role = await prisma.role.upsert({
@@ -40,7 +40,7 @@ async function main() {
   const tenant = await prisma.tenant.create({
     data: {
       name: companyName,
-      slug: `viechat-store-${Math.floor(1000 + Math.random() * 9000)}`,
+      slug: `vichat-store-${Math.floor(1000 + Math.random() * 9000)}`,
       trialEndsAt: new Date(Date.now() + TRIAL_DURATION_MS),
     },
   });

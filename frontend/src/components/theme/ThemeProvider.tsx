@@ -18,7 +18,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     // Read saved theme from localStorage or system preference
-    const savedTheme = localStorage.getItem('viechat_theme') as Theme | null;
+    const savedTheme = localStorage.getItem('vichat_theme') as Theme | null;
     const systemPrefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
     
     const initialTheme: Theme = savedTheme || (systemPrefersDark ? 'dark' : 'light');
@@ -35,7 +35,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setTheme = (newTheme: Theme) => {
     setThemeState(newTheme);
-    localStorage.setItem('viechat_theme', newTheme);
+    localStorage.setItem('vichat_theme', newTheme);
     if (newTheme === 'dark') {
       document.documentElement.classList.add('dark');
     } else {

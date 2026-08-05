@@ -1,4 +1,4 @@
-# VieChat — Unified Inbox & AI Sales Assistant
+# ViChat — Unified Inbox & AI Sales Assistant
 
 > Nền tảng SaaS hợp nhất đa kênh chat tích hợp AI tư vấn tự động, tạo đơn hàng và chăm sóc khách hàng cho doanh nghiệp bán hàng trực tuyến tại Việt Nam.
 
@@ -19,7 +19,7 @@
 
 ```bash
 # 1. Clone & install
-cd VieChat
+cd vichat
 
 # 2. Backend
 cd backend
@@ -40,7 +40,7 @@ docker-compose up -d
 ## Project Structure
 
 ```
-VieChat/
+vichat/
 ├── backend/              ← NestJS Backend (Modular Monolith)
 ├── frontend/             ← Next.js Frontend (App Router)
 ├── docker-compose.yml    ← PostgreSQL + Redis + Services

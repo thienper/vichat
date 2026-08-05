@@ -33,7 +33,7 @@ export class FacebookConfigService {
       return {
         appId: '1689783155471895',
         appSecret: '••••••••••••••••••••••••••••••••',
-        verifyToken: 'viechat_verify_2026',
+        verifyToken: 'vichat_verify_2026',
         webhookUrl: `${(process.env.NEXT_PUBLIC_API_URL || 'https://grievously-untwirling-justa.ngrok-free.dev').replace(/\/+$/, '')}/channels/fb-bridge/callback`,
         isConfigured: true,
       };

@@ -181,7 +181,7 @@ export default function UserGuidePage() {
                 <Sparkles className="w-5 h-5 text-amber-500" /> Có gì mới
               </h3>
               <p className="text-xs text-slate-500 font-medium">
-                Các tính năng vừa được bổ sung vào VieChat (VIETNAM CHAT):
+                Các tính năng vừa được bổ sung vào ViChat (VIETNAM CHAT):
               </p>
             </div>
 

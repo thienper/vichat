@@ -1,6 +1,6 @@
 ## KHÓA LUẬN TỐT NGHIỆP
 
-Xây dựng nền tảng SaaS hợp nhất đa kênh chat tích hợp AI tư vấn tự động, tạo đơn hàng và chăm sóc khách hàng cho doanh nghiệp bán hàng trực tuyến tại Việt Nam (VieChat)
+Xây dựng nền tảng SaaS hợp nhất đa kênh chat tích hợp AI tư vấn tự động, tạo đơn hàng và chăm sóc khách hàng cho doanh nghiệp bán hàng trực tuyến tại Việt Nam (ViChat)
 
 Tài liệu tổng quan đề tài: Lý do chọn đề tài – Mục tiêu nghiên cứu – Kiến trúc hệ thống – Các module chức năng chi tiết. Dùng làm chương Mở đầu + Tổng quan hệ thống trong báo cáo khóa luận.
 
@@ -9,7 +9,7 @@ Tài liệu tổng quan đề tài: Lý do chọn đề tài – Mục tiêu ngh
 | Hạng mục                | Nội dung                                                                                                                                                                                                                                                              |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Tên đề tài            | Nghiên cứu xây dựng nền tảng SaaS hợp nhất đa kênh chat (Zalo, Facebook Messenger, Telegram) tích hợp trí tuệ nhân tạo (AI) tư vấn tự động, tạo đơn hàng và chăm sóc khách hàng cho doanh nghiệp bán hàng trực tuyến tại Việt Nam |
-| Tên sản phẩm           | VieChat — Unified Inbox & AI Sales Assistant                                                                                                                                                                                                                          |
+| Tên sản phẩm           | ViChat — Unified Inbox & AI Sales Assistant                                                                                                                                                                                                                          |
 | Lĩnh vực                | SaaS CRM đa kênh; Tích hợp AI/LLM vào quy trình bán hàng & CSKH; Kiến trúc Modular Monolith                                                                                                                                                                  |
 | Sinh viên thực hiện    |                                                                                                                                                                                                                                                                        |
 | Giảng viên hướng dẫn |                                                                                                                                                                                                                                                                        |
@@ -32,7 +32,7 @@ Từ những thực trạng trên, đề tài được thực hiện nhằm xây
 
 ## 2.1 Mục tiêu tổng quát
 
-Xây dựng một nền tảng ứng dụng web SaaS multi-tenant tích hợp trí tuệ nhân tạo (VieChat), giúp doanh nghiệp bán hàng trực tuyến hợp nhất tin nhắn từ nhiều kênh chat (Zalo cá nhân, Facebook Messenger, Telegram) vào một hộp thư duy nhất, sử dụng AI tự động tư vấn khách hàng 24/7, tạo đơn hàng từ hội thoại, và chăm sóc khách hàng tự động — áp dụng mô hình kiến trúc Modular Monolith với NestJS (backend) và Next.js (frontend), cơ sở dữ liệu PostgreSQL và lưu trữ file trên Cloudflare R2.
+Xây dựng một nền tảng ứng dụng web SaaS multi-tenant tích hợp trí tuệ nhân tạo (ViChat), giúp doanh nghiệp bán hàng trực tuyến hợp nhất tin nhắn từ nhiều kênh chat (Zalo cá nhân, Facebook Messenger, Telegram) vào một hộp thư duy nhất, sử dụng AI tự động tư vấn khách hàng 24/7, tạo đơn hàng từ hội thoại, và chăm sóc khách hàng tự động — áp dụng mô hình kiến trúc Modular Monolith với NestJS (backend) và Next.js (frontend), cơ sở dữ liệu PostgreSQL và lưu trữ file trên Cloudflare R2.
 
 ## 2.2 Mục tiêu cụ thể
 
@@ -115,7 +115,7 @@ Xây dựng một nền tảng ứng dụng web SaaS multi-tenant tích hợp tr
 Hệ thống backend được thiết kế theo mô hình Modular Monolith, mỗi module là một NestJS Module độc lập, giao tiếp qua interface/event bus, không import trực tiếp service của module khác.
 
 ```
-viechat-api/
+vichat-api/
 ├── src/
 │   ├── shared/                    ← Shared kernel (exceptions, guards, decorators, utils)
 │   │
@@ -159,7 +159,7 @@ viechat-api/
 ## 6.2 Kiến trúc Frontend (Next.js)
 
 ```
-viechat-web/
+vichat-web/
 ├── app/
 │   ├── (auth)/                    ← Layout đăng nhập/đăng ký
 │   │   ├── login/
@@ -220,7 +220,7 @@ viechat-web/
        └──────────────────┼───────────────────┘
                           ▼
               ┌───────────────────────┐
-              │   VieChat Backend      │
+              │   ViChat Backend      │
               │   (NestJS Modular     │
               │    Monolith)          │
               │                       │
@@ -261,7 +261,7 @@ viechat-web/
 │              Docker Compose              │
 │                                          │
 │  ┌────────────────┐  ┌───────────────┐  │
-│  │ viechat-api      │  │ viechat-web    │  │
+│  │ vichat-api      │  │ vichat-web    │  │
 │  │ (NestJS)        │  │ (Next.js)     │  │
 │  │ Port: 3001      │  │ Port: 3000    │  │
 │  └────────┬───────┘  └───────┬───────┘  │
@@ -554,7 +554,7 @@ viechat-web/
 
 | Chức năng            | Mô tả chi tiết                                                                      |
 | ---------------------- | -------------------------------------------------------------------------------------- |
-| Landing page           | Trang giới thiệu sản phẩm VieChat                                                  |
+| Landing page           | Trang giới thiệu sản phẩm ViChat                                                  |
 | Bảng giá             | Hiển thị 4 gói dịch vụ (đọc từ bảng Package)                                  |
 | Tin tức/Blog          | Quản lý bài viết marketing (Article): slug, SEO title/desc, cover image, body HTML |
 | Hướng dẫn sử dụng | Trang hướng dẫn (Guide)                                                             |
@@ -628,7 +628,7 @@ viechat-web/
 
 ## 10.1 Kết quả (Sản phẩm)
 
-- 1. Một nền tảng web SaaS VieChat chạy được end-to-end theo luồng: Đăng ký → Kích hoạt → Liên kết kênh → Unified Inbox → AI tư vấn (L1/L2) → CRM Pipeline → Tạo đơn → Broadcast → Follow-up → Thanh toán gói.
+- 1. Một nền tảng web SaaS ViChat chạy được end-to-end theo luồng: Đăng ký → Kích hoạt → Liên kết kênh → Unified Inbox → AI tư vấn (L1/L2) → CRM Pipeline → Tạo đơn → Broadcast → Follow-up → Thanh toán gói.
 - 2. Module hợp nhất đa kênh (Zalo + Facebook + Telegram) vào một inbox duy nhất với realtime WebSocket.
 - 3. Module AI tư vấn HITL đa nhà cung cấp (Claude/OpenAI/Gemini) với persona tùy chỉnh và cơ chế tự học từ hội thoại.
 - 4. Module CRM hoàn chỉnh: pipeline Kanban, khách hàng, nhãn, ghi chú, phân quyền 4 cấp.

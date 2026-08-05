@@ -205,7 +205,7 @@ export class TelegramBridgeService {
 
       await client.connect();
       const me: any = await client.getMe();
-      await client.sendMessage('me', { message: '⚡ VieChat: Kết nối Telegram của bạn đang hoạt động cực tốt!' }).catch(() => {});
+      await client.sendMessage('me', { message: '⚡ ViChat: Kết nối Telegram của bạn đang hoạt động cực tốt!' }).catch(() => {});
       await client.disconnect().catch(() => {});
 
       const name = [me?.firstName, me?.lastName].filter(Boolean).join(' ') || me?.username || 'Telegram User';

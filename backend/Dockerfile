@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# VieChat Backend — NestJS + Prisma, production multi-stage build.
+# ViChat Backend — NestJS + Prisma, production multi-stage build.
 # Runs `prisma migrate deploy` on startup, then `node dist/main`.
 
 # ─── deps: install all deps (incl. native build of bcrypt) ────────────────

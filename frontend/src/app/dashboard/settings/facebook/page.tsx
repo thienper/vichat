@@ -36,7 +36,7 @@ export default function FacebookConfigPage() {
   const [appId, setAppId] = useState('2382483079209399');
   const [appSecret, setAppSecret] = useState('5543cc1f39ae3ff09e083f005554f10f');
   const [showSecret, setShowSecret] = useState(false);
-  const [verifyToken, setVerifyToken] = useState('viechat_verify_2026');
+  const [verifyToken, setVerifyToken] = useState('vichat_verify_2026');
 
   // Modals & Interactive Action States
   const [toastMessage, setToastMessage] = useState<string | null>(null);

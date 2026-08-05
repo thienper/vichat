@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# VieChat Frontend — Next.js standalone production build.
+# ViChat Frontend — Next.js standalone production build.
 # Requires `output: "standalone"` in next.config.ts.
 
 # ─── deps ─────────────────────────────────────────────────────────────────

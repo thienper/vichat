@@ -129,7 +129,7 @@ export default function Sidebar() {
         </div>
         <div className="flex flex-col min-w-0">
           <span className="text-base font-extrabold text-white tracking-tight truncate leading-tight">
-            VieChat
+            ViChat
           </span>
           <span className="text-[11px] font-bold text-violet-400 mt-0.5 tracking-wide uppercase">
             Platform Đa Kênh AI

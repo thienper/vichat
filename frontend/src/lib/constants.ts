@@ -1,6 +1,6 @@
-// VieChat constants
+// ViChat constants
 
-export const APP_NAME = 'VieChat';
+export const APP_NAME = 'ViChat';
 export const APP_TAGLINE = 'Unified Inbox & AI Sales Assistant';
 
 // API

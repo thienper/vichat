@@ -1,4 +1,4 @@
-// VieChat — Prisma Schema (PostgreSQL)
+// ViChat — Prisma Schema (PostgreSQL)
 // Full schema will be implemented in phases
 
 generator client {
