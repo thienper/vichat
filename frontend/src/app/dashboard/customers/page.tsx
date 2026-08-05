@@ -632,16 +632,23 @@ export default function CustomersPage() {
                         {/* Multiple Tags Rendering */}
                         <td className="py-3 px-4">
                           {cust.tags && cust.tags.length > 0 ? (
-                            <div className="flex gap-1 flex-wrap">
-                              {cust.tags.map((t, idx) => (
-                                <span
-                                  key={idx}
-                                  onClick={() => handleOpenDetailModal(cust)}
-                                  className="px-2.5 py-0.5 rounded-full bg-slate-800 text-white text-[10px] font-bold cursor-pointer hover:bg-slate-700 transition"
-                                >
-                                  🏷️ {t}
-                                </span>
-                              ))}
+                            <div className="flex gap-1.5 flex-wrap">
+                              {cust.tags.map((t, idx) => {
+                                const tagMeta = availableTags.find(
+                                  (tag) => tag.id.toLowerCase() === t.toLowerCase() || tag.label.toLowerCase() === t.toLowerCase(),
+                                ) || { id: t, label: t, dot: 'bg-slate-400' };
+
+                                return (
+                                  <span
+                                    key={idx}
+                                    onClick={() => handleOpenDetailModal(cust)}
+                                    className="px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer hover:bg-slate-50 transition flex items-center gap-1.5 shadow-2xs"
+                                  >
+                                    <span className={`w-2 h-2 rounded-full ${tagMeta.dot}`} />
+                                    <span>{tagMeta.label}</span>
+                                  </span>
+                                );
+                              })}
                             </div>
                           ) : (
                             <button
