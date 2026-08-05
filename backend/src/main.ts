@@ -2,6 +2,19 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
 
+// Bỏ qua các log nhàn rỗi MTProto socket TIMEOUT từ GramJS
+process.on('unhandledRejection', (reason: any) => {
+  const errStr = String(reason?.stack || reason?.message || reason);
+  if (errStr.includes('TIMEOUT') || errStr.includes('updates.js')) return;
+  console.error('Unhandled Promise Rejection:', reason);
+});
+
+process.on('uncaughtException', (err: any) => {
+  const errStr = String(err?.stack || err?.message || err);
+  if (errStr.includes('TIMEOUT') || errStr.includes('updates.js')) return;
+  console.error('Uncaught Exception:', err);
+});
+
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 

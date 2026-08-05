@@ -8,7 +8,7 @@ import {
   Search, CheckCheck, Pin, Image as ImageIcon, FileText, Link2,
   Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, ChevronUp, Check, Layers, Sparkles, Loader2,
   Volume2, VolumeX, Users, MoreHorizontal, PanelRightClose, PanelRightOpen, Download, ExternalLink, Globe, X,
-  WifiOff, QrCode, Lock, AlertTriangle
+  WifiOff, QrCode, Lock, AlertTriangle, AlertCircle
 } from 'lucide-react';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import {
@@ -231,20 +231,70 @@ export default function InboxPage() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Xử lý gửi tin nhắn
-  const handleSendMessage = async (mediaUrl?: string) => {
+  // Xử lý gửi tin nhắn lạc quan (Optimistic Message Sending 0ms delay)
+  const handleSendMessage = async (mediaUrl?: string, retryMsgId?: string) => {
     if (!selectedConvId) return;
-    const content = messageInput.trim();
-    if (!content && !mediaUrl) return;
+    let targetContent = messageInput.trim();
+    let targetMediaUrl = mediaUrl;
+
+    if (retryMsgId) {
+      const existing = messages.find((m) => m.id === retryMsgId);
+      if (existing) {
+        targetContent = existing.content || '';
+        targetMediaUrl = existing.mediaUrl || undefined;
+      }
+    }
+
+    if (!targetContent && !targetMediaUrl) return;
+
+    const tempId = retryMsgId || `temp-${Date.now()}`;
+    const selectedConv = conversations.find((c) => c.id === selectedConvId);
+
+    const tempMsg: MessageItem = {
+      id: tempId,
+      tenantId: selectedConv?.tenantId || '',
+      conversationId: selectedConvId,
+      platform: selectedConv?.platform || 'zalo',
+      direction: 'outbound',
+      contentType: targetMediaUrl ? 'media' : 'text',
+      content: targetContent,
+      mediaUrl: targetMediaUrl,
+      isAiGenerated: false,
+      createdAt: new Date().toISOString(),
+      status: 'sending',
+    };
+
+    // 1. Render ngay lập tức tin nhắn lên màn hình chat (0ms)
+    setMessages((prev) => {
+      const exists = prev.some((m) => m.id === tempId);
+      if (exists) {
+        return prev.map((m) => (m.id === tempId ? { ...tempMsg, status: 'sending' } : m));
+      }
+      return [...prev, tempMsg];
+    });
+
+    if (!retryMsgId) {
+      setMessageInput('');
+    }
+
+    setTimeout(() => scrollToBottom('smooth'), 50);
 
     setSending(true);
     try {
-      const newMsg = await FrontendInboxService.sendMessage(selectedConvId, content, mediaUrl);
-      setMessages((prev) => [...prev, newMsg]);
-      setMessageInput('');
+      // 2. Gửi API bất đồng bộ ở background
+      const realMsg = await FrontendInboxService.sendMessage(selectedConvId, targetContent, targetMediaUrl);
+
+      // 3. Cập nhật trạng thái thành công (Đã gửi)
+      setMessages((prev) =>
+        prev.map((m) => (m.id === tempId ? { ...realMsg, status: 'sent' } : m)),
+      );
+
       loadConversations(true);
-      setTimeout(() => scrollToBottom('smooth'), 100);
     } catch (err: any) {
+      // 4. Cập nhật trạng thái thất bại (Gửi thất bại -> có nút Thử lại)
+      setMessages((prev) =>
+        prev.map((m) => (m.id === tempId ? { ...m, status: 'failed' } : m)),
+      );
       toast.error(err?.message || 'Không thể gửi tin nhắn');
     } finally {
       setSending(false);
@@ -995,44 +1045,66 @@ export default function InboxPage() {
                 <p className="text-xs text-slate-400">Gửi tin nhắn đầu tiên cho khách hàng bên dưới.</p>
               </div>
             ) : (
-              messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col ${msg.direction === 'outbound' ? 'items-end ml-auto' : 'items-start mr-auto'} max-w-[70%] space-y-1`}
-                >
-                  {/* Sender Name & Timestamp Header */}
-                  <div className="text-[10px] text-slate-400 px-1 italic flex items-center gap-1.5">
-                    {msg.senderName && msg.direction === 'inbound' && (
-                      <span className="font-bold text-slate-700 not-italic">{msg.senderName}</span>
-                    )}
-                    <span>{new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                  </div>
+              (() => {
+                const lastOutboundMsgId = [...messages].reverse().find((m) => m.direction === 'outbound')?.id;
 
-                  {/* Media Attachment */}
-                  {msg.mediaUrl && (
-                    <img
-                      src={msg.mediaUrl}
-                      alt="Media Attachment"
-                      onLoad={() => scrollToBottom('smooth')}
-                      className="max-w-xs max-h-60 rounded-2xl object-cover border border-slate-200 shadow-xs cursor-pointer hover:opacity-95 transition"
-                      onClick={() => setPreviewImage(msg.mediaUrl!)}
-                    />
-                  )}
-
-                  {/* Text Bubble - Compact & Beautiful */}
-                  {msg.content && msg.content.trim() !== '' && msg.content !== '[File/Hình ảnh]' && msg.content !== '[Hình ảnh/File]' && (
-                    <div
-                      className={`px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line break-words w-fit max-w-full shadow-2xs ${
-                        msg.direction === 'outbound'
-                          ? 'bg-primary-600 text-white rounded-br-xs font-normal'
-                          : 'bg-white text-slate-800 border border-slate-200/80 rounded-bl-xs font-normal'
-                      }`}
-                    >
-                      {msg.content}
+                return messages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`flex flex-col ${msg.direction === 'outbound' ? 'items-end ml-auto' : 'items-start mr-auto'} max-w-[70%] space-y-1`}
+                  >
+                    {/* Sender Name & Timestamp Header */}
+                    <div className="text-[10px] text-slate-400 px-1 italic flex items-center gap-1.5">
+                      {msg.senderName && msg.direction === 'inbound' && (
+                        <span className="font-bold text-slate-700 not-italic">{msg.senderName}</span>
+                      )}
+                      <span>{new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                     </div>
-                  )}
-                </div>
-              ))
+
+                    {/* Media Attachment */}
+                    {msg.mediaUrl && (
+                      <img
+                        src={msg.mediaUrl}
+                        alt="Media Attachment"
+                        onLoad={() => scrollToBottom('smooth')}
+                        className="max-w-xs max-h-60 rounded-2xl object-cover border border-slate-200 shadow-xs cursor-pointer hover:opacity-95 transition"
+                        onClick={() => setPreviewImage(msg.mediaUrl!)}
+                      />
+                    )}
+
+                    {/* Text Bubble - Compact & Beautiful */}
+                    {msg.content && msg.content.trim() !== '' && msg.content !== '[File/Hình ảnh]' && msg.content !== '[Hình ảnh/File]' && (
+                      <div
+                        className={`px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line break-words w-fit max-w-full shadow-2xs ${
+                          msg.direction === 'outbound'
+                            ? 'bg-primary-600 text-white rounded-br-xs font-normal'
+                            : 'bg-white text-slate-800 border border-slate-200/80 rounded-bl-xs font-normal'
+                        }`}
+                      >
+                        {msg.content}
+                      </div>
+                    )}
+
+                    {/* Outbound Message Status Indicator (Chỉ hiển thị khi gửi THẤT BẠI để bấm Thử lại) */}
+                    {msg.direction === 'outbound' && msg.status === 'failed' && (
+                      <div className="flex items-center gap-1 text-[10px] justify-end mt-0.5 px-1 select-none">
+                        <div className="flex items-center gap-1 bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
+                          <span className="text-red-600 font-bold flex items-center gap-0.5">
+                            <AlertCircle className="w-3 h-3 text-red-500" /> Gửi thất bại
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleSendMessage(undefined, msg.id)}
+                            className="text-[10px] text-red-700 underline font-bold hover:text-red-900 cursor-pointer ml-1"
+                          >
+                            Thử lại
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ));
+              })()
             )}
             <div ref={messagesEndRef} />
           </div>

@@ -45,6 +45,7 @@ export interface MessageItem {
   senderName?: string | null;
   senderAvatar?: string | null;
   createdAt: string;
+  status?: 'sending' | 'sent' | 'failed';
 }
 
 export class FrontendInboxService {
