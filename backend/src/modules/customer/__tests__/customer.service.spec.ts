@@ -84,17 +84,15 @@ describe('CustomerService', () => {
   });
 
   describe('getCustomers', () => {
-    it('should return customers list and countsByStage', async () => {
+    it('should return customers list', async () => {
       mockPrismaService.customer.count.mockResolvedValue(1);
-      mockPrismaService.customer.findMany.mockResolvedValueOnce([mockCustomer]); // for paginated list
-      mockPrismaService.customer.findMany.mockResolvedValueOnce([{ id: 'cust-1', pipelineStage: 'quoted' }]); // for counts
+      mockPrismaService.customer.findMany.mockResolvedValueOnce([mockCustomer]);
       mockPrismaService.channel.findMany.mockResolvedValue([{ id: 'channel-1', name: 'Zalo Main', platform: 'zalo' }]);
 
       const result = await service.getCustomers('tenant-1', {});
 
       expect(result.customers).toHaveLength(1);
       expect(result.customers[0].name).toBe('Nguyễn Văn A');
-      expect(result.countsByStage.quoted).toBe(1);
     });
   });
 

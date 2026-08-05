@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Topbar from '@/components/layout/Topbar';
 import toast from 'react-hot-toast';
@@ -62,7 +62,7 @@ export default function CustomersPage() {
   const router = useRouter();
 
   // Data state
-  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [allCustomers, setAllCustomers] = useState<Customer[]>([]);
   const [channels, setChannels] = useState<ChannelItem[]>([]);
   const [customerGroups, setCustomerGroups] = useState<CustomerGroupItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -73,7 +73,6 @@ export default function CustomersPage() {
   const [selectedTagId, setSelectedTagId] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [countsByTag, setCountsByTag] = useState<Record<string, number>>({});
 
   // Combined Customer Detail & Notes Modal state
   const [activeDetailCustomer, setActiveDetailCustomer] = useState<Customer | null>(null);
@@ -117,40 +116,24 @@ export default function CustomersPage() {
   }, []);
 
   /**
-   * Fetch real customers list
+   * Fetch real customers list ONCE from backend per channel/group/search query
    */
   const loadCustomers = useCallback(async () => {
     setLoading(true);
     try {
-      const [res, allRes] = await Promise.all([
-        CustomerService.getCustomers({
-          search: searchQuery,
-          channelId: selectedChannelId,
-          groupId: selectedGroupId,
-          tagId: selectedTagId,
-        }),
-        CustomerService.getCustomers({
-          search: searchQuery,
-          channelId: selectedChannelId,
-          groupId: selectedGroupId,
-        }),
-      ]);
-
-      setCustomers(res.customers);
-
-      // Thống kê số lượng khách hàng theo từng nhãn
-      const tagCounts: Record<string, number> = { all: allRes.total || allRes.customers.length };
-      availableTags.forEach((t) => {
-        tagCounts[t.id] = allRes.customers.filter((c) => c.tags && c.tags.includes(t.id)).length;
+      const res = await CustomerService.getCustomers({
+        search: searchQuery,
+        channelId: selectedChannelId,
+        groupId: selectedGroupId,
       });
-      setCountsByTag(tagCounts);
+      setAllCustomers(res.customers);
     } catch (err) {
       console.error('Lỗi khi tải danh sách khách hàng:', err);
       toast.error('Không thể tải danh sách khách hàng');
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, selectedChannelId, selectedGroupId, selectedTagId]);
+  }, [searchQuery, selectedChannelId, selectedGroupId]);
 
   useEffect(() => {
     loadChannels();
@@ -161,11 +144,30 @@ export default function CustomersPage() {
     loadCustomers();
   }, [loadCustomers]);
 
+  /**
+   * TỐI ƯU CỰC ĐẠI: Lọc danh sách khách hàng theo nhãn ngay trên Client (0ms latency!)
+   */
+  const filteredCustomers = useMemo(() => {
+    if (selectedTagId === 'all') return allCustomers;
+    return allCustomers.filter((c) => c.tags && c.tags.includes(selectedTagId));
+  }, [allCustomers, selectedTagId]);
+
+  /**
+   * TỐI ƯU CỰC ĐẠI: Tính số lượng khách hàng theo từng nhãn trên Client trong 0ms
+   */
+  const countsByTag = useMemo(() => {
+    const counts: Record<string, number> = { all: allCustomers.length };
+    availableTags.forEach((t) => {
+      counts[t.id] = allCustomers.filter((c) => c.tags && c.tags.includes(t.id)).length;
+    });
+    return counts;
+  }, [allCustomers]);
+
   const toggleSelectAll = () => {
-    if (selectedIds.length === customers.length) {
+    if (selectedIds.length === filteredCustomers.length) {
       setSelectedIds([]);
     } else {
-      setSelectedIds(customers.map((c) => c.id));
+      setSelectedIds(filteredCustomers.map((c) => c.id));
     }
   };
 
@@ -178,7 +180,7 @@ export default function CustomersPage() {
   };
 
   /**
-   * Handler 1: Mở Nhắn tin tới Inbox
+   * Mở Nhắn tin tới Inbox
    */
   const handleOpenInbox = (customer: Customer) => {
     if (customer.conversationId) {
@@ -191,7 +193,7 @@ export default function CustomersPage() {
   };
 
   /**
-   * Handler 2 & 3: Mở Modal Chi Tiết Khách Hàng (Tích hợp Ghi Chú & Nhiều Nhãn)
+   * Mở Modal Chi Tiết Khách Hàng (Tích hợp Ghi Chú & Nhiều Nhãn)
    */
   const handleOpenDetailModal = (customer: Customer) => {
     setActiveDetailCustomer(customer);
@@ -286,7 +288,7 @@ export default function CustomersPage() {
   };
 
   /**
-   * Handler 4: Tạo nhóm đối tượng khách hàng (Audience Group)
+   * Tạo nhóm đối tượng khách hàng (Audience Group)
    */
   const handleOpenCreateGroupModal = () => {
     setShowCreateGroupModal(true);
@@ -354,17 +356,17 @@ export default function CustomersPage() {
               <div className="flex items-center gap-2">
                 <span className="font-bold text-sm text-slate-800">Khách hàng 1-on-1</span>
                 <span className="text-xs text-slate-500 font-semibold">
-                  Tổng {customers.length} KH (Loại trừ chat nhóm)
+                  Hiển thị {filteredCustomers.length} / {allCustomers.length} KH (Loại trừ chat nhóm)
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
-                💡 Click vào các thẻ Nhãn ở phía trên để lọc nhanh khách hàng theo Nhãn hội thoại
+                ⚡ Tối ưu phản hồi tức thì 0ms: Click thẻ Nhãn phía trên để lọc nhanh lập tức không giật lag
               </p>
             </div>
           </div>
         </div>
 
-        {/* Tag Filter Tabs (Lọc theo Nhãn hội thoại) */}
+        {/* Tag Filter Tabs (Lọc tức thì 0ms trên Client) */}
         <div className="flex items-center gap-1.5 flex-wrap">
           {tagPillFilters.map((tab) => {
             const isSelected = selectedTagId === tab.id;
@@ -375,7 +377,7 @@ export default function CustomersPage() {
                 onClick={() => setSelectedTagId(tab.id)}
                 className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border ${
                   isSelected
-                    ? 'bg-primary-500 text-white border-primary-500 shadow-xs'
+                    ? 'bg-primary-500 text-white border-primary-500 shadow-xs scale-102'
                     : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100/80 hover:text-slate-900'
                 }`}
               >
@@ -515,7 +517,7 @@ export default function CustomersPage() {
                 onClick={() => loadCustomers()}
                 className="px-4 py-2 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 transition cursor-pointer flex items-center gap-1.5 shadow-xs"
               >
-                <Filter className="w-3.5 h-3.5" /> Lọc
+                <Filter className="w-3.5 h-3.5" /> Tìm kiếm
               </button>
             </div>
 
@@ -544,7 +546,7 @@ export default function CustomersPage() {
                   <th className="py-3 px-4 w-10 text-center">
                     <input
                       type="checkbox"
-                      checked={selectedIds.length === customers.length && customers.length > 0}
+                      checked={selectedIds.length === filteredCustomers.length && filteredCustomers.length > 0}
                       onChange={toggleSelectAll}
                       className="w-4 h-4 rounded border-slate-300 text-primary-500 focus:ring-primary-400 cursor-pointer"
                     />
@@ -567,8 +569,8 @@ export default function CustomersPage() {
                       </div>
                     </td>
                   </tr>
-                ) : customers.length > 0 ? (
-                  customers.map((cust) => {
+                ) : filteredCustomers.length > 0 ? (
+                  filteredCustomers.map((cust) => {
                     const isSelected = selectedIds.includes(cust.id);
                     const sourceKey = (cust.source || cust.platform || 'zalo').toLowerCase();
                     const sourceInfo = sourcePill[sourceKey] || sourcePill.zalo;
@@ -707,7 +709,7 @@ export default function CustomersPage() {
 
           {/* Footer */}
           <div className="flex items-center justify-between px-5 py-3 border-t border-slate-100 bg-slate-50/50 text-xs text-slate-500 font-medium">
-            <span>Tổng cộng: <b>{customers.length}</b> khách hàng</span>
+            <span>Hiển thị: <b>{filteredCustomers.length}</b> / <b>{allCustomers.length}</b> khách hàng</span>
             <span>Trang 1 / 1</span>
           </div>
         </div>

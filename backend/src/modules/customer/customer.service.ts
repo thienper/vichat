@@ -121,7 +121,7 @@ export class CustomerService {
     }
 
     // 1. Fetch total count & customers
-    const [total, rawCustomers, allTenantCustomers] = await Promise.all([
+    const [total, rawCustomers] = await Promise.all([
       this.prisma.customer.count({ where }),
       this.prisma.customer.findMany({
         where,
@@ -140,11 +140,6 @@ export class CustomerService {
           },
         },
       }),
-      // Lấy thêm để đếm số lượng theo giai đoạn pipeline
-      this.prisma.customer.findMany({
-        where: { tenantId },
-        select: { id: true, pipelineStage: true },
-      }),
     ]);
 
     // Fetch channel names and platforms for avatar & source mapping
@@ -155,23 +150,6 @@ export class CustomerService {
 
     const channelMap = new Map(channels.map((c) => [c.id, c.name]));
     const channelPlatformMap = new Map(channels.map((c) => [c.id, c.platform]));
-
-    // Counts by pipeline stage
-    const countsByStage: Record<string, number> = {
-      all: allTenantCustomers.length,
-      new: 0,
-      contacted: 0,
-      interested: 0,
-      quoted: 0,
-      closed: 0,
-      lost: 0,
-    };
-
-    allTenantCustomers.forEach((c) => {
-      if (countsByStage[c.pipelineStage] !== undefined) {
-        countsByStage[c.pipelineStage]++;
-      }
-    });
 
     // Query conversations for these customers to map conversationId & tags
     const custIds = rawCustomers.map((c) => c.id);
@@ -279,7 +257,6 @@ export class CustomerService {
       total,
       page,
       limit,
-      countsByStage,
     };
   }
 
