@@ -127,6 +127,7 @@ model Channel {
   encryptedCookie String?
   isConnected     Boolean  @default(false)
   receiveMessages Boolean  @default(true)
+  receiveGroupMessages Boolean @default(true)
   aiEnabled       Boolean  @default(false)
   aiLevel         String?  // L1, L2
   createdAt       DateTime @default(now())

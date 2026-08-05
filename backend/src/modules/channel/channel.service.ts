@@ -6,6 +6,7 @@ import { InitQrSessionResponseDto, QrSessionStatusResponseDto } from './dto/qr-s
 import { ChannelResponseDto } from './dto/channel-response.dto';
 import { ToggleAiDto } from './dto/toggle-ai.dto';
 import { ToggleReceiveDto } from './dto/toggle-receive.dto';
+import { ToggleReceiveGroupDto } from './dto/toggle-receive-group.dto';
 
 @Injectable()
 export class ChannelService {
@@ -32,7 +33,8 @@ export class ChannelService {
       uid: c.uid,
       avatarUrl: c.avatarUrl,
       isConnected: c.isConnected,
-      receiveMessages: (c as any).receiveMessages !== undefined ? (c as any).receiveMessages : true,
+      receiveMessages: c.receiveMessages ?? true,
+      receiveGroupMessages: c.receiveGroupMessages ?? true,
       aiEnabled: c.aiEnabled,
       aiLevel: c.aiLevel,
       createdAt: c.createdAt,
@@ -130,7 +132,49 @@ export class ChannelService {
       uid: updated.uid,
       avatarUrl: updated.avatarUrl,
       isConnected: updated.isConnected,
-      receiveMessages: (updated as any).receiveMessages ?? true,
+      receiveMessages: updated.receiveMessages ?? true,
+      receiveGroupMessages: updated.receiveGroupMessages ?? true,
+      aiEnabled: updated.aiEnabled,
+      aiLevel: updated.aiLevel,
+      createdAt: updated.createdAt,
+      updatedAt: updated.updatedAt,
+    };
+  }
+
+  /**
+   * Bật/Tắt nhận tin nhắn nhóm từ kênh này
+   */
+  async toggleReceiveGroup(
+    tenantId: string,
+    channelId: string,
+    dto?: ToggleReceiveGroupDto,
+  ): Promise<ChannelResponseDto> {
+    const channel = await this.prisma.channel.findFirst({
+      where: { id: channelId, tenantId },
+    });
+
+    if (!channel) {
+      throw new NotFoundException('Không tìm thấy kênh chat');
+    }
+
+    const currentReceiveGroup = channel.receiveGroupMessages ?? true;
+    const newReceiveGroupMessages = dto?.receiveGroupMessages !== undefined ? dto.receiveGroupMessages : !currentReceiveGroup;
+
+    const updated = await this.prisma.channel.update({
+      where: { id: channelId },
+      data: { receiveGroupMessages: newReceiveGroupMessages },
+    });
+
+    return {
+      id: updated.id,
+      tenantId: updated.tenantId,
+      platform: updated.platform,
+      name: updated.name,
+      uid: updated.uid,
+      avatarUrl: updated.avatarUrl,
+      isConnected: updated.isConnected,
+      receiveMessages: updated.receiveMessages ?? true,
+      receiveGroupMessages: updated.receiveGroupMessages ?? true,
       aiEnabled: updated.aiEnabled,
       aiLevel: updated.aiLevel,
       createdAt: updated.createdAt,
@@ -171,7 +215,8 @@ export class ChannelService {
       uid: updated.uid,
       avatarUrl: updated.avatarUrl,
       isConnected: updated.isConnected,
-      receiveMessages: (updated as any).receiveMessages ?? true,
+      receiveMessages: updated.receiveMessages ?? true,
+      receiveGroupMessages: updated.receiveGroupMessages ?? true,
       aiEnabled: updated.aiEnabled,
       aiLevel: updated.aiLevel,
       createdAt: updated.createdAt,
@@ -235,7 +280,8 @@ export class ChannelService {
       uid: updated.uid,
       avatarUrl: updated.avatarUrl,
       isConnected: updated.isConnected,
-      receiveMessages: (updated as any).receiveMessages ?? true,
+      receiveMessages: updated.receiveMessages ?? true,
+      receiveGroupMessages: updated.receiveGroupMessages ?? true,
       aiEnabled: updated.aiEnabled,
       aiLevel: updated.aiLevel,
       createdAt: updated.createdAt,

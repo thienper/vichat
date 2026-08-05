@@ -370,6 +370,11 @@ export class InboxService {
       return null;
     }
 
+    if (isGroup && channel && channel.receiveGroupMessages === false) {
+      this.logger.log(`Kênh ${channel.name} đang TẮT nhận tin nhắn nhóm. Bỏ qua tin nhắn nhóm này.`);
+      return null;
+    }
+
     const conversationRemoteId = isGroup && groupId ? `group_${groupId}` : `user_${remoteCustomerUid}`;
 
     // 2. Kiểm tra cuộc hội thoại có đang bị Tắt nhận tin không (isMuted = true)

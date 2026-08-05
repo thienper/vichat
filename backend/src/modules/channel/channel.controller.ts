@@ -17,6 +17,7 @@ import { InitQrSessionResponseDto, QrSessionStatusResponseDto } from './dto/qr-s
 import { ChannelResponseDto } from './dto/channel-response.dto';
 import { ToggleAiDto } from './dto/toggle-ai.dto';
 import { ToggleReceiveDto } from './dto/toggle-receive.dto';
+import { ToggleReceiveGroupDto } from './dto/toggle-receive-group.dto';
 import { PrismaService } from '../../infra/prisma.service';
 
 @Controller('channel')
@@ -142,6 +143,21 @@ export class ChannelController {
   ): Promise<ChannelResponseDto> {
     const tenantId = await this.getTenantId(req);
     return this.channelService.toggleReceive(tenantId, channelId, dto);
+  }
+
+  /**
+   * PATCH/PUT /api/v1/channel/:id/toggle-receive-group
+   * Bật/Tắt nhận tin nhắn nhóm thủ công (Mở nhận tin nhóm / Tắt nhận tin nhóm)
+   */
+  @Patch(':id/toggle-receive-group')
+  @Put(':id/toggle-receive-group')
+  async toggleReceiveGroup(
+    @Req() req: Request,
+    @Param('id') channelId: string,
+    @Body() dto: ToggleReceiveGroupDto,
+  ): Promise<ChannelResponseDto> {
+    const tenantId = await this.getTenantId(req);
+    return this.channelService.toggleReceiveGroup(tenantId, channelId, dto);
   }
 
   /**
