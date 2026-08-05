@@ -140,6 +140,16 @@ export class ChannelListenerService implements OnModuleInit {
       const client = new TelegramClient(stringSession, apiId, apiHash, {
         connectionRetries: 5,
         useWSS: false,
+        baseLogger: {
+          log: () => {},
+          info: () => {},
+          warn: () => {},
+          error: (err: any) => {
+            const errStr = String(err?.stack || err?.message || err);
+            if (errStr.includes('TIMEOUT') || errStr.includes('updates.js')) return;
+            this.logger.error('TelegramClient Error:', err);
+          },
+        } as any,
       });
 
       await client.connect();

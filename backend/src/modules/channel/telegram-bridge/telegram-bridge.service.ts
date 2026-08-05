@@ -50,6 +50,16 @@ export class TelegramBridgeService {
     const stringSession = new StringSession('');
     const client = new TelegramClient(stringSession, this.apiId, this.apiHash, {
       connectionRetries: 5,
+      baseLogger: {
+        log: () => {},
+        info: () => {},
+        warn: () => {},
+        error: (err: any) => {
+          const errStr = String(err?.stack || err?.message || err);
+          if (errStr.includes('TIMEOUT') || errStr.includes('updates.js')) return;
+          this.logger.error('TelegramClient Error:', err);
+        },
+      } as any,
     });
 
     // Chạy login Telegram QR ở background
@@ -142,6 +152,15 @@ export class TelegramBridgeService {
       const stringSession = new StringSession(sessionString);
       const client = new TelegramClient(stringSession, this.apiId, this.apiHash, {
         connectionRetries: 1,
+        baseLogger: {
+          log: () => {},
+          info: () => {},
+          warn: () => {},
+          error: (err: any) => {
+            const errStr = String(err?.stack || err?.message || err);
+            if (errStr.includes('TIMEOUT') || errStr.includes('updates.js')) return;
+          },
+        } as any,
       });
 
       await client.connect();
@@ -168,6 +187,15 @@ export class TelegramBridgeService {
       const stringSession = new StringSession(sessionString);
       const client = new TelegramClient(stringSession, this.apiId, this.apiHash, {
         connectionRetries: 3,
+        baseLogger: {
+          log: () => {},
+          info: () => {},
+          warn: () => {},
+          error: (err: any) => {
+            const errStr = String(err?.stack || err?.message || err);
+            if (errStr.includes('TIMEOUT') || errStr.includes('updates.js')) return;
+          },
+        } as any,
       });
 
       await client.connect();
@@ -201,6 +229,15 @@ export class TelegramBridgeService {
       const stringSession = new StringSession(sessionString);
       const client = new TelegramClient(stringSession, this.apiId, this.apiHash, {
         connectionRetries: 2,
+        baseLogger: {
+          log: () => {},
+          info: () => {},
+          warn: () => {},
+          error: (err: any) => {
+            const errStr = String(err?.stack || err?.message || err);
+            if (errStr.includes('TIMEOUT') || errStr.includes('updates.js')) return;
+          },
+        } as any,
       });
 
       await client.connect();
