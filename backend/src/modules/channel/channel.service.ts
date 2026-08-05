@@ -25,7 +25,34 @@ export class ChannelService {
       orderBy: { createdAt: 'desc' },
     });
 
-    return channels.map((c) => ({
+    const updatedChannels = await Promise.all(
+      channels.map(async (c) => {
+        let isValid = c.isConnected;
+        try {
+          if (c.platform === 'zalo' && c.encryptedCookie) {
+            isValid = await this.zaloBridgeService.validateSession(c.encryptedCookie);
+          } else if (c.platform === 'telegram' && c.encryptedToken) {
+            isValid = await this.telegramBridgeService.validateSession(c.encryptedToken);
+          }
+        } catch {
+          isValid = false;
+        }
+
+        if (isValid !== c.isConnected) {
+          await this.prisma.channel.update({
+            where: { id: c.id },
+            data: { isConnected: isValid },
+          }).catch(() => {});
+        }
+
+        return {
+          ...c,
+          isConnected: isValid,
+        };
+      }),
+    );
+
+    return updatedChannels.map((c) => ({
       id: c.id,
       tenantId: c.tenantId,
       platform: c.platform,
