@@ -30,14 +30,15 @@ import {
   Clock,
 } from 'lucide-react';
 
-const pipelineStageFilters = [
-  { id: 'all', label: 'Tất cả', dot: null },
-  { id: 'new', label: 'Mới', dot: 'bg-blue-500' },
-  { id: 'contacted', label: 'Đã liên hệ', dot: 'bg-violet-500' },
-  { id: 'interested', label: 'Quan tâm', dot: 'bg-purple-500' },
-  { id: 'quoted', label: 'Đã báo giá', dot: 'bg-amber-500' },
-  { id: 'closed', label: 'Đã chốt', dot: 'bg-emerald-500' },
-  { id: 'lost', label: 'Mất', dot: 'bg-red-500' },
+const tagPillFilters = [
+  { id: 'all', label: 'Tất cả nhãn', dot: null },
+  { id: 'Khách mới', label: 'Khách mới', dot: 'bg-blue-500' },
+  { id: 'Đã liên hệ', label: 'Đã liên hệ', dot: 'bg-cyan-500' },
+  { id: 'Quan tâm', label: 'Quan tâm', dot: 'bg-purple-500' },
+  { id: 'Đã báo giá', label: 'Đã báo giá', dot: 'bg-amber-500' },
+  { id: 'Đã chốt', label: 'Đã chốt', dot: 'bg-emerald-500' },
+  { id: 'Mất', label: 'Mất', dot: 'bg-red-500' },
+  { id: 'VIP', label: 'VIP', dot: 'bg-purple-600' },
 ];
 
 const availableTags = [
@@ -67,27 +68,17 @@ export default function CustomersPage() {
   const [loading, setLoading] = useState(true);
 
   // Filter state
-  const [selectedStage, setSelectedStage] = useState('all');
   const [selectedChannelId, setSelectedChannelId] = useState('all');
   const [selectedGroupId, setSelectedGroupId] = useState('all');
   const [selectedTagId, setSelectedTagId] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [countsByStage, setCountsByStage] = useState<Record<string, number>>({
-    all: 0,
-    new: 0,
-    contacted: 0,
-    interested: 0,
-    quoted: 0,
-    closed: 0,
-    lost: 0,
-  });
+  const [countsByTag, setCountsByTag] = useState<Record<string, number>>({});
 
   // Combined Customer Detail & Notes Modal state
   const [activeDetailCustomer, setActiveDetailCustomer] = useState<Customer | null>(null);
   const [editName, setEditName] = useState('');
   const [editPhone, setEditPhone] = useState('');
-  const [editStage, setEditStage] = useState('');
   const [editTags, setEditTags] = useState<string[]>([]);
   const [detailNotes, setDetailNotes] = useState<CustomerNoteItem[]>([]);
   const [newNoteText, setNewNoteText] = useState('');
@@ -131,24 +122,35 @@ export default function CustomersPage() {
   const loadCustomers = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await CustomerService.getCustomers({
-        search: searchQuery,
-        stage: selectedStage,
-        channelId: selectedChannelId,
-        groupId: selectedGroupId,
-        tagId: selectedTagId,
-      });
+      const [res, allRes] = await Promise.all([
+        CustomerService.getCustomers({
+          search: searchQuery,
+          channelId: selectedChannelId,
+          groupId: selectedGroupId,
+          tagId: selectedTagId,
+        }),
+        CustomerService.getCustomers({
+          search: searchQuery,
+          channelId: selectedChannelId,
+          groupId: selectedGroupId,
+        }),
+      ]);
+
       setCustomers(res.customers);
-      if (res.countsByStage) {
-        setCountsByStage(res.countsByStage);
-      }
+
+      // Thống kê số lượng khách hàng theo từng nhãn
+      const tagCounts: Record<string, number> = { all: allRes.total || allRes.customers.length };
+      availableTags.forEach((t) => {
+        tagCounts[t.id] = allRes.customers.filter((c) => c.tags && c.tags.includes(t.id)).length;
+      });
+      setCountsByTag(tagCounts);
     } catch (err) {
       console.error('Lỗi khi tải danh sách khách hàng:', err);
       toast.error('Không thể tải danh sách khách hàng');
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, selectedStage, selectedChannelId, selectedGroupId, selectedTagId]);
+  }, [searchQuery, selectedChannelId, selectedGroupId, selectedTagId]);
 
   useEffect(() => {
     loadChannels();
@@ -195,7 +197,6 @@ export default function CustomersPage() {
     setActiveDetailCustomer(customer);
     setEditName(customer.name || '');
     setEditPhone(customer.phone || '');
-    setEditStage(customer.pipelineStage || 'new');
     setEditTags(customer.tags || []);
     setDetailNotes(customer.notes || []);
     setNewNoteText('');
@@ -263,7 +264,7 @@ export default function CustomersPage() {
   };
 
   /**
-   * Lưu thông tin khách hàng (Tên, SĐT, Pipeline stage, Các nhãn đã chọn)
+   * Lưu thông tin khách hàng (Tên, SĐT, Các nhãn đã chọn)
    */
   const handleSaveCustomerDetail = async () => {
     if (!activeDetailCustomer) return;
@@ -272,7 +273,6 @@ export default function CustomersPage() {
       await CustomerService.updateCustomer(activeDetailCustomer.id, {
         name: editName,
         phone: editPhone,
-        pipelineStage: editStage,
         tags: editTags,
       });
       toast.success('Đã cập nhật thông tin khách hàng');
@@ -310,8 +310,6 @@ export default function CustomersPage() {
 
       if (groupSourceMode === 'selected' && selectedIds.length > 0) {
         payload.customerIds = selectedIds;
-      } else if (selectedStage !== 'all') {
-        payload.pipelineStage = selectedStage;
       }
 
       const newGroup = await CustomerService.createCustomerGroup(payload);
@@ -360,22 +358,22 @@ export default function CustomersPage() {
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
-                💡 Click vào Mở nhắn tin hoặc dòng Khách hàng để xem chi tiết, gán nhiều nhãn và thêm nhiều ghi chú
+                💡 Click vào các thẻ Nhãn ở phía trên để lọc nhanh khách hàng theo Nhãn hội thoại
               </p>
             </div>
           </div>
         </div>
 
-        {/* Pipeline Stage Filter Tabs (Row 1) */}
+        {/* Tag Filter Tabs (Lọc theo Nhãn hội thoại) */}
         <div className="flex items-center gap-1.5 flex-wrap">
-          {pipelineStageFilters.map((tab) => {
-            const isSelected = selectedStage === tab.id;
-            const count = countsByStage[tab.id] ?? 0;
+          {tagPillFilters.map((tab) => {
+            const isSelected = selectedTagId === tab.id;
+            const count = countsByTag[tab.id] ?? 0;
             return (
               <button
                 key={tab.id}
-                onClick={() => setSelectedStage(tab.id)}
-                className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border ${
+                onClick={() => setSelectedTagId(tab.id)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border ${
                   isSelected
                     ? 'bg-primary-500 text-white border-primary-500 shadow-xs'
                     : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100/80 hover:text-slate-900'
@@ -395,7 +393,7 @@ export default function CustomersPage() {
           })}
         </div>
 
-        {/* Channel / Account Badges (Row 2) */}
+        {/* Channel / Account Badges */}
         <div className="flex items-center gap-2 flex-wrap">
           <button
             onClick={() => setSelectedChannelId('all')}
@@ -434,7 +432,7 @@ export default function CustomersPage() {
           })}
         </div>
 
-        {/* Customer Groups / Audience Badges (Row 2.5 - Dynamic Groups list) */}
+        {/* Customer Groups / Audience Badges */}
         <div className="flex items-center gap-2 flex-wrap bg-white/70 p-2.5 rounded-2xl border border-slate-200/80 shadow-2xs">
           <span className="text-xs font-bold text-slate-500 flex items-center gap-1 shrink-0 mr-1">
             <Users className="w-3.5 h-3.5 text-primary-500" /> Nhóm đối tượng:
@@ -482,7 +480,7 @@ export default function CustomersPage() {
           })}
         </div>
 
-        {/* Search, Filter Bar & Tag Filter Selector */}
+        {/* Search, Filter Bar & Tag Selector */}
         <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-3 shadow-xs">
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-2 flex-1 min-w-[300px]">
@@ -497,7 +495,7 @@ export default function CustomersPage() {
                 />
               </div>
 
-              {/* Functional Tag Filter Selector */}
+              {/* Tag Selector */}
               <div className="relative">
                 <select
                   value={selectedTagId}
@@ -540,7 +538,7 @@ export default function CustomersPage() {
         {/* Customer Data Table */}
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[1000px]">
+            <table className="w-full text-left border-collapse min-w-[950px]">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
                   <th className="py-3 px-4 w-10 text-center">
@@ -553,9 +551,8 @@ export default function CustomersPage() {
                   </th>
                   <th className="py-3 px-4 min-w-[200px]">KHÁCH HÀNG</th>
                   <th className="py-3 px-4">NGUỒN</th>
-                  <th className="py-3 px-4">PIPELINE</th>
-                  <th className="py-3 px-4 min-w-[160px]">NHÃN (NHIỀU NHÃN)</th>
-                  <th className="py-3 px-4 min-w-[150px]">TÀI KHOẢN · NV</th>
+                  <th className="py-3 px-4 min-w-[220px]">NHÃN CUỘC HỘI THOẠI (NHIỀU NHÃN)</th>
+                  <th className="py-3 px-4 min-w-[160px]">TÀI KHOẢN · NV</th>
                   <th className="py-3 px-4">NGÀY TẠO</th>
                   <th className="py-3 px-4 text-right pr-6">THAO TÁC</th>
                 </tr>
@@ -563,7 +560,7 @@ export default function CustomersPage() {
               <tbody className="divide-y divide-slate-100 text-xs">
                 {loading ? (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-slate-400 font-medium">
+                    <td colSpan={7} className="py-12 text-center text-slate-400 font-medium">
                       <div className="flex items-center justify-center gap-2">
                         <Loader2 className="w-5 h-5 animate-spin text-primary-500" />
                         <span>Đang tải danh sách khách hàng...</span>
@@ -629,17 +626,6 @@ export default function CustomersPage() {
                           </span>
                         </td>
 
-                        {/* Pipeline Stage */}
-                        <td className="py-3 px-4">
-                          <span
-                            onClick={() => handleOpenDetailModal(cust)}
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold inline-block cursor-pointer hover:opacity-90 transition ${cust.pipelineStageColor}`}
-                            title="Click để thay đổi chi tiết"
-                          >
-                            {cust.pipelineStageLabel}
-                          </span>
-                        </td>
-
                         {/* Multiple Tags Rendering */}
                         <td className="py-3 px-4">
                           {cust.tags && cust.tags.length > 0 ? (
@@ -648,7 +634,7 @@ export default function CustomersPage() {
                                 <span
                                   key={idx}
                                   onClick={() => handleOpenDetailModal(cust)}
-                                  className="px-2 py-0.5 rounded-full bg-slate-800 text-white text-[10px] font-bold cursor-pointer hover:bg-slate-700 transition"
+                                  className="px-2.5 py-0.5 rounded-full bg-slate-800 text-white text-[10px] font-bold cursor-pointer hover:bg-slate-700 transition"
                                 >
                                   🏷️ {t}
                                 </span>
@@ -710,7 +696,7 @@ export default function CustomersPage() {
                   })
                 ) : (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-slate-400 font-medium">
+                    <td colSpan={7} className="py-12 text-center text-slate-400 font-medium">
                       Không tìm thấy khách hàng nào.
                     </td>
                   </tr>
@@ -778,24 +764,7 @@ export default function CustomersPage() {
                 </div>
               </div>
 
-              {/* Form Row 2: Pipeline Stage */}
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">Giai đoạn Pipeline KH</label>
-                <select
-                  value={editStage}
-                  onChange={(e) => setEditStage(e.target.value)}
-                  className="w-full px-3.5 py-2 border border-slate-200 rounded-xl outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100 font-bold bg-white"
-                >
-                  <option value="new">Mới</option>
-                  <option value="contacted">Đã liên hệ</option>
-                  <option value="interested">Quan tâm</option>
-                  <option value="quoted">Đã báo giá</option>
-                  <option value="closed">Đã chốt</option>
-                  <option value="lost">Mất</option>
-                </select>
-              </div>
-
-              {/* Form Row 3: Multiple Tags Selection (Nhãn cuộc hội thoại) */}
+              {/* Multiple Tags Selection */}
               <div className="space-y-2 pt-2 border-t border-slate-100">
                 <div className="flex items-center justify-between">
                   <label className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
@@ -827,7 +796,7 @@ export default function CustomersPage() {
                 </div>
               </div>
 
-              {/* Section: Customer Notes (Tích hợp Ghi chú trực tiếp) */}
+              {/* Section: Customer Notes */}
               <div className="space-y-3 pt-3 border-t border-slate-100">
                 <div className="flex items-center justify-between">
                   <h4 className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
@@ -934,7 +903,7 @@ export default function CustomersPage() {
         </div>
       )}
 
-      {/* Modal: Tạo Nhóm Đối Tượng Khách Hàng (Audience Group Modal) */}
+      {/* Modal: Tạo Nhóm Đối Tượng Khách Hàng */}
       {showCreateGroupModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-100">
@@ -995,7 +964,7 @@ export default function CustomersPage() {
                   <div>
                     <p className="font-bold text-slate-800">Lấy theo bộ lọc hiện tại</p>
                     <p className="text-[11px] text-slate-500">
-                      Giai đoạn: <b>{selectedStage !== 'all' ? selectedStage : 'Tất cả'}</b>
+                      Nhãn: <b>{selectedTagId !== 'all' ? selectedTagId : 'Tất cả nhãn'}</b>
                     </p>
                   </div>
                 </label>

@@ -49,7 +49,6 @@ const initialMenuGroups: MenuGroup[] = [
     items: [
       { icon: LayoutDashboard, label: 'Tổng quan', href: '/dashboard' },
       { icon: Inbox, label: 'Hộp thư', href: '/dashboard/inbox' },
-      { icon: Kanban, label: 'Pipeline KH', href: '/dashboard/pipeline' },
       { icon: BarChart3, label: 'Báo cáo', href: '/dashboard/reports' },
     ],
   },
