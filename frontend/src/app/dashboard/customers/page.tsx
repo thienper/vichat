@@ -374,10 +374,11 @@ export default function CustomersPage() {
             return (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setSelectedTagId(tab.id)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 border ${
                   isSelected
-                    ? 'bg-primary-500 text-white border-primary-500 shadow-xs scale-102'
+                    ? 'bg-primary-500 text-white border-primary-500 shadow-xs'
                     : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100/80 hover:text-slate-900'
                 }`}
               >
