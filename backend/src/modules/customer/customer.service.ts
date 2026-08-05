@@ -50,21 +50,74 @@ export class CustomerService {
     }
 
     if (tagId && tagId !== 'all') {
-      where.tags = {
-        some: {
+      const labelToCodes: Record<string, string[]> = {
+        'Khách mới': ['Khách mới', 'new'],
+        'Đã liên hệ': ['Đã liên hệ', 'contacted'],
+        'Quan tâm': ['Quan tâm', 'interested'],
+        'Đã báo giá': ['Đã báo giá', 'quoted'],
+        'Đã chốt': ['Đã chốt', 'closed'],
+        'Mất': ['Mất', 'lost'],
+        'VIP': ['VIP', 'vip'],
+      };
+
+      const possibleTagNames = labelToCodes[tagId] || [tagId];
+
+      // 1. Tìm các customerId từ bảng CustomerTag
+      const matchedCustomerTags = await this.prisma.customerTag.findMany({
+        where: {
           tag: {
-            name: { equals: tagId, mode: 'insensitive' },
+            name: { in: possibleTagNames, mode: 'insensitive' },
           },
         },
-      };
+        select: { customerId: true },
+      });
+      const tagCustIds = matchedCustomerTags.map((ct) => ct.customerId);
+
+      // 2. Tìm các customerId & remoteId từ Conversation.tags
+      const conversationsWithTags = await this.prisma.conversation.findMany({
+        where: { tenantId },
+        select: { customerId: true, remoteId: true, tags: true },
+      });
+
+      const convMatchedCustIds = new Set<string>();
+      const convMatchedRemoteIds = new Set<string>();
+
+      conversationsWithTags.forEach((conv) => {
+        const tagsArr = Array.isArray(conv.tags) ? (conv.tags as string[]) : [];
+        const hasMatch = tagsArr.some((t) =>
+          possibleTagNames.some((p) => p.toLowerCase() === String(t).toLowerCase()),
+        );
+        if (hasMatch) {
+          if (conv.customerId) convMatchedCustIds.add(conv.customerId);
+          if (conv.remoteId) convMatchedRemoteIds.add(conv.remoteId);
+        }
+      });
+
+      const finalCustIds = Array.from(new Set([...tagCustIds, ...Array.from(convMatchedCustIds)]));
+      const finalRemoteIds = Array.from(convMatchedRemoteIds);
+
+      where.OR = [
+        { id: { in: finalCustIds } },
+        { remoteId: { in: finalRemoteIds } },
+      ];
     }
 
     if (search && search.trim()) {
       const q = search.trim();
-      where.OR = [
+      const searchOR = [
         { name: { contains: q, mode: 'insensitive' } },
         { phone: { contains: q, mode: 'insensitive' } },
       ];
+
+      if (where.OR) {
+        where.AND = [
+          { OR: where.OR },
+          { OR: searchOR },
+        ];
+        delete where.OR;
+      } else {
+        where.OR = searchOR;
+      }
     }
 
     // 1. Fetch total count & customers
