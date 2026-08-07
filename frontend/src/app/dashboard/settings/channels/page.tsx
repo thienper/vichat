@@ -60,10 +60,9 @@ const platformInfo: Record<string, { bg: string; text: string; label: string; co
 
 export default function ChannelsPage() {
   const searchParams = useSearchParams();
-  const initialTab = searchParams?.get('tab') === 'facebook' ? 'facebook' : 'channels';
 
-  // Main Tabs State: 'channels' | 'facebook'
-  const [mainTab, setMainTab] = useState<'channels' | 'facebook'>(initialTab);
+  // Main Tabs State: 'channels' | 'facebook' (Mặc định luôn là 'channels' trừ khi URL có ?tab=facebook)
+  const [mainTab, setMainTab] = useState<'channels' | 'facebook'>('channels');
 
   // Facebook Sub-Tabs State: 'pages' | 'webhook' | 'instagram' | 'autoreply'
   const [fbSubTab, setFbSubTab] = useState<'pages' | 'webhook' | 'instagram' | 'autoreply'>('pages');
@@ -116,7 +115,7 @@ export default function ChannelsPage() {
     const tabParam = searchParams?.get('tab');
     if (tabParam === 'facebook') {
       setMainTab('facebook');
-    } else if (tabParam === 'channels') {
+    } else {
       setMainTab('channels');
     }
   }, [searchParams]);
