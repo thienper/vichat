@@ -3,6 +3,7 @@ import { ChannelService } from '../channel.service';
 import { PrismaService } from '../../../infra/prisma.service';
 import { ZaloBridgeService } from '../zalo-bridge/zalo-bridge.service';
 import { TelegramBridgeService } from '../telegram-bridge/telegram-bridge.service';
+import { ChannelListenerService } from '../channel-listener.service';
 import { NotFoundException } from '@nestjs/common';
 
 describe('ChannelService', () => {
@@ -50,6 +51,11 @@ describe('ChannelService', () => {
     validateSession: jest.fn(),
   };
 
+  const mockChannelListenerService = {
+    ensureListenerForChannel: jest.fn(),
+    stopListenerForChannel: jest.fn(),
+  };
+
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -57,6 +63,7 @@ describe('ChannelService', () => {
         { provide: PrismaService, useValue: mockPrismaService },
         { provide: ZaloBridgeService, useValue: mockZaloBridgeService },
         { provide: TelegramBridgeService, useValue: mockTelegramBridgeService },
+        { provide: ChannelListenerService, useValue: mockChannelListenerService },
       ],
     }).compile();
 
