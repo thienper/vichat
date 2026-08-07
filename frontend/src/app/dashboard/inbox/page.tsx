@@ -223,10 +223,28 @@ export default function InboxPage() {
     const socket = getInboxSocket();
 
     const handleNewMessage = (msg: MessageItem) => {
-      // Nếu tin nhắn thuộc conversation đang xem → append vào messages
+      // Nếu tin nhắn thuộc conversation đang xem → append/reconcile vào messages
       if (msg.conversationId === selectedConvId) {
         setMessages((prev) => {
+          // 1. Đã tồn tại tin nhắn trùng ID này trong state -> giữ nguyên (tránh duplicate)
           if (prev.some((m) => m.id === msg.id)) return prev;
+
+          // 2. Nếu là tin nhắn outbound, đối soát xem có tin nhắn tạm (temp-*) đang gửi trùng nội dung/media hay không
+          if (msg.direction === 'outbound') {
+            const tempIndex = prev.findIndex(
+              (m) =>
+                m.id.startsWith('temp-') &&
+                ((msg.content && m.content === msg.content) ||
+                  (msg.mediaUrl && m.mediaUrl === msg.mediaUrl))
+            );
+            if (tempIndex !== -1) {
+              const updated = [...prev];
+              updated[tempIndex] = { ...msg, status: 'sent' };
+              return updated;
+            }
+          }
+
+          // 3. Tin nhắn mới thực sự (inbound hoặc outbound từ phiên làm việc khác) -> chèn vào cuối
           return [...prev, msg];
         });
         setTimeout(() => scrollToBottom('smooth'), 100);
@@ -405,9 +423,15 @@ export default function InboxPage() {
       const realMsg = await FrontendInboxService.sendMessage(selectedConvId, targetContent, targetMediaUrl);
 
       // 3. Cập nhật trạng thái thành công (Đã gửi)
-      setMessages((prev) =>
-        prev.map((m) => (m.id === tempId ? { ...realMsg, status: 'sent' } : m)),
-      );
+      setMessages((prev) => {
+        const alreadyHasReal = prev.some((m) => m.id === realMsg.id);
+        if (alreadyHasReal) {
+          // Nếu WebSocket đã chèn realMsg trước đó -> lọc bỏ tempId để không bị nhân đôi key
+          return prev.filter((m) => m.id !== tempId);
+        }
+        // Nếu WebSocket chưa chèn -> thay thế tempId bằng realMsg
+        return prev.map((m) => (m.id === tempId ? { ...realMsg, status: 'sent' } : m));
+      });
 
       loadConversations(true);
     } catch (err: any) {

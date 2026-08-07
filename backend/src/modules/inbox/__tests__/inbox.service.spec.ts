@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { InboxService } from '../inbox.service';
+import { InboxGateway } from '../inbox.gateway';
 import { PrismaService } from '../../../infra/prisma.service';
 import { R2Service } from '../../../infra/r2.service';
 import { ZaloBridgeService } from '../../channel/zalo-bridge/zalo-bridge.service';
@@ -38,6 +39,10 @@ describe('InboxService - receiveGroupMessages Logic', () => {
   const mockZaloBridgeService = {};
   const mockTelegramBridgeService = {};
   const mockFbBridgeService = {};
+  const mockInboxGateway = {
+    emitNewMessage: jest.fn(),
+    emitConversationUpdated: jest.fn(),
+  };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -48,6 +53,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         { provide: ZaloBridgeService, useValue: mockZaloBridgeService },
         { provide: TelegramBridgeService, useValue: mockTelegramBridgeService },
         { provide: FbBridgeService, useValue: mockFbBridgeService },
+        { provide: InboxGateway, useValue: mockInboxGateway },
       ],
     }).compile();
 
