@@ -224,22 +224,56 @@ export class TelegramBridgeService {
   }
 
   /**
-   * Test gửi tin nhắn thử nghiệm tới Telegram Saved Messages
+   * Test gửi tin nhắn thử nghiệm tới Telegram Saved Messages.
+   * Tái sử dụng active listener client để tránh lỗi 406 AUTH_KEY_DUPLICATED làm ngắt kết nối kênh.
    */
-  async testConnection(sessionString: string): Promise<{ success: boolean; message: string }> {
+  async testConnection(channelIdOrSession: string): Promise<{ success: boolean; message: string }> {
     try {
-      if (!sessionString) {
+      if (!channelIdOrSession) {
         return { success: false, message: 'Chưa có thông tin phiên làm việc Telegram' };
       }
-      const stringSession = new StringSession(sessionString);
-      const client = new TelegramClient(stringSession, this.apiId, this.apiHash, {
-        connectionRetries: 2,
+
+      let client: TelegramClient | null = null;
+      let isReusedClient = false;
+
+      // 1. Tìm channel trong DB nếu channelIdOrSession là channelId
+      const channel = await this.prisma.channel.findFirst({
+        where: { OR: [{ id: channelIdOrSession }, { encryptedToken: channelIdOrSession }] },
       });
 
-      await client.connect();
+      if (channel) {
+        client = this.channelListenerService.getActiveClient(channel.id);
+        if (client) {
+          isReusedClient = true;
+          this.logger.log(`Tái sử dụng active listener client cho Telegram testConnection (channel=${channel.id})`);
+        }
+      }
+
+      // 2. Nếu chưa có client active -> kết nối lại listener cho channel nếu channel đang connected
+      if (!client && channel && channel.isConnected && channel.encryptedToken) {
+        this.logger.log(`Khởi chạy lại Telegram listener cho channel ${channel.id} trước khi test...`);
+        await this.channelListenerService.listenTelegramChannel(channel);
+        client = this.channelListenerService.getActiveClient(channel.id);
+        if (client) isReusedClient = true;
+      }
+
+      // 3. Fallback nếu không thuộc channel nào trong DB -> tạo client tạm
+      if (!client) {
+        const token = channel?.encryptedToken || channelIdOrSession;
+        const stringSession = new StringSession(token);
+        client = new TelegramClient(stringSession, this.apiId, this.apiHash, {
+          connectionRetries: 2,
+        });
+        await client.connect();
+      }
+
       const me: any = await client.getMe();
       await client.sendMessage('me', { message: '⚡ ViChat: Kết nối Telegram của bạn đang hoạt động cực tốt!' }).catch(() => {});
-      await client.disconnect().catch(() => {});
+
+      // CHỈ disconnect nếu là client tạm (không phải listener client)
+      if (!isReusedClient) {
+        await client.disconnect().catch(() => {});
+      }
 
       const name = [me?.firstName, me?.lastName].filter(Boolean).join(' ') || me?.username || 'Telegram User';
       return {

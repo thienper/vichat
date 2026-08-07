@@ -9,6 +9,7 @@ import {
   HttpCode,
   HttpStatus,
   All,
+  Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { FbBridgeService } from './fb-bridge.service';
@@ -18,6 +19,8 @@ import { Public } from '../../../shared/decorators/public.decorator';
 @Public()
 @Controller('channels/fb-bridge')
 export class FbBridgeController {
+  private readonly logger = new Logger(FbBridgeController.name);
+
   constructor(
     private readonly fbBridgeService: FbBridgeService,
     private readonly prisma: PrismaService,
@@ -181,9 +184,14 @@ export class FbBridgeController {
     }
 
     // 3. Xử lý tin nhắn đến (Webhook POST từ Facebook)
+    //    QUAN TRỌNG: Trả 200 NGAY LẬP TỨC để tránh Facebook retry (timeout 5s).
+    //    Xử lý payload bất đồng bộ phía sau.
     if (req.method === 'POST') {
-      await this.fbBridgeService.handleIncomingWebhook(req.body);
-      return res.status(HttpStatus.OK).send('EVENT_RECEIVED');
+      res.status(HttpStatus.OK).send('EVENT_RECEIVED');
+      this.fbBridgeService.handleIncomingWebhook(req.body).catch((err) => {
+        this.logger.error(`Lỗi xử lý webhook: ${err?.message || err}`);
+      });
+      return;
     }
 
     return res.status(HttpStatus.OK).send('OK');

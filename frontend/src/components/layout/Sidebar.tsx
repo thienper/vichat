@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -31,6 +31,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { FrontendInboxService } from '@/services/inbox.service';
+import { getInboxSocket } from '@/lib/socket';
 
 interface MenuItem {
   icon: React.ElementType;
@@ -98,22 +99,44 @@ export default function Sidebar() {
   const pathname = usePathname();
   const [unreadCount, setUnreadCount] = useState<number>(0);
 
-  // Tính số lượng tin nhắn chưa đọc thực tế từ API
-  useEffect(() => {
-    async function fetchUnreadCount() {
-      try {
-        const conversations = await FrontendInboxService.getConversations('all', 'all');
-        const total = conversations.reduce((acc, conv) => acc + (conv.unreadCount || 0), 0);
-        setUnreadCount(total);
-      } catch (err) {
-        // Suppress error
-      }
+  // Fetch unread count một lần khi mount, sau đó cập nhật qua WebSocket
+  const fetchUnreadCount = useCallback(async () => {
+    try {
+      const conversations = await FrontendInboxService.getConversations('all', 'all');
+      const total = conversations.reduce((acc: number, conv: { unreadCount?: number }) => acc + (conv.unreadCount || 0), 0);
+      setUnreadCount(total);
+    } catch {
+      // Suppress error
     }
-
-    fetchUnreadCount();
-    const interval = setInterval(fetchUnreadCount, 4000);
-    return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    fetchUnreadCount();
+  }, [fetchUnreadCount]);
+
+  // Realtime: lắng nghe WebSocket để cập nhật badge tức thì
+  useEffect(() => {
+    const socket = getInboxSocket();
+
+    const handleNewMessage = (msg: { direction?: string }) => {
+      if (msg.direction === 'inbound') {
+        setUnreadCount((prev) => prev + 1);
+      }
+    };
+
+    const handleConversationUpdated = () => {
+      // Đồng bộ lại từ server để đảm bảo chính xác khi user đã đọc tin nhắn
+      fetchUnreadCount();
+    };
+
+    socket.on('new_message', handleNewMessage);
+    socket.on('conversation_updated', handleConversationUpdated);
+
+    return () => {
+      socket.off('new_message', handleNewMessage);
+      socket.off('conversation_updated', handleConversationUpdated);
+    };
+  }, [fetchUnreadCount]);
 
   const isActive = (href: string) => {
     if (href === '/dashboard') return pathname === '/dashboard';

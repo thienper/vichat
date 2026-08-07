@@ -111,7 +111,7 @@ export class ChannelService {
       throw new NotFoundException('Không tìm thấy tài khoản Telegram hoặc chưa đăng nhập');
     }
 
-    return this.telegramBridgeService.testConnection(channel.encryptedToken);
+    return this.telegramBridgeService.testConnection(channel.id);
   }
 
   /**

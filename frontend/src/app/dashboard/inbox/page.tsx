@@ -191,6 +191,9 @@ export default function InboxPage() {
   useEffect(() => {
     if (selectedConvId) {
       loadMessages(selectedConvId, false);
+      setConversations((prev) =>
+        prev.map((conv) => (conv.id === selectedConvId ? { ...conv, unreadCount: 0 } : conv)),
+      );
     } else {
       setMessages([]);
     }
@@ -221,15 +224,22 @@ export default function InboxPage() {
   // WebSocket realtime: nhận tin nhắn mới & cập nhật hội thoại qua Socket.IO
   useEffect(() => {
     const socket = getInboxSocket();
+    let syncTimer: ReturnType<typeof setTimeout> | null = null;
+
+    // Debounced background sync — gom nhiều event liên tiếp thành 1 API call duy nhất
+    const debouncedSync = () => {
+      if (syncTimer) clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => loadConversations(true), 500);
+    };
 
     const handleNewMessage = (msg: MessageItem) => {
-      // Nếu tin nhắn thuộc conversation đang xem → append/reconcile vào messages
+      // Nếu tin nhắn thuộc conversation đang xem → append vào messages ngay lập tức
       if (msg.conversationId === selectedConvId) {
         setMessages((prev) => {
-          // 1. Đã tồn tại tin nhắn trùng ID này trong state -> giữ nguyên (tránh duplicate)
+          // 1. Đã tồn tại tin nhắn trùng ID → skip
           if (prev.some((m) => m.id === msg.id)) return prev;
 
-          // 2. Nếu là tin nhắn outbound, đối soát xem có tin nhắn tạm (temp-*) đang gửi trùng nội dung/media hay không
+          // 2. Reconcile tin nhắn outbound tạm (temp-*) trùng content/media
           if (msg.direction === 'outbound') {
             const tempIndex = prev.findIndex(
               (m) =>
@@ -244,28 +254,36 @@ export default function InboxPage() {
             }
           }
 
-          // 3. Tin nhắn mới thực sự (inbound hoặc outbound từ phiên làm việc khác) -> chèn vào cuối
+          // 3. Tin nhắn mới → chèn cuối
           return [...prev, msg];
         });
         setTimeout(() => scrollToBottom('smooth'), 100);
       }
 
-      // Cập nhật conversation list IN-MEMORY (không gọi API)
+      // Cập nhật conversation list IN-MEMORY lập tức
       setConversations((prev) => {
+        const exists = prev.some((c) => c.id === msg.conversationId);
+        if (!exists) {
+          // Hội thoại mới chưa có trong state → đồng bộ ngầm
+          debouncedSync();
+          return prev;
+        }
+
         const updated = prev.map((conv) => {
           if (conv.id === msg.conversationId) {
             return {
               ...conv,
               lastMessageText: msg.content || (msg.mediaUrl ? '[Hình ảnh/File]' : ''),
               lastMessageAt: msg.createdAt,
+              // Nếu user đang xem conversation này → không tăng unreadCount
               unreadCount: msg.direction === 'inbound' && conv.id !== selectedConvId
                 ? (conv.unreadCount || 0) + 1
-                : conv.unreadCount,
+                : conv.id === selectedConvId ? 0 : conv.unreadCount,
             };
           }
           return conv;
         });
-        // Sắp xếp lại: pinned trước, lastMessageAt mới nhất trước
+        // Sắp xếp: pinned trước, lastMessageAt mới nhất lên đầu
         return updated.sort((a, b) => {
           if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
           return new Date(b.lastMessageAt || 0).getTime() - new Date(a.lastMessageAt || 0).getTime();
@@ -274,7 +292,7 @@ export default function InboxPage() {
     };
 
     const handleConversationUpdated = (data: { id: string; lastMessageAt?: string; lastMessageText?: string; unreadCount?: number }) => {
-      // Patch in-memory (không gọi API)
+      // Patch in-memory lập tức
       setConversations((prev) =>
         prev.map((conv) => {
           if (conv.id === data.id) {
@@ -282,7 +300,8 @@ export default function InboxPage() {
               ...conv,
               ...(data.lastMessageText !== undefined && { lastMessageText: data.lastMessageText }),
               ...(data.lastMessageAt !== undefined && { lastMessageAt: data.lastMessageAt }),
-              ...(data.unreadCount !== undefined && { unreadCount: data.unreadCount }),
+              // Nếu user đang xem conversation này → giữ unreadCount = 0
+              ...(data.unreadCount !== undefined && { unreadCount: data.id === selectedConvId ? 0 : data.unreadCount }),
             };
           }
           return conv;
@@ -294,10 +313,11 @@ export default function InboxPage() {
     socket.on('conversation_updated', handleConversationUpdated);
 
     return () => {
+      if (syncTimer) clearTimeout(syncTimer);
       socket.off('new_message', handleNewMessage);
       socket.off('conversation_updated', handleConversationUpdated);
     };
-  }, [selectedConvId, scrollToBottom]);
+  }, [selectedConvId, scrollToBottom, loadConversations]);
 
   // Close dropdowns on outside click
   useEffect(() => {
@@ -930,6 +950,9 @@ export default function InboxPage() {
                     key={conv.id}
                     onClick={() => {
                       setSelectedConvId(conv.id);
+                      setConversations((prev) =>
+                        prev.map((c) => (c.id === conv.id ? { ...c, unreadCount: 0 } : c)),
+                      );
                       setTimeout(() => scrollToBottom('auto'), 50);
                     }}
                     className={`flex items-start gap-2.5 px-3 py-2.5 cursor-pointer transition border-l-3 group relative ${
