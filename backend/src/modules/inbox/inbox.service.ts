@@ -227,11 +227,15 @@ export class InboxService {
       throw new NotFoundException('Không tìm thấy cuộc hội thoại');
     }
 
-    // Đánh dấu đã đọc
+    // Đánh dấu đã đọc và broadcast qua WebSocket
     if (conversation.unreadCount > 0) {
       await this.prisma.conversation.update({
         where: { id: conversationId },
         data: { unreadCount: 0 },
+      });
+      this.inboxGateway.emitConversationUpdated(tenantId, {
+        id: conversationId,
+        unreadCount: 0,
       });
     }
 
@@ -524,11 +528,14 @@ export class InboxService {
       mediaUrl: message.mediaUrl,
       senderName: message.senderName,
       senderAvatar: message.senderAvatar,
-      createdAt: message.createdAt,
+      status: 'delivered',
+      createdAt: message.createdAt instanceof Date ? message.createdAt.toISOString() : message.createdAt,
     });
     this.inboxGateway.emitConversationUpdated(tenantId, {
       id: conversation.id,
-      lastMessageAt: conversation.lastMessageAt,
+      lastMessageAt: conversation.lastMessageAt instanceof Date
+        ? conversation.lastMessageAt.toISOString()
+        : conversation.lastMessageAt,
       lastMessageText: conversation.lastMessageText,
       unreadCount: conversation.unreadCount,
     });

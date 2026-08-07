@@ -209,34 +209,24 @@ export class FbBridgeService {
     }
   }
 
-  /**
-   * Xử lý sự kiện tin nhắn đến từ Webhook của Facebook
-   */
-  async handleIncomingWebhook(body: any) {
-    this.logger.log(`Nhận payload FB Webhook: ${JSON.stringify(body)}`);
-
+  async handleIncomingWebhook(body: any): Promise<void> {
     if (body.object !== 'page') return;
 
     for (const entry of body.entry || []) {
       const pageId = String(entry.id);
 
-      // Tìm Kênh Facebook tương ứng trong DB (hỗ trợ cả fb_official và facebook)
-      let channels = await this.prisma.channel.findMany({
+      // Tìm 1 kênh Facebook duy nhất phù hợp (ưu tiên fb_official > facebook)
+      const channel = await this.prisma.channel.findFirst({
         where: {
           uid: pageId,
           platform: { in: ['fb_official', 'facebook'] },
+          receiveMessages: true,
         },
+        orderBy: { createdAt: 'desc' },
       });
 
-      if (!channels || channels.length === 0) {
-        // Fallback tìm kênh theo UID duy nhất
-        channels = await this.prisma.channel.findMany({
-          where: { uid: pageId },
-        });
-      }
-
-      if (!channels || channels.length === 0) {
-        this.logger.warn(`Không tìm thấy kênh trong DB có UID=${pageId}`);
+      if (!channel) {
+        this.logger.warn(`Không tìm thấy kênh FB đang nhận tin có UID=${pageId}`);
         continue;
       }
 
@@ -254,7 +244,6 @@ export class FbBridgeService {
 
       for (const messagingItem of messagingList) {
         const senderId = String(messagingItem.sender?.id || '');
-        const recipientId = String(messagingItem.recipient?.id || '');
 
         // Bỏ qua tin nhắn do chính Trang gửi đi (message echoes)
         if (senderId === pageId) continue;
@@ -265,21 +254,17 @@ export class FbBridgeService {
           messagingItem.postback?.title ||
           messagingItem.postback?.payload ||
           '';
-        let mediaUrl: string | undefined = undefined;
+        let mediaUrl: string | undefined;
 
-        if (messagingItem.message?.attachments && messagingItem.message.attachments.length > 0) {
+        if (messagingItem.message?.attachments?.length > 0) {
           mediaUrl = messagingItem.message.attachments[0].payload?.url;
         }
 
         if (!messageText && !mediaUrl) continue;
 
-        // Chọn 1 kênh duy nhất đang active cho pageId này (tránh nhân đôi tin nhắn & hội thoại)
-        const channel = channels.find((c) => c.isConnected) || channels[0];
-        if (!channel || (channel as any).receiveMessages === false) continue;
-
-        // Lấy tên và avatar khách hàng (ưu tiên từ DB local 0ms, fallback FB Graph API với timeout 500ms)
+        // Lấy tên khách hàng (ưu tiên DB local, fallback Graph API timeout 500ms)
         let customerName = 'Khách hàng Facebook';
-        let customerAvatar: string | undefined = undefined;
+        let customerAvatar: string | undefined;
 
         try {
           const existingCustomer = await this.prisma.customer.findFirst({
@@ -287,29 +272,32 @@ export class FbBridgeService {
           });
 
           if (existingCustomer) {
-            customerName = existingCustomer.name || 'Khách hàng Facebook';
+            customerName = existingCustomer.name || customerName;
             customerAvatar = existingCustomer.avatarUrl || undefined;
           } else if (channel.encryptedToken) {
-            const fetchPromise = fetch(
-              `https://graph.facebook.com/v20.0/${senderId}?fields=name,profile_pic&access_token=${channel.encryptedToken}`,
-            );
-            const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 500));
-            const custRes: any = await Promise.race([fetchPromise, timeoutPromise]);
-            if (custRes && custRes.ok) {
-              const custData: any = await custRes.json();
-              if (custData.name) customerName = custData.name;
-              if (custData.profile_pic) customerAvatar = custData.profile_pic;
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 500);
+            try {
+              const res = await fetch(
+                `https://graph.facebook.com/v20.0/${senderId}?fields=name,profile_pic&access_token=${channel.encryptedToken}`,
+                { signal: controller.signal },
+              );
+              clearTimeout(timeout);
+              if (res.ok) {
+                const data: any = await res.json();
+                if (data.name) customerName = data.name;
+                if (data.profile_pic) customerAvatar = data.profile_pic;
+              }
+            } catch {
+              clearTimeout(timeout);
             }
           }
         } catch (err) {
           this.logger.warn(`Không lấy được profile khách FB ${senderId}: ${err}`);
         }
 
-        this.logger.log(
-          `Đang nạp tin nhắn FB vào Inbox: Sender=${customerName} (${senderId}), Content=${messageText}`,
-        );
+        this.logger.log(`FB Webhook → Inbox: sender=${customerName} (${senderId}), content=${messageText}`);
 
-        // Đưa tin nhắn vào InboxService
         await this.inboxService.receiveInboundMessage({
           tenantId: channel.tenantId,
           channelId: channel.id,
