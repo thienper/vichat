@@ -211,6 +211,7 @@ export class FbBridgeService {
 
   async handleIncomingWebhook(body: any): Promise<void> {
     if (body.object !== 'page') return;
+    const startMs = Date.now();
 
     for (const entry of body.entry || []) {
       const pageId = String(entry.id);
@@ -311,6 +312,7 @@ export class FbBridgeService {
         });
       }
     }
+    this.logger.log(`FB Webhook xử lý xong trong ${Date.now() - startMs}ms`);
   }
 
   /**
