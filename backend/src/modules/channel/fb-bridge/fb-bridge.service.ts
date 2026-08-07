@@ -273,54 +273,54 @@ export class FbBridgeService {
 
         if (!messageText && !mediaUrl) continue;
 
-        for (const channel of channels) {
-          if ((channel as any).receiveMessages === false) continue;
+        // Chọn 1 kênh duy nhất đang active cho pageId này (tránh nhân đôi tin nhắn & hội thoại)
+        const channel = channels.find((c) => c.isConnected) || channels[0];
+        if (!channel || (channel as any).receiveMessages === false) continue;
 
-          // Lấy tên và avatar khách hàng (ưu tiên từ DB local 0ms, fallback FB Graph API với timeout 500ms)
-          let customerName = 'Khách hàng Facebook';
-          let customerAvatar: string | undefined = undefined;
+        // Lấy tên và avatar khách hàng (ưu tiên từ DB local 0ms, fallback FB Graph API với timeout 500ms)
+        let customerName = 'Khách hàng Facebook';
+        let customerAvatar: string | undefined = undefined;
 
-          try {
-            const existingCustomer = await this.prisma.customer.findFirst({
-              where: { tenantId: channel.tenantId, remoteId: senderId },
-            });
-
-            if (existingCustomer) {
-              customerName = existingCustomer.name || 'Khách hàng Facebook';
-              customerAvatar = existingCustomer.avatarUrl || undefined;
-            } else if (channel.encryptedToken) {
-              const fetchPromise = fetch(
-                `https://graph.facebook.com/v20.0/${senderId}?fields=name,profile_pic&access_token=${channel.encryptedToken}`,
-              );
-              const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 500));
-              const custRes: any = await Promise.race([fetchPromise, timeoutPromise]);
-              if (custRes && custRes.ok) {
-                const custData: any = await custRes.json();
-                if (custData.name) customerName = custData.name;
-                if (custData.profile_pic) customerAvatar = custData.profile_pic;
-              }
-            }
-          } catch (err) {
-            this.logger.warn(`Không lấy được profile khách FB ${senderId}: ${err}`);
-          }
-
-          this.logger.log(
-            `Đang nạp tin nhắn FB vào Inbox: Sender=${customerName} (${senderId}), Content=${messageText}`,
-          );
-
-          // Đưa tin nhắn vào InboxService
-          await this.inboxService.receiveInboundMessage({
-            tenantId: channel.tenantId,
-            channelId: channel.id,
-            platform: channel.platform || 'facebook',
-            remoteCustomerUid: senderId,
-            customerName,
-            customerAvatar,
-            content: messageText,
-            mediaUrl,
-            contentType: mediaUrl ? 'image' : 'text',
+        try {
+          const existingCustomer = await this.prisma.customer.findFirst({
+            where: { tenantId: channel.tenantId, remoteId: senderId },
           });
+
+          if (existingCustomer) {
+            customerName = existingCustomer.name || 'Khách hàng Facebook';
+            customerAvatar = existingCustomer.avatarUrl || undefined;
+          } else if (channel.encryptedToken) {
+            const fetchPromise = fetch(
+              `https://graph.facebook.com/v20.0/${senderId}?fields=name,profile_pic&access_token=${channel.encryptedToken}`,
+            );
+            const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 500));
+            const custRes: any = await Promise.race([fetchPromise, timeoutPromise]);
+            if (custRes && custRes.ok) {
+              const custData: any = await custRes.json();
+              if (custData.name) customerName = custData.name;
+              if (custData.profile_pic) customerAvatar = custData.profile_pic;
+            }
+          }
+        } catch (err) {
+          this.logger.warn(`Không lấy được profile khách FB ${senderId}: ${err}`);
         }
+
+        this.logger.log(
+          `Đang nạp tin nhắn FB vào Inbox: Sender=${customerName} (${senderId}), Content=${messageText}`,
+        );
+
+        // Đưa tin nhắn vào InboxService
+        await this.inboxService.receiveInboundMessage({
+          tenantId: channel.tenantId,
+          channelId: channel.id,
+          platform: channel.platform || 'facebook',
+          remoteCustomerUid: senderId,
+          customerName,
+          customerAvatar,
+          content: messageText,
+          mediaUrl,
+          contentType: mediaUrl ? 'image' : 'text',
+        });
       }
     }
   }

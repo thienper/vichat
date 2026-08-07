@@ -221,13 +221,19 @@ export default function InboxPage() {
     return () => clearInterval(interval);
   }, [loadConversations]);
 
+  const selectedConvIdRef = useRef<string | null>(selectedConvId);
+  useEffect(() => {
+    selectedConvIdRef.current = selectedConvId;
+  }, [selectedConvId]);
+
   // WebSocket realtime: nhận tin nhắn mới & cập nhật hội thoại qua Socket.IO
   useEffect(() => {
     const socket = getInboxSocket();
+    const activeConvId = selectedConvIdRef.current;
 
     const handleNewMessage = (msg: MessageItem) => {
-      // Nếu tin nhắn thuộc conversation đang xem → append/reconcile vào messages
-      if (msg.conversationId === selectedConvId) {
+      // Nếu tin nhắn thuộc conversation đang xem → append/reconcile vào messages lập tức
+      if (msg.conversationId === activeConvId) {
         setMessages((prev) => {
           // 1. Đã tồn tại tin nhắn trùng ID này trong state -> giữ nguyên (tránh duplicate)
           if (prev.some((m) => m.id === msg.id)) return prev;
@@ -268,9 +274,9 @@ export default function InboxPage() {
               ...conv,
               lastMessageText: msg.content || (msg.mediaUrl ? '[Hình ảnh/File]' : ''),
               lastMessageAt: msg.createdAt,
-              unreadCount: msg.direction === 'inbound' && conv.id !== selectedConvId
+              unreadCount: msg.direction === 'inbound' && conv.id !== activeConvId
                 ? (conv.unreadCount || 0) + 1
-                : conv.id === selectedConvId ? 0 : conv.unreadCount,
+                : conv.id === activeConvId ? 0 : conv.unreadCount,
             };
           }
           return conv;
@@ -295,7 +301,7 @@ export default function InboxPage() {
               ...conv,
               ...(data.lastMessageText !== undefined && { lastMessageText: data.lastMessageText }),
               ...(data.lastMessageAt !== undefined && { lastMessageAt: data.lastMessageAt }),
-              ...(data.unreadCount !== undefined && { unreadCount: data.id === selectedConvId ? 0 : data.unreadCount }),
+              ...(data.unreadCount !== undefined && { unreadCount: data.id === activeConvId ? 0 : data.unreadCount }),
             };
           }
           return conv;
