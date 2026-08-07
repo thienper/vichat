@@ -191,6 +191,9 @@ export default function InboxPage() {
   useEffect(() => {
     if (selectedConvId) {
       loadMessages(selectedConvId, false);
+      setConversations((prev) =>
+        prev.map((conv) => (conv.id === selectedConvId ? { ...conv, unreadCount: 0 } : conv)),
+      );
     } else {
       setMessages([]);
     }
@@ -250,8 +253,15 @@ export default function InboxPage() {
         setTimeout(() => scrollToBottom('smooth'), 100);
       }
 
-      // Cập nhật conversation list IN-MEMORY (không gọi API)
+      // Cập nhật conversation list IN-MEMORY lập tức (0ms delay)
       setConversations((prev) => {
+        const exists = prev.some((c) => c.id === msg.conversationId);
+        if (!exists) {
+          // Nếu hội thoại chưa xuất hiện trong state hiện tại → kích hoạt đồng bộ ngầm lập tức
+          setTimeout(() => loadConversations(true), 50);
+          return prev;
+        }
+
         const updated = prev.map((conv) => {
           if (conv.id === msg.conversationId) {
             return {
@@ -260,21 +270,24 @@ export default function InboxPage() {
               lastMessageAt: msg.createdAt,
               unreadCount: msg.direction === 'inbound' && conv.id !== selectedConvId
                 ? (conv.unreadCount || 0) + 1
-                : conv.unreadCount,
+                : conv.id === selectedConvId ? 0 : conv.unreadCount,
             };
           }
           return conv;
         });
-        // Sắp xếp lại: pinned trước, lastMessageAt mới nhất trước
+        // Sắp xếp lại: pinned trước, lastMessageAt mới nhất đẩy lên đầu bảng lập tức
         return updated.sort((a, b) => {
           if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
           return new Date(b.lastMessageAt || 0).getTime() - new Date(a.lastMessageAt || 0).getTime();
         });
       });
+
+      // Đồng bộ ngầm với backend để giữ danh sách hội thoại chuẩn xác 100%
+      loadConversations(true);
     };
 
     const handleConversationUpdated = (data: { id: string; lastMessageAt?: string; lastMessageText?: string; unreadCount?: number }) => {
-      // Patch in-memory (không gọi API)
+      // Patch in-memory lập tức
       setConversations((prev) =>
         prev.map((conv) => {
           if (conv.id === data.id) {
@@ -282,12 +295,13 @@ export default function InboxPage() {
               ...conv,
               ...(data.lastMessageText !== undefined && { lastMessageText: data.lastMessageText }),
               ...(data.lastMessageAt !== undefined && { lastMessageAt: data.lastMessageAt }),
-              ...(data.unreadCount !== undefined && { unreadCount: data.unreadCount }),
+              ...(data.unreadCount !== undefined && { unreadCount: data.id === selectedConvId ? 0 : data.unreadCount }),
             };
           }
           return conv;
         }),
       );
+      loadConversations(true);
     };
 
     socket.on('new_message', handleNewMessage);
@@ -297,7 +311,7 @@ export default function InboxPage() {
       socket.off('new_message', handleNewMessage);
       socket.off('conversation_updated', handleConversationUpdated);
     };
-  }, [selectedConvId, scrollToBottom]);
+  }, [selectedConvId, scrollToBottom, loadConversations]);
 
   // Close dropdowns on outside click
   useEffect(() => {
@@ -930,6 +944,9 @@ export default function InboxPage() {
                     key={conv.id}
                     onClick={() => {
                       setSelectedConvId(conv.id);
+                      setConversations((prev) =>
+                        prev.map((c) => (c.id === conv.id ? { ...c, unreadCount: 0 } : c)),
+                      );
                       setTimeout(() => scrollToBottom('auto'), 50);
                     }}
                     className={`flex items-start gap-2.5 px-3 py-2.5 cursor-pointer transition border-l-3 group relative ${
