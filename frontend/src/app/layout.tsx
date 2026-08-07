@@ -21,6 +21,11 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 export const metadata: Metadata = {
   title: "ViChat — Unified Inbox & AI Sales Assistant",
   description: "Nền tảng SaaS hợp nhất đa kênh chat tích hợp AI tư vấn tự động cho doanh nghiệp Việt Nam",
+  icons: {
+    icon: "/images/logo-vichat-Photoroom.png",
+    shortcut: "/images/logo-vichat-Photoroom.png",
+    apple: "/images/logo-vichat-Photoroom.png",
+  },
 };
 
 export default function RootLayout({
@@ -31,6 +36,8 @@ export default function RootLayout({
   return (
     <html lang="vi" className={`${beVietnamPro.variable} ${plusJakartaSans.variable}`} suppressHydrationWarning>
       <head>
+        <link rel="icon" href="/images/logo-vichat-Photoroom.png" type="image/png" />
+        <link rel="apple-touch-icon" href="/images/logo-vichat-Photoroom.png" />
         <script
           dangerouslySetInnerHTML={{
             __html: `
