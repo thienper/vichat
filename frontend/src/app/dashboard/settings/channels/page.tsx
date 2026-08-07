@@ -320,6 +320,32 @@ export default function ChannelsPage() {
   };
 
   /**
+   * Bật / Tắt nhận tin nhóm cho 1 kênh
+   */
+  const handleToggleReceiveGroup = async (channelId: string, currentStatus: boolean) => {
+    try {
+      await ChannelService.toggleReceiveGroup(channelId, !currentStatus);
+      toast.success(!currentStatus ? 'Đã BẬT nhận tin nhóm' : 'Đã TẮT nhận tin nhóm');
+      loadChannels();
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể bật/tắt nhận tin nhóm');
+    }
+  };
+
+  /**
+   * Bật / Tắt Trợ lý AI tự động cho 1 kênh
+   */
+  const handleToggleAi = async (channelId: string, currentStatus: boolean) => {
+    try {
+      await ChannelService.toggleAi(channelId, !currentStatus);
+      toast.success(!currentStatus ? 'Đã BẬT Trợ lý AI tự động' : 'Đã TẮT Trợ lý AI tự động');
+      loadChannels();
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể bật/tắt AI tự động');
+    }
+  };
+
+  /**
    * Xóa kênh chat
    */
   const handleConfirmDelete = async () => {
@@ -646,20 +672,30 @@ export default function ChannelsPage() {
                               </label>
                             </td>
 
-                            <td className="px-4 py-3.5 text-xs text-slate-500">
-                              {ch.receiveGroupMessages ? (
-                                <span className="text-emerald-600 font-bold">Bật</span>
-                              ) : (
-                                <span className="text-slate-400">Tắt</span>
-                              )}
+                            {/* Toggle Nhận tin nhóm */}
+                            <td className="px-4 py-3.5">
+                              <label className="relative inline-flex items-center cursor-pointer" title="Bật/Tắt nhận tin nhắn nhóm">
+                                <input
+                                  type="checkbox"
+                                  checked={ch.receiveGroupMessages}
+                                  onChange={() => handleToggleReceiveGroup(ch.id, ch.receiveGroupMessages)}
+                                  className="sr-only peer"
+                                />
+                                <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
+                              </label>
                             </td>
 
-                            <td className="px-4 py-3.5 text-xs text-slate-500">
-                              {ch.aiEnabled ? (
-                                <span className="text-purple-600 font-bold">{ch.aiLevel || 'AI'}</span>
-                              ) : (
-                                <span className="text-slate-400">Tắt</span>
-                              )}
+                            {/* Toggle AI Tự động */}
+                            <td className="px-4 py-3.5">
+                              <label className="relative inline-flex items-center cursor-pointer" title="Bật/Tắt Trợ lý AI tư vấn tự động">
+                                <input
+                                  type="checkbox"
+                                  checked={ch.aiEnabled}
+                                  onChange={() => handleToggleAi(ch.id, ch.aiEnabled)}
+                                  className="sr-only peer"
+                                />
+                                <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
+                              </label>
                             </td>
 
                             <td className="px-4 py-3.5 text-xs text-slate-600 font-medium">Chính chủ</td>
