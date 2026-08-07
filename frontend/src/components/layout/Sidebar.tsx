@@ -123,10 +123,12 @@ export default function Sidebar() {
   return (
     <aside className="w-[270px] h-screen bg-[#0F172A] border-r border-slate-800 flex flex-col shrink-0 relative z-50 select-none shadow-xl transition-colors duration-200">
       {/* Header Logo section - Fixed h-16 matching Topbar exactly */}
-      <Link href="/dashboard" className="h-16 flex items-center gap-3.5 px-5 border-b border-slate-800 shrink-0 no-underline group bg-[#090D16]/40">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-violet-600 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-violet-500/30 shrink-0">
-          <ShieldCheck className="w-5 h-5 stroke-[2.5]" />
-        </div>
+      <Link href="/dashboard" className="h-16 flex items-center gap-3 px-5 border-b border-slate-800 shrink-0 no-underline group bg-[#090D16]/40">
+        <img
+          src="/images/logo-vichat-Photoroom.png"
+          alt="ViChat Logo"
+          className="w-9 h-9 object-contain shrink-0 rounded-xl shadow-md"
+        />
         <div className="flex flex-col min-w-0">
           <span className="text-base font-extrabold text-white tracking-tight truncate leading-tight">
             ViChat

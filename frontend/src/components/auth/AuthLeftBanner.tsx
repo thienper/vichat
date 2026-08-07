@@ -43,9 +43,11 @@ export default function AuthLeftBanner() {
       {/* Top Brand Header */}
       <div className="relative z-10 flex items-center justify-between gap-4 w-full">
         <div className="flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-violet-600 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-violet-500/30 shrink-0">
-            <ShieldCheck className="w-6 h-6 stroke-[2.5]" />
-          </div>
+          <img
+            src="/images/logo-vichat-Photoroom.png"
+            alt="ViChat Logo"
+            className="w-11 h-11 object-contain shrink-0 rounded-2xl shadow-lg"
+          />
           <div>
             <h1 className="text-xl font-extrabold tracking-tight leading-none text-white">
               ViChat
