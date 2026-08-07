@@ -89,7 +89,7 @@ const initialMenuGroups: MenuGroup[] = [
       { icon: Bot, label: 'Trợ lý AI', href: '/dashboard/settings/ai' },
       { icon: Send, label: 'Gửi tin & Tự động', href: '/dashboard/broadcast' },
       { icon: ShoppingCart, label: 'Hệ thống đơn hàng', href: '/dashboard/settings/orders' },
-      { icon: Settings, label: 'Cấu hình Facebook', href: '/dashboard/settings/facebook' },
+      { icon: Settings, label: 'Cấu hình Facebook', href: '/dashboard/settings/channels?tab=facebook' },
       { icon: ShieldAlert, label: 'Chống khóa TK', href: '/dashboard/settings/anti-ban' },
     ],
   },
