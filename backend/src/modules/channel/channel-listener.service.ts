@@ -19,6 +19,20 @@ export class ChannelListenerService implements OnModuleInit {
   /** Lưu thông tin channel để hỗ trợ auto-reconnect */
   private telegramChannelMeta = new Map<string, { tenantId: string; name: string; uid: string; encryptedToken: string }>();
   private reconnectTimer: ReturnType<typeof setInterval> | null = null;
+  /**
+   * Set lưu msgId do VieChat gửi qua Zalo bridge (TTL 60s).
+   * Dùng để phân biệt echo VieChat vs tin user gửi từ app Zalo khi isSelf=true.
+   */
+  private sentZaloMsgIds = new Set<string>();
+
+  /**
+   * Header JPEG tĩnh để khôi phục stripped thumbnail Telegram thành JPEG đầy đủ.
+   * Port 1:1 từ GramJS Utils.ts (gốc tdesktop) — KHÔNG mutate hằng số (copy trước khi patch).
+   */
+  private static readonly STRIPPED_JPEG_HEADER = Buffer.from(
+    'ffd8ffe000104a46494600010100000100010000ffdb004300281c1e231e19282321232d2b28303c64413c37373c7b585d4964918099968f808c8aa0b4e6c3a0aadaad8a8cc8ffcbdaeef5ffffff9bc1fffffffaffe6fdfff8ffdb0043012b2d2d3c353c76414176f8a58ca5f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8ffc00011080000000003012200021101031101ffc4001f0000010501010101010100000000000000000102030405060708090a0bffc400b5100002010303020403050504040000017d01020300041105122131410613516107227114328191a1082342b1c11552d1f02433627282090a161718191a25262728292a3435363738393a434445464748494a535455565758595a636465666768696a737475767778797a838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1f2f3f4f5f6f7f8f9faffc4001f0100030101010101010101010000000000000102030405060708090a0bffc400b51100020102040403040705040400010277000102031104052131061241510761711322328108144291a1b1c109233352f0156272d10a162434e125f11718191a262728292a35363738393a434445464748494a535455565758595a636465666768696a737475767778797a82838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae2e3e4e5e6e7e8e9eaf2f3f4f5f6f7f8f9faffda000c03010002110311003f00',
+    'hex',
+  );
 
   constructor(
     private readonly prisma: PrismaService,
@@ -31,9 +45,34 @@ export class ChannelListenerService implements OnModuleInit {
     this.logger.log('Khởi chạy ChannelListenerService: Tự động kết nối bộ lắng nghe tin nhắn...');
     await this.startAllActiveListeners();
     this.startAutoReconnect();
+    // Backfill avatar cho khách cũ thiếu ảnh (chạy ngầm sau khi listener sẵn sàng, không chặn startup)
+    this.backfillMissingAvatars().catch((err) =>
+      this.logger.warn('Backfill avatar khách cũ gặp lỗi:', err),
+    );
   }
 
-  // ───────────────────────── Public API cho TelegramBridgeService / ChannelService ─────────────────────────
+  /**
+   * Đăng ký msgId của tin VieChat vừa gửi qua Zalo để tránh lưu echo.
+   * Bridge gọi method này sau khi api.sendMessage() thành công.
+   */
+  registerSentZaloMsg(msgId: string | number): void {
+    const id = String(msgId);
+    this.sentZaloMsgIds.add(id);
+    // Tự xóa sau 60s để tránh memory leak
+    setTimeout(() => this.sentZaloMsgIds.delete(id), 60_000);
+  }
+
+  /**
+   * Kiểm tra msgId có phải do VieChat gửi không (để bỏ qua echo).
+   */
+  isViechatSentZaloMsg(msgId: string | number): boolean {
+    const id = String(msgId);
+    if (this.sentZaloMsgIds.has(id)) {
+      this.sentZaloMsgIds.delete(id); // consume one-time
+      return true;
+    }
+    return false;
+  }
 
   /**
    * Lấy active TelegramClient đang lắng nghe cho channel, trả null nếu không có hoặc client đã ngắt kết nối
@@ -103,6 +142,271 @@ export class ChannelListenerService implements OnModuleInit {
     }
   }
 
+  // ───────────────────────── Backfill Avatar khách cũ ─────────────────────────
+
+  /**
+   * Backfill avatar cho các Customer đã có trong DB nhưng thiếu avatarUrl.
+   * Chạy ngầm 1 lần sau khi các listener (Zalo/Telegram) đã login xong.
+   * An toàn: bỏ qua customer nếu channel chưa có api/client active.
+   */
+  private async backfillMissingAvatars(): Promise<void> {
+    try {
+      // Đợi các listener hoàn tất login trước khi dùng api/client
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+
+      await this.backfillZaloCustomerAvatars();
+      await this.backfillFacebookCustomerAvatars();
+      await this.backfillTelegramCustomerAvatars();
+
+      this.logger.log('✓ Backfill avatar khách cũ hoàn tất.');
+    } catch (err) {
+      this.logger.warn('Lỗi khi backfill avatar khách cũ:', err);
+    }
+  }
+
+  /** Backfill avatar Zalo qua getUserInfo trên active listener api */
+  private async backfillZaloCustomerAvatars(): Promise<void> {
+    const customers = await this.prisma.customer.findMany({
+      where: { platform: 'zalo', avatarUrl: null, remoteId: { not: null } },
+      take: 100,
+    });
+    if (!customers.length) return;
+
+    let updated = 0;
+    for (const c of customers) {
+      if (!c.remoteId || !c.channelId) continue;
+      const api = this.activeZaloApis.get(c.channelId);
+      if (!api || typeof api.getUserInfo !== 'function') continue;
+      try {
+        const infoRes: any = await Promise.race([
+          api.getUserInfo(c.remoteId),
+          new Promise((r) => setTimeout(() => r(null), 3000)),
+        ]);
+        // getUserInfo trả { changed_profiles: {[uid]: User}, unchanged_profiles: {...} }, avatar = User.avatar
+        const profile =
+          infoRes?.changed_profiles?.[c.remoteId] ||
+          infoRes?.unchanged_profiles?.[c.remoteId] ||
+          null;
+        const avatar = profile?.avatar || null;
+        if (avatar) {
+          await this.prisma.customer.update({ where: { id: c.id }, data: { avatarUrl: avatar } });
+          updated++;
+        }
+      } catch {
+        // bỏ qua từng customer lỗi
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    this.logger.log(`Zalo avatar backfill: ${updated}/${customers.length} khách được cập nhật.`);
+  }
+
+  /** Backfill avatar Facebook qua Graph API profile_pic (token của channel) */
+  private async backfillFacebookCustomerAvatars(): Promise<void> {
+    const customers = await this.prisma.customer.findMany({
+      where: { platform: { in: ['facebook', 'fb_official'] }, avatarUrl: null, remoteId: { not: null } },
+      take: 100,
+    });
+    if (!customers.length) return;
+
+    const channelTokenCache = new Map<string, string | null>();
+    let updated = 0;
+    for (const c of customers) {
+      if (!c.remoteId || !c.channelId) continue;
+      if (!channelTokenCache.has(c.channelId)) {
+        const ch = await this.prisma.channel.findUnique({ where: { id: c.channelId } });
+        channelTokenCache.set(c.channelId, (ch?.encryptedToken as string | null) || null);
+      }
+      const token = channelTokenCache.get(c.channelId);
+      if (!token) continue;
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 2500);
+        const res = await fetch(
+          `https://graph.facebook.com/v20.0/${c.remoteId}?fields=profile_pic&access_token=${token}`,
+          { signal: controller.signal },
+        );
+        clearTimeout(timeout);
+        if (res.ok) {
+          const data: any = await res.json();
+          if (data.profile_pic) {
+            await this.prisma.customer.update({ where: { id: c.id }, data: { avatarUrl: data.profile_pic } });
+            updated++;
+          }
+        }
+      } catch {
+        // bỏ qua
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    this.logger.log(`Facebook avatar backfill: ${updated}/${customers.length} khách được cập nhật.`);
+  }
+
+  /** Backfill avatar Telegram qua downloadProfilePhoto → upload R2 */
+  private async backfillTelegramCustomerAvatars(): Promise<void> {
+    const customers = await this.prisma.customer.findMany({
+      where: { platform: 'telegram', avatarUrl: null, remoteId: { not: null } },
+      take: 50,
+    });
+    if (!customers.length) {
+      this.logger.log(`Telegram avatar backfill: không có khách nào thiếu avatar.`);
+      return;
+    }
+
+    let updated = 0;
+    for (const c of customers) {
+      if (!c.remoteId || !c.channelId) continue;
+      const client = this.activeTelegramClients.get(c.channelId);
+      if (!client) {
+        this.logger.warn(`[TG-AVATAR] Backfill: không có listener client cho channel ${c.channelId} (khách ${c.remoteId}).`);
+        continue;
+      }
+      try {
+        const photoBuffer = await this.downloadTelegramAvatar(client, BigInt(c.remoteId));
+        if (photoBuffer) {
+          const key = `telegram/avatar_${c.remoteId}_${Date.now()}.jpg`;
+          const url = await this.r2Service.uploadFile(key, photoBuffer, 'image/jpeg');
+          await this.prisma.customer.update({ where: { id: c.id }, data: { avatarUrl: url } });
+          updated++;
+        } else {
+          this.logger.warn(`[TG-AVATAR] Backfill: khách ${c.remoteId} không lấy được avatar (download rác + không có strippedThumb).`);
+        }
+      } catch (err: any) {
+        this.logger.warn(`[TG-AVATAR] Backfill lỗi khách ${c.remoteId}: ${err?.message || err}`);
+      }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    this.logger.log(`Telegram avatar backfill: ${updated}/${customers.length} khách được cập nhật.`);
+  }
+
+  // ───────────────────────── Telegram avatar: helpers đa lớp dự phòng ─────────────────────────
+
+  /** Validate buffer có magic bytes của ảnh hợp lệ (JPEG/PNG/WEBP). Tránh lưu buffer rác. */
+  private isValidImageBuffer(buf: any): boolean {
+    if (!buf || !Buffer.isBuffer(buf) || buf.length < 8) return false;
+    return (
+      (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) || // JPEG
+      (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) || // PNG
+      (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46) // WEBP (RIFF)
+    );
+  }
+
+  private firstHex(buf: any): string {
+    if (!buf || !Buffer.isBuffer(buf)) return String(buf);
+    return Array.from(buf.slice(0, 8))
+      .map((b: number) => b.toString(16).padStart(2, '0'))
+      .join(' ');
+  }
+
+  /**
+   * Khôi phục stripped thumbnail Telegram (UserProfilePhoto.strippedThumb) → JPEG đầy đủ.
+   * Port 1:1 từ GramJS Utils.strippedPhotoToJpg. KHÔNG cần download qua transport.
+   */
+  private strippedPhotoToJpg(stripped: Buffer): Buffer {
+    if (!stripped || stripped.length < 3 || stripped[0] !== 1) return stripped;
+    const header = Buffer.from(ChannelListenerService.STRIPPED_JPEG_HEADER); // copy để patch không mutate hằng số
+    header[164] = stripped[1];
+    header[166] = stripped[2];
+    return Buffer.concat([header, stripped.slice(3), Buffer.from([0xff, 0xd9])]);
+  }
+
+  /**
+   * Tải avatar Telegram. Ưu tiên HIGH-RES, fallback low-res (mờ nhưng luôn có):
+   *  1) downloadProfilePhoto(entity, undefined, isBig=true) — full-res (640x640). Cần transport OK (useWSS:true).
+   *  2) strippedThumb inline JPEG — thumbnail nội tuyến siêu nhỏ (mờ khi phóng to), KHÔNG phụ thuộc transport.
+   * isValidImageBuffer luôn kiểm magic bytes → không bao giờ lưu buffer rác MTProto.
+   */
+  async downloadTelegramAvatar(client: any, entity: any): Promise<Buffer | null> {
+    if (!client || !entity) return null;
+
+    const isUserObj = entity && typeof entity === 'object' && (entity.id !== undefined || entity.photo !== undefined);
+    const userObj: any = isUserObj ? entity : null;
+    const userId: any =
+      userObj?.id ?? (typeof entity === 'bigint' || typeof entity === 'number' || typeof entity === 'string' ? entity : null);
+    const targetEntity = userObj || userId;
+
+    if (targetEntity == null) return null;
+
+    // ═══ LỚP 1 (PRIMARY): downloadProfilePhoto(isBig) — HIGH-RES ═══
+    try {
+      const buf: any = await Promise.race([
+        client.downloadProfilePhoto(targetEntity, undefined, true),
+        new Promise((r) => setTimeout(() => r(null), 6000)),
+      ]);
+      if (this.isValidImageBuffer(buf)) {
+        this.logger.log(`[TG-AVATAR] ✓ downloadProfilePhoto(isBig) HIGH-RES OK, ${buf.length}b.`);
+        return buf;
+      }
+      if (buf && Buffer.isBuffer(buf) && buf.length > 0) {
+        this.logger.warn(
+          `[TG-AVATAR] downloadProfilePhoto(isBig) RÁC ${buf.length}b, first: ${this.firstHex(buf)} → strippedThumb fallback.`,
+        );
+      } else {
+        this.logger.warn(`[TG-AVATAR] downloadProfilePhoto(isBig) rỗng/timeout → strippedThumb fallback.`);
+      }
+    } catch (e: any) {
+      this.logger.warn(`[TG-AVATAR] downloadProfilePhoto(isBig) lỗi: ${e?.message || e} → strippedThumb fallback.`);
+    }
+
+    // ═══ LỚP 2 (FALLBACK): strippedThumb inline JPEG — LOW-RES (luôn có nếu có ảnh) ═══
+    try {
+      let photo: any = userObj?.photo ?? null;
+      if (!photo && userId != null) {
+        const fetched: any = await Promise.race([
+          client.getEntity(userId),
+          new Promise((r) => setTimeout(() => r(null), 5000)),
+        ]);
+        photo = fetched?.photo;
+      }
+      const st: any = photo?.strippedThumb;
+      this.logger.log(
+        `[TG-AVATAR] photo check: hasPhoto=${!!photo}, strippedThumb=${st ? `${st.length}b` : 'none'}.`,
+      );
+      if (st && Buffer.isBuffer(st) && st.length > 3) {
+        const jpg = this.strippedPhotoToJpg(st);
+        if (this.isValidImageBuffer(jpg)) {
+          this.logger.log(`[TG-AVATAR] ✓ strippedThumb fallback (low-res ${jpg.length}b).`);
+          return jpg;
+        }
+        this.logger.warn(`[TG-AVATAR] strippedThumb decode không hợp lệ, first: ${this.firstHex(jpg)}.`);
+      }
+    } catch (e: any) {
+      this.logger.warn(`[TG-AVATAR] strippedThumb lỗi: ${e?.message || e}.`);
+    }
+
+    return null;
+  }
+
+  /**
+   * Fetch avatar của chính tài khoản Telegram (channel avatar) → upload R2 → lưu channel.avatarUrl.
+   * Dùng cho avatar outbound (tin bạn gửi) và account selector.
+   * LUÔN re-fetch (không skip khi đã có avatarUrl) vì avatarUrl cũ có thể là buffer rác từ bug
+   * downloadProfilePhoto (useWSS:false). strippedThumb là inline nên re-fetch rất rẻ.
+   */
+  private async fetchAndStoreTelegramChannelAvatar(channel: any, client: any): Promise<void> {
+    try {
+      const me: any = await Promise.race([
+        client.getMe(),
+        new Promise((r) => setTimeout(() => r(null), 5000)),
+      ]);
+      this.logger.log(`[TG-AVATAR] getMe() cho channel "${channel.name}" → có photo: ${me ? !!me.photo : 'no-me'}`);
+      if (!me?.photo) {
+        this.logger.warn(`[TG-AVATAR] Tài khoản "${channel.name}" chưa đặt ảnh đại diện (me.photo rỗng).`);
+        return;
+      }
+      const buffer = await this.downloadTelegramAvatar(client, me);
+      if (buffer) {
+        const key = `telegram/channel_avatar_${channel.id}_${Date.now()}.jpg`;
+        const url = await this.r2Service.uploadFile(key, buffer, 'image/jpeg');
+        await this.prisma.channel.update({ where: { id: channel.id }, data: { avatarUrl: url } });
+        this.logger.log(`[TG-AVATAR] Đã lưu avatar Telegram channel "${channel.name}": ${url}`);
+      } else {
+        this.logger.warn(`[TG-AVATAR] Không tải được avatar channel "${channel.name}" (download rác + không có strippedThumb).`);
+      }
+    } catch (err: any) {
+      this.logger.warn(`[TG-AVATAR] Lỗi fetch avatar Telegram channel ${channel.id}: ${err?.message || err}`);
+    }
+  }
+
   /**
    * Lắng nghe tin nhắn từ Zalo Channel
    */
@@ -112,7 +416,8 @@ export class ChannelListenerService implements OnModuleInit {
       const creds = JSON.parse(channel.encryptedCookie);
       if (!creds || !creds.cookie) return;
 
-      const zalo = new Zalo();
+      // Bật selfListen: true để zca-js không loại bỏ sự kiện WebSocket khi tin nhắn do account tự gửi từ app Zalo
+      const zalo = new Zalo({ selfListen: true } as any);
       const api: any = await zalo.login({
         cookie: creds.cookie,
         imei: creds.imei,
@@ -125,21 +430,65 @@ export class ChannelListenerService implements OnModuleInit {
 
         api.listener.on('message', async (msg: any) => {
           try {
-            if (msg.isSelf) return; // Bỏ qua tin nhắn do chính tài khoản gửi đi
-
             const data = msg.data || {};
-            const senderUid = String(data.uidFrom || 'zalo_user');
+            const incomingMsgId = String(data.msgId || data.cliMsgId || '');
+            const isSelf = !!msg.isSelf;
+
+            if (isSelf) {
+              // Kiểm tra xem đây có phải echo của tin VieChat đã gửi không
+              if (incomingMsgId && this.isViechatSentZaloMsg(incomingMsgId)) {
+                // Echo từ VieChat → đã lưu DB rồi, bỏ qua
+                return;
+              }
+              // Không phải echo VieChat → user gửi từ Zalo app → capture như outbound
+              this.logger.log(`[Zalo-SELF] Tin do account tự gửi từ Zalo app (msgId=${incomingMsgId}, threadId=${msg.threadId}), lưu outbound...`);
+            }
+
+            const rawSenderUid = String(data.uidFrom || 'zalo_user');
+            // Nếu isSelf: remoteCustomerUid của cuộc hội thoại là threadId/idTo (ID khách). data.uidFrom là UID của chính account.
+            const remoteCustomerUid = isSelf ? String(msg.threadId || data.idTo || rawSenderUid) : rawSenderUid;
             const senderName = data.dName || 'Khách hàng Zalo';
 
             // Phân biệt chat nhóm và chat riêng 1-on-1
             const isGroup = !!(
               msg.type === 1 ||
               msg.isGroup ||
-              (msg.threadId && msg.threadId !== senderUid)
+              (msg.threadId && msg.threadId !== rawSenderUid)
             );
 
             const groupId = isGroup ? String(msg.threadId || data.idTo) : undefined;
-            const groupTitle = isGroup ? (data.dName || `Nhóm Zalo ${groupId}`) : undefined;
+
+            // Tên nhóm Zalo thật: gọi getGroupInfo thay vì dùng data.dName (= tên người gửi)
+            let groupTitle: string | undefined = undefined;
+            let groupAvatar: string | undefined = undefined;
+            if (isGroup && groupId) {
+              try {
+                // Tránh gọi API lặp lại: chỉ fetch khi conv chưa có đủ metadata
+                const existingConv = await this.prisma.conversation.findFirst({
+                  where: { tenantId: channel.tenantId, channelId: channel.id, remoteId: `group_${groupId}` },
+                  select: { title: true, avatarUrl: true },
+                });
+                if (!existingConv?.title || !existingConv?.avatarUrl) {
+                  const infoRes: any = await Promise.race([
+                    api.getGroupInfo(groupId),
+                    new Promise((r) => setTimeout(() => r(null), 5000)),
+                  ]);
+                  const groupData = infoRes?.gridInfoMap?.[groupId];
+                  groupTitle = groupData?.name || groupData?.groupName || `Nhóm Zalo ${groupId}`;
+                  // fullAvt = ảnh full-res; avt = ảnh nhỏ. Avatar URL từ Zalo CDN, dùng trực tiếp (không cần re-upload R2)
+                  groupAvatar = groupData?.fullAvt || groupData?.avt || undefined;
+                  this.logger.log(`[Zalo-GROUP] Đã lấy metadata nhóm "${groupTitle}": avatar=${groupAvatar ? 'có' : 'không'}`);
+                } else {
+                  groupTitle = existingConv.title;
+                }
+              } catch (e: any) {
+                this.logger.warn(`[Zalo-GROUP] getGroupInfo lỗi nhóm ${groupId}: ${e?.message || e}`);
+                groupTitle = `Nhóm Zalo ${groupId}`;
+              }
+            }
+
+
+
 
             let text = '';
             let mediaUrl: string | undefined = undefined;
@@ -156,17 +505,52 @@ export class ChannelListenerService implements OnModuleInit {
 
             this.logger.log(`Zalo Listener received message (isGroup=${isGroup}): sender=${senderName}, text=${text}, mediaUrl=${mediaUrl}`);
 
+            // Resolve avatar người gửi Zalo (ưu tiên DB để tránh gọi API lặp; fallback getUserInfo)
+            let customerAvatar: string | undefined;
+            try {
+              const existingCustomer = await this.prisma.customer.findFirst({
+                where: { tenantId: channel.tenantId, platform: 'zalo', remoteId: rawSenderUid },
+              });
+              if (existingCustomer?.avatarUrl) customerAvatar = existingCustomer.avatarUrl;
+            } catch {
+              // ignore DB lookup error
+            }
+            // zca-js KHÔNG có avatar trong payload message (data chỉ có uidFrom/dName/content...).
+            // Phải gọi getUserInfo. Response: { changed_profiles: {[uid]: User}, unchanged_profiles: {...} }, avatar = User.avatar
+            if (!customerAvatar && api && typeof api.getUserInfo === 'function' && rawSenderUid !== 'zalo_user') {
+              try {
+                const infoRes: any = await Promise.race([
+                  api.getUserInfo(rawSenderUid),
+                  new Promise((r) => setTimeout(() => r(null), 3000)),
+                ]);
+                const profile =
+                  infoRes?.changed_profiles?.[rawSenderUid] ||
+                  infoRes?.unchanged_profiles?.[rawSenderUid] ||
+                  null;
+                if (profile?.avatar) customerAvatar = profile.avatar;
+              } catch {
+                // ignore getUserInfo error
+              }
+            }
+            if (!customerAvatar) {
+              this.logger.log(`[Zalo avatar] Không lấy được avatar cho senderUid=${rawSenderUid} (có thể không phải bạn bè)`);
+            }
+
             await this.inboxService.receiveInboundMessage({
               tenantId: channel.tenantId,
               channelId: channel.id,
               platform: 'zalo',
-              remoteCustomerUid: senderUid,
-              customerName: senderName,
+              remoteCustomerUid,
+              // Tin isSelf: senderName = tên account, avatar = avatar channel
+              customerName: msg.isSelf ? (channel.name || senderName) : senderName,
+              customerAvatar: msg.isSelf ? (channel.avatarUrl || customerAvatar) : customerAvatar,
               content: text,
               mediaUrl,
               isGroup,
               groupId,
               groupTitle,
+              groupAvatar,
+              direction: msg.isSelf ? 'outbound' : 'inbound',
             });
           } catch (e) {
             this.logger.error('Lỗi xử lý tin nhắn Zalo đến:', e);
@@ -210,11 +594,16 @@ export class ChannelListenerService implements OnModuleInit {
 
       const client = new TelegramClient(stringSession, apiId, apiHash, {
         connectionRetries: 5,
-        useWSS: false,
+        useWSS: true, // WSS (443) — GramJS khuyến nghị; fix file download (downloadProfilePhoto trả rác MTProto nếu useWSS:false)
       });
 
       await client.connect();
       this.activeTelegramClients.set(channel.id, client);
+
+      // Fetch avatar của chính tài khoản Telegram (channel avatar) nếu chưa có — dùng cho outbound + account selector
+      this.fetchAndStoreTelegramChannelAvatar(channel, client).catch((err) =>
+        this.logger.warn(`Không lấy được avatar Telegram channel ${channel.id}:`, err),
+      );
 
       // Lưu metadata để hỗ trợ auto-reconnect
       this.telegramChannelMeta.set(channel.id, {
@@ -233,17 +622,45 @@ export class ChannelListenerService implements OnModuleInit {
 
             const senderId = String(message.senderId || message.peerId?.userId || 'tele_user');
             let senderName = 'Khách Telegram';
+            let sender: any = null;
 
             // Lấy thông tin người gửi với timeout an toàn 3 giây
             try {
               const senderPromise = message.getSender();
               const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 3000));
-              const sender: any = await Promise.race([senderPromise, timeoutPromise]);
+              sender = await Promise.race([senderPromise, timeoutPromise]);
               if (sender) {
                 senderName = [sender.firstName, sender.lastName].filter(Boolean).join(' ') || sender.username || senderName;
               }
             } catch (e) {
               // Ignore error fallback senderName
+            }
+
+            // Resolve avatar người gửi Telegram (ưu tiên DB để tránh download lặp, fallback download profile photo → upload R2)
+            let customerAvatar: string | undefined;
+            try {
+              const existingCustomer = await this.prisma.customer.findFirst({
+                where: { tenantId: channel.tenantId, platform: 'telegram', remoteId: senderId },
+              });
+              if (existingCustomer?.avatarUrl) customerAvatar = existingCustomer.avatarUrl;
+            } catch {
+              // ignore DB lookup error
+            }
+            if (!customerAvatar && senderId && /^\d+$/.test(senderId)) {
+              try {
+                // Truyền object User `sender` (có .photo.strippedThumb) — helper tự dùng ID cho
+                // downloadProfilePhoto và tự lấy strippedThumb; đa lớp dự phòng.
+                const photoBuffer = await this.downloadTelegramAvatar(client, sender || BigInt(senderId));
+                if (photoBuffer) {
+                  const key = `telegram/avatar_${senderId}_${Date.now()}.jpg`;
+                  customerAvatar = await this.r2Service.uploadFile(key, photoBuffer, 'image/jpeg');
+                  this.logger.log(`[TG-AVATAR] Đã lưu avatar sender ${senderId}: ${customerAvatar}`);
+                } else {
+                  this.logger.warn(`[TG-AVATAR] sender ${senderId}: không lấy được avatar (download rác + không có strippedThumb).`);
+                }
+              } catch (avatarErr: any) {
+                this.logger.warn(`[TG-AVATAR] Lỗi xử lý avatar sender ${senderId}: ${avatarErr?.message || avatarErr}`);
+              }
             }
 
             // Phân biệt chat nhóm và chat riêng Telegram
@@ -258,14 +675,36 @@ export class ChannelListenerService implements OnModuleInit {
               : undefined;
 
             let groupTitle: string | undefined = undefined;
+            let groupAvatarUrl: string | undefined = undefined;
             if (isGroup) {
+              let chatInfo: any = null;
               try {
                 const chatPromise = message.getChat();
                 const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 3000));
-                const chatInfo: any = await Promise.race([chatPromise, timeoutPromise]);
+                chatInfo = await Promise.race([chatPromise, timeoutPromise]);
                 groupTitle = chatInfo?.title || `Nhóm Telegram ${groupId}`;
               } catch (e) {
                 groupTitle = `Nhóm Telegram ${groupId}`;
+              }
+
+              // Chỉ fetch avatar nhóm khi conversation chưa có (tránh download mỗi tin nhắn nhóm)
+              if (chatInfo) {
+                try {
+                  const existingConv = await this.prisma.conversation.findFirst({
+                    where: { tenantId: channel.tenantId, channelId: channel.id, remoteId: `group_${groupId}` },
+                    select: { avatarUrl: true },
+                  });
+                  if (!existingConv?.avatarUrl) {
+                    const buf = await this.downloadTelegramAvatar(client, chatInfo);
+                    if (buf) {
+                      const key = `telegram/group_avatar_${groupId}_${Date.now()}.jpg`;
+                      groupAvatarUrl = await this.r2Service.uploadFile(key, buf, 'image/jpeg');
+                      this.logger.log(`[TG-GROUP-AVATAR] Đã tải avatar nhóm "${groupTitle}": ${groupAvatarUrl}`);
+                    }
+                  }
+                } catch (avatarErr: any) {
+                  this.logger.warn(`[TG-GROUP-AVATAR] Lỗi tải avatar nhóm ${groupId}: ${avatarErr?.message || avatarErr}`);
+                }
               }
             }
 
@@ -301,11 +740,13 @@ export class ChannelListenerService implements OnModuleInit {
               platform: 'telegram',
               remoteCustomerUid: senderId,
               customerName: senderName,
+              customerAvatar,
               content: text,
               mediaUrl,
               isGroup,
               groupId,
               groupTitle,
+              groupAvatar: groupAvatarUrl,
             });
           } catch (e) {
             this.logger.error('Lỗi xử lý tin nhắn Telegram đến:', e);

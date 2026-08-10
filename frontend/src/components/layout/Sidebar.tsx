@@ -29,6 +29,8 @@ import {
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import { FrontendInboxService } from '@/services/inbox.service';
 import { getInboxSocket } from '@/lib/socket';
@@ -98,6 +100,31 @@ const initialMenuGroups: MenuGroup[] = [
 export default function Sidebar() {
   const pathname = usePathname();
   const [unreadCount, setUnreadCount] = useState<number>(0);
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
+
+  // Read saved collapse state on client mount
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('sidebar_collapsed');
+      if (saved !== null) {
+        setIsCollapsed(saved === 'true');
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const toggleCollapse = () => {
+    setIsCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('sidebar_collapsed', String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
   // Fetch unread count một lần khi mount, sau đó cập nhật qua WebSocket
   const fetchUnreadCount = useCallback(async () => {
@@ -144,32 +171,58 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="w-[270px] h-screen bg-[#0F172A] border-r border-slate-800 flex flex-col shrink-0 relative z-50 select-none shadow-xl transition-colors duration-200">
-      {/* Header Logo section - Fixed h-16 matching Topbar exactly */}
-      <Link href="/dashboard" className="h-16 flex items-center gap-3 px-5 border-b border-slate-800 shrink-0 no-underline group bg-[#090D16]/40">
-        <img
-          src="/images/logo-vichat-Photoroom.png"
-          alt="ViChat Logo"
-          className="w-9 h-9 object-contain shrink-0 rounded-xl shadow-md"
-        />
-        <div className="flex flex-col min-w-0">
-          <span className="text-base font-extrabold text-white tracking-tight truncate leading-tight">
-            ViChat
-          </span>
-          <span className="text-[11px] font-bold text-violet-400 mt-0.5 tracking-wide uppercase">
-            Platform Đa Kênh AI
-          </span>
-        </div>
-      </Link>
+    <aside
+      className={`h-screen bg-[#0F172A] border-r border-slate-800 flex flex-col shrink-0 relative z-50 select-none shadow-xl transition-all duration-300 ease-in-out ${
+        isCollapsed ? 'w-[72px]' : 'w-[270px]'
+      }`}
+    >
+      {/* Header Logo & Collapse Toggle section */}
+      <div className="h-16 flex items-center justify-between px-3.5 border-b border-slate-800 shrink-0 bg-[#090D16]/40">
+        <Link href="/dashboard" className="flex items-center gap-3 no-underline group min-w-0 overflow-hidden">
+          <img
+            src="/images/logo-vichat-Photoroom.png"
+            alt="ViChat Logo"
+            className="w-9 h-9 object-contain shrink-0 rounded-xl shadow-md"
+          />
+          {!isCollapsed && (
+            <div className="flex flex-col min-w-0 transition-opacity duration-200">
+              <span className="text-base font-extrabold text-white tracking-tight truncate leading-tight">
+                ViChat
+              </span>
+              <span className="text-[11px] font-bold text-violet-400 mt-0.5 tracking-wide uppercase truncate">
+                Platform Đa Kênh AI
+              </span>
+            </div>
+          )}
+        </Link>
+
+        {/* Toggle Icon Button */}
+        <button
+          onClick={toggleCollapse}
+          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer shrink-0"
+          title={isCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+          aria-label={isCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+        >
+          {isCollapsed ? (
+            <PanelLeftOpen className="w-5 h-5 text-violet-400" />
+          ) : (
+            <PanelLeftClose className="w-5 h-5" />
+          )}
+        </button>
+      </div>
 
       {/* Navigation — scrollable */}
-      <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-3 space-y-3">
+      <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-3">
         {initialMenuGroups.map((group, groupIdx) => (
           <div key={groupIdx} className="space-y-0.5">
             {group.title && (
-              <div className="px-3 pt-2.5 pb-1 text-[10px] font-extrabold text-slate-400 tracking-wider uppercase">
-                {group.title}
-              </div>
+              isCollapsed ? (
+                <div className="my-2 border-t border-slate-800/80 mx-2" />
+              ) : (
+                <div className="px-3 pt-2.5 pb-1 text-[10px] font-extrabold text-slate-400 tracking-wider uppercase">
+                  {group.title}
+                </div>
+              )
             )}
             {group.items.map((item) => {
               const Icon = item.icon;
@@ -181,9 +234,11 @@ export default function Sidebar() {
                 <Link
                   key={item.href}
                   href={item.href}
+                  title={isCollapsed ? item.label : undefined}
                   className={`
-                    flex items-center gap-3 px-3.5 py-2.5 rounded-xl
-                    text-xs font-bold transition-all duration-150 no-underline cursor-pointer mb-0.5 group
+                    flex items-center gap-3 rounded-xl
+                    text-xs font-bold transition-all duration-150 no-underline cursor-pointer mb-0.5 group relative
+                    ${isCollapsed ? 'justify-center p-2.5' : 'px-3.5 py-2.5'}
                     ${active
                       ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-600/30 font-extrabold'
                       : 'text-slate-300 hover:bg-slate-800/80 hover:text-white font-semibold'
@@ -196,17 +251,25 @@ export default function Sidebar() {
                     }`}
                     strokeWidth={active ? 2.5 : 2}
                   />
-                  <span className="flex-1 truncate leading-snug">{item.label}</span>
+                  {!isCollapsed && (
+                    <span className="flex-1 truncate leading-snug">{item.label}</span>
+                  )}
                   {badgeCount !== undefined && badgeCount > 0 && (
-                    <span
-                      className={`min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-black flex items-center justify-center ${
-                        active
-                          ? 'bg-white text-violet-700 shadow-xs'
-                          : 'bg-rose-500 text-white shadow-xs animate-pulse'
-                      }`}
-                    >
-                      {badgeCount}
-                    </span>
+                    isCollapsed ? (
+                      <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-black bg-rose-500 text-white flex items-center justify-center shadow-xs border border-[#0F172A] animate-pulse">
+                        {badgeCount > 99 ? '99+' : badgeCount}
+                      </span>
+                    ) : (
+                      <span
+                        className={`min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-black flex items-center justify-center ${
+                          active
+                            ? 'bg-white text-violet-700 shadow-xs'
+                            : 'bg-rose-500 text-white shadow-xs animate-pulse'
+                        }`}
+                      >
+                        {badgeCount}
+                      </span>
+                    )
                   )}
                 </Link>
               );
@@ -217,3 +280,4 @@ export default function Sidebar() {
     </aside>
   );
 }
+

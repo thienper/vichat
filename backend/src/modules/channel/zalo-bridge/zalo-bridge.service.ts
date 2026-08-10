@@ -98,7 +98,7 @@ export class ZaloBridgeService {
     };
     this.sessions.set(sessionId, session);
 
-    const zalo = new Zalo();
+    const zalo = new Zalo({ selfListen: true } as any);
 
     // Chạy loginQR ở background
     zalo
@@ -180,7 +180,7 @@ export class ZaloBridgeService {
       const creds = JSON.parse(encryptedCookie);
       if (!creds || !creds.cookie) return false;
 
-      const zalo = new Zalo();
+      const zalo = new Zalo({ selfListen: true } as any);
       const api = await zalo.login({
         cookie: creds.cookie,
         imei: creds.imei,
@@ -226,7 +226,7 @@ export class ZaloBridgeService {
       // Fallback: tạo login session mới nếu chưa có listener
       if (!api) {
         this.logger.warn(`Không tìm thấy active Zalo API cho channel ${channelId}, tạo session mới...`);
-        const zalo = new Zalo();
+        const zalo = new Zalo({ selfListen: true } as any);
         api = await zalo.login({
           cookie: creds.cookie,
           imei: creds.imei,
@@ -269,7 +269,7 @@ export class ZaloBridgeService {
             this.logger.warn(`Failed to fetch mediaUrl buffer, falling back to raw URL:`, fetchErr);
           }
 
-          await api.sendMessage(
+          const sendRes = await api.sendMessage(
             {
               msg: content || '',
               attachments: [attachmentSource],
@@ -279,11 +279,22 @@ export class ZaloBridgeService {
           ).catch(async (e: any) => {
             this.logger.error(`Zalo sendMessage with attachment error:`, e);
             if (content && typeof api.sendMessage === 'function') {
-              await api.sendMessage({ msg: content }, cleanThreadId, threadType);
+              return await api.sendMessage({ msg: content }, cleanThreadId, threadType);
             }
+            return null;
           });
+          // Register msgId để listener bỏ qua echo VieChat
+          const sentMsgId = sendRes?.message?.msgId ?? sendRes?.msgId;
+          if (sentMsgId && channelId) {
+            this.channelListenerService.registerSentZaloMsg(sentMsgId);
+          }
         } else if (content && typeof api.sendMessage === 'function') {
-          await api.sendMessage({ msg: content }, cleanThreadId, threadType);
+          const sendRes = await api.sendMessage({ msg: content }, cleanThreadId, threadType);
+          // Register msgId để listener bỏ qua echo VieChat
+          const sentMsgId = sendRes?.message?.msgId ?? sendRes?.msgId;
+          if (sentMsgId && channelId) {
+            this.channelListenerService.registerSentZaloMsg(sentMsgId);
+          }
         }
         return true;
       }
@@ -303,7 +314,7 @@ export class ZaloBridgeService {
       const creds = JSON.parse(encryptedCookie);
       if (!creds || !creds.cookie) return [];
 
-      const zalo = new Zalo();
+      const zalo = new Zalo({ selfListen: true } as any);
       const api: any = await zalo.login({
         cookie: creds.cookie,
         imei: creds.imei,

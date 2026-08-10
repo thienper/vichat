@@ -147,6 +147,7 @@ model Conversation {
   platform        String
   remoteId        String    // ID hội thoại trên nền tảng gốc (UID hoặc GroupID)
   title           String?
+  avatarUrl       String?   // Avatar hội thoại — với chat nhóm là ảnh nhóm; chat riêng để null (dùng Customer.avatarUrl)
   isGroup         Boolean   @default(false)
   tags            Json?     // Mảng nhãn dạng JSON: ["quoted", "vip", "closed"]
   lastMessageAt   DateTime?

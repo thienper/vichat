@@ -16,6 +16,9 @@ export class ConversationResponseDto {
   platform: string;
   remoteId: string;
   title?: string | null;
+  avatarUrl?: string | null; // Chat nhóm: avatar nhóm. Chat riêng: avatar khách.
+  isGroup?: boolean;
+  tags?: string[];
   lastMessageAt?: Date | string | null;
   lastMessageText?: string | null;
   unreadCount: number;

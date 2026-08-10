@@ -275,23 +275,17 @@ export class FbBridgeService {
           if (existingCustomer) {
             customerName = existingCustomer.name || customerName;
             customerAvatar = existingCustomer.avatarUrl || undefined;
-          } else if (channel.encryptedToken) {
-            const controller = new AbortController();
-            const timeout = setTimeout(() => controller.abort(), 500);
-            try {
-              const res = await fetch(
-                `https://graph.facebook.com/v20.0/${senderId}?fields=name,profile_pic&access_token=${channel.encryptedToken}`,
-                { signal: controller.signal },
-              );
-              clearTimeout(timeout);
-              if (res.ok) {
-                const data: any = await res.json();
-                if (data.name) customerName = data.name;
-                if (data.profile_pic) customerAvatar = data.profile_pic;
-              }
-            } catch {
-              clearTimeout(timeout);
+            // Backfill: khách đã có trong DB nhưng chưa có avatar → vẫn gọi Graph (cap 500ms)
+            if (!customerAvatar) {
+              const profile = await this.resolveFbCustomerProfile(channel, senderId);
+              if (profile.avatar) customerAvatar = profile.avatar;
+              if (profile.name) customerName = profile.name;
             }
+          } else {
+            // Khách mới → resolve profile từ Graph (cap 500ms)
+            const profile = await this.resolveFbCustomerProfile(channel, senderId);
+            if (profile.name) customerName = profile.name;
+            if (profile.avatar) customerAvatar = profile.avatar;
           }
         } catch (err) {
           this.logger.warn(`Không lấy được profile khách FB ${senderId}: ${err}`);
@@ -313,6 +307,36 @@ export class FbBridgeService {
       }
     }
     this.logger.log(`FB Webhook xử lý xong trong ${Date.now() - startMs}ms`);
+  }
+
+  /**
+   * Lấy tên + profile_pic của khách Facebook từ Graph API.
+   * Timeout 2500ms: webhook đã respond 200 và xử lý async nên có thể chờ thoải mái;
+   * 500ms cũ thường bị timeout (Graph mất 300-1500ms, nhất là từ VN) → avatar luôn null.
+   * Trả về object rỗng nếu không có token, timeout, hoặc lỗi bất kỳ.
+   */
+  private async resolveFbCustomerProfile(
+    channel: { encryptedToken?: string | null },
+    senderId: string,
+  ): Promise<{ name?: string; avatar?: string }> {
+    if (!channel.encryptedToken) return {};
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2500);
+    try {
+      const res = await fetch(
+        `https://graph.facebook.com/v20.0/${senderId}?fields=name,profile_pic&access_token=${channel.encryptedToken}`,
+        { signal: controller.signal },
+      );
+      clearTimeout(timeout);
+      if (res.ok) {
+        const data: any = await res.json();
+        return { name: data.name, avatar: data.profile_pic };
+      }
+      return {};
+    } catch {
+      clearTimeout(timeout);
+      return {};
+    }
   }
 
   /**

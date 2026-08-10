@@ -18,6 +18,7 @@ export interface ConversationItem {
   platform: string;
   remoteId: string;
   title?: string | null;
+  avatarUrl?: string | null; // Avatar nhóm (group) hoặc avatar khách (1:1) — backend tính sẵn
   isGroup: boolean;
   tags: string[];
   lastMessageAt?: string | null;

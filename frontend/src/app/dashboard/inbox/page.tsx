@@ -9,7 +9,7 @@ import {
   Search, CheckCheck, Pin, Image as ImageIcon, FileText, Link2,
   Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, ChevronUp, Check, Layers, Sparkles, Loader2,
   Volume2, VolumeX, Users, MoreHorizontal, PanelRightClose, PanelRightOpen, Download, ExternalLink, Globe, X,
-  WifiOff, QrCode, Lock, AlertTriangle, AlertCircle, Trash2, RotateCcw
+  WifiOff, QrCode, Lock, AlertTriangle, AlertCircle, Trash2, RotateCcw, Zap, ShoppingCart
 } from 'lucide-react';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import {
@@ -27,7 +27,23 @@ const tagsList = [
   { id: 'vip', label: 'VIP', color: 'bg-purple-500' },
 ];
 
-const quickReplyChips = ['/camon', '/chao', '/diachi'];
+const quickReplyTemplates = [
+  {
+    shortcut: '/chao',
+    title: 'Xin chào khách hàng',
+    text: 'Xin chào quý khách! VieChat có thể hỗ trợ thông tin gì cho bạn ạ?',
+  },
+  {
+    shortcut: '/camon',
+    title: 'Cảm ơn quý khách',
+    text: 'Cảm ơn bạn đã tin tưởng và sử dụng dịch vụ của shop! Chúc bạn một ngày tốt lành.',
+  },
+  {
+    shortcut: '/diachi',
+    title: 'Địa chỉ & Hotline',
+    text: 'Địa chỉ cửa hàng: 123 Đường Lớn, Q.1, TP.HCM. Hotline tư vấn trực tiếp: 0900.123.456',
+  },
+];
 
 const platformLabel: Record<string, { bg: string; text: string; label: string; color: string }> = {
   zalo: { bg: 'bg-emerald-100', text: 'text-emerald-700', label: 'Zalo', color: 'bg-emerald-500' },
@@ -35,6 +51,49 @@ const platformLabel: Record<string, { bg: string; text: string; label: string; c
   facebook: { bg: 'bg-indigo-100', text: 'text-indigo-700', label: 'Facebook', color: 'bg-indigo-500' },
   fb_official: { bg: 'bg-blue-100', text: 'text-blue-700', label: 'Facebook', color: 'bg-blue-500' },
 };
+
+function SafeAvatarImg({
+  src,
+  alt,
+  className,
+  fallbackLetter,
+  fallbackBg = 'bg-slate-400',
+  title,
+}: {
+  src?: string | null;
+  alt: string;
+  className: string;
+  fallbackLetter: string;
+  fallbackBg?: string;
+  title?: string;
+}) {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
+
+  if (!src || imgError) {
+    return (
+      <div
+        className={`${className} ${fallbackBg} flex items-center justify-center text-white font-bold shrink-0 shadow-2xs select-none`}
+        title={title || alt}
+      >
+        {fallbackLetter}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className={className}
+      title={title || alt}
+      onError={() => setImgError(true)}
+    />
+  );
+}
 
 export default function InboxPage() {
   const router = useRouter();
@@ -81,6 +140,7 @@ export default function InboxPage() {
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [actionMenuConvId, setActionMenuConvId] = useState<string | null>(null);
   const [showTagSubmenu, setShowTagSubmenu] = useState(false);
+  const [moreToolsOpen, setMoreToolsOpen] = useState(false);
 
   // Refs
   const accountRef = useRef<HTMLDivElement>(null);
@@ -89,6 +149,7 @@ export default function InboxPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const moreToolsRef = useRef<HTMLDivElement>(null);
 
   // Cuộn xuống dưới cùng của khung chat
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
@@ -332,6 +393,9 @@ export default function InboxPage() {
         setActionMenuConvId(null);
         setShowTagSubmenu(false);
       }
+      if (moreToolsRef.current && !moreToolsRef.current.contains(event.target as Node)) {
+        setMoreToolsOpen(false);
+      }
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -407,6 +471,8 @@ export default function InboxPage() {
 
     const tempId = retryMsgId || `temp-${Date.now()}`;
     const selectedConv = conversations.find((c) => c.id === selectedConvId);
+    const convChannel = channels.find((c) => c.id === selectedConv?.channelId);
+    const accountAvatar = convChannel?.avatarUrl || (convChannel as any)?.avatar || (selectedAccount as any)?.avatarUrl || undefined;
 
     const tempMsg: MessageItem = {
       id: tempId,
@@ -414,6 +480,8 @@ export default function InboxPage() {
       conversationId: selectedConvId,
       platform: selectedConv?.platform || 'zalo',
       direction: 'outbound',
+      senderName: convChannel?.name || selectedAccount?.name,
+      senderAvatar: accountAvatar,
       contentType: targetMediaUrl ? 'media' : 'text',
       content: targetContent,
       mediaUrl: targetMediaUrl,
@@ -941,7 +1009,7 @@ export default function InboxPage() {
                   color: 'bg-slate-500',
                 };
                 const title = conv.customer?.name || conv.title || (conv.isGroup ? 'Nhóm Chat' : 'Khách hàng');
-                const avatarUrl = conv.customer?.avatarUrl;
+                const avatarUrl = conv.avatarUrl;
                 const avatarLetter = title.charAt(0).toUpperCase();
                 const isMenuOpen = actionMenuConvId === conv.id;
 
@@ -961,22 +1029,35 @@ export default function InboxPage() {
                         : 'border-l-transparent hover:bg-slate-50'
                     }`}
                   >
-                    {/* Avatar (Group vs Private) */}
-                    {avatarUrl ? (
-                      <img
+                    {/* Avatar (Group vs Private with Connected Channel Badge) */}
+                    <div className="relative shrink-0">
+                      <SafeAvatarImg
                         src={avatarUrl}
                         alt={title}
                         className="w-9 h-9 rounded-full object-cover shrink-0 border border-slate-200 shadow-2xs"
+                        fallbackLetter={conv.isGroup ? 'N' : avatarLetter}
+                        fallbackBg={conv.isGroup ? 'bg-violet-600' : pf.color}
                       />
-                    ) : (
-                      <div
-                        className={`w-9 h-9 rounded-full ${
-                          conv.isGroup ? 'bg-violet-600' : pf.color
-                        } flex items-center justify-center text-white text-xs font-bold shrink-0 shadow-2xs`}
-                      >
-                        {conv.isGroup ? <Users className="w-4 h-4" /> : avatarLetter}
-                      </div>
-                    )}
+                      {/* Connected Account Avatar Overlay Badge */}
+                      {(() => {
+                        const ch = channels.find((c) => c.id === conv.channelId);
+                        const chAvatar = ch?.avatarUrl || (ch as any)?.avatar;
+                        return (
+                          <div
+                            className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full border border-white dark:border-slate-900 bg-slate-800 overflow-hidden flex items-center justify-center shadow-xs"
+                            title={`Tài khoản kết nối: ${ch?.name || conv.platform}`}
+                          >
+                            <SafeAvatarImg
+                              src={chAvatar}
+                              alt={ch?.name || ''}
+                              className="w-full h-full object-cover"
+                              fallbackLetter={conv.platform.charAt(0).toUpperCase()}
+                              fallbackBg="bg-slate-800"
+                            />
+                          </div>
+                        );
+                      })()}
+                    </div>
 
                     <div className="flex-1 min-w-0 space-y-0.5">
                       <div className="flex items-center gap-1.5">
@@ -1148,34 +1229,49 @@ export default function InboxPage() {
             </div>
           )}
           {/* Chat Header */}
-          <div className="flex items-center justify-between px-5 py-2.5 bg-white border-b border-slate-200">
+          <div className="flex items-center justify-between px-4 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 gap-2 min-w-0">
             {selectedConvData ? (
-              <div className="flex items-center gap-3">
-                {selectedConvData.customer?.avatarUrl ? (
-                  <img
-                    src={selectedConvData.customer.avatarUrl}
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="relative shrink-0">
+                  <SafeAvatarImg
+                    src={selectedConvData.avatarUrl}
                     alt={selectedConvData.title || ''}
                     className="w-9 h-9 rounded-full object-cover shrink-0 border border-slate-200"
+                    fallbackLetter={selectedConvData.isGroup ? 'N' : (selectedConvData.customer?.name || selectedConvData.title || 'K').charAt(0).toUpperCase()}
+                    fallbackBg={selectedConvData.isGroup ? 'bg-violet-600' : 'bg-primary-500'}
                   />
-                ) : (
-                  <div
-                    className={`w-9 h-9 rounded-full ${
-                      selectedConvData.isGroup ? 'bg-violet-600' : 'bg-primary-500'
-                    } flex items-center justify-center text-white text-sm font-bold`}
-                  >
-                    {selectedConvData.isGroup ? <Users className="w-4 h-4" /> : (selectedConvData.customer?.name || selectedConvData.title || 'K').charAt(0).toUpperCase()}
-                  </div>
-                )}
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-sm text-slate-800">
+                  {/* Connected Channel Avatar Overlay Badge */}
+                  {(() => {
+                    const ch = selectedConvChannel || channels.find((c) => c.id === selectedConvData.channelId);
+                    const chAvatar = ch?.avatarUrl || (ch as any)?.avatar;
+                    return ch ? (
+                      <div
+                        className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full border border-white dark:border-slate-900 bg-slate-800 overflow-hidden flex items-center justify-center shadow-xs"
+                        title={`Tài khoản kết nối: ${ch.name}`}
+                      >
+                        <SafeAvatarImg
+                          src={chAvatar}
+                          alt={ch.name}
+                          className="w-full h-full object-cover"
+                          fallbackLetter={ch.platform.charAt(0).toUpperCase()}
+                          fallbackBg="bg-slate-800"
+                        />
+                      </div>
+                    ) : null;
+                  })()}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-extrabold text-sm text-slate-800 dark:text-slate-100 truncate">
                       {selectedConvData.customer?.name || selectedConvData.title || (selectedConvData.isGroup ? 'Nhóm Chat' : 'Khách hàng')}
                     </span>
-                    <span className="px-2 py-0.5 rounded-full bg-primary-50 text-primary-600 text-[10px] font-bold">
+                  </div>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <span className="px-2 py-0.5 rounded-full bg-primary-50 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400 text-[10px] font-bold uppercase tracking-wider">
                       {selectedConvData.platform}
                     </span>
                     {selectedConvData.isGroup && (
-                      <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 text-[10px] font-bold flex items-center gap-1">
+                      <span className="px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-[10px] font-bold flex items-center gap-1">
                         <Users className="w-3 h-3" /> Nhóm Chat
                       </span>
                     )}
@@ -1187,33 +1283,41 @@ export default function InboxPage() {
             )}
 
             {selectedConvData && (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {/* Nút Bật/Tắt nhận tin nhắn riêng cho đoạn hội thoại */}
                 <button
                   onClick={() => handleToggleMute(selectedConvData.id)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${
+                  className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${
                     selectedConvData.isMuted
-                      ? 'bg-red-50 text-red-600 border-red-200 hover:bg-red-100'
-                      : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                      ? 'bg-red-50 text-red-600 border-red-200 hover:bg-red-100 dark:bg-red-950/50 dark:border-red-800 dark:text-red-400'
+                      : 'bg-slate-100 text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
                   }`}
-                  title={selectedConvData.isMuted ? 'Bấm để MỞ lại nhận tin nhắn từ đoạn hội thoại này' : 'Bấm để TẮT nhận tin nhắn từ đoạn hội thoại này'}
+                  title={selectedConvData.isMuted ? 'Đang TẮT nhận tin — Bấm để BẬT lại' : 'Đang BẬT nhận tin — Bấm để TẮT'}
                 >
-                  {selectedConvData.isMuted ? <VolumeX className="w-3.5 h-3.5 text-red-500" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-600" />}
-                  {selectedConvData.isMuted ? 'Tắt nhận tin' : 'Đang mở nhận tin'}
+                  {selectedConvData.isMuted ? (
+                    <VolumeX className="w-4 h-4 text-red-500 shrink-0" />
+                  ) : (
+                    <Volume2 className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                  )}
+                  <span className="hidden xl:inline">
+                    {selectedConvData.isMuted ? 'Tắt nhận tin' : 'Bật nhận tin'}
+                  </span>
                 </button>
 
                 {/* Nút Đóng / Mở Khung thông tin hội thoại */}
                 <button
                   onClick={() => setShowRightSidebar(!showRightSidebar)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${
+                  className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${
                     showRightSidebar
-                      ? 'bg-primary-50 text-primary-600 border-primary-200 hover:bg-primary-100'
-                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      ? 'bg-violet-50 text-violet-700 border-violet-200 hover:bg-violet-100 dark:bg-violet-950/60 dark:border-violet-800 dark:text-violet-300'
+                      : 'bg-slate-100 text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
                   }`}
                   title={showRightSidebar ? 'Thu gọn khung thông tin hội thoại' : 'Mở rộng khung thông tin hội thoại'}
                 >
-                  {showRightSidebar ? <PanelRightClose className="w-3.5 h-3.5" /> : <PanelRightOpen className="w-3.5 h-3.5" />}
-                  <span className="hidden sm:inline">{showRightSidebar ? 'Ẩn thông tin' : 'Hiện thông tin'}</span>
+                  {showRightSidebar ? <PanelRightClose className="w-4 h-4 shrink-0" /> : <PanelRightOpen className="w-4 h-4 shrink-0" />}
+                  <span className="hidden xl:inline">
+                    {showRightSidebar ? 'Ẩn thông tin' : 'Thông tin'}
+                  </span>
                 </button>
               </div>
             )}
@@ -1239,8 +1343,30 @@ export default function InboxPage() {
                 return messages.map((msg) => (
                   <div
                     key={msg.id}
-                    className={`flex flex-col ${msg.direction === 'outbound' ? 'items-end ml-auto' : 'items-start mr-auto'} max-w-[70%] space-y-1`}
+                    className={`flex items-end gap-2 ${msg.direction === 'outbound' ? 'flex-row-reverse ml-auto' : 'mr-auto'}`}
                   >
+                    {/* Sender Avatar (Ưu tiên snapshot message non-empty, fallback về customer avatar cho inbound & channel avatar cho outbound) */}
+                    {(() => {
+                      const isInbound = msg.direction !== 'outbound';
+                      const channelAvatar = selectedConvChannel?.avatarUrl || (selectedConvChannel as any)?.avatar || (selectedAccount as any)?.avatarUrl || (selectedAccount as any)?.avatar;
+                      const customerAvatar = selectedConvData?.customer?.avatarUrl || undefined;
+                      const rawAvatar = msg.senderAvatar && msg.senderAvatar.trim() !== '' ? msg.senderAvatar : undefined;
+                      const avatarSrc = rawAvatar || (isInbound ? customerAvatar : channelAvatar);
+                      const avatarName = msg.senderName || (isInbound ? (selectedConvData?.customer?.name || selectedConvData?.title || '?') : (selectedConvChannel?.name || selectedAccount?.name || 'Shop'));
+                      const letter = avatarName.trim().charAt(0).toUpperCase();
+
+                      return (
+                        <SafeAvatarImg
+                          src={avatarSrc}
+                          alt={avatarName}
+                          className="w-7 h-7 rounded-full object-cover border border-slate-200 shadow-2xs shrink-0"
+                          fallbackLetter={letter}
+                          fallbackBg={isInbound ? 'bg-slate-400' : 'bg-violet-600'}
+                          title={avatarName}
+                        />
+                      );
+                    })()}
+                    <div className={`flex flex-col ${msg.direction === 'outbound' ? 'items-end' : 'items-start'} max-w-[70%] space-y-1`}>
                     {/* Sender Name & Timestamp Header */}
                     <div className="text-[10px] text-slate-400 px-1 italic flex items-center gap-1.5">
                       {msg.senderName && msg.direction === 'inbound' && (
@@ -1291,44 +1417,117 @@ export default function InboxPage() {
                       </div>
                     )}
                   </div>
+                  </div>
                 ));
               })()
             )}
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Quick Reply Chips */}
-          <div className="flex gap-2 px-5 pt-2">
-            {quickReplyChips.map((chip, i) => (
-              <button
-                key={i}
-                onClick={() => setMessageInput(chip)}
-                className="px-3 py-1 rounded-full text-xs font-semibold bg-primary-50 text-primary-600 border border-primary-200 hover:bg-primary-500 hover:text-white transition cursor-pointer"
-              >
-                {chip}
-              </button>
-            ))}
-          </div>
-
           {/* Message Input Box */}
           <div className="px-5 py-3 bg-white border-t border-slate-200">
-            <div className="flex gap-1 mb-2">
+            <div className="flex items-center gap-1 mb-2 relative" ref={moreToolsRef}>
               <button
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploadingFile || isSelectedConvDisconnected}
-                className="w-7 h-7 rounded flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer transition disabled:opacity-40"
-                title="Đính kèm Ảnh/File (Upload lên Cloudflare R2)"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer transition disabled:opacity-40"
+                title="Đính kèm Ảnh/File (Upload Cloudflare R2)"
               >
                 {uploadingFile ? <Loader2 className="w-4 h-4 animate-spin text-primary-500" /> : <Paperclip className="w-4 h-4 text-slate-500" />}
               </button>
               <button
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploadingFile || isSelectedConvDisconnected}
-                className="w-7 h-7 rounded flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer transition disabled:opacity-40"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer transition disabled:opacity-40"
                 title="Gửi hình ảnh"
               >
                 <ImageIcon className="w-4 h-4 text-slate-500" />
               </button>
+
+              {/* More Options / Tools Button (...) */}
+              <button
+                onClick={() => setMoreToolsOpen(!moreToolsOpen)}
+                disabled={isSelectedConvDisconnected}
+                className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer disabled:opacity-40 ${
+                  moreToolsOpen
+                    ? 'bg-violet-100 text-violet-700 font-bold'
+                    : 'text-slate-500 hover:bg-slate-100'
+                }`}
+                title="Công cụ mở rộng & Trả lời nhanh (...)"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
+
+              {/* More Tools Popover Menu */}
+              {moreToolsOpen && (
+                <div className="absolute left-0 bottom-9 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl p-2.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                  {/* Group 1: Trả lời nhanh */}
+                  <div className="text-[10px] font-extrabold text-slate-400 dark:text-slate-500 tracking-wider uppercase px-2 py-1 flex items-center gap-1.5">
+                    <Zap className="w-3.5 h-3.5 text-amber-500" /> Trả lời nhanh
+                  </div>
+                  <div className="space-y-0.5 mb-2">
+                    {quickReplyTemplates.map((item) => (
+                      <button
+                        key={item.shortcut}
+                        type="button"
+                        onClick={() => {
+                          setMessageInput(item.text);
+                          setMoreToolsOpen(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex flex-col min-w-0"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">{item.title}</span>
+                          <span className="text-[10px] font-mono font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 px-1.5 py-0.5 rounded">{item.shortcut}</span>
+                        </div>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">{item.text}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Group 2: Tiện ích & Công cụ mở rộng */}
+                  <div className="border-t border-slate-100 dark:border-slate-800 pt-2 text-[10px] font-extrabold text-slate-400 dark:text-slate-500 tracking-wider uppercase px-2 py-1 flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-violet-500" /> Tiện ích & Công cụ
+                  </div>
+                  <div className="space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toast.success('Đang mở mẫu báo giá...');
+                        setMoreToolsOpen(false);
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-violet-500 shrink-0" />
+                      <span className="truncate">Gửi thông tin báo giá</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toast.success('Chuyển tới tạo đơn hàng nhanh...');
+                        setMoreToolsOpen(false);
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
+                    >
+                      <ShoppingCart className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                      <span className="truncate">Tạo đơn hàng nhanh</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toast.success('AI đang tạo câu gợi ý trả lời...');
+                        setMoreToolsOpen(false);
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                      <span className="truncate">Gợi ý trả lời bằng AI</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
             <div className="flex gap-2 items-center">
               <input
@@ -1380,9 +1579,9 @@ export default function InboxPage() {
               <>
                 {/* Header Info */}
                 <div className="flex flex-col items-center py-5 border-b border-slate-100 px-4">
-                  {selectedConvData.customer?.avatarUrl ? (
+                  {selectedConvData.avatarUrl ? (
                     <img
-                      src={selectedConvData.customer.avatarUrl}
+                      src={selectedConvData.avatarUrl}
                       alt={selectedConvData.title || ''}
                       className="w-16 h-16 rounded-full object-cover border border-slate-200 shadow-sm"
                     />
