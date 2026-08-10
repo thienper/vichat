@@ -25,6 +25,7 @@ import { ConversationResponseDto } from './dto/conversation-response.dto';
 import { MessageResponseDto } from './dto/message-response.dto';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
+import { Public } from '../../shared/decorators/public.decorator';
 
 @Controller('inbox')
 export class InboxController {
@@ -164,8 +165,12 @@ export class InboxController {
 
   /**
    * GET /api/v1/inbox/media/*
-   * Stream file hình ảnh/file đính kèm từ Cloudflare R2 về cho trình duyệt và Zalo/Telegram
+   * Stream file hình ảnh/file đính kèm từ Cloudflare R2 về cho trình duyệt và Zalo/Telegram.
+   * @Public(): trình duyệt tải qua thẻ <img src> (không kèm Authorization header) nên phải
+   * miễn trừ JwtAuthGuard toàn cục — nếu không avatar/ảnh Telegram (đi qua proxy này) trả 401
+   * và không hiển thị. Avatar Zalo thì URL thẳng từ CDN nên không bị ảnh hưởng.
    */
+  @Public()
   @Get('media/*')
   async getMediaFile(@Req() req: Request, @Res() res: Response) {
     const key = (req.params as any)[0];

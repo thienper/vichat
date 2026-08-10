@@ -69,24 +69,38 @@ export class InboxService {
       take: 100, // Giới hạn để tránh tải toàn bộ DB (scalability)
     });
 
-    // Lấy thông tin khách hàng đi kèm
+    // Lấy thông tin khách hàng đi kèm (qua customerId VÀ qua remoteId để đảm bảo không bị bỏ sót avatar)
     const customerIds = conversations.map((c) => c.customerId).filter(Boolean) as string[];
-    const customers = customerIds.length > 0
-      ? await this.prisma.customer.findMany({ where: { id: { in: customerIds } } })
+    const remoteIds = conversations.map((c) => c.remoteId).filter(Boolean) as string[];
+
+    const customers = (customerIds.length > 0 || remoteIds.length > 0)
+      ? await this.prisma.customer.findMany({
+          where: {
+            tenantId,
+            isDeleted: false,
+            OR: [
+              ...(customerIds.length > 0 ? [{ id: { in: customerIds } }] : []),
+              ...(remoteIds.length > 0 ? [{ remoteId: { in: remoteIds } }] : []),
+            ],
+          },
+        })
       : [];
 
-    const customerMap = new Map(customers.map((cust) => [cust.id, cust]));
+    const customerMapById = new Map(customers.map((cust) => [cust.id, cust]));
+    const customerMapByRemote = new Map(customers.filter((cust) => cust.remoteId).map((cust) => [cust.remoteId!, cust]));
 
     return conversations.map((c: any) => {
-      const cust = c.customerId ? customerMap.get(c.customerId) : null;
+      const cust = (c.customerId ? customerMapById.get(c.customerId) : null) || (c.remoteId ? customerMapByRemote.get(c.remoteId) : null);
       return {
         id: c.id,
         tenantId: c.tenantId,
         channelId: c.channelId,
-        customerId: c.customerId,
+        customerId: c.customerId || cust?.id || null,
         platform: c.platform,
         remoteId: c.remoteId,
         title: c.title || cust?.name || (c.isGroup ? 'Nhóm Chat' : 'Khách hàng'),
+        // Chat nhóm: avatar nhóm (c.avatarUrl). Chat riêng: avatar khách (cust.avatarUrl).
+        avatarUrl: c.avatarUrl || cust?.avatarUrl || null,
         isGroup: !!c.isGroup,
         tags: (c.tags as string[]) || [],
         lastMessageAt: c.lastMessageAt || c.updatedAt,
@@ -239,6 +253,22 @@ export class InboxService {
       });
     }
 
+    let customerAvatar: string | null = null;
+    if (conversation.customerId) {
+      const cust = await this.prisma.customer.findFirst({
+        where: { id: conversation.customerId, tenantId },
+        select: { avatarUrl: true },
+      });
+      customerAvatar = cust?.avatarUrl || null;
+    }
+    if (!customerAvatar && conversation.remoteId) {
+      const cust = await this.prisma.customer.findFirst({
+        where: { tenantId, remoteId: conversation.remoteId },
+        select: { avatarUrl: true },
+      });
+      customerAvatar = cust?.avatarUrl || null;
+    }
+
     const messages = await this.prisma.message.findMany({
       where: { conversationId },
       orderBy: { createdAt: 'asc' },
@@ -256,7 +286,7 @@ export class InboxService {
       mediaUrl: m.mediaUrl,
       isAiGenerated: m.isAiGenerated,
       senderName: m.senderName,
-      senderAvatar: m.senderAvatar,
+      senderAvatar: m.senderAvatar || (m.direction === 'inbound' ? customerAvatar : null),
       createdAt: m.createdAt,
     }));
   }
@@ -301,8 +331,9 @@ export class InboxService {
       throw new BadRequestException('Nội dung tin nhắn hoặc URL file media không được để trống');
     }
 
-    // Tách remote ID (bỏ tiền tố group_ / user_)
-    const bridgeRecipientId = conversation.remoteId.replace(/^(group_|user_)/, '');
+    // Truyền remoteId đầy đủ (bao gồm prefix group_/user_) vào bridge.
+    // Bridge tự xác định ThreadType (Group vs User) dựa vào prefix, sau đó strip nội bộ.
+    const bridgeRecipientId = conversation.remoteId;
 
     // Gửi tin nhắn thực tế qua API của Zalo, Telegram hoặc Facebook
     let sentSuccess = false;
@@ -328,7 +359,7 @@ export class InboxService {
     ) {
       sentSuccess = await this.fbBridgeService.sendMessage(
         channel.encryptedToken,
-        bridgeRecipientId,
+        bridgeRecipientId.replace(/^(group_|user_)/, ''),
         dto.content,
         dto.mediaUrl,
       );
@@ -397,6 +428,8 @@ export class InboxService {
     isGroup?: boolean;
     groupId?: string;
     groupTitle?: string;
+    groupAvatar?: string;
+    direction?: 'inbound' | 'outbound'; // outbound khi user tự nhắn từ Zalo/Telegram app
   }) {
     const {
       tenantId,
@@ -412,6 +445,8 @@ export class InboxService {
       isGroup = false,
       groupId,
       groupTitle,
+      groupAvatar,
+      direction = 'inbound',
     } = params;
 
     // 1. Kiểm tra kênh có mở nhận tin nhắn không
@@ -460,11 +495,19 @@ export class InboxService {
             avatarUrl: customerAvatar || null,
           },
         });
-      } else if (customerName && customer.name !== customerName) {
-        customer = await this.prisma.customer.update({
-          where: { id: customer.id },
-          data: { name: customerName, avatarUrl: customerAvatar || customer.avatarUrl },
-        });
+      } else {
+        // Cập nhật nếu tên đổi, hoặc có avatar mới (backfill avatar cho khách cũ thiếu ảnh)
+        const nameChanged = !!customerName && customer.name !== customerName;
+        const avatarChanged = !!customerAvatar && customer.avatarUrl !== customerAvatar;
+        if (nameChanged || avatarChanged) {
+          customer = await this.prisma.customer.update({
+            where: { id: customer.id },
+            data: {
+              ...(nameChanged ? { name: customerName } : {}),
+              avatarUrl: customerAvatar || customer.avatarUrl,
+            },
+          });
+        }
       }
       customerId = customer.id;
     }
@@ -482,6 +525,8 @@ export class InboxService {
           platform,
           remoteId: conversationRemoteId,
           title: convTitle,
+          // Chat nhóm: lưu avatar nhóm. Chat riêng: null (dùng Customer.avatarUrl ở tầng render)
+          avatarUrl: isGroup ? (groupAvatar || null) : null,
           isGroup,
           lastMessageAt: new Date(),
           lastMessageText: lastMsgText,
@@ -494,7 +539,15 @@ export class InboxService {
         data: {
           lastMessageAt: new Date(),
           lastMessageText: lastMsgText,
-          unreadCount: { increment: 1 },
+          // Chỉ tăng unreadCount cho tin inbound (không tăng cho tin do account tự gửi từ app)
+          ...(direction === 'inbound' ? { unreadCount: { increment: 1 } } : {}),
+          // Chat nhóm: cập nhật tên/avatar nhóm nếu có giá trị mới (đề phòng đổi tên/đổi ảnh)
+          ...(isGroup
+            ? {
+                ...(groupTitle ? { title: groupTitle } : {}),
+                ...(groupAvatar ? { avatarUrl: groupAvatar } : {}),
+              }
+            : {}),
         },
       });
     }
@@ -505,7 +558,7 @@ export class InboxService {
         tenantId,
         conversationId: conversation.id,
         platform,
-        direction: 'inbound',
+        direction,
         contentType,
         content: content || null,
         mediaUrl: mediaUrl || null,
@@ -514,7 +567,7 @@ export class InboxService {
       },
     });
 
-    this.logger.log(`Received inbound message: sender=${customerName}, isGroup=${isGroup}, convId=${conversation.id}`);
+    this.logger.log(`Received ${direction} message: sender=${customerName}, isGroup=${isGroup}, convId=${conversation.id}`);
 
     // Phát sự kiện WebSocket realtime cho tin nhắn đến
     this.inboxGateway.emitNewMessage(tenantId, {

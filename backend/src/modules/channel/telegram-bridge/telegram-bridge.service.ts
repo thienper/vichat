@@ -4,6 +4,7 @@ import { StringSession } from 'telegram/sessions';
 import * as QRCode from 'qrcode';
 import { v4 as uuidv4 } from 'uuid';
 import { PrismaService } from '../../../infra/prisma.service';
+import { R2Service } from '../../../infra/r2.service';
 import { QrSessionStatus, InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-session.dto';
 import { ChannelListenerService } from '../channel-listener.service';
 
@@ -28,6 +29,7 @@ export class TelegramBridgeService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly r2Service: R2Service,
     @Inject(forwardRef(() => ChannelListenerService))
     private readonly channelListenerService: ChannelListenerService,
   ) {}
@@ -50,6 +52,7 @@ export class TelegramBridgeService {
     const stringSession = new StringSession('');
     const client = new TelegramClient(stringSession, this.apiId, this.apiHash, {
       connectionRetries: 5,
+      useWSS: true, // đồng bộ với listener — để downloadProfilePhoto tải avatar high-res không bị rác
     });
 
     // Chạy login Telegram QR ở background
@@ -201,14 +204,23 @@ export class TelegramBridgeService {
         await client.connect();
       }
 
+      // Xác định peerId thực gửi: strip prefix group_/user_ và resolve entity đúng loại
+      const isGroup = peerId.startsWith('group_');
+      const cleanId = peerId.replace(/^(group_|user_)/, '');
+      // GramJS nhận entity: với supergroup/channel dùng BigInt; với chat group thông thường dùng số âm (-id).
+      // Tuy nhiên sendMessage với peerId là chuỗi số GramJS tự resolve được qua InputPeer cache.
+      const resolvedPeer = cleanId;
+
+      this.logger.log(`[TG-SEND] peerId="${peerId}" → cleanId="${cleanId}" isGroup=${isGroup}`);
+
       if (mediaUrl) {
-        await client.sendFile(peerId, { file: mediaUrl, caption: content || '' }).catch(async () => {
+        await client.sendFile(resolvedPeer, { file: mediaUrl, caption: content || '' }).catch(async () => {
           if (content) {
-            await client!.sendMessage(peerId, { message: content });
+            await client!.sendMessage(resolvedPeer, { message: content });
           }
         });
       } else if (content) {
-        await client.sendMessage(peerId, { message: content });
+        await client.sendMessage(resolvedPeer, { message: content });
       }
 
       // CHỈ disconnect nếu là client tạm (không phải listener client)
@@ -343,6 +355,12 @@ export class TelegramBridgeService {
       session.channel = channel;
       this.logger.log(`Telegram channel connected successfully: ${name} (${uid})`);
 
+      // Luôn (lấy lại) avatar tại login — client đang authenticated, cache entity đầy đủ, đáng tin cậy nhất.
+      // Dùng strippedThumb nên nhanh + không phụ thuộc transport. LUÔN chạy để overwrite avatar rác cũ.
+      this.persistTelegramChannelAvatar(client, channel.id, name).catch((err) =>
+        this.logger.warn(`persistTelegramChannelAvatar lỗi: ${err?.message || err}`),
+      );
+
       // Tự động bật bộ lắng nghe tin nhắn cho kênh vừa kết nối thành công
       this.channelListenerService.listenTelegramChannel(channel).catch((err) => {
         this.logger.error(`Lỗi khi khởi chạy listener cho kênh Telegram ${name}:`, err);
@@ -351,6 +369,41 @@ export class TelegramBridgeService {
       this.logger.error(`Error saving Telegram channel for session ${sessionId}:`, err);
       session.status = QrSessionStatus.FAILED;
       session.error = 'Không thể lưu thông tin kênh Telegram vào cơ sở dữ liệu';
+    }
+  }
+
+  /**
+   * Tải avatar của chính tài khoản Telegram (channel avatar) tại thời điểm login → upload R2
+   * → lưu channel.avatarUrl. Dùng cho avatar outbound + account selector.
+   * Log chi tiết từng bước (tiền tố [TG-AVATAR][login]) để dễ chẩn đoán.
+   */
+  private async persistTelegramChannelAvatar(
+    client: TelegramClient,
+    channelId: string,
+    channelName: string,
+  ): Promise<void> {
+    try {
+      const me: any = await Promise.race([
+        client.getMe(),
+        new Promise((r) => setTimeout(() => r(null), 5000)),
+      ]);
+      this.logger.log(`[TG-AVATAR][login] getMe() cho "${channelName}" → có photo: ${me ? !!me.photo : 'no-me'}`);
+      if (!me?.photo) {
+        this.logger.warn(`[TG-AVATAR][login] Tài khoản "${channelName}" chưa đặt ảnh đại diện (me.photo rỗng).`);
+        return;
+      }
+      // Dùng helper chung đa lớp dự phòng (downloadProfilePhoto + strippedThumb) của ChannelListenerService.
+      const buffer = await this.channelListenerService.downloadTelegramAvatar(client, me);
+      if (buffer) {
+        const key = `telegram/channel_avatar_${channelId}_${Date.now()}.jpg`;
+        const url = await this.r2Service.uploadFile(key, buffer, 'image/jpeg');
+        await this.prisma.channel.update({ where: { id: channelId }, data: { avatarUrl: url } });
+        this.logger.log(`[TG-AVATAR][login] Đã lưu avatar channel "${channelName}": ${url}`);
+      } else {
+        this.logger.warn(`[TG-AVATAR][login] Không tải được avatar channel "${channelName}" (download rác + không có strippedThumb).`);
+      }
+    } catch (err: any) {
+      this.logger.warn(`[TG-AVATAR][login] Lỗi fetch avatar channel "${channelName}": ${err?.message || err}`);
     }
   }
 }
