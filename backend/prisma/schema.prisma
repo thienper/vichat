@@ -310,3 +310,29 @@ model QuickReply {
   @@unique([tenantId, shortcut])
   @@index([tenantId])
 }
+
+// ── Product ──────────────────────────
+
+model Product {
+  id               String   @id @default(uuid())
+  tenantId         String
+  code             String   // Mã SP (ví dụ: 040165, SP002...)
+  name             String
+  price            Int      @default(0)
+  originalPrice    Int      @default(0)
+  ownerAccount     String   @default("Công ty") // Tên tài khoản sở hữu hoặc "Công ty"
+  imageCount       Int      @default(0)
+  imageUrls        String[] @default([])
+  isFeatured       Boolean  @default(false) // Nổi bật để AI ưu tiên tư vấn
+  isSelling        Boolean  @default(true)  // Đang bán
+  sharingScope     String   @default("company") // "private" | "company"
+  categoryGroup    String?  // Danh mục sản phẩm (ví dụ: Khóa thông minh)
+  unlockFeatures   String[] @default([]) // Mẫu mở khóa (Vân tay, Mật mã...)
+  customAttributes Json?    // Thuộc tính tùy chỉnh [{ name: string, value: string }]
+  createdBy        String?  // userId tạo
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}

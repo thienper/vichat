@@ -2,7 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import Topbar from '@/components/layout/Topbar';
+import toast from 'react-hot-toast';
 import { ProductService, Product, ProductAttribute } from '@/services/product.service';
+import { FrontendInboxService } from '@/services/inbox.service';
 import {
   Search, Plus, FileSpreadsheet, LayoutGrid, List, Star, Image as ImageIcon,
   Edit3, Copy, Trash2, ChevronDown, ChevronUp, X, Check, Info, Database,
@@ -140,68 +142,75 @@ export default function ProductsPage() {
   };
 
   // Delete product
-  const handleDeleteProduct = (id: string) => {
+  const handleDeleteProduct = async (id: string) => {
     if (confirm('Bạn có chắc chắn muốn xoá sản phẩm này?')) {
-      setProducts(products.filter((p) => p.id !== id));
+      try {
+        await ProductService.deleteProduct(id);
+        setProducts((prev) => prev.filter((p) => p.id !== id));
+        toast.success('Đã xóa sản phẩm thành công!');
+      } catch (err: any) {
+        toast.error(err?.message || 'Không thể xóa sản phẩm');
+      }
     }
   };
 
   // Copy Product Code
   const handleCopyProduct = (p: Product) => {
     navigator.clipboard.writeText(`/sp ${p.code}`);
-    alert(`Đã sao chép lệnh gửi nhanh: /sp ${p.code}`);
+    toast.success(`Đã sao chép lệnh gửi nhanh: /sp ${p.code}`);
   };
 
-  // Form Submit Handler
+  // Form Submit Handler (Create & Edit)
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formName.trim()) return;
+    if (!formName.trim()) {
+      toast.error('Vui lòng nhập tên sản phẩm');
+      return;
+    }
 
     setSubmitting(true);
-    try {
-      if (editingProduct) {
-        setProducts(
-          products.map((p) =>
-            p.id === editingProduct.id
-              ? {
-                  ...p,
-                  code: formCode || p.code,
-                  name: formName,
-                  price: Number(formSellingPrice) || 0,
-                  originalPrice: Number(formOriginalPrice) || 0,
-                  ownerAccount: formOwnerAccount,
-                  isFeatured: formIsFeatured,
-                  isSelling: formIsSelling,
-                  categoryGroup: formCategoryGroup,
-                  unlockFeatures: formUnlockFeatures,
-                  customAttributes: formCustomAttributes,
-                  sharingScope: formSharingScope,
-                }
-              : p,
-          ),
-        );
-      } else {
-        const created = await ProductService.createProduct({
-          code: formCode || 'SP' + Math.floor(100 + Math.random() * 900),
-          name: formName,
-          price: Number(formSellingPrice) || 0,
-          originalPrice: Number(formOriginalPrice) || 0,
-          ownerAccount: formOwnerAccount,
-          isFeatured: formIsFeatured,
-          isSelling: formIsSelling,
-          categoryGroup: formCategoryGroup,
-          unlockFeatures: formUnlockFeatures,
-          customAttributes: formCustomAttributes,
-          sharingScope: formSharingScope,
-          imageCount: formImageFiles.length > 0 ? formImageFiles.length : 1,
-        });
+    const toastId = toast.loading(editingProduct ? 'Đang cập nhật sản phẩm...' : 'Đang tạo sản phẩm mới...');
 
-        setProducts([created, ...products]);
+    try {
+      let uploadedImageUrls: string[] = editingProduct?.imageUrls || [];
+
+      // Upload ảnh sản phẩm mới lên Cloudflare R2 nếu người dùng chọn file
+      if (formImageFiles.length > 0) {
+        const uploadPromises = formImageFiles.map((file) => FrontendInboxService.uploadMedia(file));
+        const uploadResults = await Promise.all(uploadPromises);
+        uploadedImageUrls = uploadResults.map((r) => r.mediaUrl);
+      }
+
+      const payload: Partial<Product> = {
+        code: formCode.trim() || 'SP' + Math.floor(100 + Math.random() * 900),
+        name: formName.trim(),
+        price: Number(formSellingPrice) || 0,
+        originalPrice: Number(formOriginalPrice) || 0,
+        ownerAccount: formOwnerAccount,
+        isFeatured: formIsFeatured,
+        isSelling: formIsSelling,
+        categoryGroup: formCategoryGroup.trim() || undefined,
+        unlockFeatures: formUnlockFeatures,
+        customAttributes: formCustomAttributes.filter((a) => a.name.trim() && a.value.trim()),
+        sharingScope: formSharingScope,
+        imageUrls: uploadedImageUrls,
+        imageCount: uploadedImageUrls.length > 0 ? uploadedImageUrls.length : 1,
+      };
+
+      if (editingProduct) {
+        const updated = await ProductService.updateProduct(editingProduct.id, payload);
+        setProducts((prev) => prev.map((p) => (p.id === editingProduct.id ? updated : p)));
+        toast.success('Đã cập nhật sản phẩm thành công!', { id: toastId });
+      } else {
+        const created = await ProductService.createProduct(payload);
+        setProducts((prev) => [created, ...prev]);
+        toast.success('Đã tạo sản phẩm mới thành công!', { id: toastId });
       }
 
       setIsModalOpen(false);
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      console.error('Submit product error:', err);
+      toast.error(err?.message || 'Không thể lưu sản phẩm', { id: toastId });
     } finally {
       setSubmitting(false);
     }
