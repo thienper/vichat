@@ -49,7 +49,10 @@ Every backend feature MUST be implemented as a complete, robust NestJS feature m
 ## 6. Prisma ORM & Database Safety Rules
 - **Migration-First Schema Updates**: Any modification to `prisma/schema.prisma` MUST be accompanied by a Prisma migration workflow (`npx prisma migrate dev --name <migration_name>`). NEVER suggest direct un-tracked schema edits or unsafe database pushes in production environments.
 - **Database Safety & Backward Compatibility**: Ensure schema modifications do not break existing data or queries. New columns must have default values or be optional.
-- **Query Optimization**: Select only required fields (`select` / `include`), avoid N+1 queries, and verify index coverage for foreign keys and frequent filter conditions.
+- **Anti-N+1 & Strict Query Batching Rules**:
+  - **ABSOLUTE BAN on `await prisma...` inside loops**: Never put `prisma` queries inside `for`, `for...of`, `map`, or `forEach`. Batch operations using `createMany`, `deleteMany`, `updateMany`, or `findMany({ where: { id: { in: ids } } })`.
+  - **No Full Table Scanning for Single Lookup**: Never run `findMany()` across an entire table and use `.find()` in JS to pick one record. Always target the specific record with `findUnique` or explicit `where: { id: targetId }`.
+  - **Select & Eager Loading**: Use explicit `select` or `include` to load necessary relations in a single database query, avoiding over-fetching and unindexed queries.
 
 ---
 
