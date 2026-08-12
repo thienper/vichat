@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Topbar from '@/components/layout/Topbar';
 import toast from 'react-hot-toast';
@@ -251,15 +251,15 @@ export default function InboxPage() {
     }
   }, []);
 
-  // Tải danh sách cuộc hội thoại
+  // Tải danh sách cuộc hội thoại (luôn luôn tải 'all' về client để lọc tức thì 0ms)
   const loadConversations = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoadingConvs(true);
     try {
       const data = await FrontendInboxService.getConversations(
-        selectedAccountId,
         'all',
-        searchQuery,
-        activeTab,
+        'all',
+        '',
+        'all',
       );
       setConversations(data);
 
@@ -285,7 +285,50 @@ export default function InboxPage() {
     } finally {
       if (!isSilent) setLoadingConvs(false);
     }
-  }, [selectedAccountId, activeTab, searchQuery, paramConvId, paramRemoteId, paramCustomerId]);
+  }, [paramConvId, paramRemoteId, paramCustomerId]);
+
+  // Lọc danh sách cuộc hội thoại tức thì trên client-side (0ms latency, không gọi API, không nhảy spinner)
+  const filteredConversations = useMemo(() => {
+    return conversations.filter((c) => {
+      // 1. Lọc theo Kênh / Tài khoản kết nối
+      if (selectedAccountId !== 'all' && c.channelId !== selectedAccountId) {
+        return false;
+      }
+      // 2. Lọc theo Tab (Chưa đọc, Ghim, Nhóm)
+      if (activeTab === 'unread' && !c.unreadCount) return false;
+      if (activeTab === 'pinned' && !c.isPinned) return false;
+      if (activeTab === 'group' && !c.isGroup) return false;
+
+      // 3. Lọc theo Nhãn (Tags)
+      if (selectedTagIds.length > 0) {
+        const convTags = c.tags || [];
+        if (!selectedTagIds.some((t) => convTags.includes(t))) return false;
+      }
+
+      // 4. Lọc theo Từ khóa tìm kiếm
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase().trim();
+        const name = (c.customer?.name || c.title || '').toLowerCase();
+        const msg = (c.lastMessageText || '').toLowerCase();
+        const remoteId = (c.remoteId || '').toLowerCase();
+        if (!name.includes(q) && !msg.includes(q) && !remoteId.includes(q)) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }, [conversations, selectedAccountId, activeTab, selectedTagIds, searchQuery]);
+
+  // Tự động chuyển hội thoại khi đổi kênh hoặc tab nếu hội thoại hiện tại không nằm trong danh sách đã lọc
+  useEffect(() => {
+    if (filteredConversations.length > 0) {
+      const isVisible = filteredConversations.some((c) => c.id === selectedConvId);
+      if (!isVisible) {
+        setSelectedConvId(filteredConversations[0].id);
+      }
+    }
+  }, [selectedAccountId, activeTab, filteredConversations, selectedConvId]);
 
   // Tải lịch sử tin nhắn khi chọn hội thoại
   const loadMessages = useCallback(async (convId: string, isSilent = false) => {
@@ -754,20 +797,7 @@ export default function InboxPage() {
     });
   });
 
-  const filteredConversations = conversations.filter((conv) => {
-    // 1. Lọc theo Tab (Tất cả, Chưa đọc, Ghim, Nhóm)
-    if (activeTab === 'unread' && conv.unreadCount <= 0) return false;
-    if (activeTab === 'pinned' && !conv.isPinned) return false;
-    if (activeTab === 'group' && !conv.isGroup) return false;
 
-    // 2. Lọc theo Nhãn (Tags)
-    if (selectedTagIds.length > 0) {
-      const convTags = conv.tags || [];
-      if (!selectedTagIds.some((t) => convTags.includes(t))) return false;
-    }
-
-    return true;
-  });
 
   const tabs = [
     { id: 'all', label: 'Tất cả' },
