@@ -573,7 +573,8 @@ export class ChannelListenerService implements OnModuleInit {
         api.listener.on('message', async (msg: any) => {
           try {
             const data = msg.data || {};
-            const incomingMsgId = String(data.msgId || data.cliMsgId || '');
+            const incomingMsgId = String(data.msgId || '');
+            const incomingCliMsgId = String(data.cliMsgId || '');
             const isSelf = !!msg.isSelf;
 
             if (isSelf) {
@@ -581,28 +582,32 @@ export class ChannelListenerService implements OnModuleInit {
               //   1. Content-based (chính): match (channelId, threadId, content) trong 3s gần nhất.
               //      Tin user gõ từ app Zalo gần như không thể trùng content trong 3s.
               //   2. MsgId-based (fallback cho tin media-only không có content text):
-              //      giữ logic cũ để tránh duplicate khi gửi ảnh/file.
+              //      check cả data.msgId và data.cliMsgId để bắt mọi trường hợp.
               const textContent = typeof data.content === 'string'
                 ? data.content
                 : (data.content?.title || data.content?.description || '');
-              const isEchoByContent = this.isViechatEchoByContent(
-                channel.id,
-                String(msg.threadId || ''),
-                textContent,
-              );
-              const isEchoByMsgId = !textContent && incomingMsgId
-                ? this.isViechatSentZaloMsg(incomingMsgId)
+              this.logger.log(`[Zalo-SELF] Echo check: msgId="${incomingMsgId}", cliMsgId="${incomingCliMsgId}", hasContent=${!!textContent}, registeredIds=[${[...this.sentZaloMsgIds].join(',')}]`);
+              const isEchoByContent = textContent
+                ? this.isViechatEchoByContent(
+                    channel.id,
+                    String(msg.threadId || ''),
+                    textContent,
+                  )
                 : false;
+              const isEchoByMsgId = !textContent && (
+                (incomingMsgId && this.isViechatSentZaloMsg(incomingMsgId)) ||
+                (incomingCliMsgId && this.isViechatSentZaloMsg(incomingCliMsgId))
+              );
               if (isEchoByContent || isEchoByMsgId) {
                 // Echo từ VieChat → đã lưu DB rồi (bởi sendMessage flow), bỏ qua
                 this.logger.log(
                   `[Zalo-SELF-ECHO] Bỏ qua echo từ VieChat ` +
-                  `(matched by ${isEchoByContent ? 'content' : 'msgId'}, msgId=${incomingMsgId}, threadId=${msg.threadId})`,
+                  `(matched by ${isEchoByContent ? 'content' : 'msgId'}, msgId=${incomingMsgId || incomingCliMsgId}, threadId=${msg.threadId})`,
                 );
                 return;
               }
               // Không phải echo VieChat → user gửi từ Zalo app → capture như outbound
-              this.logger.log(`[Zalo-SELF] Tin do account tự gửi từ Zalo app (msgId=${incomingMsgId}, threadId=${msg.threadId}), lưu outbound...`);
+              this.logger.log(`[Zalo-SELF] ✗ Tin do account tự gửi từ Zalo app (msgId=${incomingMsgId}, cliMsgId=${incomingCliMsgId}, threadId=${msg.threadId}), lưu outbound...`);
             }
 
             const rawSenderUid = String(data.uidFrom || 'zalo_user');

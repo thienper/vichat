@@ -7,8 +7,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 // ── Auth & User ──────────────────────
@@ -333,3 +334,47 @@ model DailyMessageStat {
   @@unique([tenantId, channelId, date])
 }
 
+// ── Quick Reply ───────────────────────
+
+model QuickReply {
+  id         String   @id @default(uuid())
+  tenantId   String
+  shortcut   String   // /chao, /camon, /diachi1, ...
+  title      String
+  content    String
+  scope      String   @default("shop")  // "shop" | "personal"
+  channelIds String[] @default([])      // [] = hiện ở mọi kênh
+  isDefault  Boolean  @default(false)   // mẫu tạo tự động khi đăng ký
+  createdBy  String?                    // userId tạo
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([tenantId, shortcut])
+  @@index([tenantId])
+}
+
+// ── Product ──────────────────────────
+
+model Product {
+  id               String   @id @default(uuid())
+  tenantId         String
+  code             String   // Mã SP (ví dụ: 040165, SP002...)
+  name             String
+  price            Int      @default(0)
+  originalPrice    Int      @default(0)
+  ownerAccount     String   @default("Công ty") // Tên tài khoản sở hữu hoặc "Công ty"
+  imageCount       Int      @default(0)
+  imageUrls        String[] @default([])
+  isFeatured       Boolean  @default(false) // Nổi bật để AI ưu tiên tư vấn
+  isSelling        Boolean  @default(true)  // Đang bán
+  sharingScope     String   @default("company") // "private" | "company"
+  categoryGroup    String?  // Danh mục sản phẩm (ví dụ: Khóa thông minh)
+  unlockFeatures   String[] @default([]) // Mẫu mở khóa (Vân tay, Mật mã...)
+  customAttributes Json?    // Thuộc tính tùy chỉnh [{ name: string, value: string }]
+  createdBy        String?  // userId tạo
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}

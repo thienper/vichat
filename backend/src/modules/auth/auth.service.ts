@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../../infra/prisma.service';
 import { MailerService } from '../../infra/mailer.service';
 import { JwtService } from '@nestjs/jwt';
+import { QuickReplyService } from '../quick-reply/quick-reply.service';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 
@@ -58,6 +59,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly mailer: MailerService,
     private readonly jwtService: JwtService,
+    private readonly quickReplyService: QuickReplyService,
   ) {}
 
   /**
@@ -176,6 +178,11 @@ export class AuthService {
     });
 
     this.pendingRegisters.delete(key);
+
+    // Seed 3 mẫu trả lời nhanh mặc định cho tenant mới
+    await this.quickReplyService.seedDefaults(tenant.id, user.id).catch((err) => {
+      this.logger.warn(`seedDefaults failed for tenant ${tenant.id}: ${err?.message}`);
+    });
 
     return this.buildSession(user.id, meta);
   }

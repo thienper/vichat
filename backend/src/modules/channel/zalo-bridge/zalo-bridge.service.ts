@@ -283,10 +283,20 @@ export class ZaloBridgeService {
             }
             return null;
           });
-          // Register msgId để listener bỏ qua echo VieChat (fallback cho tin media-only)
-          const sentMsgId = sendRes?.message?.msgId ?? sendRes?.msgId;
-          if (sentMsgId && channelId) {
-            this.channelListenerService.registerSentZaloMsg(sentMsgId);
+          // Register msgId & cliMsgId để listener bỏ qua echo VieChat (fallback cho tin media-only)
+          const idsToRegister = [
+            sendRes?.data?.msgId,
+            sendRes?.data?.cliMsgId,
+            sendRes?.message?.msgId,
+            sendRes?.msgId,
+            sendRes?.cliMsgId,
+          ].filter(Boolean);
+
+          if (channelId && idsToRegister.length > 0) {
+            idsToRegister.forEach((id) => this.channelListenerService.registerSentZaloMsg(id));
+            this.logger.log(`[Zalo-ECHO-GUARD] Registered ${idsToRegister.length} IDs for echo suppression (attachment): ${JSON.stringify(idsToRegister)}`);
+          } else {
+            this.logger.warn(`[Zalo-ECHO-GUARD] No msgId found in attachment sendRes: ${JSON.stringify(sendRes)}`);
           }
           // Mark content để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
           if (channelId && content) {
@@ -294,10 +304,21 @@ export class ZaloBridgeService {
           }
         } else if (content && typeof api.sendMessage === 'function') {
           const sendRes = await api.sendMessage({ msg: content }, cleanThreadId, threadType);
-          // Register msgId để listener bỏ qua echo VieChat (fallback cho tin media-only)
-          const sentMsgId = sendRes?.message?.msgId ?? sendRes?.msgId;
-          if (sentMsgId && channelId) {
-            this.channelListenerService.registerSentZaloMsg(sentMsgId);
+          this.logger.log(`[Zalo-SEND-DEBUG] Text sendRes keys: ${sendRes ? JSON.stringify(Object.keys(sendRes)) : 'null'}, full: ${JSON.stringify(sendRes)?.substring(0, 500)}`);
+          // Register msgId & cliMsgId để listener bỏ qua echo VieChat (fallback cho tin media-only)
+          const idsToRegister = [
+            sendRes?.data?.msgId,
+            sendRes?.data?.cliMsgId,
+            sendRes?.message?.msgId,
+            sendRes?.msgId,
+            sendRes?.cliMsgId,
+          ].filter(Boolean);
+
+          if (channelId && idsToRegister.length > 0) {
+            idsToRegister.forEach((id) => this.channelListenerService.registerSentZaloMsg(id));
+            this.logger.log(`[Zalo-ECHO-GUARD] Registered ${idsToRegister.length} IDs for echo suppression (text): ${JSON.stringify(idsToRegister)}`);
+          } else {
+            this.logger.warn(`[Zalo-ECHO-GUARD] No msgId found in text sendRes: ${JSON.stringify(sendRes)}`);
           }
           // Mark content để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
           if (channelId && content) {

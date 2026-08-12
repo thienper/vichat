@@ -1,12 +1,32 @@
 import { ApiService } from './api.service';
 
+// ─── Interfaces ───────────────────────────────────────────────────────────────
+
 export interface QuickReply {
   id: string;
   shortcut: string;
   title: string;
   content: string;
-  scope: string; // 'Chung shop'
-  accountScope: string; // 'Mọi TK'
+  scope: string;       // "shop" | "personal"
+  channelIds: string[];
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateQuickReplyPayload {
+  shortcut: string;
+  title: string;
+  content: string;
+  scope?: string;
+  channelIds?: string[];
+}
+
+export interface UpdateQuickReplyPayload {
+  shortcut?: string;
+  title?: string;
+  content?: string;
+  scope?: string;
   channelIds?: string[];
 }
 
@@ -25,39 +45,30 @@ export interface CategoryTemplates {
   templates: IndustryTemplate[];
 }
 
+// ─── Service ──────────────────────────────────────────────────────────────────
+
 export class QuickReplyService {
+  /** Lấy tất cả quick replies từ API */
   static async getQuickReplies(): Promise<QuickReply[]> {
-    try {
-      return await ApiService.get<QuickReply[]>('/quick-reply');
-    } catch {
-      return [
-        {
-          id: 'qr-1',
-          shortcut: '/camon',
-          title: 'Cảm ơn',
-          content: 'Cảm ơn A/C đã quan tâm shop ạ ❤️ Có gì cần hỗ trợ A/C cứ nhắn em nhé...',
-          scope: 'Chung shop',
-          accountScope: 'Mọi TK',
-        },
-        {
-          id: 'qr-2',
-          shortcut: '/chao',
-          title: 'Chào khách',
-          content: 'Em chào A/C {ten} ạ 😃 Em có thể hỗ trợ gì cho mình ạ?',
-          scope: 'Chung shop',
-          accountScope: 'Mọi TK',
-        },
-        {
-          id: 'qr-3',
-          shortcut: '/diachi1',
-          title: 'Xin địa chỉ',
-          content: 'A/C cho em xin Tên + SĐT + Địa chỉ nhận hàng để em lên đơn giúp mình ạ.',
-          scope: 'Chung shop',
-          accountScope: 'Mọi TK',
-        },
-      ];
-    }
+    return ApiService.get<QuickReply[]>('/quick-reply');
   }
+
+  /** Tạo quick reply mới */
+  static async createQuickReply(payload: CreateQuickReplyPayload): Promise<QuickReply> {
+    return ApiService.post<QuickReply>('/quick-reply', payload);
+  }
+
+  /** Cập nhật quick reply theo id */
+  static async updateQuickReply(id: string, payload: UpdateQuickReplyPayload): Promise<QuickReply> {
+    return ApiService.patch<QuickReply>(`/quick-reply/${id}`, payload);
+  }
+
+  /** Xóa quick reply theo id */
+  static async deleteQuickReply(id: string): Promise<void> {
+    return ApiService.delete<void>(`/quick-reply/${id}`);
+  }
+
+  // ─── Static Industry Templates (local — không lưu DB) ──────────────────────
 
   static getIndustryCategories(): CategoryTemplates[] {
     return [
@@ -73,7 +84,7 @@ export class QuickReplyService {
           { id: 't-5', categoryId: 'common', shortcut: '/chot', title: 'Chốt đơn', content: 'Dạ em chốt đơn cho mình nhé: [SP] - SL [...] - [giá]. A/C cho em xin Tên + SĐT + Địa chỉ để em lên đơn ạ.' },
           { id: 't-6', categoryId: 'common', shortcut: '/cod', title: 'Ship COD', content: 'Bên em ship COD toàn quốc 🚚 A/C nhận hàng kiểm tra rồi mới thanh toán, yên tâm nhé ạ.' },
           { id: 't-7', categoryId: 'common', shortcut: '/ck', title: 'Chuyển khoản', content: 'Thông tin chuyển khoản ạ:\n- Ngân hàng: [Tên NH]\n- Số TK: [Số tài khoản]\n- Chủ TK: [Tên chủ TK]\n- Nội dung: {phone} - {ten}\nChuyển xong A/C chụp giúp em biên lai nhé ạ.' },
-          { id: 't-8', categoryId: 'common', shortcut: '/ban', title: 'Đang bận', content: 'Em đang hỗ trợ nhiều khách nên phản hồi hơi chậm, A/C thông cảm chờ em chút nhé ạ 🏼' },
+          { id: 't-8', categoryId: 'common', shortcut: '/ban', title: 'Đang bận', content: 'Em đang hỗ trợ nhiều khách nên phản hồi hơi chậm, A/C thông cảm chờ em chút nhé ạ 🙏' },
           { id: 't-9', categoryId: 'common', shortcut: '/hentn', title: 'Hẹn liên hệ lại', content: 'Dạ hiện ngoài giờ làm việc rồi ạ. Em ghi nhận và sẽ liên hệ lại A/C {ten} sớm nhất nhé. Cảm ơn A/C!' },
         ],
       },

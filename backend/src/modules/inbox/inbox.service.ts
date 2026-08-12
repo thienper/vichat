@@ -42,8 +42,9 @@ export class InboxService {
     search?: string,
     filterTab?: string,
     tagId?: string,
-    actor?: ActorScope,
+actor?: ActorScope,
     accessibleChannelIds?: AccessibleChannelIds,
+    targetConvId?: string,
   ): Promise<ConversationResponseDto[]> {
     let where: any = { tenantId, isDeleted: false };
     if (actor) {
@@ -51,6 +52,10 @@ export class InboxService {
     }
     if (accessibleChannelIds !== undefined && accessibleChannelIds !== null) {
       where = applyChannelScope(where, accessibleChannelIds);
+    }
+
+    if (targetConvId) {
+      where.id = targetConvId;
     }
 
     if (channelId && channelId !== 'all') {
@@ -195,7 +200,8 @@ export class InboxService {
       data: { isPinned: !conversation.isPinned },
     });
 
-    return (await this.getConversations(tenantId)).find((c) => c.id === updated.id)!;
+    const [res] = await this.getConversations(tenantId, undefined, undefined, undefined, undefined, undefined, undefined, undefined, updated.id);
+    return res || (updated as any);
   }
 
   /**
@@ -215,7 +221,8 @@ export class InboxService {
       data: { isMuted: !conversation.isMuted },
     });
 
-    return (await this.getConversations(tenantId)).find((c) => c.id === updated.id)!;
+    const [res] = await this.getConversations(tenantId, undefined, undefined, undefined, undefined, undefined, undefined, undefined, updated.id);
+    return res || (updated as any);
   }
 
   /**
@@ -264,22 +271,43 @@ export class InboxService {
         where: { customerId },
       }).catch(() => { });
 
-      for (const tCode of tags) {
-        if (!tCode) continue;
-        const tagName = tagCodeToLabel[tCode] || tCode;
-        const tag = await this.prisma.tag.upsert({
-          where: { tenantId_name: { tenantId, name: tagName } },
-          update: {},
-          create: { tenantId, name: tagName, color: '#086AD8' },
+      const tagNames = tags.map((tCode) => tagCodeToLabel[tCode] || tCode).filter(Boolean);
+      if (tagNames.length > 0) {
+        // Find or create tags in batch
+        const existingTags = await this.prisma.tag.findMany({
+          where: { tenantId, name: { in: tagNames } },
+          select: { id: true, name: true },
         });
 
-        await this.prisma.customerTag.create({
-          data: { customerId, tagId: tag.id },
-        }).catch(() => { });
+const existingMap = new Map(existingTags.map((t) => [t.name, t.id]));
+        const missingNames = tagNames.filter((name) => !existingMap.has(name));
+
+        if (missingNames.length > 0) {
+          await this.prisma.tag.createMany({
+            data: missingNames.map((name) => ({ tenantId, name, color: '#086AD8' })),
+            skipDuplicates: true,
+          });
+          const newlyCreated = await this.prisma.tag.findMany({
+            where: { tenantId, name: { in: missingNames } },
+            select: { id: true, name: true },
+          });
+          for (const t of newlyCreated) {
+            existingMap.set(t.name, t.id);
+          }
+        }
+
+        const tagIds = Array.from(existingMap.values());
+        if (tagIds.length > 0) {
+          await this.prisma.customerTag.createMany({
+            data: tagIds.map((tagId) => ({ customerId, tagId })),
+            skipDuplicates: true,
+          });
+        }
       }
     }
 
-    return (await this.getConversations(tenantId)).find((c) => c.id === updated.id)!;
+    const [res] = await this.getConversations(tenantId, undefined, undefined, undefined, undefined, undefined, undefined, undefined, updated.id);
+    return res || (updated as any);
   }
 
   /**
