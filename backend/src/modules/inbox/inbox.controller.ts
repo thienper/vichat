@@ -16,6 +16,9 @@ import {
   UploadedFile,
   BadRequestException,
   NotFoundException,
+  ForbiddenException,
+  Inject,
+  forwardRef,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
@@ -26,6 +29,7 @@ import { MessageResponseDto } from './dto/message-response.dto';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
 import { Public } from '../../shared/decorators/public.decorator';
+import { StaffService } from '../staff/staff.service';
 
 @Controller('inbox')
 export class InboxController {
@@ -33,6 +37,8 @@ export class InboxController {
     private readonly inboxService: InboxService,
     private readonly prisma: PrismaService,
     private readonly r2Service: R2Service,
+    @Inject(forwardRef(() => StaffService))
+    private readonly staffService: StaffService,
   ) {}
 
   /**
@@ -61,6 +67,32 @@ export class InboxController {
   }
 
   /**
+   * Trả về actor (id, tenantId, role) phục vụ cho BR-04 scope trong service.
+   * Nếu không có user (route public) thì trả về null — service sẽ KHÔNG áp scope
+   * (giữ nguyên hành vi cũ cho tương thích).
+   */
+  private getActor(req: Request) {
+    const user = (req as any).user;
+    if (!user?.id || !user?.tenantId || !user?.role) return null;
+    return {
+      id: user.id as string,
+      tenantId: user.tenantId as string,
+      role: user.role as 'orgadmin' | 'manager' | 'staff',
+    };
+  }
+
+  /**
+   * Lấy danh sách channelId actor được phép truy cập.
+   * Trả về `null` cho OrgAdmin (no filter) hoặc khi không có actor (public route).
+   * Trả về `[]` cho Manager/Staff chưa được cấp channel nào (deny).
+   */
+  private async getAccessibleChannelIds(req: Request) {
+    const actor = this.getActor(req);
+    if (!actor) return null;
+    return this.staffService.getAccessibleChannelIds(actor);
+  }
+
+  /**
    * GET /api/v1/inbox/conversations
    * Lấy danh sách hội thoại của tenant
    */
@@ -74,7 +106,17 @@ export class InboxController {
     @Query('tagId') tagId?: string,
   ): Promise<ConversationResponseDto[]> {
     const tenantId = await this.getTenantId(req);
-    return this.inboxService.getConversations(tenantId, channelId, platform, search, filterTab, tagId);
+    const accessibleChannelIds = await this.getAccessibleChannelIds(req);
+    return this.inboxService.getConversations(
+      tenantId,
+      channelId,
+      platform,
+      search,
+      filterTab,
+      tagId,
+      this.getActor(req) ?? undefined,
+      accessibleChannelIds ?? undefined,
+    );
   }
 
   /**
@@ -130,7 +172,13 @@ export class InboxController {
     @Param('conversationId') conversationId: string,
   ): Promise<MessageResponseDto[]> {
     const tenantId = await this.getTenantId(req);
-    return this.inboxService.getMessages(tenantId, conversationId);
+    const accessibleChannelIds = await this.getAccessibleChannelIds(req);
+    return this.inboxService.getMessages(
+      tenantId,
+      conversationId,
+      this.getActor(req) ?? undefined,
+      accessibleChannelIds ?? undefined,
+    );
   }
 
   /**
@@ -144,7 +192,13 @@ export class InboxController {
     @Body() dto: SendMessageDto,
   ): Promise<MessageResponseDto> {
     const tenantId = await this.getTenantId(req);
-    return this.inboxService.sendMessage(tenantId, dto);
+    const accessibleChannelIds = await this.getAccessibleChannelIds(req);
+    return this.inboxService.sendMessage(
+      tenantId,
+      dto,
+      this.getActor(req) ?? undefined,
+      accessibleChannelIds ?? undefined,
+    );
   }
 
   /**
@@ -268,5 +322,60 @@ export class InboxController {
     const tenantId = await this.getTenantId(req);
     await this.inboxService.hardDeleteConversation(tenantId, conversationId);
     return { success: true, message: 'Đã xóa vĩnh viễn dữ liệu cuộc hội thoại và khách hàng' };
+  }
+
+  // ─── Assignment (BR-04) ──────────────────────────────────────
+
+  /**
+   * POST /api/v1/inbox/conversations/:id/assign
+   * Body: { assigneeUserId: string | null }
+   * OrgAdmin / Manager: gán tuỳ ý cho 1 user trong tenant.
+   * Staff: chỉ được reassign conversation đang được gán cho mình (chuyển cho người khác).
+   * Truyền null để bỏ gán (OrgAdmin/Manager only).
+   */
+  @Post('conversations/:id/assign')
+  @HttpCode(HttpStatus.OK)
+  async assignConversation(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+    @Body('assigneeUserId') assigneeUserId: string | null,
+  ) {
+    const tenantId = await this.getTenantId(req);
+    const actor = this.getActor(req);
+    if (!actor) {
+      throw new ForbiddenException('Yêu cầu đăng nhập');
+    }
+    const accessibleChannelIds = await this.getAccessibleChannelIds(req);
+    return this.inboxService.assignConversation(
+      tenantId,
+      conversationId,
+      actor,
+      assigneeUserId ?? null,
+      accessibleChannelIds ?? undefined,
+    );
+  }
+
+  /**
+   * POST /api/v1/inbox/conversations/:id/self-claim
+   * Staff tự nhận 1 conversation chưa được gán cho ai.
+   */
+  @Post('conversations/:id/self-claim')
+  @HttpCode(HttpStatus.OK)
+  async selfClaimConversation(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ) {
+    const tenantId = await this.getTenantId(req);
+    const actor = this.getActor(req);
+    if (!actor) {
+      throw new ForbiddenException('Yêu cầu đăng nhập');
+    }
+    const accessibleChannelIds = await this.getAccessibleChannelIds(req);
+    return this.inboxService.selfClaimConversation(
+      tenantId,
+      conversationId,
+      actor,
+      accessibleChannelIds ?? undefined,
+    );
   }
 }

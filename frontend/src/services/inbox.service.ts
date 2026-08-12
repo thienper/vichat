@@ -10,6 +10,14 @@ export interface CustomerItem {
   pipelineStage?: string;
 }
 
+export interface AssigneeInfo {
+  id: string;
+  username: string;
+  displayName?: string | null;
+  avatarUrl?: string | null;
+  role: 'orgadmin' | 'manager' | 'staff';
+}
+
 export interface ConversationItem {
   id: string;
   tenantId: string;
@@ -27,6 +35,9 @@ export interface ConversationItem {
   isPinned: boolean;
   isArchived: boolean;
   isMuted: boolean;
+  assignedUserId?: string | null; // BR-04: nhân viên đang phụ trách
+  /** Thông tin đầy đủ người phụ trách — UI dùng để hiện "đang giữ bởi X" + nút chuyển. */
+  assignee?: AssigneeInfo | null;
   customer?: CustomerItem | null;
   createdAt: string;
   updatedAt: string;
@@ -174,5 +185,32 @@ export class FrontendInboxService {
    */
   static async getTrashItems(): Promise<ConversationItem[]> {
     return ApiService.get<ConversationItem[]>('/inbox/trash');
+  }
+
+  /**
+   * Gán / bỏ gán conversation cho staff. Truyền null để bỏ gán.
+   * Chỉ OrgAdmin / Manager được phép.
+   */
+  static async assignConversation(
+    conversationId: string,
+    assigneeUserId: string | null,
+  ): Promise<{ id: string; assignedUserId: string | null }> {
+    return ApiService.post<{ id: string; assignedUserId: string | null }>(
+      `/inbox/conversations/${conversationId}/assign`,
+      { assigneeUserId },
+    );
+  }
+
+  /**
+   * Staff tự nhận 1 conversation chưa được gán cho ai.
+   * Server trả 409 nếu conversation đã có người nhận.
+   */
+  static async selfClaimConversation(
+    conversationId: string,
+  ): Promise<{ id: string; assignedUserId: string | null }> {
+    return ApiService.post<{ id: string; assignedUserId: string | null }>(
+      `/inbox/conversations/${conversationId}/self-claim`,
+      {},
+    );
   }
 }

@@ -67,7 +67,7 @@ services:
     # Auto-apply pending migrations before starting the dev server. Idempotent —
     # a no-op when the DB is already in sync. If a migration fails the container
     # exits and the failure surfaces immediately instead of crashing later.
-    command: ["sh", "-c", "node_modules/.bin/prisma migrate deploy && npm run start:dev"]
+    command: ["sh", "-c", "npx prisma generate && node_modules/.bin/prisma migrate deploy && npm run start:dev"]
 
   # Next.js Frontend — dev target (next dev, hot reload)
   web:

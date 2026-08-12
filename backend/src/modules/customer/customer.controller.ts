@@ -11,6 +11,8 @@ import {
   Req,
   HttpCode,
   HttpStatus,
+  Inject,
+  forwardRef,
 } from '@nestjs/common';
 import { Request } from 'express';
 import { CustomerService } from './customer.service';
@@ -19,12 +21,15 @@ import { UpdateCustomerDto } from './dto/update-customer.dto';
 import { CreateCustomerNoteDto } from './dto/create-customer-note.dto';
 import { CreateCustomerGroupDto } from './dto/create-customer-group.dto';
 import { PrismaService } from '../../infra/prisma.service';
+import { StaffService } from '../staff/staff.service';
 
 @Controller('customer')
 export class CustomerController {
   constructor(
     private readonly customerService: CustomerService,
     private readonly prisma: PrismaService,
+    @Inject(forwardRef(() => StaffService))
+    private readonly staffService: StaffService,
   ) {}
 
   /**
@@ -64,8 +69,18 @@ export class CustomerController {
    */
   @Get()
   async getCustomers(@Req() req: Request, @Query() query: QueryCustomerDto) {
-    const { tenantId } = await this.getAuthInfo(req);
-    return this.customerService.getCustomers(tenantId, query);
+    const { tenantId, userId } = await this.getAuthInfo(req);
+    const user = (req as any).user as { role?: string } | undefined;
+    const actor = user?.role
+      ? { id: userId, tenantId, role: user.role as 'orgadmin' | 'manager' | 'staff' }
+      : undefined;
+    const accessibleChannelIds = await this.getAccessibleChannelIds(req, actor);
+    return this.customerService.getCustomers(
+      tenantId,
+      query,
+      actor,
+      accessibleChannelIds ?? undefined,
+    );
   }
 
   /**
@@ -151,5 +166,41 @@ export class CustomerController {
   ) {
     const { tenantId } = await this.getAuthInfo(req);
     return this.customerService.deleteNote(tenantId, customerId, noteId);
+  }
+
+  /**
+   * POST /api/v1/customer/:id/assign
+   * Body: { assigneeUserId: string | null }
+   * OrgAdmin / Manager gán khách hàng CRM cho 1 staff. Truyền null để bỏ gán.
+   */
+  @Post(':id/assign')
+  @HttpCode(HttpStatus.OK)
+  async assignCustomer(
+    @Req() req: Request,
+    @Param('id') customerId: string,
+    @Body('assigneeUserId') assigneeUserId: string | null,
+  ) {
+    const { tenantId, userId } = await this.getAuthInfo(req);
+    const user = (req as any).user as { role?: string } | undefined;
+    if (!user?.role) {
+      return { success: false, message: 'Yêu cầu đăng nhập' };
+    }
+    const actor = { id: userId, tenantId, role: user.role as 'orgadmin' | 'manager' | 'staff' };
+    const accessibleChannelIds = await this.getAccessibleChannelIds(req, actor);
+    return this.customerService.assignCustomer(
+      tenantId,
+      customerId,
+      actor,
+      assigneeUserId ?? null,
+      accessibleChannelIds ?? undefined,
+    );
+  }
+
+  private async getAccessibleChannelIds(
+    req: Request,
+    actor?: { id: string; tenantId: string; role: 'orgadmin' | 'manager' | 'staff' },
+  ) {
+    if (!actor) return null;
+    return this.staffService.getAccessibleChannelIds(actor);
   }
 }

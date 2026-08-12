@@ -283,7 +283,7 @@ export class ZaloBridgeService {
             }
             return null;
           });
-          // Register msgId & cliMsgId để listener bỏ qua echo VieChat
+          // Register msgId & cliMsgId để listener bỏ qua echo VieChat (fallback cho tin media-only)
           const idsToRegister = [
             sendRes?.data?.msgId,
             sendRes?.data?.cliMsgId,
@@ -298,10 +298,14 @@ export class ZaloBridgeService {
           } else {
             this.logger.warn(`[Zalo-ECHO-GUARD] No msgId found in attachment sendRes: ${JSON.stringify(sendRes)}`);
           }
+          // Mark content để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
+          if (channelId && content) {
+            this.channelListenerService.markViechatSent(channelId, cleanThreadId, content);
+          }
         } else if (content && typeof api.sendMessage === 'function') {
           const sendRes = await api.sendMessage({ msg: content }, cleanThreadId, threadType);
           this.logger.log(`[Zalo-SEND-DEBUG] Text sendRes keys: ${sendRes ? JSON.stringify(Object.keys(sendRes)) : 'null'}, full: ${JSON.stringify(sendRes)?.substring(0, 500)}`);
-          // Register msgId & cliMsgId để listener bỏ qua echo VieChat
+          // Register msgId & cliMsgId để listener bỏ qua echo VieChat (fallback cho tin media-only)
           const idsToRegister = [
             sendRes?.data?.msgId,
             sendRes?.data?.cliMsgId,
@@ -315,6 +319,10 @@ export class ZaloBridgeService {
             this.logger.log(`[Zalo-ECHO-GUARD] Registered ${idsToRegister.length} IDs for echo suppression (text): ${JSON.stringify(idsToRegister)}`);
           } else {
             this.logger.warn(`[Zalo-ECHO-GUARD] No msgId found in text sendRes: ${JSON.stringify(sendRes)}`);
+          }
+          // Mark content để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
+          if (channelId && content) {
+            this.channelListenerService.markViechatSent(channelId, cleanThreadId, content);
           }
         }
         return true;

@@ -10,6 +10,7 @@ import { JwtAuthGuard } from './shared/guards/jwt-auth.guard';
 import { AuthModule } from './modules/auth/auth.module';
 import { TenantModule } from './modules/tenant/tenant.module';
 import { UserModule } from './modules/user/user.module';
+import { StaffModule } from './modules/staff/staff.module';
 import { ChannelModule } from './modules/channel/channel.module';
 import { InboxModule } from './modules/inbox/inbox.module';
 import { CustomerModule } from './modules/customer/customer.module';
@@ -44,6 +45,7 @@ import { WebhookModule } from './modules/webhook/webhook.module';
     AuthModule,
     TenantModule,
     UserModule,
+    StaffModule,
     ChannelModule,
     InboxModule,
     CustomerModule,

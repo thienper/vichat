@@ -1,9 +1,10 @@
-import { Injectable, NotFoundException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../infra/prisma.service';
 import { QueryCustomerDto } from './dto/query-customer.dto';
 import { UpdateCustomerDto } from './dto/update-customer.dto';
 import { CreateCustomerNoteDto } from './dto/create-customer-note.dto';
 import { CreateCustomerGroupDto } from './dto/create-customer-group.dto';
+import { ActorScope, applyStaffCustomerScope, applyChannelScope, AccessibleChannelIds } from '../staff/staff-scope';
 
 const pipelineStageLabels: Record<string, { label: string; color: string }> = {
   new: { label: 'Mới', color: 'bg-blue-500 text-white' },
@@ -18,16 +19,28 @@ const pipelineStageLabels: Record<string, { label: string; color: string }> = {
 export class CustomerService {
   private readonly logger = new Logger(CustomerService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   /**
    * Lấy danh sách khách hàng (chỉ khách hàng 1-on-1) kèm bộ lọc & thống kê
+   * BR-04: Staff chỉ thấy khách được gán cho mình hoặc chưa ai nhận.
    */
-  async getCustomers(tenantId: string, query: QueryCustomerDto) {
+  async getCustomers(
+    tenantId: string,
+    query: QueryCustomerDto,
+    actor?: ActorScope,
+    accessibleChannelIds?: AccessibleChannelIds,
+  ) {
     const { search, stage, platform, channelId, groupId, tagId, page = 1, limit = 50 } = query;
     const skip = (page - 1) * limit;
 
-    const where: any = { tenantId, isDeleted: false };
+    let where: any = { tenantId, isDeleted: false };
+    if (actor) {
+      where = applyStaffCustomerScope(where, actor);
+    }
+    if (accessibleChannelIds !== undefined && accessibleChannelIds !== null) {
+      where = applyChannelScope(where, accessibleChannelIds);
+    }
 
     if (stage && stage !== 'all') {
       where.pipelineStage = stage;
@@ -201,11 +214,11 @@ export class CustomerService {
 
       const avatarLetters = cust.name
         ? cust.name
-            .trim()
-            .split(' ')
-            .slice(-2)
-            .map((w) => w.charAt(0).toUpperCase())
-            .join('')
+          .trim()
+          .split(' ')
+          .slice(-2)
+          .map((w) => w.charAt(0).toUpperCase())
+          .join('')
         : 'KH';
 
       const conversationId = convMap.get(cust.id) || (cust.remoteId ? convMap.get(cust.remoteId) : undefined) || null;
@@ -326,7 +339,7 @@ export class CustomerService {
             customerId,
             tagId: tag.id,
           },
-        }).catch(() => {});
+        }).catch(() => { });
       }
 
       // Đồng bộ tags sang Conversation của khách hàng này
@@ -335,7 +348,7 @@ export class CustomerService {
       await this.prisma.conversation.updateMany({
         where: whereConv,
         data: { tags: dto.tags },
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     const updated = await this.prisma.customer.update({
@@ -491,5 +504,96 @@ export class CustomerService {
     }
 
     return { success: true, message: 'Đã xóa nhóm đối tượng thành công' };
+  }
+
+  // ─── Assignment (BR-04) ──────────────────────────────────────
+
+  /**
+   * Gán / bỏ gán khách hàng CRM cho 1 staff.
+   * Chỉ OrgAdmin / Manager được phép.
+   */
+  async assignCustomer(
+    tenantId: string,
+    customerId: string,
+    actor: ActorScope,
+    assigneeUserId: string | null,
+    accessibleChannelIds?: AccessibleChannelIds,
+  ): Promise<{ id: string; assignedUserId: string | null }> {
+    if (actor.role !== 'orgadmin' && actor.role !== 'manager') {
+      throw new ForbiddenException(
+        'Chỉ quản lý mới có quyền gán khách hàng',
+      );
+    }
+    if (assigneeUserId) {
+      const assignee = await this.prisma.user.findFirst({
+        where: { id: assigneeUserId, tenantId, isActive: true },
+        select: {
+          id: true,
+          role: { select: { name: true } },
+        },
+      });
+      if (!assignee) {
+        throw new NotFoundException(
+          'Nhân viên được gán không tồn tại hoặc đã bị vô hiệu',
+        );
+      }
+    }
+
+    const existing = await this.prisma.customer.findFirst({
+      where: { id: customerId, tenantId },
+    });
+    if (!existing) {
+      throw new NotFoundException('Không tìm thấy khách hàng');
+    }
+
+    // Assignee phải có quyền truy cập channel của khách (nếu customer có channel).
+    // OrgAdmin bỏ qua; Manager/Staff phải có row StaffChannelAccess.
+    if (assigneeUserId && existing.channelId) {
+      const assigneeAccess = await this.prisma.staffChannelAccess.findFirst({
+        where: {
+          userId: assigneeUserId,
+          channelId: existing.channelId,
+        },
+        select: { id: true },
+      });
+      const assigneeRow = await this.prisma.user.findFirst({
+        where: { id: assigneeUserId },
+        select: { role: { select: { name: true } } },
+      });
+      if (
+        assigneeRow &&
+        assigneeRow.role.name !== 'orgadmin' &&
+        !assigneeAccess
+      ) {
+        throw new ForbiddenException(
+          'Nhân viên được gán không có quyền truy cập kênh của khách hàng này',
+        );
+      }
+    }
+
+    // Check quyền channel: Manager chỉ assign được khách thuộc kênh mình có quyền.
+    if (accessibleChannelIds !== undefined && accessibleChannelIds !== null) {
+      if (
+        accessibleChannelIds.length === 0 ||
+        !existing.channelId ||
+        !accessibleChannelIds.includes(existing.channelId)
+      ) {
+        throw new ForbiddenException(
+          'Bạn không có quyền thao tác trên khách hàng thuộc kênh này',
+        );
+      }
+    }
+
+    const updated = await this.prisma.customer.update({
+      where: { id: customerId },
+      data: { assignedUserId: assigneeUserId },
+      select: { id: true, assignedUserId: true },
+    });
+
+    this.logger.log(
+      `Customer ${customerId} assigned → ${assigneeUserId ?? '(unassigned)'} by ${actor.id}`,
+    );
+
+    return updated;
   }
 }
