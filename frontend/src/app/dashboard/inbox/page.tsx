@@ -977,7 +977,11 @@ export default function InboxPage() {
               className="flex items-center justify-between p-2.5 rounded-xl border border-primary-200 bg-primary-50/50 hover:bg-primary-50 cursor-pointer transition shadow-2xs"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                {(selectedAccount as any).avatarUrl ? (
+                {selectedAccountId === 'all' ? (
+                  <div className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500 shrink-0">
+                    <Layers className="w-4 h-4" />
+                  </div>
+                ) : (selectedAccount as any).avatarUrl ? (
                   <img
                     src={(selectedAccount as any).avatarUrl}
                     alt={selectedAccount.name}
