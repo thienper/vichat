@@ -509,17 +509,23 @@ export class ChannelListenerService implements OnModuleInit {
         api.listener.on('message', async (msg: any) => {
           try {
             const data = msg.data || {};
-            const incomingMsgId = String(data.msgId || data.cliMsgId || '');
+            const incomingMsgId = String(data.msgId || '');
+            const incomingCliMsgId = String(data.cliMsgId || '');
             const isSelf = !!msg.isSelf;
 
             if (isSelf) {
+              this.logger.log(`[Zalo-SELF] Echo check: msgId="${incomingMsgId}", cliMsgId="${incomingCliMsgId}", registeredIds=[${[...this.sentZaloMsgIds].join(',')}]`);
               // Kiểm tra xem đây có phải echo của tin VieChat đã gửi không
-              if (incomingMsgId && this.isViechatSentZaloMsg(incomingMsgId)) {
+              if (
+                (incomingMsgId && this.isViechatSentZaloMsg(incomingMsgId)) ||
+                (incomingCliMsgId && this.isViechatSentZaloMsg(incomingCliMsgId))
+              ) {
                 // Echo từ VieChat → đã lưu DB rồi, bỏ qua
+                this.logger.log(`[Zalo-SELF] ✓ Bỏ qua echo tin VieChat đã gửi (msgId=${incomingMsgId || incomingCliMsgId})`);
                 return;
               }
               // Không phải echo VieChat → user gửi từ Zalo app → capture như outbound
-              this.logger.log(`[Zalo-SELF] Tin do account tự gửi từ Zalo app (msgId=${incomingMsgId}, threadId=${msg.threadId}), lưu outbound...`);
+              this.logger.log(`[Zalo-SELF] ✗ Tin do account tự gửi từ Zalo app (msgId=${incomingMsgId}, cliMsgId=${incomingCliMsgId}, threadId=${msg.threadId}), lưu outbound...`);
             }
 
             const rawSenderUid = String(data.uidFrom || 'zalo_user');

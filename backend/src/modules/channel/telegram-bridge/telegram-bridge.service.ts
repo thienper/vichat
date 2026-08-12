@@ -214,11 +214,17 @@ export class TelegramBridgeService {
       this.logger.log(`[TG-SEND] peerId="${peerId}" → cleanId="${cleanId}" isGroup=${isGroup}`);
 
       if (mediaUrl) {
-        await client.sendFile(resolvedPeer, { file: mediaUrl, caption: content || '' }).catch(async () => {
-          if (content) {
-            await client!.sendMessage(resolvedPeer, { message: content });
-          }
+        // Gửi ảnh media
+        await client.sendFile(resolvedPeer, { file: mediaUrl, caption: content || '' }).catch((err) => {
+          this.logger.warn(`[TG-SEND] sendFile error: ${err?.message || err}`);
         });
+
+        // Nếu có văn bản đi kèm, luôn gửi thêm tin nhắn văn bản độc lập để đảm bảo Telegram luôn nhận đủ 100% nội dung sản phẩm
+        if (content && content.trim()) {
+          await client.sendMessage(resolvedPeer, { message: content }).catch((err) => {
+            this.logger.warn(`[TG-SEND] sendMessage content error: ${err?.message || err}`);
+          });
+        }
       } else if (content) {
         await client.sendMessage(resolvedPeer, { message: content });
       }
