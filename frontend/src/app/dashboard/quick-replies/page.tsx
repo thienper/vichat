@@ -1,15 +1,33 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Topbar from '@/components/layout/Topbar';
 import {
   QuickReplyService, QuickReply, CategoryTemplates, IndustryTemplate,
 } from '@/services/quick-reply.service';
+import { ChannelService, ChannelItem } from '@/services/channel.service';
 import {
   Briefcase, ChevronDown, ChevronUp, Plus, Edit3, Trash2, Check,
   Globe, ShoppingBag, Shirt, Coffee, Home, Sparkles, Key, GraduationCap,
-  Layers, Info, Zap, CornerDownLeft, PlusCircle,
+  Loader2, AlertCircle, X,
 } from 'lucide-react';
+
+// ─── Platform badge colors ─────────────────────────────────────────────────────
+const platformColor: Record<string, string> = {
+  zalo: 'bg-blue-500',
+  facebook: 'bg-indigo-600',
+  telegram: 'bg-sky-500',
+  youtube: 'bg-red-500',
+};
+
+const platformLabel: Record<string, string> = {
+  zalo: 'Z',
+  facebook: 'F',
+  telegram: 'TG',
+  youtube: 'YT',
+};
+
+// ─── Icon map ─────────────────────────────────────────────────────────────────
 
 const categoryIconMap: Record<string, React.ReactNode> = {
   common: <Globe className="w-4 h-4 text-blue-500" />,
@@ -22,16 +40,55 @@ const categoryIconMap: Record<string, React.ReactNode> = {
   education: <GraduationCap className="w-4 h-4 text-cyan-500" />,
 };
 
-const channels = [
-  { id: 'ch-1', name: 'Nguyen Thi Ha', avatar: 'N', color: 'bg-emerald-500' },
-  { id: 'ch-2', name: 'Trang của Thiện', avatar: 'T', color: 'bg-blue-500' },
-  { id: 'ch-3', name: 'Chí Thiện 🔥', avatar: 'C', color: 'bg-amber-500' },
-];
+// ─── Toast component ──────────────────────────────────────────────────────────
+
+function Toast({
+  message,
+  type,
+  onClose,
+}: {
+  message: string;
+  type: 'error' | 'success';
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const timer = setTimeout(onClose, 4000);
+    return () => clearTimeout(timer);
+  }, [onClose]);
+
+  return (
+    <div
+      className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl shadow-lg text-sm font-semibold animate-in fade-in slide-in-from-bottom-3 duration-200 ${
+        type === 'error'
+          ? 'bg-red-600 text-white'
+          : 'bg-emerald-600 text-white'
+      }`}
+    >
+      {type === 'error' ? (
+        <AlertCircle className="w-4 h-4 shrink-0" />
+      ) : (
+        <Check className="w-4 h-4 shrink-0" />
+      )}
+      <span>{message}</span>
+      <button onClick={onClose} className="ml-1 hover:opacity-80 cursor-pointer">
+        <X className="w-4 h-4" />
+      </button>
+    </div>
+  );
+}
+
+// ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function QuickRepliesPage() {
   const [quickReplies, setQuickReplies] = useState<QuickReply[]>([]);
+  const [channels, setChannels] = useState<ChannelItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isLibraryExpanded, setIsLibraryExpanded] = useState(false);
+
+  // Toast state
+  const [toast, setToast] = useState<{ message: string; type: 'error' | 'success' } | null>(null);
 
   // Categories & Templates
   const categories = QuickReplyService.getIndustryCategories();
@@ -41,130 +98,205 @@ export default function QuickRepliesPage() {
   const [shortcut, setShortcut] = useState('');
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
-  const [scope, setScope] = useState('Chung cả shop — mọi nhân viên dùng được');
+  const [scope, setScope] = useState<'shop' | 'personal'>('shop');
   const [selectedChannels, setSelectedChannels] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const libraryRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    async function loadData() {
-      setLoading(true);
-      try {
-        const data = await QuickReplyService.getQuickReplies();
-        setQuickReplies(data);
-      } catch (err) {
-        console.error('Failed to load quick replies', err);
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadData();
+  // ── Helpers ──────────────────────────────────────────────────────────────────
+
+  const showToast = useCallback((message: string, type: 'error' | 'success') => {
+    setToast({ message, type });
   }, []);
 
-  // Insert Variable helper into Content field
+  const loadQuickReplies = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [data, ch] = await Promise.all([
+        QuickReplyService.getQuickReplies(),
+        ChannelService.getChannels(),
+      ]);
+      setQuickReplies(data);
+      setChannels(ch);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Không thể tải danh sách trả lời nhanh.';
+      showToast(msg, 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    loadQuickReplies();
+  }, [loadQuickReplies]);
+
+  // Reset form về trạng thái tạo mới
+  const resetForm = () => {
+    setShortcut('');
+    setTitle('');
+    setContent('');
+    setScope('shop');
+    setSelectedChannels([]);
+    setEditingId(null);
+  };
+
+  // Insert variable vào textarea content
   const insertVariable = (varStr: string) => {
     setContent((prev) => prev + varStr);
   };
 
-  // Handle Form Submit: Add or Edit Quick Reply
-  const handleSubmitForm = (e: React.FormEvent) => {
+  // ── Handlers ─────────────────────────────────────────────────────────────────
+
+  const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!shortcut.trim() || !title.trim() || !content.trim()) return;
+    setSubmitting(true);
 
-    const formattedShortcut = shortcut.startsWith('/') ? shortcut.trim() : `/${shortcut.trim()}`;
-
-    if (editingId) {
-      setQuickReplies(
-        quickReplies.map((item) =>
-          item.id === editingId
-            ? {
-                ...item,
-                shortcut: formattedShortcut,
-                title: title.trim(),
-                content: content.trim(),
-              }
-            : item,
-        ),
-      );
-      setEditingId(null);
-    } else {
-      const newItem: QuickReply = {
-        id: 'qr-' + Date.now(),
-        shortcut: formattedShortcut,
-        title: title.trim(),
-        content: content.trim(),
-        scope: 'Chung shop',
-        accountScope: selectedChannels.length === 0 ? 'Mọi TK' : `${selectedChannels.length} TK`,
-      };
-      setQuickReplies([...quickReplies, newItem]);
+    try {
+      if (editingId) {
+        // === CẬP NHẬT ===
+        await QuickReplyService.updateQuickReply(editingId, {
+          shortcut: shortcut.trim(),
+          title: title.trim(),
+          content: content.trim(),
+          scope,
+          channelIds: selectedChannels,
+        });
+        showToast('Đã cập nhật trả lời nhanh thành công!', 'success');
+      } else {
+        // === TẠO MỚI ===
+        await QuickReplyService.createQuickReply({
+          shortcut: shortcut.trim(),
+          title: title.trim(),
+          content: content.trim(),
+          scope,
+          channelIds: selectedChannels,
+        });
+        showToast('Đã thêm trả lời nhanh thành công!', 'success');
+      }
+      resetForm();
+      await loadQuickReplies();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Có lỗi xảy ra. Vui lòng thử lại.';
+      showToast(msg, 'error');
+    } finally {
+      setSubmitting(false);
     }
-
-    // Reset Form
-    setShortcut('');
-    setTitle('');
-    setContent('');
-    setSelectedChannels([]);
   };
 
-  // Edit item
   const handleEditItem = (item: QuickReply) => {
     setEditingId(item.id);
     setShortcut(item.shortcut);
     setTitle(item.title);
     setContent(item.content);
+    setScope(item.scope === 'personal' ? 'personal' : 'shop');
+    setSelectedChannels(item.channelIds ?? []);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Delete item
-  const handleDeleteItem = (id: string) => {
-    setQuickReplies(quickReplies.filter((item) => item.id !== id));
+  const handleDeleteItem = async (id: string) => {
+    if (!confirm('Bạn có chắc muốn xoá mẫu trả lời nhanh này không?')) return;
+    setDeletingId(id);
+    try {
+      await QuickReplyService.deleteQuickReply(id);
+      setQuickReplies((prev) => prev.filter((item) => item.id !== id));
+      if (editingId === id) resetForm();
+      showToast('Đã xoá trả lời nhanh.', 'success');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Không thể xoá. Vui lòng thử lại.';
+      showToast(msg, 'error');
+    } finally {
+      setDeletingId(null);
+    }
   };
 
-  // Add individual template from library
-  const handleAddTemplate = (tpl: IndustryTemplate) => {
+  // Thêm một template từ thư viện ngành
+  const handleAddTemplate = async (tpl: IndustryTemplate) => {
     const exists = quickReplies.some((qr) => qr.shortcut === tpl.shortcut);
-    if (exists) return;
-
-    const newItem: QuickReply = {
-      id: 'qr-tpl-' + Date.now() + Math.random(),
-      shortcut: tpl.shortcut,
-      title: tpl.title,
-      content: tpl.content,
-      scope: 'Chung shop',
-      accountScope: 'Mọi TK',
-    };
-    setQuickReplies((prev) => [...prev, newItem]);
+    if (exists) {
+      showToast(`Shortcut "${tpl.shortcut}" đã tồn tại trong danh sách.`, 'error');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const created = await QuickReplyService.createQuickReply({
+        shortcut: tpl.shortcut,
+        title: tpl.title,
+        content: tpl.content,
+        scope: 'shop',
+        channelIds: [],
+      });
+      setQuickReplies((prev) => [...prev, created]);
+      showToast(`Đã thêm "${tpl.title}"!`, 'success');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Không thể thêm mẫu. Vui lòng thử lại.';
+      showToast(msg, 'error');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  // Add ALL templates in selected category ("+ Thêm cả nhóm")
-  const handleAddGroupTemplates = () => {
+  // Thêm toàn bộ nhóm template từ thư viện ngành
+  const handleAddGroupTemplates = async () => {
     const cat = categories.find((c) => c.id === selectedCatId);
     if (!cat) return;
 
-    const newItems: QuickReply[] = [];
-    cat.templates.forEach((tpl) => {
-      const exists = quickReplies.some((qr) => qr.shortcut === tpl.shortcut);
-      if (!exists) {
-        newItems.push({
-          id: 'qr-group-' + Date.now() + Math.random(),
-          shortcut: tpl.shortcut,
-          title: tpl.title,
-          content: tpl.content,
-          scope: 'Chung shop',
-          accountScope: 'Mọi TK',
-        });
-      }
-    });
+    const newTemplates = cat.templates.filter(
+      (tpl) => !quickReplies.some((qr) => qr.shortcut === tpl.shortcut),
+    );
 
-    setQuickReplies((prev) => [...prev, ...newItems]);
+    if (newTemplates.length === 0) {
+      showToast('Tất cả mẫu trong nhóm này đã được thêm rồi.', 'error');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const results = await Promise.allSettled(
+        newTemplates.map((tpl) =>
+          QuickReplyService.createQuickReply({
+            shortcut: tpl.shortcut,
+            title: tpl.title,
+            content: tpl.content,
+            scope: 'shop',
+            channelIds: [],
+          }),
+        ),
+      );
+
+      const succeeded = results
+        .filter((r): r is PromiseFulfilledResult<QuickReply> => r.status === 'fulfilled')
+        .map((r) => r.value);
+
+      if (succeeded.length > 0) {
+        setQuickReplies((prev) => [...prev, ...succeeded]);
+        showToast(`Đã thêm ${succeeded.length}/${newTemplates.length} mẫu từ nhóm "${cat.name}"!`, 'success');
+      } else {
+        showToast('Không thể thêm mẫu nào. Vui lòng thử lại.', 'error');
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const selectedCategoryObj = categories.find((c) => c.id === selectedCatId) || categories[0];
 
+  // ── Render ───────────────────────────────────────────────────────────────────
+
   return (
     <>
       <Topbar title="Trả lời nhanh" />
+
+      {/* Toast notification */}
+      {toast && (
+        <Toast
+          message={toast.message}
+          type={toast.type}
+          onClose={() => setToast(null)}
+        />
+      )}
+
       <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-slate-50/50">
         {/* ================= TOP EXPANDABLE TEMPLATE LIBRARY BANNER ================= */}
         <div
@@ -243,9 +375,14 @@ export default function QuickRepliesPage() {
 
                     <button
                       onClick={handleAddGroupTemplates}
-                      className="px-4 py-2 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 transition cursor-pointer shadow-xs flex items-center gap-1.5 active:scale-[0.99]"
+                      disabled={submitting}
+                      className="px-4 py-2 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 transition cursor-pointer shadow-xs flex items-center gap-1.5 active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed"
                     >
-                      <Plus className="w-4 h-4" />
+                      {submitting ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Plus className="w-4 h-4" />
+                      )}
                       <span>Thêm cả nhóm</span>
                     </button>
                   </div>
@@ -283,7 +420,8 @@ export default function QuickRepliesPage() {
                             ) : (
                               <button
                                 onClick={() => handleAddTemplate(tpl)}
-                                className="px-3 py-1.5 rounded-xl bg-emerald-500 text-white text-xs font-bold hover:bg-emerald-600 transition cursor-pointer flex items-center gap-1 shadow-2xs"
+                                disabled={submitting}
+                                className="px-3 py-1.5 rounded-xl bg-emerald-500 text-white text-xs font-bold hover:bg-emerald-600 transition cursor-pointer flex items-center gap-1 shadow-2xs disabled:opacity-60 disabled:cursor-not-allowed"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                                 <span>Thêm</span>
@@ -304,9 +442,21 @@ export default function QuickRepliesPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Column — Form (5 cols) */}
           <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
-            <h3 className="font-bold text-sm text-slate-800">
-              {editingId ? 'Sửa trả lời nhanh' : 'Tạo trả lời nhanh'}
-            </h3>
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-sm text-slate-800">
+                {editingId ? 'Sửa trả lời nhanh' : 'Tạo trả lời nhanh'}
+              </h3>
+              {editingId && (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="text-xs text-slate-400 hover:text-slate-600 font-medium cursor-pointer flex items-center gap-1 transition"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  Huỷ sửa
+                </button>
+              )}
+            </div>
 
             <form onSubmit={handleSubmitForm} className="space-y-4">
               {/* Shortcut */}
@@ -368,55 +518,75 @@ export default function QuickRepliesPage() {
                 <label className="text-xs font-bold text-slate-700 block">Phạm vi</label>
                 <select
                   value={scope}
-                  onChange={(e) => setScope(e.target.value)}
+                  onChange={(e) => setScope(e.target.value as 'shop' | 'personal')}
                   className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 outline-none bg-white"
                 >
-                  <option value="Chung cả shop — mọi nhân viên dùng được">
-                    Chung cả shop — mọi nhân viên dùng được
-                  </option>
-                  <option value="Cá nhân — chỉ tôi dùng">Cá nhân — chỉ tôi dùng</option>
+                  <option value="shop">Chung cả shop — mọi nhân viên dùng được</option>
+                  <option value="personal">Cá nhân — chỉ tôi dùng</option>
                 </select>
               </div>
 
-              {/* Filter channels/accounts */}
-              <div className="space-y-2 pt-1">
-                <label className="text-xs font-bold text-slate-700 block">
-                  Hiện cho tài khoản <span className="text-slate-400 font-normal">(không tick = hiện ở mọi tài khoản)</span>
-                </label>
-                <div className="space-y-2 p-3 rounded-xl border border-slate-200 bg-slate-50/50">
-                  {channels.map((ch) => {
-                    const isChecked = selectedChannels.includes(ch.id);
-                    return (
-                      <label key={ch.id} className="flex items-center gap-2.5 cursor-pointer text-xs">
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => {
-                            if (isChecked) {
-                              setSelectedChannels(selectedChannels.filter((id) => id !== ch.id));
-                            } else {
-                              setSelectedChannels([...selectedChannels, ch.id]);
-                            }
-                          }}
-                          className="w-4 h-4 rounded border-slate-300 text-primary-500 focus:ring-primary-400 cursor-pointer"
-                        />
-                        <div className={`w-5 h-5 rounded-full ${ch.color} flex items-center justify-center text-white text-[10px] font-bold shrink-0`}>
-                          {ch.avatar}
-                        </div>
-                        <span className="font-semibold text-slate-700">{ch.name}</span>
-                      </label>
-                    );
-                  })}
+              {/* Channel Selection */}
+              {channels.length > 0 && (
+                <div className="space-y-2 pt-1">
+                  <label className="text-xs font-bold text-slate-700 block">
+                    Hiện cho tài khoản{' '}
+                    <span className="text-slate-400 font-normal">(không tick = hiện ở mọi tài khoản)</span>
+                  </label>
+                  <div className="space-y-2 p-3 rounded-xl border border-slate-200 bg-slate-50/50">
+                    {channels.map((ch) => {
+                      const isChecked = selectedChannels.includes(ch.id);
+                      const color = platformColor[ch.platform] ?? 'bg-slate-400';
+                      const label = platformLabel[ch.platform] ?? ch.platform[0]?.toUpperCase();
+                      return (
+                        <label key={ch.id} className="flex items-center gap-2.5 cursor-pointer text-xs">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => {
+                              setSelectedChannels((prev) =>
+                                isChecked
+                                  ? prev.filter((id) => id !== ch.id)
+                                  : [...prev, ch.id],
+                              );
+                            }}
+                            className="w-4 h-4 rounded border-slate-300 text-primary-500 focus:ring-primary-400 cursor-pointer"
+                          />
+                          {/* Avatar hoặc platform badge */}
+                          <div className="relative shrink-0">
+                            {ch.avatarUrl ? (
+                              <img
+                                src={ch.avatarUrl}
+                                alt={ch.name}
+                                className="w-6 h-6 rounded-full object-cover"
+                              />
+                            ) : (
+                              <div className={`w-6 h-6 rounded-full ${color} flex items-center justify-center text-white text-[9px] font-bold`}>
+                                {ch.name[0]?.toUpperCase()}
+                              </div>
+                            )}
+                            <span className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ${color} flex items-center justify-center text-white text-[7px] font-bold border border-white`}>
+                              {label}
+                            </span>
+                          </div>
+                          <span className="font-semibold text-slate-700 truncate">{ch.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Submit Button */}
               <div className="pt-2">
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 active:scale-[0.99] transition cursor-pointer shadow-md shadow-blue-500/20 flex items-center justify-center gap-2"
+                  disabled={submitting}
+                  className="w-full py-3 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 active:scale-[0.99] transition cursor-pointer shadow-md shadow-blue-500/20 flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  {editingId ? (
+                  {submitting ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : editingId ? (
                     <>
                       <Check className="w-4 h-4" />
                       <span>Cập nhật mẫu</span>
@@ -464,16 +634,29 @@ export default function QuickRepliesPage() {
                 <tbody className="divide-y divide-slate-100 text-xs font-medium">
                   {loading ? (
                     <tr>
-                      <td colSpan={5} className="py-12 text-center text-slate-400 font-medium">
-                        Đang tải danh sách trả lời nhanh...
+                      <td colSpan={5} className="py-12 text-center">
+                        <div className="flex flex-col items-center gap-2 text-slate-400">
+                          <Loader2 className="w-5 h-5 animate-spin" />
+                          <span className="text-xs font-medium">Đang tải danh sách...</span>
+                        </div>
                       </td>
                     </tr>
                   ) : quickReplies.length > 0 ? (
                     quickReplies.map((item) => (
-                      <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
+                      <tr
+                        key={item.id}
+                        className={`hover:bg-slate-50/70 transition-colors ${
+                          editingId === item.id ? 'bg-blue-50/40 border-l-2 border-primary-400' : ''
+                        }`}
+                      >
                         {/* Shortcut */}
                         <td className="py-3.5 px-4 font-mono font-bold text-red-500">
                           {item.shortcut}
+                          {item.isDefault && (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded text-[9px] bg-amber-50 text-amber-600 font-extrabold border border-amber-200">
+                              MẶC ĐỊNH
+                            </span>
+                          )}
                         </td>
 
                         {/* Title */}
@@ -485,10 +668,10 @@ export default function QuickRepliesPage() {
                         <td className="py-3.5 px-4">
                           <div className="flex flex-col gap-1">
                             <span className="px-2 py-0.5 rounded-md bg-blue-50 text-primary-600 text-[10px] font-extrabold inline-block">
-                              👥 {item.scope}
+                              👥 {item.scope === 'shop' ? 'Chung shop' : 'Cá nhân'}
                             </span>
                             <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-600 text-[10px] font-extrabold inline-block">
-                              🌐 {item.accountScope}
+                              🌐 {item.channelIds?.length ? `${item.channelIds.length} kênh` : 'Mọi kênh'}
                             </span>
                           </div>
                         </td>
@@ -511,9 +694,15 @@ export default function QuickRepliesPage() {
                             </button>
                             <button
                               onClick={() => handleDeleteItem(item.id)}
-                              className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-bold hover:bg-red-700 transition cursor-pointer flex items-center gap-1 shadow-2xs"
+                              disabled={deletingId === item.id}
+                              className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-bold hover:bg-red-700 transition cursor-pointer flex items-center gap-1 shadow-2xs disabled:opacity-60 disabled:cursor-not-allowed"
                             >
-                              <Trash2 className="w-3 h-3" /> Xoá
+                              {deletingId === item.id ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-3 h-3" />
+                              )}
+                              {' '}Xoá
                             </button>
                           </div>
                         </td>

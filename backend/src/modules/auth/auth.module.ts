@@ -5,6 +5,7 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { PrismaService } from '../../infra/prisma.service';
 import { MailerService } from '../../infra/mailer.service';
+import { QuickReplyModule } from '../quick-reply/quick-reply.module';
 
 @Module({
   imports: [
@@ -16,9 +17,11 @@ import { MailerService } from '../../infra/mailer.service';
       }),
       inject: [ConfigService],
     }),
+    QuickReplyModule,
   ],
   controllers: [AuthController],
   providers: [AuthService, PrismaService, MailerService],
   exports: [AuthService],
 })
 export class AuthModule {}
+

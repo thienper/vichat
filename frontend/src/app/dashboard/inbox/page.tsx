@@ -12,6 +12,7 @@ import {
   WifiOff, QrCode, Lock, AlertTriangle, AlertCircle, Trash2, RotateCcw, Zap, ShoppingCart
 } from 'lucide-react';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
+import { QuickReplyService, QuickReply } from '@/services/quick-reply.service';
 import {
   FrontendInboxService,
   ConversationItem,
@@ -95,6 +96,69 @@ function SafeAvatarImg({
   );
 }
 
+/**
+ * Thay thế động các biến trong mẫu trả lời nhanh với data thực từ cuộc hội thoại:
+ * - {ten}: Tên khách hàng (hoặc tên cuộc hội thoại)
+ * - {phone}: Số điện thoại khách hàng
+ * - {nv}: Tên nhân viên / người dùng hiện tại đang đăng nhập
+ * - {ngay}: Ngày hiện tại (DD/MM/YYYY)
+ * - {gio}: Giờ hiện tại (HH:mm)
+ */
+function processQuickReplyVariables(
+  content: string,
+  customer?: { name?: string | null; phone?: string | null } | null,
+  convTitle?: string | null,
+): string {
+  if (!content) return '';
+
+  // 1. Tên khách hàng {ten}
+  let customerName = customer?.name || convTitle || '';
+  if (customerName === 'Nhóm Chat' || customerName === 'Khách hàng') {
+    customerName = '';
+  }
+
+  // 2. Số điện thoại khách hàng {phone}
+  const customerPhone = customer?.phone || '';
+
+  // 3. Tên nhân viên hiện tại {nv}
+  let staffName = '';
+  try {
+    if (typeof window !== 'undefined') {
+      const stored = localStorage.getItem('user');
+      if (stored) {
+        const u = JSON.parse(stored);
+        staffName = u.displayName || u.name || '';
+      }
+    }
+  } catch {
+    staffName = '';
+  }
+
+  // 4. Ngày hiện tại {ngay}
+  const now = new Date();
+  const day = String(now.getDate()).padStart(2, '0');
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const year = now.getFullYear();
+  const currentDate = `${day}/${month}/${year}`;
+
+  // 5. Giờ hiện tại {gio}
+  const hours = String(now.getHours()).padStart(2, '0');
+  const minutes = String(now.getMinutes()).padStart(2, '0');
+  const currentTime = `${hours}:${minutes}`;
+
+  let result = content
+    .replace(/\{ten\}/gi, customerName)
+    .replace(/\{phone\}/gi, customerPhone)
+    .replace(/\{nv\}/gi, staffName)
+    .replace(/\{ngay\}/gi, currentDate)
+    .replace(/\{gio\}/gi, currentTime);
+
+  // Xóa khoảng trắng thừa nếu biến bị rỗng
+  result = result.replace(/  +/g, ' ').trim();
+
+  return result;
+}
+
 export default function InboxPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -106,6 +170,9 @@ export default function InboxPage() {
   const [channels, setChannels] = useState<ChannelItem[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState<string>('all');
   const [accountDropdownOpen, setAccountDropdownOpen] = useState(false);
+
+  // Quick Replies State
+  const [quickReplies, setQuickReplies] = useState<QuickReply[]>([]);
 
   // Conversations State
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
@@ -174,6 +241,16 @@ export default function InboxPage() {
     }
   }, []);
 
+  // Tải danh sách trả lời nhanh thực từ DB
+  const loadQuickReplies = useCallback(async () => {
+    try {
+      const data = await QuickReplyService.getQuickReplies();
+      setQuickReplies(data);
+    } catch (err) {
+      console.error('Lỗi khi tải trả lời nhanh:', err);
+    }
+  }, []);
+
   // Tải danh sách cuộc hội thoại
   const loadConversations = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoadingConvs(true);
@@ -225,7 +302,8 @@ export default function InboxPage() {
 
   useEffect(() => {
     loadChannels();
-  }, [loadChannels]);
+    loadQuickReplies();
+  }, [loadChannels, loadQuickReplies]);
 
   useEffect(() => {
     loadConversations(false);
@@ -619,6 +697,17 @@ export default function InboxPage() {
   const selectedConvData = conversations.find((c) => c.id === selectedConvId);
   const selectedConvChannel = selectedConvData ? channels.find((c) => c.id === selectedConvData.channelId) : null;
   const isSelectedConvDisconnected = selectedConvChannel ? selectedConvChannel.isConnected === false : isSelectedAccountDisconnected;
+
+  // Lọc mẫu trả lời nhanh phù hợp theo kênh của hội thoại đang chọn
+  const visibleQuickReplies = quickReplies.filter((item) => {
+    // 1. Không tick kênh nào (channelIds rỗng hoặc không có) -> Hiện cho mọi kênh
+    if (!item.channelIds || item.channelIds.length === 0) return true;
+    // 2. Có chọn kênh hội thoại -> Chỉ hiện nếu channelId thuộc danh sách channelIds của mẫu
+    if (selectedConvData?.channelId) {
+      return item.channelIds.includes(selectedConvData.channelId);
+    }
+    return true;
+  });
 
   const handleReconnectFromInbox = (ch?: any) => {
     const targetChannel = ch || selectedConvChannel || (selectedAccount as any);
@@ -1461,7 +1550,7 @@ export default function InboxPage() {
               <button
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploadingFile || isSelectedConvDisconnected}
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer transition disabled:opacity-40"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer transition disabled:opacity-40 shrink-0"
                 title="Đính kèm Ảnh/File (Upload Cloudflare R2)"
               >
                 {uploadingFile ? <Loader2 className="w-4 h-4 animate-spin text-primary-500" /> : <Paperclip className="w-4 h-4 text-slate-500" />}
@@ -1469,55 +1558,67 @@ export default function InboxPage() {
               <button
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploadingFile || isSelectedConvDisconnected}
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer transition disabled:opacity-40"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer transition disabled:opacity-40 shrink-0"
                 title="Gửi hình ảnh"
               >
                 <ImageIcon className="w-4 h-4 text-slate-500" />
               </button>
 
+              {/* Đường phân cách nhỏ */}
+              <div className="h-4 w-[1px] bg-slate-200 shrink-0 mx-1" />
+
+              {/* Thanh cuộn ngang các Mẫu Trả Lời Nhanh thực từ DB */}
+              <div className="flex-1 flex items-center gap-1.5 overflow-x-auto min-w-0 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {visibleQuickReplies.length > 0 ? (
+                  visibleQuickReplies.map((item) => {
+                    const processed = processQuickReplyVariables(
+                      item.content,
+                      selectedConvData?.customer,
+                      selectedConvData?.title,
+                    );
+                    return (
+                      <button
+                        key={item.id || item.shortcut}
+                        type="button"
+                        disabled={isSelectedConvDisconnected}
+                        onClick={() => {
+                          setMessageInput((prev) => (prev ? `${prev} ${processed}` : processed));
+                          messageInputRef.current?.focus();
+                        }}
+                        className="px-2.5 py-1 rounded-full bg-blue-50/90 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/80 border border-blue-200 dark:border-blue-800/80 text-xs font-bold text-blue-600 dark:text-blue-400 transition-all cursor-pointer shrink-0 flex items-center gap-1 shadow-2xs hover:shadow-xs active:scale-95 disabled:opacity-40"
+                        title={`${item.title}: ${processed}`}
+                      >
+                        <Zap className="w-3 h-3 text-amber-500 fill-amber-500 shrink-0" />
+                        <span className="font-mono text-xs">{item.shortcut}</span>
+                      </button>
+                    );
+                  })
+                ) : (
+                  <span className="text-[11px] text-slate-400 font-medium italic pl-1">
+                    Chưa có mẫu trả lời nhanh
+                  </span>
+                )}
+              </div>
+
               {/* More Options / Tools Button (...) */}
               <button
                 onClick={() => setMoreToolsOpen(!moreToolsOpen)}
                 disabled={isSelectedConvDisconnected}
-                className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer disabled:opacity-40 ${
+                className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer disabled:opacity-40 shrink-0 ml-1 ${
                   moreToolsOpen
                     ? 'bg-violet-100 text-violet-700 font-bold'
                     : 'text-slate-500 hover:bg-slate-100'
                 }`}
-                title="Công cụ mở rộng & Trả lời nhanh (...)"
+                title="Công cụ tiện ích mở rộng (...)"
               >
                 <MoreHorizontal className="w-4 h-4" />
               </button>
 
               {/* More Tools Popover Menu */}
               {moreToolsOpen && (
-                <div className="absolute left-0 bottom-9 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl p-2.5 z-50 animate-in fade-in zoom-in-95 duration-150">
-                  {/* Group 1: Trả lời nhanh */}
+                <div className="absolute right-0 bottom-9 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl p-2.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                  {/* Tiện ích & Công cụ mở rộng */}
                   <div className="text-[10px] font-extrabold text-slate-400 dark:text-slate-500 tracking-wider uppercase px-2 py-1 flex items-center gap-1.5">
-                    <Zap className="w-3.5 h-3.5 text-amber-500" /> Trả lời nhanh
-                  </div>
-                  <div className="space-y-0.5 mb-2">
-                    {quickReplyTemplates.map((item) => (
-                      <button
-                        key={item.shortcut}
-                        type="button"
-                        onClick={() => {
-                          setMessageInput(item.text);
-                          setMoreToolsOpen(false);
-                        }}
-                        className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex flex-col min-w-0"
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">{item.title}</span>
-                          <span className="text-[10px] font-mono font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 px-1.5 py-0.5 rounded">{item.shortcut}</span>
-                        </div>
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">{item.text}</span>
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Group 2: Tiện ích & Công cụ mở rộng */}
-                  <div className="border-t border-slate-100 dark:border-slate-800 pt-2 text-[10px] font-extrabold text-slate-400 dark:text-slate-500 tracking-wider uppercase px-2 py-1 flex items-center gap-1.5">
                     <Layers className="w-3.5 h-3.5 text-violet-500" /> Tiện ích & Công cụ
                   </div>
                   <div className="space-y-0.5">
