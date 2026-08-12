@@ -109,7 +109,7 @@ export default function ProductsPage() {
   // Open Create Modal
   const handleOpenCreateModal = () => {
     setEditingProduct(null);
-    setFormOwnerAccount('Nguyen Thi Ha');
+    setFormOwnerAccount('Công ty');
     setFormCode('');
     setFormName('');
     setFormIsFeatured(false);
@@ -250,6 +250,7 @@ export default function ProductsPage() {
               className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none cursor-pointer"
             >
               <option value="all">— Tất cả tài khoản —</option>
+              <option value="Công ty">🏢 Dùng chung (Cả công ty)</option>
               {accountsList.map((acc) => (
                 <option key={acc.id} value={acc.name}>
                   {acc.name}
@@ -535,9 +536,16 @@ export default function ProductsPage() {
                   </label>
                   <select
                     value={formOwnerAccount}
-                    onChange={(e) => setFormOwnerAccount(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFormOwnerAccount(val);
+                      if (val === 'Công ty') {
+                        setFormSharingScope('company');
+                      }
+                    }}
                     className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none"
                   >
+                    <option value="Công ty">🏢 Dùng chung (Cả công ty)</option>
                     {accountsList.map((acc) => (
                       <option key={acc.id} value={acc.name}>
                         {acc.name}
