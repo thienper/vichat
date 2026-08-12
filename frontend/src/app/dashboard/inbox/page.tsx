@@ -150,6 +150,7 @@ export default function InboxPage() {
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const moreToolsRef = useRef<HTMLDivElement>(null);
+  const messageInputRef = useRef<HTMLTextAreaElement>(null);
 
   // Cuộn xuống dưới cùng của khung chat
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
@@ -501,7 +502,13 @@ export default function InboxPage() {
 
     if (!retryMsgId) {
       setMessageInput('');
+      setTimeout(() => messageInputRef.current?.focus(), 0);
     }
+
+    // Đảm bảo cuộc hội thoại hiện tại giữ unreadCount = 0
+    setConversations((prev) =>
+      prev.map((c) => (c.id === selectedConvId ? { ...c, unreadCount: 0 } : c))
+    );
 
     setTimeout(() => scrollToBottom('smooth'), 50);
 
@@ -527,7 +534,9 @@ export default function InboxPage() {
       setMessages((prev) =>
         prev.map((m) => (m.id === tempId ? { ...m, status: 'failed' } : m)),
       );
-      toast.error(err?.message || 'Không thể gửi tin nhắn');
+      const errMsg = err?.message || 'Không thể gửi tin nhắn';
+      toast.error(errMsg);
+      loadChannels();
     } finally {
       setSending(false);
     }
@@ -1325,6 +1334,22 @@ export default function InboxPage() {
 
           {/* Messages Area — Modern Compact Chat Bubbles */}
           <div ref={messagesContainerRef} className="flex-1 overflow-y-auto p-5 space-y-3">
+            {isSelectedConvDisconnected && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center justify-between shadow-2xs mb-2 animate-in fade-in duration-150">
+                <div className="flex items-center gap-2">
+                  <WifiOff className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    Tài khoản {selectedConvChannel?.platform?.toUpperCase() || 'Kênh'} ({selectedConvChannel?.name || 'Zalo'}) đã mất kết nối hoặc hết hạn phiên đăng nhập.
+                  </span>
+                </div>
+                <button
+                  onClick={() => handleReconnectFromInbox(selectedConvChannel)}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs transition shrink-0 cursor-pointer shadow-2xs flex items-center gap-1"
+                >
+                  <QrCode className="w-3.5 h-3.5" /> Kết nối lại ngay
+                </button>
+              </div>
+            )}
             {loadingMessages && messages.length === 0 ? (
               <div className="flex items-center justify-center py-12 text-slate-400 gap-2">
                 <Loader2 className="w-6 h-6 animate-spin text-primary-500" />
@@ -1345,14 +1370,20 @@ export default function InboxPage() {
                     key={msg.id}
                     className={`flex items-end gap-2 ${msg.direction === 'outbound' ? 'flex-row-reverse ml-auto' : 'mr-auto'}`}
                   >
-                    {/* Sender Avatar (Ưu tiên snapshot message non-empty, fallback về customer avatar cho inbound & channel avatar cho outbound) */}
+                    {/* Sender Avatar */}
                     {(() => {
-                      const isInbound = msg.direction !== 'outbound';
+                      const isOutbound = msg.direction === 'outbound';
                       const channelAvatar = selectedConvChannel?.avatarUrl || (selectedConvChannel as any)?.avatar || (selectedAccount as any)?.avatarUrl || (selectedAccount as any)?.avatar;
-                      const customerAvatar = selectedConvData?.customer?.avatarUrl || undefined;
-                      const rawAvatar = msg.senderAvatar && msg.senderAvatar.trim() !== '' ? msg.senderAvatar : undefined;
-                      const avatarSrc = rawAvatar || (isInbound ? customerAvatar : channelAvatar);
-                      const avatarName = msg.senderName || (isInbound ? (selectedConvData?.customer?.name || selectedConvData?.title || '?') : (selectedConvChannel?.name || selectedAccount?.name || 'Shop'));
+                      const customerAvatar = selectedConvData?.customer?.avatarUrl || selectedConvData?.avatarUrl || undefined;
+
+                      const avatarSrc = isOutbound
+                        ? channelAvatar
+                        : (selectedConvData?.isGroup ? (msg.senderAvatar || customerAvatar) : (customerAvatar || msg.senderAvatar));
+
+                      const avatarName = isOutbound
+                        ? (msg.senderName || selectedConvChannel?.name || selectedAccount?.name || 'Shop')
+                        : (msg.senderName || selectedConvData?.customer?.name || selectedConvData?.title || 'Khách hàng');
+
                       const letter = avatarName.trim().charAt(0).toUpperCase();
 
                       return (
@@ -1361,7 +1392,7 @@ export default function InboxPage() {
                           alt={avatarName}
                           className="w-7 h-7 rounded-full object-cover border border-slate-200 shadow-2xs shrink-0"
                           fallbackLetter={letter}
-                          fallbackBg={isInbound ? 'bg-slate-400' : 'bg-violet-600'}
+                          fallbackBg={isOutbound ? 'bg-violet-600' : 'bg-slate-400'}
                           title={avatarName}
                         />
                       );
@@ -1530,28 +1561,34 @@ export default function InboxPage() {
               )}
             </div>
             <div className="flex gap-2 items-center">
-              <input
-                type="text"
+              <textarea
+                ref={messageInputRef}
+                rows={1}
                 value={messageInput}
                 onChange={(e) => setMessageInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    if (!isSelectedConvDisconnected) handleSendMessage();
+                    if (!isSelectedConvDisconnected && (messageInput.trim() || uploadingFile)) {
+                      handleSendMessage();
+                    }
                   }
                 }}
-                disabled={!selectedConvId || sending || isSelectedConvDisconnected}
+                disabled={!selectedConvId || isSelectedConvDisconnected}
                 placeholder={
                   isSelectedConvDisconnected
                     ? 'Tài khoản đã mất kết nối — Vui lòng kết nối lại để gửi tin nhắn...'
                     : selectedConvId
-                    ? 'Nhập tin nhắn... (Enter để gửi)'
+                    ? 'Nhập tin nhắn... (Enter để gửi, Shift+Enter để xuống dòng)'
                     : 'Chọn một cuộc hội thoại để chat'
                 }
-                className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:border-primary-400 focus:ring-2 focus:ring-primary-100 outline-none transition disabled:opacity-50"
+                className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:border-primary-400 focus:ring-2 focus:ring-primary-100 outline-none transition disabled:opacity-50 resize-none max-h-32 leading-relaxed"
               />
               <button
-                onClick={() => handleSendMessage()}
+                onClick={() => {
+                  handleSendMessage();
+                  setTimeout(() => messageInputRef.current?.focus(), 0);
+                }}
                 disabled={!selectedConvId || sending || isSelectedConvDisconnected || (!messageInput.trim() && !uploadingFile)}
                 className="w-10 h-10 rounded-full bg-primary-500 text-white flex items-center justify-center hover:bg-primary-600 transition cursor-pointer shadow-md disabled:opacity-40"
               >

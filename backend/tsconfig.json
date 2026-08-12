@@ -27,5 +27,6 @@
     "watchFile": "PriorityPollingInterval",
     "watchDirectory": "DynamicPriorityPolling",
     "synchronousWatchDirectory": true
-  }
+  },
+  "exclude": ["dist", "test", "src/**/*.spec.ts"]
 }

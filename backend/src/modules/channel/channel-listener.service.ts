@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleInit, Inject, forwardRef } from '@nestjs/common';
-import { Zalo } from 'zca-js';
+import { Zalo, ThreadType } from 'zca-js';
 import { TelegramClient } from 'telegram';
 import { StringSession } from 'telegram/sessions';
 import { NewMessage } from 'telegram/events';
@@ -45,9 +45,12 @@ export class ChannelListenerService implements OnModuleInit {
     this.logger.log('Khởi chạy ChannelListenerService: Tự động kết nối bộ lắng nghe tin nhắn...');
     await this.startAllActiveListeners();
     this.startAutoReconnect();
-    // Backfill avatar cho khách cũ thiếu ảnh (chạy ngầm sau khi listener sẵn sàng, không chặn startup)
+    // Backfill avatar + group metadata cho data cũ (chạy ngầm sau khi listener sẵn sàng, không chặn startup)
     this.backfillMissingAvatars().catch((err) =>
       this.logger.warn('Backfill avatar khách cũ gặp lỗi:', err),
+    );
+    this.backfillZaloGroupMetadata().catch((err) =>
+      this.logger.warn('Backfill group metadata Zalo gặp lỗi:', err),
     );
   }
 
@@ -278,6 +281,81 @@ export class ChannelListenerService implements OnModuleInit {
     this.logger.log(`Telegram avatar backfill: ${updated}/${customers.length} khách được cập nhật.`);
   }
 
+  /**
+   * Backfill conversation metadata (title + avatar) cho các nhóm Zalo đang có title placeholder
+   * (vd: "Nhóm Zalo 5535512210567708717" do bug cũ). Chạy 1 lần sau khi các listener login xong.
+   * Skip nếu channel chưa có active API.
+   */
+  private async backfillZaloGroupMetadata(): Promise<void> {
+    try {
+      // Tìm tất cả conv nhóm Zalo có title dạng placeholder
+      const conversations = await this.prisma.conversation.findMany({
+        where: {
+          platform: 'zalo',
+          isGroup: true,
+          isDeleted: false,
+          title: { startsWith: 'Nhóm Zalo ' },
+        },
+        take: 100,
+      });
+      if (!conversations.length) {
+        this.logger.log('[Zalo-GROUP-BACKFILL] Không có nhóm nào cần backfill.');
+        return;
+      }
+
+      let updated = 0;
+      let failed = 0;
+      for (const conv of conversations) {
+        // remoteId format: "group_<groupId>"
+        const m = conv.remoteId.match(/^group_(.+)$/);
+        if (!m) continue;
+        const groupId = m[1];
+        const api = this.activeZaloApis.get(conv.channelId);
+        if (!api || typeof api.getGroupInfo !== 'function') {
+          failed++;
+          continue;
+        }
+        try {
+          const infoRes: any = await Promise.race([
+            api.getGroupInfo(groupId),
+            new Promise((r) => setTimeout(() => r(null), 5000)),
+          ]);
+          // Thử nhiều format response (xem fix ở listener)
+          const groupData =
+            infoRes?.gridInfoMap?.[groupId] ||
+            infoRes?.[groupId] ||
+            infoRes?.groups?.[groupId] ||
+            infoRes?.data?.[groupId] ||
+            (infoRes && typeof infoRes === 'object' && groupId in infoRes ? infoRes[groupId] : null) ||
+            null;
+          const fetchedName = groupData?.name || groupData?.groupName || groupData?.title;
+          const fetchedAvatar = groupData?.fullAvt || groupData?.avt;
+          if (fetchedName) {
+            await this.prisma.conversation.update({
+              where: { id: conv.id },
+              data: {
+                title: fetchedName,
+                ...(fetchedAvatar ? { avatarUrl: fetchedAvatar } : {}),
+              },
+            });
+            updated++;
+            this.logger.log(`[Zalo-GROUP-BACKFILL] ✓ ${groupId}: "${fetchedName}"`);
+          } else {
+            failed++;
+            this.logger.warn(`[Zalo-GROUP-BACKFILL] ✗ ${groupId}: getGroupInfo trả về null/không có name`);
+          }
+        } catch (e: any) {
+          failed++;
+          this.logger.warn(`[Zalo-GROUP-BACKFILL] ✗ ${groupId} lỗi: ${e?.message || e}`);
+        }
+        await new Promise((r) => setTimeout(r, 300)); // tránh rate limit
+      }
+      this.logger.log(`[Zalo-GROUP-BACKFILL] Hoàn tất: ${updated} cập nhật, ${failed} thất bại / ${conversations.length} tổng`);
+    } catch (err: any) {
+      this.logger.warn(`[Zalo-GROUP-BACKFILL] Lỗi tổng: ${err?.message || err}`);
+    }
+  }
+
   // ───────────────────────── Telegram avatar: helpers đa lớp dự phòng ─────────────────────────
 
   /** Validate buffer có magic bytes của ảnh hợp lệ (JPEG/PNG/WEBP). Tránh lưu buffer rác. */
@@ -447,13 +525,20 @@ export class ChannelListenerService implements OnModuleInit {
             const rawSenderUid = String(data.uidFrom || 'zalo_user');
             // Nếu isSelf: remoteCustomerUid của cuộc hội thoại là threadId/idTo (ID khách). data.uidFrom là UID của chính account.
             const remoteCustomerUid = isSelf ? String(msg.threadId || data.idTo || rawSenderUid) : rawSenderUid;
-            const senderName = data.dName || 'Khách hàng Zalo';
+            // Tên: ưu tiên dName trong payload, fallback qua getUserInfo, cuối cùng dùng UID để phân biệt khách lạ.
+            let senderName = (data.dName && String(data.dName).trim()) ? String(data.dName).trim() : '';
 
             // Phân biệt chat nhóm và chat riêng 1-on-1
+            // CHỉ dựa vào các flag explicit từ zca-js (msg.type / msg.isGroup / msg.threadType).
+            // KHÔNG dựa vào `msg.threadId !== rawSenderUid` vì:
+            //   - Với 1-1 chat, threadId thường là UID của recipient (account owner), KHÁC với sender UID → check này luôn TRUE
+            //   - → false positive: mọi tin 1-1 đều bị coi là group → conversation tạo sai, getGroupInfo fail
             const isGroup = !!(
               msg.type === 1 ||
-              msg.isGroup ||
-              (msg.threadId && msg.threadId !== rawSenderUid)
+              msg.type === ThreadType.Group ||
+              msg.isGroup === true ||
+              msg.threadType === ThreadType.Group ||
+              msg.threadType === 1
             );
 
             const groupId = isGroup ? String(msg.threadId || data.idTo) : undefined;
@@ -463,27 +548,56 @@ export class ChannelListenerService implements OnModuleInit {
             let groupAvatar: string | undefined = undefined;
             if (isGroup && groupId) {
               try {
-                // Tránh gọi API lặp lại: chỉ fetch khi conv chưa có đủ metadata
+                // 1. Lấy existing conv TRƯỚC để biết có cần fetch không + tránh ghi đè valid title bằng fallback
                 const existingConv = await this.prisma.conversation.findFirst({
                   where: { tenantId: channel.tenantId, channelId: channel.id, remoteId: `group_${groupId}` },
                   select: { title: true, avatarUrl: true },
                 });
-                if (!existingConv?.title || !existingConv?.avatarUrl) {
+                // hasValidTitle: title thật (không phải placeholder fallback)
+                const hasValidTitle = !!(existingConv?.title && !existingConv.title.startsWith('Nhóm Zalo '));
+                const hasValidAvatar = !!existingConv?.avatarUrl;
+
+                // 2. Chỉ fetch khi THIẾU title thật HOẶC thiếu avatar (giảm API call)
+                if (!hasValidTitle || !hasValidAvatar) {
                   const infoRes: any = await Promise.race([
                     api.getGroupInfo(groupId),
                     new Promise((r) => setTimeout(() => r(null), 5000)),
                   ]);
-                  const groupData = infoRes?.gridInfoMap?.[groupId];
-                  groupTitle = groupData?.name || groupData?.groupName || `Nhóm Zalo ${groupId}`;
-                  // fullAvt = ảnh full-res; avt = ảnh nhỏ. Avatar URL từ Zalo CDN, dùng trực tiếp (không cần re-upload R2)
-                  groupAvatar = groupData?.fullAvt || groupData?.avt || undefined;
-                  this.logger.log(`[Zalo-GROUP] Đã lấy metadata nhóm "${groupTitle}": avatar=${groupAvatar ? 'có' : 'không'}`);
-                } else {
-                  groupTitle = existingConv.title;
+
+                  // zca-js getGroupInfo có thể trả nhiều format khác nhau giữa các version:
+                  // - { gridInfoMap: {[groupId]: {...}} }
+                  // - { [groupId]: {...} }
+                  // - { groups: {[groupId]: {...}} }
+                  // - { data: {[groupId]: {...}} }
+                  // Thử tất cả để tăng tỉ lệ parse thành công.
+                  const groupData =
+                    infoRes?.gridInfoMap?.[groupId] ||
+                    infoRes?.[groupId] ||
+                    infoRes?.groups?.[groupId] ||
+                    infoRes?.data?.[groupId] ||
+                    (infoRes && typeof infoRes === 'object' && groupId in infoRes ? infoRes[groupId] : null) ||
+                    null;
+
+                  if (!hasValidTitle) {
+                    const fetchedName =
+                      groupData?.name || groupData?.groupName || groupData?.title || null;
+                    if (fetchedName) groupTitle = fetchedName;
+                  }
+                  if (!hasValidAvatar) {
+                    groupAvatar = groupData?.fullAvt || groupData?.avt || undefined;
+                  }
+                  this.logger.log(
+                    `[Zalo-GROUP] getGroupInfo(${groupId}): ` +
+                    `title=${groupTitle || '(giữ nguyên/placeholder)'}, ` +
+                    `avatar=${groupAvatar ? 'có' : 'không'}, ` +
+                    `rawResponse=${infoRes ? JSON.stringify(Object.keys(infoRes)) : 'null'}`,
+                  );
                 }
+                // 3. Nếu đã có title thật trong DB → KHÔNG set groupTitle → inbox.service.ts giữ nguyên title cũ
+                // 4. Nếu KHÔNG có title thật và fetch cũng fail → để undefined → inbox.service.ts dùng fallback 'Nhóm Chat ${groupId}' cho conv mới
               } catch (e: any) {
                 this.logger.warn(`[Zalo-GROUP] getGroupInfo lỗi nhóm ${groupId}: ${e?.message || e}`);
-                groupTitle = `Nhóm Zalo ${groupId}`;
+                // KHÔNG set groupTitle để tránh ghi đè valid title trong DB (nhờ check `groupTitle ? { title } : {}` ở inbox.service.ts)
               }
             }
 
@@ -505,19 +619,29 @@ export class ChannelListenerService implements OnModuleInit {
 
             this.logger.log(`Zalo Listener received message (isGroup=${isGroup}): sender=${senderName}, text=${text}, mediaUrl=${mediaUrl}`);
 
-            // Resolve avatar người gửi Zalo (ưu tiên DB để tránh gọi API lặp; fallback getUserInfo)
+            // Resolve avatar + name người gửi Zalo (ưu tiên DB; fallback getUserInfo lấy cả 2 trong 1 call)
             let customerAvatar: string | undefined;
             try {
               const existingCustomer = await this.prisma.customer.findFirst({
                 where: { tenantId: channel.tenantId, platform: 'zalo', remoteId: rawSenderUid },
               });
-              if (existingCustomer?.avatarUrl) customerAvatar = existingCustomer.avatarUrl;
+              // Skip avatar nếu trùng với channel avatar (dấu hiệu bị corrupt từ bug cũ) → sẽ fetch lại từ getUserInfo
+              if (existingCustomer?.avatarUrl && existingCustomer.avatarUrl !== channel.avatarUrl) {
+                customerAvatar = existingCustomer.avatarUrl;
+              }
+              // Backfill tên từ DB nếu chưa có (vd: stranger lần đầu gửi tin, lần 2 trở đi DB đã có tên thật)
+              if (!senderName && existingCustomer?.name && existingCustomer.name !== 'Khách hàng' && !existingCustomer.name.startsWith('Khách hàng Zalo')) {
+                senderName = existingCustomer.name;
+              }
             } catch {
               // ignore DB lookup error
             }
-            // zca-js KHÔNG có avatar trong payload message (data chỉ có uidFrom/dName/content...).
-            // Phải gọi getUserInfo. Response: { changed_profiles: {[uid]: User}, unchanged_profiles: {...} }, avatar = User.avatar
-            if (!customerAvatar && api && typeof api.getUserInfo === 'function' && rawSenderUid !== 'zalo_user') {
+            // zca-js KHÔNG có avatar/name trong payload message. Phải gọi getUserInfo.
+            // Response có thể là 1 trong các format:
+            //   - { changed_profiles: {[uid]: User}, unchanged_profiles: {...} }
+            //   - { [uid]: User }              ← zalo-bridge.service.ts:435 dùng format này
+            //   - { profiles: {[uid]: User} }
+            if ((!senderName || !customerAvatar) && api && typeof api.getUserInfo === 'function' && rawSenderUid !== 'zalo_user') {
               try {
                 const infoRes: any = await Promise.race([
                   api.getUserInfo(rawSenderUid),
@@ -526,8 +650,21 @@ export class ChannelListenerService implements OnModuleInit {
                 const profile =
                   infoRes?.changed_profiles?.[rawSenderUid] ||
                   infoRes?.unchanged_profiles?.[rawSenderUid] ||
+                  infoRes?.[rawSenderUid] ||
+                  infoRes?.profiles?.[rawSenderUid] ||
+                  (infoRes && typeof infoRes === 'object' && rawSenderUid in infoRes ? infoRes[rawSenderUid] : null) ||
                   null;
-                if (profile?.avatar) customerAvatar = profile.avatar;
+                if (!senderName) {
+                  const fetchedName = profile?.displayName || profile?.zaloName || profile?.name || profile?.username || '';
+                  if (fetchedName) senderName = String(fetchedName).trim();
+                }
+                if (!customerAvatar) {
+                  // Thử cả avatar + avatarUrl (một số version zca-js dùng field khác nhau)
+                  const fetchedAvt = profile?.avatar || profile?.avatarUrl || infoRes?.avatar;
+                  if (fetchedAvt && fetchedAvt !== channel.avatarUrl) {
+                    customerAvatar = fetchedAvt;
+                  }
+                }
               } catch {
                 // ignore getUserInfo error
               }
@@ -535,15 +672,69 @@ export class ChannelListenerService implements OnModuleInit {
             if (!customerAvatar) {
               this.logger.log(`[Zalo avatar] Không lấy được avatar cho senderUid=${rawSenderUid} (có thể không phải bạn bè)`);
             }
+            // Fallback cuối cùng: kèm UID để phân biệt các khách lạ khi getUserInfo cũng fail
+            if (!senderName) senderName = `Khách Zalo ${rawSenderUid}`;
 
-            await this.inboxService.receiveInboundMessage({
+            // Outbound 1-1 (msg.isSelf=true): cần lookup CUSTOMER (recipient) chứ không phải account owner (sender).
+// Vì rawSenderUid cho outbound = account owner UID, nên việc lookup/getUserInfo ở trên đã sai UID.
+// Phải lookup customer theo remoteCustomerUid (= msg.threadId || data.idTo cho outbound).
+let outboundCustomerName = '';
+let outboundCustomerAvatar: string | undefined;
+if (msg.isSelf && !isGroup) {
+  try {
+    const outboundCust = await this.prisma.customer.findFirst({
+      where: { tenantId: channel.tenantId, platform: 'zalo', remoteId: remoteCustomerUid },
+    });
+    if (outboundCust?.name) outboundCustomerName = outboundCust.name;
+    if (outboundCust?.avatarUrl && outboundCust.avatarUrl !== channel.avatarUrl) {
+      outboundCustomerAvatar = outboundCust.avatarUrl;
+    }
+  } catch {
+    // ignore
+  }
+
+  // Fallback: nếu customer chưa có trong DB (first-time outbound cho stranger), fetch từ getUserInfo
+  // dùng remoteCustomerUid (UID của customer) chứ không phải rawSenderUid (UID account owner).
+  if ((!outboundCustomerName || !outboundCustomerAvatar) && api && typeof api.getUserInfo === 'function' && remoteCustomerUid && remoteCustomerUid !== 'zalo_user') {
+    try {
+      const infoRes: any = await Promise.race([
+        api.getUserInfo(remoteCustomerUid),
+        new Promise((r) => setTimeout(() => r(null), 3000)),
+      ]);
+      const profile =
+        infoRes?.changed_profiles?.[remoteCustomerUid] ||
+        infoRes?.unchanged_profiles?.[remoteCustomerUid] ||
+        infoRes?.[remoteCustomerUid] ||
+        infoRes?.profiles?.[remoteCustomerUid] ||
+        (infoRes && typeof infoRes === 'object' && remoteCustomerUid in infoRes ? infoRes[remoteCustomerUid] : null) ||
+        null;
+      if (!outboundCustomerName) {
+        const fetchedName = profile?.displayName || profile?.zaloName || profile?.name || profile?.username || '';
+        if (fetchedName) outboundCustomerName = String(fetchedName).trim();
+      }
+      if (!outboundCustomerAvatar) {
+        const fetchedAvt = profile?.avatar || profile?.avatarUrl || infoRes?.avatar;
+        if (fetchedAvt && fetchedAvt !== channel.avatarUrl) {
+          outboundCustomerAvatar = fetchedAvt;
+        }
+      }
+    } catch {
+      // ignore getUserInfo error
+    }
+  }
+  // Final fallback cho outbound: dùng UID để phân biệt
+  if (!outboundCustomerName) outboundCustomerName = `Khách Zalo ${remoteCustomerUid}`;
+}
+
+await this.inboxService.receiveInboundMessage({
               tenantId: channel.tenantId,
               channelId: channel.id,
               platform: 'zalo',
               remoteCustomerUid,
-              // Tin isSelf: senderName = tên account, avatar = avatar channel
-              customerName: msg.isSelf ? (channel.name || senderName) : senderName,
-              customerAvatar: msg.isSelf ? (channel.avatarUrl || customerAvatar) : customerAvatar,
+              // Tin isSelf (outbound): customerName/Avatar phản ánh CUSTOMER (recipient) — lookup từ DB theo remoteCustomerUid.
+              // Nếu customer chưa có trong DB (first-time outbound), để trống để convTitle dùng fallback UI.
+              customerName: msg.isSelf ? outboundCustomerName : senderName,
+              customerAvatar: msg.isSelf ? outboundCustomerAvatar : customerAvatar,
               content: text,
               mediaUrl,
               isGroup,
@@ -621,7 +812,8 @@ export class ChannelListenerService implements OnModuleInit {
             if (!message || message.out) return; // Bỏ qua tin nhắn do bản thân gửi
 
             const senderId = String(message.senderId || message.peerId?.userId || 'tele_user');
-            let senderName = 'Khách Telegram';
+            // Tên: ưu tiên firstName+lastName → username → DB backfill → fallback có senderId
+            let senderName = '';
             let sender: any = null;
 
             // Lấy thông tin người gửi với timeout an toàn 3 giây
@@ -630,11 +822,28 @@ export class ChannelListenerService implements OnModuleInit {
               const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 3000));
               sender = await Promise.race([senderPromise, timeoutPromise]);
               if (sender) {
-                senderName = [sender.firstName, sender.lastName].filter(Boolean).join(' ') || sender.username || senderName;
+                const fullName = [sender.firstName, sender.lastName].filter(Boolean).join(' ').trim();
+                senderName = fullName || sender.username || '';
               }
             } catch (e) {
               // Ignore error fallback senderName
             }
+
+            // Backfill tên từ DB nếu sender chưa có firstName/lastName/username
+            if (!senderName && senderId) {
+              try {
+                const existingCustomer = await this.prisma.customer.findFirst({
+                  where: { tenantId: channel.tenantId, platform: 'telegram', remoteId: senderId },
+                });
+                if (existingCustomer?.name && !existingCustomer.name.startsWith('Khách Telegram')) {
+                  senderName = existingCustomer.name;
+                }
+              } catch {
+                // ignore DB lookup error
+              }
+            }
+            // Fallback cuối cùng: kèm senderId để phân biệt các khách lạ
+            if (!senderName) senderName = `Khách Telegram ${senderId}`;
 
             // Resolve avatar người gửi Telegram (ưu tiên DB để tránh download lặp, fallback download profile photo → upload R2)
             let customerAvatar: string | undefined;

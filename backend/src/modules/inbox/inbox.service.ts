@@ -380,12 +380,13 @@ export class InboxService {
       },
     });
 
-    // Cập nhật cuộc hội thoại
+    // Cập nhật cuộc hội thoại và reset unreadCount = 0 (vì user đang tương tác gửi tin nhắn)
     await this.prisma.conversation.update({
       where: { id: conversation.id },
       data: {
         lastMessageAt: new Date(),
         lastMessageText: dto.content || (dto.mediaUrl ? '[Hình ảnh/File]' : ''),
+        unreadCount: 0,
       },
     });
 
@@ -407,6 +408,12 @@ export class InboxService {
 
     // Phát sự kiện WebSocket realtime
     this.inboxGateway.emitNewMessage(tenantId, messageResponse as unknown as Record<string, unknown>);
+    this.inboxGateway.emitConversationUpdated(tenantId, {
+      id: conversation.id,
+      lastMessageAt: new Date().toISOString(),
+      lastMessageText: dto.content || (dto.mediaUrl ? '[Hình ảnh/File]' : ''),
+      unreadCount: 0,
+    });
 
     return messageResponse;
   }
@@ -496,8 +503,14 @@ export class InboxService {
           },
         });
       } else {
-        // Cập nhật nếu tên đổi, hoặc có avatar mới (backfill avatar cho khách cũ thiếu ảnh)
-        const nameChanged = !!customerName && customer.name !== customerName;
+        // Cập nhật nếu tên đổi, hoặc có avatar mới (backfill avatar cho khách cũ thiếu ảnh).
+        // Lưu ý: KHÔNG ghi đè tên thật bằng placeholder fallback ("Khách Zalo <UID>" / "Khách Telegram <ID>" / "Khách hàng")
+        // khi upstream listener không fetch được tên thật (getUserInfo timeout, stranger không phải bạn bè, v.v.)
+        const isPlaceholder = !!customerName && (
+          customerName === 'Khách hàng' ||
+          /^Khách (Zalo|Telegram|Facebook)\s/.test(customerName)
+        );
+        const nameChanged = !!customerName && customer.name !== customerName && !isPlaceholder;
         const avatarChanged = !!customerAvatar && customer.avatarUrl !== customerAvatar;
         if (nameChanged || avatarChanged) {
           customer = await this.prisma.customer.update({
@@ -530,7 +543,8 @@ export class InboxService {
           isGroup,
           lastMessageAt: new Date(),
           lastMessageText: lastMsgText,
-          unreadCount: 1,
+          // Chỉ tăng unreadCount cho tin inbound (không tăng cho tin do account tự gửi từ app)
+          unreadCount: direction === 'inbound' ? 1 : 0,
         },
       });
     } else {

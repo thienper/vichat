@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, Inject, forwardRef } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, Inject, forwardRef } from '@nestjs/common';
 import { Zalo, LoginQRCallbackEventType, ThreadType } from 'zca-js';
 import { v4 as uuidv4 } from 'uuid';
 import { PrismaService } from '../../../infra/prisma.service';
@@ -299,9 +299,17 @@ export class ZaloBridgeService {
         return true;
       }
       return false;
-    } catch (err) {
+    } catch (err: any) {
       this.logger.error(`Failed to send Zalo message to ${threadId}:`, err);
-      return false;
+      if (channelId) {
+        await this.prisma.channel.update({
+          where: { id: channelId },
+          data: { isConnected: false },
+        }).catch(() => {});
+      }
+      throw new BadRequestException(
+        'Tài khoản Zalo đã bị ngắt kết nối hoặc hết hạn phiên làm việc. Vui lòng kết nối lại tài khoản Zalo trong phần Cài đặt.'
+      );
     }
   }
 

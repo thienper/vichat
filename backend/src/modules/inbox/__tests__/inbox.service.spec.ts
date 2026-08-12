@@ -36,9 +36,15 @@ describe('InboxService - receiveGroupMessages Logic', () => {
   };
 
   const mockR2Service = {};
-  const mockZaloBridgeService = {};
-  const mockTelegramBridgeService = {};
-  const mockFbBridgeService = {};
+  const mockZaloBridgeService = {
+    sendMessage: jest.fn().mockResolvedValue(true),
+  };
+  const mockTelegramBridgeService = {
+    sendMessage: jest.fn().mockResolvedValue(true),
+  };
+  const mockFbBridgeService = {
+    sendMessage: jest.fn().mockResolvedValue(true),
+  };
   const mockInboxGateway = {
     emitNewMessage: jest.fn(),
     emitConversationUpdated: jest.fn(),
@@ -128,6 +134,70 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       expect(mockPrismaService.message.create).toHaveBeenCalled();
     });
 
+    // Regression: nhóm mới với groupTitle rỗng → conv title phải dùng fallback 'Nhóm Chat <groupId>' chứ KHÔNG ghi đè valid title
+    it('should create group conversation with placeholder title when groupTitle is empty (regression: Nhóm Zalo <ID> bug)', async () => {
+      mockPrismaService.channel.findFirst.mockResolvedValue({
+        id: 'channel-1',
+        name: 'Zalo Channel',
+        receiveMessages: true,
+        receiveGroupMessages: true,
+      });
+      mockPrismaService.conversation.findFirst.mockResolvedValue(null);
+      mockPrismaService.conversation.create.mockResolvedValue({
+        id: 'conv-group-new',
+        title: 'Nhóm Chat group-100',
+        isGroup: true,
+      });
+      mockPrismaService.message.create.mockResolvedValue({ id: 'msg-new' });
+
+      await service.receiveInboundMessage({
+        ...defaultParams,
+        isGroup: true,
+        groupTitle: undefined, // Listener fail to fetch real name
+      });
+
+      // convTitle sẽ là groupTitle || `Nhóm Chat ${groupId}` = 'Nhóm Chat group-100'
+      expect(mockPrismaService.conversation.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            title: 'Nhóm Chat group-100',
+            isGroup: true,
+          }),
+        }),
+      );
+    });
+
+    // Regression: conv đã có title hợp lệ → update path KHÔNG được overwrite bằng undefined
+    it('should NOT include title in update data when groupTitle is undefined (regression: ghi đè valid title)', async () => {
+      mockPrismaService.channel.findFirst.mockResolvedValue({
+        id: 'channel-1',
+        name: 'Zalo Channel',
+        receiveMessages: true,
+        receiveGroupMessages: true,
+      });
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-existing',
+        tenantId: 'tenant-1',
+        channelId: 'channel-1',
+        remoteId: 'group_group-100',
+        title: 'Nhóm Kinh Doanh', // Valid title đã có trong DB
+        isGroup: true,
+        unreadCount: 0,
+      });
+      mockPrismaService.conversation.update.mockResolvedValue({ id: 'conv-existing' });
+      mockPrismaService.message.create.mockResolvedValue({ id: 'msg-2' });
+
+      await service.receiveInboundMessage({
+        ...defaultParams,
+        isGroup: true,
+        groupTitle: undefined, // Listener fail, không ghi đè valid title trong DB
+      });
+
+      // Update data KHÔNG được chứa `title` key — inbox.service.ts chỉ spread title khi groupTitle truthy
+      const updateCall = mockPrismaService.conversation.update.mock.calls[0][0];
+      expect(updateCall.data).not.toHaveProperty('title');
+    });
+
     it('should process 1-on-1 private message even if channel.receiveGroupMessages is false', async () => {
       mockPrismaService.channel.findFirst.mockResolvedValue({
         id: 'channel-1',
@@ -160,6 +230,91 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       expect(result).toBeDefined();
       expect(mockPrismaService.conversation.create).toHaveBeenCalled();
       expect(mockPrismaService.message.create).toHaveBeenCalled();
+    });
+
+    it('should set initial unreadCount to 0 when receiving outbound group message (self-message)', async () => {
+      mockPrismaService.channel.findFirst.mockResolvedValue({
+        id: 'channel-1',
+        name: 'Telegram Channel',
+        receiveMessages: true,
+        receiveGroupMessages: true,
+      });
+
+      mockPrismaService.conversation.findFirst.mockResolvedValue(null);
+      mockPrismaService.conversation.create.mockResolvedValue({
+        id: 'conv-group-outbound',
+        tenantId: 'tenant-1',
+        channelId: 'channel-1',
+        title: 'Nhóm Kinh Doanh',
+        isGroup: true,
+        unreadCount: 0,
+      });
+      mockPrismaService.message.create.mockResolvedValue({
+        id: 'msg-out-1',
+        content: 'Self message',
+      });
+
+      const result = await service.receiveInboundMessage({
+        ...defaultParams,
+        isGroup: true,
+        direction: 'outbound',
+      });
+
+      expect(result).toBeDefined();
+      expect(mockPrismaService.conversation.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ unreadCount: 0 }),
+        }),
+      );
+    });
+  });
+
+  describe('sendMessage', () => {
+    it('should reset unreadCount to 0 in database and emit conversation_updated when sending message', async () => {
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        tenantId: 'tenant-1',
+        channelId: 'channel-1',
+        remoteId: 'user-123',
+        platform: 'zalo',
+      });
+      mockPrismaService.channel.findFirst.mockResolvedValue({
+        id: 'channel-1',
+        tenantId: 'tenant-1',
+        platform: 'zalo',
+        name: 'Zalo Account',
+      });
+      mockPrismaService.message.create.mockResolvedValue({
+        id: 'msg-sent-1',
+        tenantId: 'tenant-1',
+        conversationId: 'conv-1',
+        platform: 'zalo',
+        direction: 'outbound',
+        contentType: 'text',
+        content: 'Replying to customer',
+        createdAt: new Date(),
+      });
+      mockPrismaService.conversation.update.mockResolvedValue({
+        id: 'conv-1',
+        unreadCount: 0,
+      });
+
+      const result = await service.sendMessage('tenant-1', {
+        conversationId: 'conv-1',
+        content: 'Replying to customer',
+      });
+
+      expect(result).toBeDefined();
+      expect(mockPrismaService.conversation.update).toHaveBeenCalledWith({
+        where: { id: 'conv-1' },
+        data: expect.objectContaining({ unreadCount: 0 }),
+      });
+      expect(mockInboxGateway.emitConversationUpdated).toHaveBeenCalledWith('tenant-1', {
+        id: 'conv-1',
+        lastMessageAt: expect.any(String),
+        lastMessageText: 'Replying to customer',
+        unreadCount: 0,
+      });
     });
   });
 
