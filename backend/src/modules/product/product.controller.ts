@@ -1,12 +1,72 @@
-import { Controller } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Body,
+  Param,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
 import { ProductService } from './product.service';
+import { CreateProductDto } from './dto/create-product.dto';
+import { UpdateProductDto } from './dto/update-product.dto';
+import { CurrentUser } from '../../shared/decorators/current-user.decorator';
 
 /**
- * Sản phẩm, danh mục, media, đồng bộ giá
+ * Quản lý Sản phẩm — CRUD & Seed mặc định
  */
 @Controller('product')
 export class ProductController {
   constructor(private readonly productService: ProductService) {}
 
-  // TODO: Implement endpoints
+  /** Lấy tất cả sản phẩm của tenant (tự động seed nếu tenant chưa có) */
+  @Get()
+  findAll(
+    @CurrentUser('tenantId') tenantId: string,
+    @CurrentUser('sub') userId: string,
+  ) {
+    return this.productService.findAll(tenantId, userId);
+  }
+
+  /** Lấy chi tiết 1 sản phẩm theo ID */
+  @Get(':id')
+  findOne(
+    @CurrentUser('tenantId') tenantId: string,
+    @Param('id') id: string,
+  ) {
+    return this.productService.findOne(tenantId, id);
+  }
+
+  /** Tạo sản phẩm mới */
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  create(
+    @CurrentUser('tenantId') tenantId: string,
+    @CurrentUser('sub') userId: string,
+    @Body() dto: CreateProductDto,
+  ) {
+    return this.productService.create(tenantId, userId, dto);
+  }
+
+  /** Cập nhật sản phẩm */
+  @Put(':id')
+  update(
+    @CurrentUser('tenantId') tenantId: string,
+    @Param('id') id: string,
+    @Body() dto: UpdateProductDto,
+  ) {
+    return this.productService.update(tenantId, id, dto);
+  }
+
+  /** Xóa sản phẩm */
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  remove(
+    @CurrentUser('tenantId') tenantId: string,
+    @Param('id') id: string,
+  ) {
+    return this.productService.remove(tenantId, id);
+  }
 }

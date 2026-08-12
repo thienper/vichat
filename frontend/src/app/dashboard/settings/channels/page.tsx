@@ -18,6 +18,7 @@ import {
   Loader2,
   CheckCircle2,
   AlertCircle,
+  RotateCcw,
   QrCode,
   ShieldCheck,
   Power,
@@ -702,7 +703,26 @@ export default function ChannelsPage() {
 
                             <td className="px-4 py-3.5">
                               <div className="flex items-center gap-1.5">
-                                {ch.platform === 'zalo' && (
+                                {/* Nếu kênh bị MẤT KẾT NỐI (disconnected), hiển thị nút Kết nối lại ngay */}
+                                {!ch.isConnected && (
+                                  <button
+                                    onClick={() => {
+                                      if (ch.platform === 'facebook' || ch.platform === 'fb_official') {
+                                        handleOpenFbConnectModal();
+                                      } else if (ch.platform === 'zalo') {
+                                        handleOpenQrModal('zalo');
+                                      } else if (ch.platform === 'telegram') {
+                                        handleOpenQrModal('telegram');
+                                      }
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-red-500 hover:bg-red-600 text-white font-bold text-[11px] transition cursor-pointer flex items-center gap-1 shadow-2xs active:scale-95 shrink-0"
+                                    title="Phiên đăng nhập đã hết hạn. Bấm để kết nối lại tài khoản này."
+                                  >
+                                    <RotateCcw className="w-3 h-3" /> Kết nối lại
+                                  </button>
+                                )}
+
+                                {ch.platform === 'zalo' && ch.isConnected && (
                                   <button
                                     onClick={() => handleOpenZaloFriends(ch)}
                                     className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/60 font-bold text-[11px] hover:bg-emerald-100 transition cursor-pointer flex items-center gap-1"
@@ -712,7 +732,7 @@ export default function ChannelsPage() {
                                   </button>
                                 )}
 
-                                {ch.platform === 'telegram' && (
+                                {ch.platform === 'telegram' && ch.isConnected && (
                                   <button
                                     onClick={() => handleTestTelegram(ch)}
                                     disabled={testingId === ch.id}

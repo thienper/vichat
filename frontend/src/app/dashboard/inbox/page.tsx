@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Topbar from '@/components/layout/Topbar';
 import toast from 'react-hot-toast';
@@ -9,9 +9,11 @@ import {
   Search, CheckCheck, Pin, Image as ImageIcon, FileText, Link2,
   Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, ChevronUp, Check, Layers, Sparkles, Loader2,
   Volume2, VolumeX, Users, MoreHorizontal, PanelRightClose, PanelRightOpen, Download, ExternalLink, Globe, X,
-  WifiOff, QrCode, Lock, AlertTriangle, AlertCircle, Trash2, RotateCcw, Zap, ShoppingCart
+  WifiOff, QrCode, Lock, AlertTriangle, AlertCircle, Trash2, RotateCcw, Zap, ShoppingCart, Package
 } from 'lucide-react';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
+import { QuickReplyService, QuickReply } from '@/services/quick-reply.service';
+import { ProductService, Product } from '@/services/product.service';
 import {
   FrontendInboxService,
   ConversationItem,
@@ -95,6 +97,69 @@ function SafeAvatarImg({
   );
 }
 
+/**
+ * Thay thế động các biến trong mẫu trả lời nhanh với data thực từ cuộc hội thoại:
+ * - {ten}: Tên khách hàng (hoặc tên cuộc hội thoại)
+ * - {phone}: Số điện thoại khách hàng
+ * - {nv}: Tên nhân viên / người dùng hiện tại đang đăng nhập
+ * - {ngay}: Ngày hiện tại (DD/MM/YYYY)
+ * - {gio}: Giờ hiện tại (HH:mm)
+ */
+function processQuickReplyVariables(
+  content: string,
+  customer?: { name?: string | null; phone?: string | null } | null,
+  convTitle?: string | null,
+): string {
+  if (!content) return '';
+
+  // 1. Tên khách hàng {ten}
+  let customerName = customer?.name || convTitle || '';
+  if (customerName === 'Nhóm Chat' || customerName === 'Khách hàng') {
+    customerName = '';
+  }
+
+  // 2. Số điện thoại khách hàng {phone}
+  const customerPhone = customer?.phone || '';
+
+  // 3. Tên nhân viên hiện tại {nv}
+  let staffName = '';
+  try {
+    if (typeof window !== 'undefined') {
+      const stored = localStorage.getItem('user');
+      if (stored) {
+        const u = JSON.parse(stored);
+        staffName = u.displayName || u.name || '';
+      }
+    }
+  } catch {
+    staffName = '';
+  }
+
+  // 4. Ngày hiện tại {ngay}
+  const now = new Date();
+  const day = String(now.getDate()).padStart(2, '0');
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const year = now.getFullYear();
+  const currentDate = `${day}/${month}/${year}`;
+
+  // 5. Giờ hiện tại {gio}
+  const hours = String(now.getHours()).padStart(2, '0');
+  const minutes = String(now.getMinutes()).padStart(2, '0');
+  const currentTime = `${hours}:${minutes}`;
+
+  let result = content
+    .replace(/\{ten\}/gi, customerName)
+    .replace(/\{phone\}/gi, customerPhone)
+    .replace(/\{nv\}/gi, staffName)
+    .replace(/\{ngay\}/gi, currentDate)
+    .replace(/\{gio\}/gi, currentTime);
+
+  // Xóa khoảng trắng thừa nếu biến bị rỗng
+  result = result.replace(/  +/g, ' ').trim();
+
+  return result;
+}
+
 export default function InboxPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -106,6 +171,9 @@ export default function InboxPage() {
   const [channels, setChannels] = useState<ChannelItem[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState<string>('all');
   const [accountDropdownOpen, setAccountDropdownOpen] = useState(false);
+
+  // Quick Replies State
+  const [quickReplies, setQuickReplies] = useState<QuickReply[]>([]);
 
   // Conversations State
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
@@ -135,12 +203,71 @@ export default function InboxPage() {
   const [loadingTrash, setLoadingTrash] = useState(false);
   const [confirmHardDeleteConvId, setConfirmHardDeleteConvId] = useState<string | null>(null);
 
-  // Tags Popup & Action Menu State
   const [tagDropdownOpen, setTagDropdownOpen] = useState(false);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [actionMenuConvId, setActionMenuConvId] = useState<string | null>(null);
   const [showTagSubmenu, setShowTagSubmenu] = useState(false);
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
+
+  // Product Picker Modal State & Handlers
+  const [isProductPickerOpen, setIsProductPickerOpen] = useState(false);
+  const [productsList, setProductsList] = useState<Product[]>([]);
+  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [productSearchQuery, setProductSearchQuery] = useState('');
+
+  const handleOpenProductPicker = async () => {
+    setMoreToolsOpen(false);
+    setIsProductPickerOpen(true);
+    setLoadingProducts(true);
+    try {
+      const data = await ProductService.getProducts();
+      setProductsList(data);
+    } catch (err) {
+      console.error('Failed to fetch products for modal', err);
+      toast.error('Không thể tải danh sách sản phẩm');
+    } finally {
+      setLoadingProducts(false);
+    }
+  };
+
+  const handleSendProduct = async (prod: Product) => {
+    if (!selectedConvId) {
+      toast.error('Vui lòng chọn cuộc hội thoại trước khi gửi');
+      return;
+    }
+
+    setIsProductPickerOpen(false);
+
+    const formattedPrice = prod.price > 0 ? `${prod.price.toLocaleString('vi-VN')}đ` : 'Liên hệ';
+    const formattedOriginalPrice = prod.originalPrice && prod.originalPrice > 0 ? `${prod.originalPrice.toLocaleString('vi-VN')}đ` : null;
+
+    let text = `📦 [Mã SP: ${prod.code}] ${prod.name}\n💰 Giá bán: ${formattedPrice}`;
+    if (formattedOriginalPrice) {
+      text += ` (Giá gốc: ${formattedOriginalPrice})`;
+    }
+
+    if (prod.unlockFeatures && prod.unlockFeatures.length > 0) {
+      text += `\n🔑 Mở khoá bằng: ${prod.unlockFeatures.join(', ')}`;
+    }
+
+    if (prod.customAttributes && prod.customAttributes.length > 0) {
+      prod.customAttributes.forEach((attr) => {
+        if (attr.name && attr.value) {
+          text += `\n• ${attr.name}: ${attr.value}`;
+        }
+      });
+    }
+
+    const mainImage = (prod.imageUrls && prod.imageUrls.length > 0) ? prod.imageUrls[0] : prod.imageUrl;
+    const toastId = toast.loading(`Đang gửi sản phẩm "${prod.name}"...`);
+
+    try {
+      await FrontendInboxService.sendMessage(selectedConvId, text, mainImage || undefined);
+      toast.success(`Đã gửi thông tin sản phẩm "${prod.name}"!`, { id: toastId });
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể gửi sản phẩm', { id: toastId });
+    }
+  };
 
   // Refs
   const accountRef = useRef<HTMLDivElement>(null);
@@ -174,15 +301,25 @@ export default function InboxPage() {
     }
   }, []);
 
-  // Tải danh sách cuộc hội thoại
+  // Tải danh sách trả lời nhanh thực từ DB
+  const loadQuickReplies = useCallback(async () => {
+    try {
+      const data = await QuickReplyService.getQuickReplies();
+      setQuickReplies(data);
+    } catch (err) {
+      console.error('Lỗi khi tải trả lời nhanh:', err);
+    }
+  }, []);
+
+  // Tải danh sách cuộc hội thoại (luôn luôn tải 'all' về client để lọc tức thì 0ms)
   const loadConversations = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoadingConvs(true);
     try {
       const data = await FrontendInboxService.getConversations(
-        selectedAccountId,
         'all',
-        searchQuery,
-        activeTab,
+        'all',
+        '',
+        'all',
       );
       setConversations(data);
 
@@ -208,7 +345,50 @@ export default function InboxPage() {
     } finally {
       if (!isSilent) setLoadingConvs(false);
     }
-  }, [selectedAccountId, activeTab, searchQuery, paramConvId, paramRemoteId, paramCustomerId]);
+  }, [paramConvId, paramRemoteId, paramCustomerId]);
+
+  // Lọc danh sách cuộc hội thoại tức thì trên client-side (0ms latency, không gọi API, không nhảy spinner)
+  const filteredConversations = useMemo(() => {
+    return conversations.filter((c) => {
+      // 1. Lọc theo Kênh / Tài khoản kết nối
+      if (selectedAccountId !== 'all' && c.channelId !== selectedAccountId) {
+        return false;
+      }
+      // 2. Lọc theo Tab (Chưa đọc, Ghim, Nhóm)
+      if (activeTab === 'unread' && !c.unreadCount) return false;
+      if (activeTab === 'pinned' && !c.isPinned) return false;
+      if (activeTab === 'group' && !c.isGroup) return false;
+
+      // 3. Lọc theo Nhãn (Tags)
+      if (selectedTagIds.length > 0) {
+        const convTags = c.tags || [];
+        if (!selectedTagIds.some((t) => convTags.includes(t))) return false;
+      }
+
+      // 4. Lọc theo Từ khóa tìm kiếm
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase().trim();
+        const name = (c.customer?.name || c.title || '').toLowerCase();
+        const msg = (c.lastMessageText || '').toLowerCase();
+        const remoteId = (c.remoteId || '').toLowerCase();
+        if (!name.includes(q) && !msg.includes(q) && !remoteId.includes(q)) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }, [conversations, selectedAccountId, activeTab, selectedTagIds, searchQuery]);
+
+  // Tự động chuyển hội thoại khi đổi kênh hoặc tab nếu hội thoại hiện tại không nằm trong danh sách đã lọc
+  useEffect(() => {
+    if (filteredConversations.length > 0) {
+      const isVisible = filteredConversations.some((c) => c.id === selectedConvId);
+      if (!isVisible) {
+        setSelectedConvId(filteredConversations[0].id);
+      }
+    }
+  }, [selectedAccountId, activeTab, filteredConversations, selectedConvId]);
 
   // Tải lịch sử tin nhắn khi chọn hội thoại
   const loadMessages = useCallback(async (convId: string, isSilent = false) => {
@@ -225,7 +405,8 @@ export default function InboxPage() {
 
   useEffect(() => {
     loadChannels();
-  }, [loadChannels]);
+    loadQuickReplies();
+  }, [loadChannels, loadQuickReplies]);
 
   useEffect(() => {
     loadConversations(false);
@@ -620,6 +801,17 @@ export default function InboxPage() {
   const selectedConvChannel = selectedConvData ? channels.find((c) => c.id === selectedConvData.channelId) : null;
   const isSelectedConvDisconnected = selectedConvChannel ? selectedConvChannel.isConnected === false : isSelectedAccountDisconnected;
 
+  // Lọc mẫu trả lời nhanh phù hợp theo kênh của hội thoại đang chọn
+  const visibleQuickReplies = quickReplies.filter((item) => {
+    // 1. Không tick kênh nào (channelIds rỗng hoặc không có) -> Hiện cho mọi kênh
+    if (!item.channelIds || item.channelIds.length === 0) return true;
+    // 2. Có chọn kênh hội thoại -> Chỉ hiện nếu channelId thuộc danh sách channelIds của mẫu
+    if (selectedConvData?.channelId) {
+      return item.channelIds.includes(selectedConvData.channelId);
+    }
+    return true;
+  });
+
   const handleReconnectFromInbox = (ch?: any) => {
     const targetChannel = ch || selectedConvChannel || (selectedAccount as any);
     if (targetChannel && (targetChannel.platform === 'facebook' || targetChannel.platform === 'fb_official')) {
@@ -665,20 +857,7 @@ export default function InboxPage() {
     });
   });
 
-  const filteredConversations = conversations.filter((conv) => {
-    // 1. Lọc theo Tab (Tất cả, Chưa đọc, Ghim, Nhóm)
-    if (activeTab === 'unread' && conv.unreadCount <= 0) return false;
-    if (activeTab === 'pinned' && !conv.isPinned) return false;
-    if (activeTab === 'group' && !conv.isGroup) return false;
 
-    // 2. Lọc theo Nhãn (Tags)
-    if (selectedTagIds.length > 0) {
-      const convTags = conv.tags || [];
-      if (!selectedTagIds.some((t) => convTags.includes(t))) return false;
-    }
-
-    return true;
-  });
 
   const tabs = [
     { id: 'all', label: 'Tất cả' },
@@ -858,7 +1037,11 @@ export default function InboxPage() {
               className="flex items-center justify-between p-2.5 rounded-xl border border-primary-200 bg-primary-50/50 hover:bg-primary-50 cursor-pointer transition shadow-2xs"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                {(selectedAccount as any).avatarUrl ? (
+                {selectedAccountId === 'all' ? (
+                  <div className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500 shrink-0">
+                    <Layers className="w-4 h-4" />
+                  </div>
+                ) : (selectedAccount as any).avatarUrl ? (
                   <img
                     src={(selectedAccount as any).avatarUrl}
                     alt={selectedAccount.name}
@@ -1461,7 +1644,7 @@ export default function InboxPage() {
               <button
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploadingFile || isSelectedConvDisconnected}
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer transition disabled:opacity-40"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer transition disabled:opacity-40 shrink-0"
                 title="Đính kèm Ảnh/File (Upload Cloudflare R2)"
               >
                 {uploadingFile ? <Loader2 className="w-4 h-4 animate-spin text-primary-500" /> : <Paperclip className="w-4 h-4 text-slate-500" />}
@@ -1469,96 +1652,118 @@ export default function InboxPage() {
               <button
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploadingFile || isSelectedConvDisconnected}
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer transition disabled:opacity-40"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer transition disabled:opacity-40 shrink-0"
                 title="Gửi hình ảnh"
               >
                 <ImageIcon className="w-4 h-4 text-slate-500" />
               </button>
 
-              {/* More Options / Tools Button (...) */}
-              <button
-                onClick={() => setMoreToolsOpen(!moreToolsOpen)}
-                disabled={isSelectedConvDisconnected}
-                className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer disabled:opacity-40 ${
-                  moreToolsOpen
-                    ? 'bg-violet-100 text-violet-700 font-bold'
-                    : 'text-slate-500 hover:bg-slate-100'
-                }`}
-                title="Công cụ mở rộng & Trả lời nhanh (...)"
-              >
-                <MoreHorizontal className="w-4 h-4" />
-              </button>
+              {/* Nút 3 Chấm (...) và Popover Menu Tiện ích đặt TRƯỚC các mẫu trả lời nhanh */}
+              <div className="relative shrink-0">
+                <button
+                  onClick={() => setMoreToolsOpen(!moreToolsOpen)}
+                  disabled={isSelectedConvDisconnected}
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer disabled:opacity-40 ${
+                    moreToolsOpen
+                      ? 'bg-violet-100 text-violet-700 font-bold'
+                      : 'text-slate-500 hover:bg-slate-100'
+                  }`}
+                  title="Công cụ tiện ích mở rộng (...)"
+                >
+                  <MoreHorizontal className="w-4 h-4" />
+                </button>
 
-              {/* More Tools Popover Menu */}
-              {moreToolsOpen && (
-                <div className="absolute left-0 bottom-9 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl p-2.5 z-50 animate-in fade-in zoom-in-95 duration-150">
-                  {/* Group 1: Trả lời nhanh */}
-                  <div className="text-[10px] font-extrabold text-slate-400 dark:text-slate-500 tracking-wider uppercase px-2 py-1 flex items-center gap-1.5">
-                    <Zap className="w-3.5 h-3.5 text-amber-500" /> Trả lời nhanh
-                  </div>
-                  <div className="space-y-0.5 mb-2">
-                    {quickReplyTemplates.map((item) => (
+                {/* More Tools Popover Menu */}
+                {moreToolsOpen && (
+                  <div className="absolute left-0 bottom-9 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl p-2.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                    <div className="text-[10px] font-extrabold text-slate-400 dark:text-slate-500 tracking-wider uppercase px-2 py-1 flex items-center gap-1.5 border-b border-slate-100 dark:border-slate-800 pb-1 mb-1">
+                      <Layers className="w-3.5 h-3.5 text-violet-500" /> Tiện ích & Công cụ
+                    </div>
+                    <div className="space-y-0.5">
                       <button
-                        key={item.shortcut}
+                        type="button"
+                        onClick={handleOpenProductPicker}
+                        className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-primary-50 dark:hover:bg-primary-950/50 transition cursor-pointer flex items-center gap-2 text-xs font-bold text-primary-700 dark:text-primary-300"
+                      >
+                        <Package className="w-4 h-4 text-primary-600 shrink-0" />
+                        <span className="truncate">Gửi thông tin sản phẩm</span>
+                      </button>
+
+                      <button
                         type="button"
                         onClick={() => {
-                          setMessageInput(item.text);
+                          toast.success('Đang mở mẫu báo giá...');
                           setMoreToolsOpen(false);
                         }}
-                        className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex flex-col min-w-0"
+                        className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
                       >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">{item.title}</span>
-                          <span className="text-[10px] font-mono font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 px-1.5 py-0.5 rounded">{item.shortcut}</span>
-                        </div>
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">{item.text}</span>
+                        <FileText className="w-3.5 h-3.5 text-violet-500 shrink-0" />
+                        <span className="truncate">Gửi thông tin báo giá</span>
                       </button>
-                    ))}
-                  </div>
 
-                  {/* Group 2: Tiện ích & Công cụ mở rộng */}
-                  <div className="border-t border-slate-100 dark:border-slate-800 pt-2 text-[10px] font-extrabold text-slate-400 dark:text-slate-500 tracking-wider uppercase px-2 py-1 flex items-center gap-1.5">
-                    <Layers className="w-3.5 h-3.5 text-violet-500" /> Tiện ích & Công cụ
-                  </div>
-                  <div className="space-y-0.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        toast.success('Đang mở mẫu báo giá...');
-                        setMoreToolsOpen(false);
-                      }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
-                    >
-                      <FileText className="w-3.5 h-3.5 text-violet-500 shrink-0" />
-                      <span className="truncate">Gửi thông tin báo giá</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          toast.success('Chuyển tới tạo đơn hàng nhanh...');
+                          setMoreToolsOpen(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
+                      >
+                        <ShoppingCart className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                        <span className="truncate">Tạo đơn hàng nhanh</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        toast.success('Chuyển tới tạo đơn hàng nhanh...');
-                        setMoreToolsOpen(false);
-                      }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
-                    >
-                      <ShoppingCart className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                      <span className="truncate">Tạo đơn hàng nhanh</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        toast.success('AI đang tạo câu gợi ý trả lời...');
-                        setMoreToolsOpen(false);
-                      }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                      <span className="truncate">Gợi ý trả lời bằng AI</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          toast.success('AI đang tạo câu gợi ý trả lời...');
+                          setMoreToolsOpen(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                        <span className="truncate">Gợi ý trả lời bằng AI</span>
+                      </button>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
+
+              {/* Đường phân cách nhỏ */}
+              <div className="h-4 w-[1px] bg-slate-200 shrink-0 mx-1" />
+
+              {/* Thanh cuộn ngang các Mẫu Trả Lời Nhanh thực từ DB */}
+              <div className="flex-1 flex items-center gap-1.5 overflow-x-auto min-w-0 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {visibleQuickReplies.length > 0 ? (
+                  visibleQuickReplies.map((item) => {
+                    const processed = processQuickReplyVariables(
+                      item.content,
+                      selectedConvData?.customer,
+                      selectedConvData?.title,
+                    );
+                    return (
+                      <button
+                        key={item.id || item.shortcut}
+                        type="button"
+                        disabled={isSelectedConvDisconnected}
+                        onClick={() => {
+                          setMessageInput((prev) => (prev ? `${prev} ${processed}` : processed));
+                          messageInputRef.current?.focus();
+                        }}
+                        className="px-2.5 py-1 rounded-full bg-blue-50/90 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/80 border border-blue-200 dark:border-blue-800/80 text-xs font-bold text-blue-600 dark:text-blue-400 transition-all cursor-pointer shrink-0 flex items-center gap-1 shadow-2xs hover:shadow-xs active:scale-95 disabled:opacity-40"
+                        title={`${item.title}: ${processed}`}
+                      >
+                        <Zap className="w-3 h-3 text-amber-500 fill-amber-500 shrink-0" />
+                        <span className="font-mono text-xs">{item.shortcut}</span>
+                      </button>
+                    );
+                  })
+                ) : (
+                  <span className="text-[11px] text-slate-400 font-medium italic pl-1">
+                    Chưa có mẫu trả lời nhanh
+                  </span>
+                )}
+              </div>
             </div>
             <div className="flex gap-2 items-center">
               <textarea
@@ -1940,6 +2145,116 @@ export default function InboxPage() {
               >
                 Xóa vĩnh viễn ngay
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Product Picker Modal */}
+      {isProductPickerOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-xl rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[85vh]">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40">
+              <div className="flex items-center gap-2 text-slate-800 dark:text-slate-100 font-bold text-sm">
+                <Package className="w-4 h-4 text-primary-500" />
+                <span>Chọn sản phẩm để gửi cho khách hàng</span>
+              </div>
+              <button
+                onClick={() => setIsProductPickerOpen(false)}
+                className="w-7 h-7 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Search Input */}
+            <div className="p-3.5 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">
+              <div className="relative">
+                <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                <input
+                  type="text"
+                  value={productSearchQuery}
+                  onChange={(e) => setProductSearchQuery(e.target.value)}
+                  placeholder="Tìm theo tên sản phẩm hoặc mã SP (vd: SP001)..."
+                  className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-primary-500"
+                />
+              </div>
+            </div>
+
+            {/* Product List */}
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5 max-h-[60vh]">
+              {loadingProducts ? (
+                <div className="flex items-center justify-center py-10 text-slate-400 gap-2">
+                  <Loader2 className="w-5 h-5 animate-spin text-primary-500" />
+                  <span className="text-xs font-semibold">Đang tải danh sách sản phẩm...</span>
+                </div>
+              ) : productsList.filter((p) => {
+                  if (!productSearchQuery.trim()) return true;
+                  const q = productSearchQuery.toLowerCase();
+                  return p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q);
+                }).length === 0 ? (
+                <div className="text-center py-10 text-slate-400 text-xs">
+                  Không tìm thấy sản phẩm phù hợp.
+                </div>
+              ) : (
+                productsList
+                  .filter((p) => {
+                    if (!productSearchQuery.trim()) return true;
+                    const q = productSearchQuery.toLowerCase();
+                    return p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q);
+                  })
+                  .map((prod) => {
+                    const img = (prod.imageUrls && prod.imageUrls.length > 0) ? prod.imageUrls[0] : prod.imageUrl;
+                    return (
+                      <div
+                        key={prod.id}
+                        className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/60 hover:border-primary-300 transition"
+                      >
+                        <div className="w-14 h-14 rounded-lg bg-slate-100 dark:bg-slate-700 overflow-hidden shrink-0 border border-slate-200 dark:border-slate-600 flex items-center justify-center">
+                          {img ? (
+                            <img src={img} alt={prod.name} className="w-full h-full object-cover" />
+                          ) : (
+                            <Package className="w-6 h-6 text-slate-400" />
+                          )}
+                        </div>
+
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 text-[10px] font-mono font-bold">
+                              {prod.code}
+                            </span>
+                            {prod.isFeatured && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-bold">
+                                AI Ưu tiên
+                              </span>
+                            )}
+                          </div>
+                          <h5 className="font-bold text-xs text-slate-800 dark:text-slate-100 truncate mt-0.5">
+                            {prod.name}
+                          </h5>
+                          <div className="flex items-center gap-2 mt-1">
+                            <span className="font-extrabold text-xs text-emerald-600 dark:text-emerald-400">
+                              {prod.price > 0 ? `${prod.price.toLocaleString('vi-VN')}đ` : 'Liên hệ'}
+                            </span>
+                            {prod.originalPrice && prod.originalPrice > 0 ? (
+                              <span className="text-[11px] text-slate-400 line-through">
+                                {prod.originalPrice.toLocaleString('vi-VN')}đ
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <button
+                          onClick={() => handleSendProduct(prod)}
+                          className="px-3 py-1.5 rounded-xl bg-primary-500 hover:bg-primary-600 text-white font-bold text-xs cursor-pointer shadow-xs transition shrink-0 flex items-center gap-1"
+                        >
+                          <SendHorizontal className="w-3.5 h-3.5" /> Gửi
+                        </button>
+                      </div>
+                    );
+                  })
+              )}
             </div>
           </div>
         </div>

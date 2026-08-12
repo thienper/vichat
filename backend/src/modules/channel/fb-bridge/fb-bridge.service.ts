@@ -169,37 +169,65 @@ export class FbBridgeService {
     try {
       const url = `https://graph.facebook.com/v20.0/me/messages?access_token=${pageAccessToken}`;
 
-      let messagePayload: any = {};
+      // Facebook Send API không hỗ trợ text + attachment cùng 1 payload
+      // → gửi ảnh trước, sau đó gửi text riêng
       if (mediaUrl) {
-        messagePayload = {
-          attachment: {
-            type: 'image',
-            payload: {
-              url: mediaUrl,
-              is_reusable: true,
+        const imageRes = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            recipient: { id: recipientPsid },
+            messaging_type: 'RESPONSE',
+            message: {
+              attachment: {
+                type: 'image',
+                payload: {
+                  url: mediaUrl,
+                  is_reusable: true,
+                },
+              },
             },
-          },
-        };
+          }),
+        });
+
+        const imageData: any = await imageRes.json();
+        if (imageData.error) {
+          this.logger.error(`Lỗi gửi ảnh FB Send API: ${JSON.stringify(imageData.error)}`);
+        }
+
+        // Gửi text riêng nếu có nội dung văn bản kèm theo (ví dụ: thông tin sản phẩm)
+        if (text && text.trim()) {
+          const textRes = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              recipient: { id: recipientPsid },
+              messaging_type: 'RESPONSE',
+              message: { text },
+            }),
+          });
+
+          const textData: any = await textRes.json();
+          if (textData.error) {
+            this.logger.error(`Lỗi gửi text FB Send API: ${JSON.stringify(textData.error)}`);
+          }
+        }
       } else {
-        messagePayload = {
-          text: text || '',
-        };
-      }
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            recipient: { id: recipientPsid },
+            messaging_type: 'RESPONSE',
+            message: { text: text || '' },
+          }),
+        });
 
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          recipient: { id: recipientPsid },
-          messaging_type: 'RESPONSE',
-          message: messagePayload,
-        }),
-      });
-
-      const data: any = await res.json();
-      if (data.error) {
-        this.logger.error(`Lỗi gửi tin nhắn FB Send API: ${JSON.stringify(data.error)}`);
-        return false;
+        const data: any = await res.json();
+        if (data.error) {
+          this.logger.error(`Lỗi gửi tin nhắn FB Send API: ${JSON.stringify(data.error)}`);
+          return false;
+        }
       }
 
       return true;
