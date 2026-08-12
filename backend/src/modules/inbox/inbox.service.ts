@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, BadRequestException, Inject, forwardRef } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, ConflictException, Inject, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
 import { ConversationResponseDto } from './dto/conversation-response.dto';
@@ -8,6 +8,12 @@ import { ZaloBridgeService } from '../channel/zalo-bridge/zalo-bridge.service';
 import { TelegramBridgeService } from '../channel/telegram-bridge/telegram-bridge.service';
 import { FbBridgeService } from '../channel/fb-bridge/fb-bridge.service';
 import { InboxGateway } from './inbox.gateway';
+import {
+  ActorScope,
+  applyStaffAssignmentScope,
+  applyChannelScope,
+  AccessibleChannelIds,
+} from '../staff/staff-scope';
 
 @Injectable()
 export class InboxService {
@@ -23,10 +29,11 @@ export class InboxService {
     @Inject(forwardRef(() => FbBridgeService))
     private readonly fbBridgeService: FbBridgeService,
     private readonly inboxGateway: InboxGateway,
-  ) {}
+  ) { }
 
   /**
    * Lấy danh sách hội thoại của tenant
+   * BR-04: Staff chỉ thấy hội thoại gán cho mình hoặc chưa ai nhận.
    */
   async getConversations(
     tenantId: string,
@@ -35,8 +42,16 @@ export class InboxService {
     search?: string,
     filterTab?: string,
     tagId?: string,
+    actor?: ActorScope,
+    accessibleChannelIds?: AccessibleChannelIds,
   ): Promise<ConversationResponseDto[]> {
-    const where: any = { tenantId, isDeleted: false };
+    let where: any = { tenantId, isDeleted: false };
+    if (actor) {
+      where = applyStaffAssignmentScope(where, actor);
+    }
+    if (accessibleChannelIds !== undefined && accessibleChannelIds !== null) {
+      where = applyChannelScope(where, accessibleChannelIds);
+    }
 
     if (channelId && channelId !== 'all') {
       where.channelId = channelId;
@@ -51,6 +66,13 @@ export class InboxService {
       where.isPinned = true;
     } else if (filterTab === 'group') {
       where.isGroup = true;
+    } else if (filterTab === 'unassigned') {
+      // Tab "Chưa ai nhận" — staff/manager tự pick hội thoại chưa có người phụ trách.
+      // applyStaffAssignmentScope đã filter theo role:
+      //   - Staff   → chỉ thấy unassigned + của mình (AND)
+      //   - Manager → thấy tất cả unassigned
+      //   - OrgAdmin → thấy tất cả unassigned
+      where.assignedUserId = null;
     }
 
     if (search) {
@@ -69,21 +91,40 @@ export class InboxService {
       take: 100, // Giới hạn để tránh tải toàn bộ DB (scalability)
     });
 
+    // Fetch thông tin người phụ trách (assignee) theo batch — schema chưa có
+    // relation Conversation ↔ User nên không dùng include được.
+    const assigneeIds = [
+      ...new Set(conversations.map((c) => c.assignedUserId).filter(Boolean) as string[]),
+    ];
+    const assignees = assigneeIds.length
+      ? await this.prisma.user.findMany({
+        where: { id: { in: assigneeIds }, tenantId },
+        select: {
+          id: true,
+          username: true,
+          displayName: true,
+          avatarUrl: true,
+          role: { select: { name: true } },
+        },
+      })
+      : [];
+    const assigneeMap = new Map(assignees.map((u) => [u.id, u]));
+
     // Lấy thông tin khách hàng đi kèm (qua customerId VÀ qua remoteId để đảm bảo không bị bỏ sót avatar)
     const customerIds = conversations.map((c) => c.customerId).filter(Boolean) as string[];
     const remoteIds = conversations.map((c) => c.remoteId).filter(Boolean) as string[];
 
     const customers = (customerIds.length > 0 || remoteIds.length > 0)
       ? await this.prisma.customer.findMany({
-          where: {
-            tenantId,
-            isDeleted: false,
-            OR: [
-              ...(customerIds.length > 0 ? [{ id: { in: customerIds } }] : []),
-              ...(remoteIds.length > 0 ? [{ remoteId: { in: remoteIds } }] : []),
-            ],
-          },
-        })
+        where: {
+          tenantId,
+          isDeleted: false,
+          OR: [
+            ...(customerIds.length > 0 ? [{ id: { in: customerIds } }] : []),
+            ...(remoteIds.length > 0 ? [{ remoteId: { in: remoteIds } }] : []),
+          ],
+        },
+      })
       : [];
 
     const customerMapById = new Map(customers.map((cust) => [cust.id, cust]));
@@ -91,6 +132,7 @@ export class InboxService {
 
     return conversations.map((c: any) => {
       const cust = (c.customerId ? customerMapById.get(c.customerId) : null) || (c.remoteId ? customerMapByRemote.get(c.remoteId) : null);
+      const assignee = c.assignedUserId ? assigneeMap.get(c.assignedUserId) : null;
       return {
         id: c.id,
         tenantId: c.tenantId,
@@ -113,14 +155,25 @@ export class InboxService {
         updatedAt: c.updatedAt || new Date(),
         customer: cust
           ? {
-              id: cust.id,
-              name: cust.name,
-              phone: cust.phone,
-              avatarUrl: cust.avatarUrl,
-              platform: cust.platform,
-              remoteId: cust.remoteId,
-            }
+            id: cust.id,
+            name: cust.name,
+            phone: cust.phone,
+            avatarUrl: cust.avatarUrl,
+            platform: cust.platform,
+            remoteId: cust.remoteId,
+          }
           : undefined,
+        // Thông tin người đang phụ trách — để UI hiển thị "đang giữ bởi X"
+        // và nút "Chuyển". Null khi conversation chưa có ai nhận.
+        assignee: assignee
+          ? {
+            id: assignee.id,
+            username: assignee.username,
+            displayName: assignee.displayName,
+            avatarUrl: assignee.avatarUrl,
+            role: assignee.role?.name ?? 'staff',
+          }
+          : null,
       };
     });
   }
@@ -209,7 +262,7 @@ export class InboxService {
 
       await this.prisma.customerTag.deleteMany({
         where: { customerId },
-      }).catch(() => {});
+      }).catch(() => { });
 
       for (const tCode of tags) {
         if (!tCode) continue;
@@ -222,7 +275,7 @@ export class InboxService {
 
         await this.prisma.customerTag.create({
           data: { customerId, tagId: tag.id },
-        }).catch(() => {});
+        }).catch(() => { });
       }
     }
 
@@ -231,11 +284,22 @@ export class InboxService {
 
   /**
    * Lấy danh sách tin nhắn của một hội thoại
+   * BR-04: Staff chỉ đọc nếu conversation gán cho mình hoặc chưa ai nhận.
    */
-  async getMessages(tenantId: string, conversationId: string): Promise<MessageResponseDto[]> {
-    const conversation = await this.prisma.conversation.findFirst({
-      where: { id: conversationId, tenantId },
-    });
+  async getMessages(
+    tenantId: string,
+    conversationId: string,
+    actor?: ActorScope,
+    accessibleChannelIds?: AccessibleChannelIds,
+  ): Promise<MessageResponseDto[]> {
+    let where: any = { id: conversationId, tenantId };
+    if (actor) {
+      where = applyStaffAssignmentScope(where, actor);
+    }
+    if (accessibleChannelIds !== undefined && accessibleChannelIds !== null) {
+      where = applyChannelScope(where, accessibleChannelIds);
+    }
+    const conversation = await this.prisma.conversation.findFirst({ where });
 
     if (!conversation) {
       throw new NotFoundException('Không tìm thấy cuộc hội thoại');
@@ -309,11 +373,22 @@ export class InboxService {
 
   /**
    * Gửi tin nhắn phản hồi tới khách hàng qua Zalo/Telegram & lưu DB
+   * BR-04: Staff chỉ gửi được nếu conversation gán cho mình hoặc chưa ai nhận.
    */
-  async sendMessage(tenantId: string, dto: SendMessageDto): Promise<MessageResponseDto> {
-    const conversation = await this.prisma.conversation.findFirst({
-      where: { id: dto.conversationId, tenantId },
-    });
+  async sendMessage(
+    tenantId: string,
+    dto: SendMessageDto,
+    actor?: ActorScope,
+    accessibleChannelIds?: AccessibleChannelIds,
+  ): Promise<MessageResponseDto> {
+    let where: any = { id: dto.conversationId, tenantId };
+    if (actor) {
+      where = applyStaffAssignmentScope(where, actor);
+    }
+    if (accessibleChannelIds !== undefined && accessibleChannelIds !== null) {
+      where = applyChannelScope(where, accessibleChannelIds);
+    }
+    const conversation = await this.prisma.conversation.findFirst({ where });
 
     if (!conversation) {
       throw new NotFoundException('Không tìm thấy cuộc hội thoại');
@@ -558,9 +633,9 @@ export class InboxService {
           // Chat nhóm: cập nhật tên/avatar nhóm nếu có giá trị mới (đề phòng đổi tên/đổi ảnh)
           ...(isGroup
             ? {
-                ...(groupTitle ? { title: groupTitle } : {}),
-                ...(groupAvatar ? { avatarUrl: groupAvatar } : {}),
-              }
+              ...(groupTitle ? { title: groupTitle } : {}),
+              ...(groupAvatar ? { avatarUrl: groupAvatar } : {}),
+            }
             : {}),
         },
       });
@@ -628,11 +703,11 @@ export class InboxService {
       }),
       ...(conv.customerId
         ? [
-            this.prisma.customer.updateMany({
-              where: { id: conv.customerId, tenantId },
-              data: { isDeleted: true, deletedAt: now },
-            }),
-          ]
+          this.prisma.customer.updateMany({
+            where: { id: conv.customerId, tenantId },
+            data: { isDeleted: true, deletedAt: now },
+          }),
+        ]
         : []),
     ]);
 
@@ -656,11 +731,11 @@ export class InboxService {
       }),
       ...(conv.customerId
         ? [
-            this.prisma.customer.updateMany({
-              where: { id: conv.customerId, tenantId },
-              data: { isDeleted: false, deletedAt: null },
-            }),
-          ]
+          this.prisma.customer.updateMany({
+            where: { id: conv.customerId, tenantId },
+            data: { isDeleted: false, deletedAt: null },
+          }),
+        ]
         : []),
     ]);
 
@@ -686,7 +761,7 @@ export class InboxService {
     if (customerId) {
       await this.prisma.customer.delete({
         where: { id: customerId },
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     this.logger.log(`Permanently deleted conversation ${convId} and customer ${customerId}`);
@@ -728,5 +803,152 @@ export class InboxService {
       createdAt: c.createdAt.toISOString(),
       updatedAt: c.updatedAt.toISOString(),
     }));
+  }
+
+  // ─── Assignment (BR-04) ──────────────────────────────────────
+
+  /**
+   * Gán thủ công 1 conversation cho 1 staff (hoặc bỏ gán bằng null).
+   *
+   * Authz:
+   *   - OrgAdmin/Manager: gán tuỳ ý trong tenant.
+   *   - Staff: chỉ được reassign conversation đang được gán cho chính mình
+   *           (khi nhân viên đó không xử lý được, muốn chuyển cho người khác).
+   *           Không được gán cho mình (idempotent, trả về state hiện tại).
+   */
+  async assignConversation(
+    tenantId: string,
+    conversationId: string,
+    actor: ActorScope,
+    assigneeUserId: string | null,
+    accessibleChannelIds?: AccessibleChannelIds,
+  ): Promise<{ id: string; assignedUserId: string | null }> {
+    if (actor.role !== 'orgadmin' && actor.role !== 'manager' && actor.role !== 'staff') {
+      throw new ForbiddenException('Bạn không có quyền gán cuộc hội thoại');
+    }
+
+    const existing = await this.prisma.conversation.findFirst({
+      where: { id: conversationId, tenantId },
+    });
+    if (!existing) {
+      throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+    }
+
+    // Staff chỉ được reassign conversation của chính mình.
+    if (actor.role === 'staff' && existing.assignedUserId !== actor.id) {
+      throw new ForbiddenException(
+        'Bạn chỉ có thể chuyển cuộc hội thoại đang được gán cho mình',
+      );
+    }
+
+    // assignee phải thuộc cùng tenant và đang active
+    if (assigneeUserId) {
+      const assignee = await this.prisma.user.findFirst({
+        where: { id: assigneeUserId, tenantId, isActive: true },
+        select: { id: true, role: { select: { name: true } } },
+      });
+      if (!assignee) {
+        throw new NotFoundException(
+          'Nhân viên được gán không tồn tại hoặc đã bị vô hiệu',
+        );
+      }
+    }
+
+    // Check quyền channel: Manager/Staff chỉ assign được conversation thuộc kênh mình có quyền.
+    // OrgAdmin thấy hết (accessibleChannelIds === null).
+    if (accessibleChannelIds !== undefined && accessibleChannelIds !== null) {
+      if (
+        accessibleChannelIds.length === 0 ||
+        !accessibleChannelIds.includes(existing.channelId)
+      ) {
+        throw new ForbiddenException(
+          'Bạn không có quyền thao tác trên cuộc hội thoại thuộc kênh này',
+        );
+      }
+    }
+
+    const updated = await this.prisma.conversation.update({
+      where: { id: conversationId },
+      data: { assignedUserId: assigneeUserId },
+      select: { id: true, assignedUserId: true },
+    });
+
+    this.logger.log(
+      `Conversation ${conversationId} assigned → ${assigneeUserId ?? '(unassigned)'} by ${actor.id} (${actor.role})`,
+    );
+
+    this.inboxGateway.emitConversationUpdated(tenantId, {
+      id: updated.id,
+      assignedUserId: updated.assignedUserId,
+    });
+
+    return updated;
+  }
+
+  /**
+   * Staff/Manager tự nhận 1 conversation chưa được ai gán.
+   * BR-04: Staff + Manager được tự pick; chỉ OrgAdmin không tự claim (đã có quyền
+   *        assignConversation để gán thủ công). Chỉ claim được khi assignedUserId IS NULL.
+   */
+  async selfClaimConversation(
+    tenantId: string,
+    conversationId: string,
+    actor: ActorScope,
+    accessibleChannelIds?: AccessibleChannelIds,
+  ): Promise<{ id: string; assignedUserId: string | null }> {
+    if (actor.role === 'orgadmin') {
+      throw new ForbiddenException(
+        'Chủ doanh nghiệp không cần tự nhận — hãy dùng chức năng "Phân công"',
+      );
+    }
+
+    // Check channel access trước khi thực hiện atomic update — fail sớm với 403
+    // rõ ràng thay vì để updateMany trả count=0 rồi mới phân biệt.
+    if (accessibleChannelIds !== undefined && accessibleChannelIds !== null) {
+      const exists = await this.prisma.conversation.findFirst({
+        where: { id: conversationId, tenantId },
+        select: { channelId: true },
+      });
+      if (!exists) {
+        throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+      }
+      if (
+        accessibleChannelIds.length === 0 ||
+        !accessibleChannelIds.includes(exists.channelId)
+      ) {
+        throw new ForbiddenException(
+          'Bạn không có quyền trên cuộc hội thoại thuộc kênh này',
+        );
+      }
+    }
+
+    // Atomic update chỉ khi conversation chưa ai nhận — tránh race 2 staff cùng click.
+    const result = await this.prisma.conversation.updateMany({
+      where: { id: conversationId, tenantId, assignedUserId: null },
+      data: { assignedUserId: actor.id },
+    });
+
+    if (result.count === 0) {
+      // Có thể conversation không tồn tại, đã bị xóa, hoặc đã có người nhận trước.
+      const exists = await this.prisma.conversation.findFirst({
+        where: { id: conversationId, tenantId },
+        select: { id: true, assignedUserId: true },
+      });
+      if (!exists) {
+        throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+      }
+      throw new ConflictException(
+        'Hội thoại này đã có người nhận, không thể tự claim',
+      );
+    }
+
+    this.logger.log(`Conversation ${conversationId} self-claimed by staff ${actor.id}`);
+
+    this.inboxGateway.emitConversationUpdated(tenantId, {
+      id: conversationId,
+      assignedUserId: actor.id,
+    });
+
+    return { id: conversationId, assignedUserId: actor.id };
   }
 }

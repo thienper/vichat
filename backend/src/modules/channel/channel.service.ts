@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../infra/prisma.service';
 import { ZaloBridgeService } from './zalo-bridge/zalo-bridge.service';
 import { TelegramBridgeService } from './telegram-bridge/telegram-bridge.service';
@@ -22,10 +22,32 @@ export class ChannelService {
    * Lấy danh sách kênh chat của tenant.
    * KHÔNG gọi validateSession() mỗi request để tránh tạo session xung đột & tốn tài nguyên.
    * Chỉ kiểm tra nhanh qua active listener map (O(1) in-memory) + DB isConnected.
+   *
+   * Với per-channel access control:
+   *   - scope=undefined/empty → OrgAdmin full, Manager/Staff chỉ thấy kênh mình có quyền
+   *   - scope='all'           → OrgAdmin/Manager xem tất cả (dùng cho modal Quyền kênh)
+   *                             Staff KHÔNG được phép (service tự throw 403)
    */
-  async getChannels(tenantId: string): Promise<ChannelResponseDto[]> {
+  async getChannels(
+    tenantId: string,
+    actor?: { id: string; tenantId: string; role: 'orgadmin' | 'manager' | 'staff' },
+    accessibleChannelIds?: string[] | null,
+    scope?: 'all',
+  ): Promise<ChannelResponseDto[]> {
+    const where: any = { tenantId };
+    if (scope === 'all') {
+      if (actor?.role === 'staff') {
+        throw new ForbiddenException('Chỉ quản lý mới được xem tất cả kênh');
+      }
+    } else if (accessibleChannelIds !== undefined && accessibleChannelIds !== null) {
+      if (accessibleChannelIds.length === 0) {
+        return [];
+      }
+      where.id = { in: accessibleChannelIds };
+    }
+
     const channels = await this.prisma.channel.findMany({
-      where: { tenantId },
+      where,
       orderBy: { createdAt: 'desc' },
     });
 

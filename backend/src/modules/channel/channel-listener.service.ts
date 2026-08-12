@@ -26,6 +26,21 @@ export class ChannelListenerService implements OnModuleInit {
   private sentZaloMsgIds = new Set<string>();
 
   /**
+   * Map lưu các (channelId|threadId|content) → sentAt (ms) cho các tin VieChat vừa gửi
+   * qua Zalo bridge. Dùng để skip echo khi zca-js bắn event `message` với cùng content
+   * trong vòng ECHO_WINDOW_MS.
+   *
+   * Lý do thay vì dùng msgId:
+   *   - msgId từ zca-js không ổn định qua các version (data.msgId vs data.cliMsgId).
+   *   - Có trường hợp msgId bị set nhầm → match false positive khi user thật gửi tin
+   *     từ app Zalo có cùng msgId → toàn bộ inbound bị skip hoặc bị gắn nhãn outbound sai.
+   *   - Content + thread + 3s window là heuristic đủ tốt: user thật không thể gõ đúng
+   *     cùng nội dung trong vòng 3 giây sau khi VieChat gửi.
+   */
+  private recentViechatSentContent = new Map<string, number>();
+  private static readonly ECHO_WINDOW_MS = 3_000;
+
+  /**
    * Header JPEG tĩnh để khôi phục stripped thumbnail Telegram thành JPEG đầy đủ.
    * Port 1:1 từ GramJS Utils.ts (gốc tdesktop) — KHÔNG mutate hằng số (copy trước khi patch).
    */
@@ -39,7 +54,7 @@ export class ChannelListenerService implements OnModuleInit {
     private readonly r2Service: R2Service,
     @Inject(forwardRef(() => InboxService))
     private readonly inboxService: InboxService,
-  ) {}
+  ) { }
 
   async onModuleInit(): Promise<void> {
     this.logger.log('Khởi chạy ChannelListenerService: Tự động kết nối bộ lắng nghe tin nhắn...');
@@ -57,6 +72,10 @@ export class ChannelListenerService implements OnModuleInit {
   /**
    * Đăng ký msgId của tin VieChat vừa gửi qua Zalo để tránh lưu echo.
    * Bridge gọi method này sau khi api.sendMessage() thành công.
+   *
+   * @deprecated Dùng {@link markViechatSent} thay thế — match theo content trong 3s
+   * window đáng tin cậy hơn match msgId (msgId zca-js không stable qua các version,
+   * có trường hợp match nhầm gây false positive khi user thật gửi cùng msgId).
    */
   registerSentZaloMsg(msgId: string | number): void {
     const id = String(msgId);
@@ -67,6 +86,8 @@ export class ChannelListenerService implements OnModuleInit {
 
   /**
    * Kiểm tra msgId có phải do VieChat gửi không (để bỏ qua echo).
+   *
+   * @deprecated Dùng {@link isViechatEchoByContent} thay thế.
    */
   isViechatSentZaloMsg(msgId: string | number): boolean {
     const id = String(msgId);
@@ -75,6 +96,49 @@ export class ChannelListenerService implements OnModuleInit {
       return true;
     }
     return false;
+  }
+
+  /**
+   * Đánh dấu một tin nhắn vừa được VieChat gửi qua Zalo bridge.
+   * Bridge gọi ngay sau khi api.sendMessage() thành công.
+   *
+   * Echo detection dựa trên (channelId, threadId, content) trong vòng ECHO_WINDOW_MS
+   * — chính xác hơn match msgId vì user thật không thể gõ đúng cùng nội dung
+   * trong vòng 3 giây sau khi VieChat gửi.
+   */
+  markViechatSent(channelId: string, threadId: string, content: string): void {
+    if (!content) return; // text rỗng (chỉ media) — không đủ info để match
+    const key = `${channelId}|${threadId}|${content}`;
+    this.recentViechatSentContent.set(key, Date.now());
+    setTimeout(
+      () => this.recentViechatSentContent.delete(key),
+      ChannelListenerService.ECHO_WINDOW_MS,
+    );
+  }
+
+  /**
+   * Kiểm tra một message event từ zca-js có phải echo của tin VieChat vừa gửi không.
+   * Trả về true nếu match → caller nên skip (return sớm khỏi listener handler).
+   *
+   * Match rule: cùng channelId + cùng threadId + cùng content + sentAt trong vòng 3s.
+   */
+  isViechatEchoByContent(
+    channelId: string,
+    threadId: string | undefined,
+    content: string,
+  ): boolean {
+    if (!content || !threadId) return false;
+    const key = `${channelId}|${threadId}|${content}`;
+    const sentAt = this.recentViechatSentContent.get(key);
+    if (!sentAt) return false;
+    if (Date.now() - sentAt > ChannelListenerService.ECHO_WINDOW_MS) {
+      // Đã quá window — xóa entry cũ và coi như không phải echo
+      this.recentViechatSentContent.delete(key);
+      return false;
+    }
+    // Match — consume one-time để nếu có duplicate event (Zalo bắn 2 lần) cũng skip
+    this.recentViechatSentContent.delete(key);
+    return true;
   }
 
   /**
@@ -513,9 +577,28 @@ export class ChannelListenerService implements OnModuleInit {
             const isSelf = !!msg.isSelf;
 
             if (isSelf) {
-              // Kiểm tra xem đây có phải echo của tin VieChat đã gửi không
-              if (incomingMsgId && this.isViechatSentZaloMsg(incomingMsgId)) {
-                // Echo từ VieChat → đã lưu DB rồi, bỏ qua
+              // Kiểm tra echo của tin VieChat đã gửi — 2 lớp:
+              //   1. Content-based (chính): match (channelId, threadId, content) trong 3s gần nhất.
+              //      Tin user gõ từ app Zalo gần như không thể trùng content trong 3s.
+              //   2. MsgId-based (fallback cho tin media-only không có content text):
+              //      giữ logic cũ để tránh duplicate khi gửi ảnh/file.
+              const textContent = typeof data.content === 'string'
+                ? data.content
+                : (data.content?.title || data.content?.description || '');
+              const isEchoByContent = this.isViechatEchoByContent(
+                channel.id,
+                String(msg.threadId || ''),
+                textContent,
+              );
+              const isEchoByMsgId = !textContent && incomingMsgId
+                ? this.isViechatSentZaloMsg(incomingMsgId)
+                : false;
+              if (isEchoByContent || isEchoByMsgId) {
+                // Echo từ VieChat → đã lưu DB rồi (bởi sendMessage flow), bỏ qua
+                this.logger.log(
+                  `[Zalo-SELF-ECHO] Bỏ qua echo từ VieChat ` +
+                  `(matched by ${isEchoByContent ? 'content' : 'msgId'}, msgId=${incomingMsgId}, threadId=${msg.threadId})`,
+                );
                 return;
               }
               // Không phải echo VieChat → user gửi từ Zalo app → capture như outbound
@@ -676,57 +759,57 @@ export class ChannelListenerService implements OnModuleInit {
             if (!senderName) senderName = `Khách Zalo ${rawSenderUid}`;
 
             // Outbound 1-1 (msg.isSelf=true): cần lookup CUSTOMER (recipient) chứ không phải account owner (sender).
-// Vì rawSenderUid cho outbound = account owner UID, nên việc lookup/getUserInfo ở trên đã sai UID.
-// Phải lookup customer theo remoteCustomerUid (= msg.threadId || data.idTo cho outbound).
-let outboundCustomerName = '';
-let outboundCustomerAvatar: string | undefined;
-if (msg.isSelf && !isGroup) {
-  try {
-    const outboundCust = await this.prisma.customer.findFirst({
-      where: { tenantId: channel.tenantId, platform: 'zalo', remoteId: remoteCustomerUid },
-    });
-    if (outboundCust?.name) outboundCustomerName = outboundCust.name;
-    if (outboundCust?.avatarUrl && outboundCust.avatarUrl !== channel.avatarUrl) {
-      outboundCustomerAvatar = outboundCust.avatarUrl;
-    }
-  } catch {
-    // ignore
-  }
+            // Vì rawSenderUid cho outbound = account owner UID, nên việc lookup/getUserInfo ở trên đã sai UID.
+            // Phải lookup customer theo remoteCustomerUid (= msg.threadId || data.idTo cho outbound).
+            let outboundCustomerName = '';
+            let outboundCustomerAvatar: string | undefined;
+            if (msg.isSelf && !isGroup) {
+              try {
+                const outboundCust = await this.prisma.customer.findFirst({
+                  where: { tenantId: channel.tenantId, platform: 'zalo', remoteId: remoteCustomerUid },
+                });
+                if (outboundCust?.name) outboundCustomerName = outboundCust.name;
+                if (outboundCust?.avatarUrl && outboundCust.avatarUrl !== channel.avatarUrl) {
+                  outboundCustomerAvatar = outboundCust.avatarUrl;
+                }
+              } catch {
+                // ignore
+              }
 
-  // Fallback: nếu customer chưa có trong DB (first-time outbound cho stranger), fetch từ getUserInfo
-  // dùng remoteCustomerUid (UID của customer) chứ không phải rawSenderUid (UID account owner).
-  if ((!outboundCustomerName || !outboundCustomerAvatar) && api && typeof api.getUserInfo === 'function' && remoteCustomerUid && remoteCustomerUid !== 'zalo_user') {
-    try {
-      const infoRes: any = await Promise.race([
-        api.getUserInfo(remoteCustomerUid),
-        new Promise((r) => setTimeout(() => r(null), 3000)),
-      ]);
-      const profile =
-        infoRes?.changed_profiles?.[remoteCustomerUid] ||
-        infoRes?.unchanged_profiles?.[remoteCustomerUid] ||
-        infoRes?.[remoteCustomerUid] ||
-        infoRes?.profiles?.[remoteCustomerUid] ||
-        (infoRes && typeof infoRes === 'object' && remoteCustomerUid in infoRes ? infoRes[remoteCustomerUid] : null) ||
-        null;
-      if (!outboundCustomerName) {
-        const fetchedName = profile?.displayName || profile?.zaloName || profile?.name || profile?.username || '';
-        if (fetchedName) outboundCustomerName = String(fetchedName).trim();
-      }
-      if (!outboundCustomerAvatar) {
-        const fetchedAvt = profile?.avatar || profile?.avatarUrl || infoRes?.avatar;
-        if (fetchedAvt && fetchedAvt !== channel.avatarUrl) {
-          outboundCustomerAvatar = fetchedAvt;
-        }
-      }
-    } catch {
-      // ignore getUserInfo error
-    }
-  }
-  // Final fallback cho outbound: dùng UID để phân biệt
-  if (!outboundCustomerName) outboundCustomerName = `Khách Zalo ${remoteCustomerUid}`;
-}
+              // Fallback: nếu customer chưa có trong DB (first-time outbound cho stranger), fetch từ getUserInfo
+              // dùng remoteCustomerUid (UID của customer) chứ không phải rawSenderUid (UID account owner).
+              if ((!outboundCustomerName || !outboundCustomerAvatar) && api && typeof api.getUserInfo === 'function' && remoteCustomerUid && remoteCustomerUid !== 'zalo_user') {
+                try {
+                  const infoRes: any = await Promise.race([
+                    api.getUserInfo(remoteCustomerUid),
+                    new Promise((r) => setTimeout(() => r(null), 3000)),
+                  ]);
+                  const profile =
+                    infoRes?.changed_profiles?.[remoteCustomerUid] ||
+                    infoRes?.unchanged_profiles?.[remoteCustomerUid] ||
+                    infoRes?.[remoteCustomerUid] ||
+                    infoRes?.profiles?.[remoteCustomerUid] ||
+                    (infoRes && typeof infoRes === 'object' && remoteCustomerUid in infoRes ? infoRes[remoteCustomerUid] : null) ||
+                    null;
+                  if (!outboundCustomerName) {
+                    const fetchedName = profile?.displayName || profile?.zaloName || profile?.name || profile?.username || '';
+                    if (fetchedName) outboundCustomerName = String(fetchedName).trim();
+                  }
+                  if (!outboundCustomerAvatar) {
+                    const fetchedAvt = profile?.avatar || profile?.avatarUrl || infoRes?.avatar;
+                    if (fetchedAvt && fetchedAvt !== channel.avatarUrl) {
+                      outboundCustomerAvatar = fetchedAvt;
+                    }
+                  }
+                } catch {
+                  // ignore getUserInfo error
+                }
+              }
+              // Final fallback cho outbound: dùng UID để phân biệt
+              if (!outboundCustomerName) outboundCustomerName = `Khách Zalo ${remoteCustomerUid}`;
+            }
 
-await this.inboxService.receiveInboundMessage({
+            await this.inboxService.receiveInboundMessage({
               tenantId: channel.tenantId,
               channelId: channel.id,
               platform: 'zalo',

@@ -18,18 +18,32 @@ const prisma = new PrismaClient();
 
 const TRIAL_DURATION_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 
+// Toàn bộ role hệ thống cần có mặt để StaffService.getRoleByName() hoạt động.
+// Upsert trước khi check user để re-run seed không phá vỡ luồng.
+const REQUIRED_ROLES = ['admin', 'orgadmin', 'manager', 'staff'] as const;
+
+async function ensureRoles() {
+  for (const name of REQUIRED_ROLES) {
+    await prisma.role.upsert({
+      where: { name },
+      update: {},
+      create: { name },
+    });
+  }
+  console.log(`✅ Ensured roles: ${REQUIRED_ROLES.join(', ')}`);
+}
+
 async function main() {
+  // 1. Đảm bảo đủ role trước — re-runnable an toàn.
+  await ensureRoles();
+
   const email = (process.env.SEED_EMAIL || 'admin@vichat.vn').toLowerCase().trim();
   const password = process.env.SEED_PASSWORD || '123456';
   const fullName = process.env.SEED_FULLNAME || 'Quản trị viên';
   const companyName = process.env.SEED_COMPANY || 'ViChat Store';
   const phone = process.env.SEED_PHONE || '0987654321';
 
-  const role = await prisma.role.upsert({
-    where: { name: 'orgadmin' },
-    update: {},
-    create: { name: 'orgadmin' },
-  });
+  const role = await prisma.role.findUniqueOrThrow({ where: { name: 'orgadmin' } });
 
   const existing = await prisma.user.findFirst({ where: { email } });
   if (existing) {

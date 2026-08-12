@@ -50,11 +50,16 @@ export interface ZaloFriend {
 
 export class ChannelService {
   /**
-   * Lấy danh sách kênh chat của tenant từ backend
+   * Lấy danh sách kênh chat của tenant.
+   * - Mặc định: backend tự scope theo role (OrgAdmin full, Manager/Staff chỉ thấy kênh
+   *   được cấp quyền trong bảng StaffChannelAccess).
+   * - `scope='all'`: ép OrgAdmin/Manager xem tất cả (dùng cho modal Quyền kênh ở
+   *   trang Staff Role). Staff KHÔNG được phép.
    */
-  static async getChannels(): Promise<ChannelItem[]> {
+  static async getChannels(scope?: 'all'): Promise<ChannelItem[]> {
     try {
-      return await ApiService.get<ChannelItem[]>('/channel');
+      const qs = scope ? `?scope=${scope}` : '';
+      return await ApiService.get<ChannelItem[]>(`/channel${qs}`);
     } catch (error) {
       console.warn('Lấy danh sách kênh chat từ backend thất bại:', error);
       return [];

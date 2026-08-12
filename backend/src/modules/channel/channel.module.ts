@@ -9,12 +9,13 @@ import { FbBridgeController } from './fb-bridge/fb-bridge.controller';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
 import { InboxModule } from '../inbox/inbox.module';
+import { StaffModule } from '../staff/staff.module';
 
 /**
  * Quản lý kênh chat (Zalo, Telegram, Facebook)
  */
 @Module({
-  imports: [forwardRef(() => InboxModule)],
+  imports: [forwardRef(() => InboxModule), StaffModule],
   controllers: [ChannelController, FbBridgeController],
   providers: [
     ChannelService,

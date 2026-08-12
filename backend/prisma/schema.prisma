@@ -35,6 +35,8 @@ model User {
   isActive        Boolean   @default(true)
   activatedAt     DateTime?
   activationToken String?
+  /// Token TTL chỉ set/clear bởi invite/resendInvite/activate — không dùng updatedAt.
+  activationExpiresAt DateTime?
   failedLogins    Int       @default(0)
   lockedUntil     DateTime?
   createdAt       DateTime  @default(now())
@@ -42,6 +44,44 @@ model User {
 
   @@unique([tenantId, username])
   @@unique([tenantId, email])
+  @@index([tenantId])
+  @@index([tenantId, isActive])
+
+  channelAccess StaffChannelAccess[]
+}
+
+// ── Staff Audit Log ────────────────
+
+model StaffAuditLog {
+  id        String   @id @default(uuid())
+  tenantId  String
+  actorId   String
+  targetId  String
+  action    String   // CREATE, UPDATE, TOGGLE_ACTIVE, RESET_PASSWORD, SOFT_DELETE, RESTORE, HARD_DELETE, ROLE_CHANGE, CHANNEL_ACCESS_CHANGED
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, targetId, createdAt])
+}
+
+// ── Per-Channel Access Control ───────────
+// Bảng join User ↔ Channel. Staff/Manager chỉ thấy hội thoại/khách hàng
+// thuộc các channel có row ở đây. OrgAdmin bỏ qua hoàn toàn (luôn full quyền).
+// Deny by default: user không có row nào → không thấy gì.
+
+model StaffChannelAccess {
+  id        String   @id @default(uuid())
+  tenantId  String
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channelId String
+  channel   Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  grantedBy String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, channelId])
+  @@index([userId])
+  @@index([channelId])
   @@index([tenantId])
 }
 
@@ -135,6 +175,8 @@ model Channel {
 
   @@unique([tenantId, platform, uid])
   @@index([tenantId])
+
+  staffAccess StaffChannelAccess[]
 }
 
 // ── Inbox ────────────────────────────
@@ -290,3 +332,4 @@ model DailyMessageStat {
 
   @@unique([tenantId, channelId, date])
 }
+

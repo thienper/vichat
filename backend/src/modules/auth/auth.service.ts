@@ -425,6 +425,14 @@ export class AuthService {
       throw new BadRequestException('Email này chưa được đăng ký trên hệ thống!');
     }
 
+    // Không cho khôi phục mật khẩu nếu tài khoản đã bị vô hiệu hóa (tránh bypass
+    // lệnh khóa của OrgAdmin/Manager bằng cách reset qua email).
+    if (!user.isActive) {
+      throw new BadRequestException(
+        'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên để được hỗ trợ.',
+      );
+    }
+
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
     this.pendingForgotPasswords.set(email, {
       email,
@@ -472,6 +480,15 @@ export class AuthService {
     const user = await this.prisma.user.findFirst({ where: { email } });
     if (!user) {
       throw new BadRequestException('Không tìm thấy người dùng.');
+    }
+
+    // Chặn đặt lại mật khẩu cho user không còn active — tránh ai đó nhặt được
+    // OTP trong email (race condition với OrgAdmin vừa khóa tài khoản).
+    if (!user.isActive) {
+      this.pendingForgotPasswords.delete(email);
+      throw new BadRequestException(
+        'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên để được hỗ trợ.',
+      );
     }
 
     const passwordHash = await bcrypt.hash(data.newPassword, 10);

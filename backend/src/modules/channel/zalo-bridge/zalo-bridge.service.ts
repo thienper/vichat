@@ -283,17 +283,25 @@ export class ZaloBridgeService {
             }
             return null;
           });
-          // Register msgId để listener bỏ qua echo VieChat
+          // Register msgId để listener bỏ qua echo VieChat (fallback cho tin media-only)
           const sentMsgId = sendRes?.message?.msgId ?? sendRes?.msgId;
           if (sentMsgId && channelId) {
             this.channelListenerService.registerSentZaloMsg(sentMsgId);
           }
+          // Mark content để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
+          if (channelId && content) {
+            this.channelListenerService.markViechatSent(channelId, cleanThreadId, content);
+          }
         } else if (content && typeof api.sendMessage === 'function') {
           const sendRes = await api.sendMessage({ msg: content }, cleanThreadId, threadType);
-          // Register msgId để listener bỏ qua echo VieChat
+          // Register msgId để listener bỏ qua echo VieChat (fallback cho tin media-only)
           const sentMsgId = sendRes?.message?.msgId ?? sendRes?.msgId;
           if (sentMsgId && channelId) {
             this.channelListenerService.registerSentZaloMsg(sentMsgId);
+          }
+          // Mark content để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
+          if (channelId && content) {
+            this.channelListenerService.markViechatSent(channelId, cleanThreadId, content);
           }
         }
         return true;

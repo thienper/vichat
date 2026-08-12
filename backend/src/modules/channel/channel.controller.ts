@@ -7,9 +7,12 @@ import {
   Delete,
   Param,
   Body,
+  Query,
   Req,
   HttpCode,
   HttpStatus,
+  Inject,
+  forwardRef,
 } from '@nestjs/common';
 import { Request } from 'express';
 import { ChannelService } from './channel.service';
@@ -19,12 +22,15 @@ import { ToggleAiDto } from './dto/toggle-ai.dto';
 import { ToggleReceiveDto } from './dto/toggle-receive.dto';
 import { ToggleReceiveGroupDto } from './dto/toggle-receive-group.dto';
 import { PrismaService } from '../../infra/prisma.service';
+import { StaffService } from '../staff/staff.service';
 
 @Controller('channel')
 export class ChannelController {
   constructor(
     private readonly channelService: ChannelService,
     private readonly prisma: PrismaService,
+    @Inject(forwardRef(() => StaffService))
+    private readonly staffService: StaffService,
   ) {}
 
   /**
@@ -53,14 +59,33 @@ export class ChannelController {
     return 'default-tenant';
   }
 
+  private getActor(req: Request) {
+    const user = (req as any).user;
+    if (!user?.id || !user?.tenantId || !user?.role) return null;
+    return {
+      id: user.id as string,
+      tenantId: user.tenantId as string,
+      role: user.role as 'orgadmin' | 'manager' | 'staff',
+    };
+  }
+
   /**
-   * GET /api/v1/channel
-   * Lấy danh sách kênh chat của tenant
+   * GET /api/v1/channel?scope=all
+   * Lấy danh sách kênh chat của tenant.
+   *   - scope=all      → OrgAdmin/Manager xem tất cả (dùng cho modal Quyền kênh)
+   *   - scope=undefined → OrgAdmin full, Manager/Staff chỉ thấy kênh mình có quyền
    */
   @Get()
-  async getChannels(@Req() req: Request): Promise<ChannelResponseDto[]> {
+  async getChannels(
+    @Req() req: Request,
+    @Query('scope') scope?: 'all',
+  ): Promise<ChannelResponseDto[]> {
     const tenantId = await this.getTenantId(req);
-    return this.channelService.getChannels(tenantId);
+    const actor = this.getActor(req);
+    const accessibleChannelIds = actor
+      ? await this.staffService.getAccessibleChannelIds(actor)
+      : null;
+    return this.channelService.getChannels(tenantId, actor ?? undefined, accessibleChannelIds, scope);
   }
 
   /**

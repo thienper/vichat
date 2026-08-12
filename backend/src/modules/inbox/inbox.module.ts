@@ -3,6 +3,7 @@ import { InboxController } from './inbox.controller';
 import { InboxService } from './inbox.service';
 import { InboxGateway } from './inbox.gateway';
 import { ChannelModule } from '../channel/channel.module';
+import { StaffModule } from '../staff/staff.module';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
 
@@ -10,7 +11,7 @@ import { R2Service } from '../../infra/r2.service';
  * Unified Inbox (hội thoại, tin nhắn, realtime WebSocket)
  */
 @Module({
-  imports: [forwardRef(() => ChannelModule)],
+  imports: [forwardRef(() => ChannelModule), StaffModule],
   controllers: [InboxController],
   providers: [InboxService, InboxGateway, PrismaService, R2Service],
   exports: [InboxService],
