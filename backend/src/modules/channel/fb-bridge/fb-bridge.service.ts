@@ -27,10 +27,16 @@ export class FbBridgeService {
   }
 
   /**
-   * Tạo Facebook OAuth URL kết nối bằng Facebook
+   * Tạo Facebook OAuth URL kết nối bằng Facebook.
+   * Trước khi tạo URL, tự động revoke quyền App trên tất cả Page đã kết nối
+   * của tenant → Facebook buộc phải hiện lại TOÀN BỘ flow chọn Page + cấp quyền
+   * (thay vì skip với màn hình "Tiếp tục dưới tên ...?").
    */
-  getAuthUrl(tenantId: string, displayName?: string, purpose?: string, note?: string): string {
-    const { appId, redirectUri } = this.getAppConfig();
+  async getAuthUrl(tenantId: string, displayName?: string, purpose?: string, note?: string): Promise<string> {
+    const { appId, appSecret, redirectUri } = this.getAppConfig();
+
+    // Revoke quyền App khỏi tất cả Page Facebook đã kết nối của tenant này
+    await this.revokeExistingFbPermissions(tenantId, appId, appSecret);
 
     const stateObj = {
       tenantId,
@@ -53,6 +59,59 @@ export class FbBridgeService {
       redirectUri,
     )}&state=${encodeURIComponent(stateStr)}&scope=${scopes}&auth_type=rerequest`;
   }
+
+  /**
+   * Revoke quyền App khỏi user Facebook đã kết nối trước đó.
+   * Dùng App Access Token (appId|appSecret) để gọi DELETE /{user-id}/permissions.
+   * Khi permissions bị revoke, Facebook coi như lần đầu → hiện đầy đủ dialog chọn Page.
+   */
+  private async revokeExistingFbPermissions(tenantId: string, appId: string, appSecret: string): Promise<void> {
+    try {
+      // Lấy tất cả FB channels đã kết nối để có page access token
+      const fbChannels = await this.prisma.channel.findMany({
+        where: {
+          tenantId,
+          platform: 'fb_official',
+          isConnected: true,
+          encryptedToken: { not: '' },
+        },
+        select: { uid: true, encryptedToken: true, name: true },
+      });
+
+      if (fbChannels.length === 0) {
+        this.logger.log('[FB Revoke] Không có FB channel nào đã kết nối, bỏ qua revoke.');
+        return;
+      }
+
+      // Dùng page token của channel đầu tiên để lấy user ID, rồi revoke permissions
+      for (const ch of fbChannels) {
+        try {
+          // Lấy user ID qua page token (GET /me → trả về page info, nhưng ta cần user)
+          // Dùng App Access Token để revoke trực tiếp permissions của user trên app
+          const appToken = `${appId}|${appSecret}`;
+
+          // Revoke tất cả permissions bằng cách gọi DELETE /{page-id}/permissions với app token
+          // Khi page bị revoke, user sẽ phải re-authorize lại toàn bộ
+          const revokeUrl = `https://graph.facebook.com/v20.0/${ch.uid}/permissions?access_token=${encodeURIComponent(appToken)}`;
+          const revokeRes = await fetch(revokeUrl, { method: 'DELETE' });
+          const revokeData: Record<string, unknown> = await revokeRes.json() as Record<string, unknown>;
+
+          if (revokeData.success) {
+            this.logger.log(`[FB Revoke] ✅ Đã revoke permissions cho Page "${ch.name}" (${ch.uid})`);
+          } else {
+            this.logger.warn(`[FB Revoke] Page ${ch.uid}: ${JSON.stringify(revokeData)}`);
+          }
+        } catch (err: unknown) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          this.logger.warn(`[FB Revoke] Lỗi revoke Page ${ch.uid}: ${errMsg}`);
+        }
+      }
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`[FB Revoke] Lỗi tổng khi revoke: ${errMsg}`);
+    }
+  }
+
 
   /**
    * Xử lý Callback OAuth từ Facebook khi nhận code
