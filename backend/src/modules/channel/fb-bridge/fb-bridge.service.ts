@@ -61,13 +61,15 @@ export class FbBridgeService {
   }
 
   /**
-   * Revoke quyền App khỏi user Facebook đã kết nối trước đó.
-   * Dùng App Access Token (appId|appSecret) để gọi DELETE /{user-id}/permissions.
-   * Khi permissions bị revoke, Facebook coi như lần đầu → hiện đầy đủ dialog chọn Page.
+   * Revoke quyền App khỏi USER Facebook đã kết nối trước đó.
+   * Flow:
+   *   1. Lấy page token đã lưu trong DB
+   *   2. Gọi GET /debug_token để trích xuất user_id (người đã cấp quyền cho App)
+   *   3. Gọi DELETE /{user_id}/permissions với App Token → deauthorize user
+   * Khi user bị deauthorize, Facebook coi như lần đầu → hiện đầy đủ dialog chọn Page.
    */
   private async revokeExistingFbPermissions(tenantId: string, appId: string, appSecret: string): Promise<void> {
     try {
-      // Lấy tất cả FB channels đã kết nối để có page access token
       const fbChannels = await this.prisma.channel.findMany({
         where: {
           tenantId,
@@ -83,28 +85,47 @@ export class FbBridgeService {
         return;
       }
 
-      // Dùng page token của channel đầu tiên để lấy user ID, rồi revoke permissions
+      const appToken = `${appId}|${appSecret}`;
+      const revokedUserIds = new Set<string>();
+
       for (const ch of fbChannels) {
         try {
-          // Lấy user ID qua page token (GET /me → trả về page info, nhưng ta cần user)
-          // Dùng App Access Token để revoke trực tiếp permissions của user trên app
-          const appToken = `${appId}|${appSecret}`;
+          // 1. Dùng debug_token để lấy user_id từ page access token
+          const debugUrl = `https://graph.facebook.com/v20.0/debug_token?input_token=${encodeURIComponent(ch.encryptedToken)}&access_token=${encodeURIComponent(appToken)}`;
+          const debugRes = await fetch(debugUrl);
+          const debugData = await debugRes.json() as { data?: { user_id?: string; is_valid?: boolean } };
 
-          // Revoke tất cả permissions bằng cách gọi DELETE /{page-id}/permissions với app token
-          // Khi page bị revoke, user sẽ phải re-authorize lại toàn bộ
-          const revokeUrl = `https://graph.facebook.com/v20.0/${ch.uid}/permissions?access_token=${encodeURIComponent(appToken)}`;
+          const userId = debugData?.data?.user_id;
+          if (!userId) {
+            this.logger.warn(`[FB Revoke] Không tìm được user_id từ debug_token cho Page "${ch.name}" (${ch.uid})`);
+            continue;
+          }
+
+          // Tránh revoke trùng nếu nhiều Page cùng 1 user
+          if (revokedUserIds.has(userId)) {
+            this.logger.log(`[FB Revoke] User ${userId} đã revoke rồi, bỏ qua Page "${ch.name}"`);
+            continue;
+          }
+
+          // 2. Revoke TẤT CẢ quyền của USER đối với App
+          const revokeUrl = `https://graph.facebook.com/v20.0/${userId}/permissions?access_token=${encodeURIComponent(appToken)}`;
           const revokeRes = await fetch(revokeUrl, { method: 'DELETE' });
-          const revokeData: Record<string, unknown> = await revokeRes.json() as Record<string, unknown>;
+          const revokeData = await revokeRes.json() as { success?: boolean; error?: { message?: string } };
 
           if (revokeData.success) {
-            this.logger.log(`[FB Revoke] ✅ Đã revoke permissions cho Page "${ch.name}" (${ch.uid})`);
+            revokedUserIds.add(userId);
+            this.logger.log(`[FB Revoke] ✅ Đã revoke permissions USER ${userId} (Page "${ch.name}" - ${ch.uid})`);
           } else {
-            this.logger.warn(`[FB Revoke] Page ${ch.uid}: ${JSON.stringify(revokeData)}`);
+            this.logger.warn(`[FB Revoke] Revoke user ${userId} thất bại: ${JSON.stringify(revokeData)}`);
           }
         } catch (err: unknown) {
           const errMsg = err instanceof Error ? err.message : String(err);
           this.logger.warn(`[FB Revoke] Lỗi revoke Page ${ch.uid}: ${errMsg}`);
         }
+      }
+
+      if (revokedUserIds.size > 0) {
+        this.logger.log(`[FB Revoke] Tổng cộng đã revoke ${revokedUserIds.size} user(s). Facebook sẽ hiện full flow chọn Page.`);
       }
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : String(err);
