@@ -21,15 +21,10 @@ import {
   MessageItem,
 } from '@/services/inbox.service';
 import { StaffService } from '@/services/staff.service';
-
-const tagsList = [
-  { id: 'quoted', label: 'Đã báo giá', color: 'bg-amber-500' },
-  { id: 'closed', label: 'Đã chốt', color: 'bg-emerald-500' },
-  { id: 'contacted', label: 'Đã liên hệ', color: 'bg-cyan-500' },
-  { id: 'new', label: 'Khách mới', color: 'bg-blue-500' },
-  { id: 'lost', label: 'Mất', color: 'bg-red-500' },
-  { id: 'vip', label: 'VIP', color: 'bg-purple-500' },
-];
+import { TagService } from '@/services/tag.service';
+import TagBadge from '@/components/tags/TagBadge';
+import { useTagCache, invalidateTagCache } from '@/components/tags/useTagCache';
+import type { TagSummary } from '@/types/tag';
 
 const quickReplyTemplates = [
   {
@@ -55,6 +50,31 @@ const platformLabel: Record<string, { bg: string; text: string; label: string; c
   facebook: { bg: 'bg-indigo-100', text: 'text-indigo-700', label: 'Facebook', color: 'bg-indigo-500' },
   fb_official: { bg: 'bg-blue-100', text: 'text-blue-700', label: 'Facebook', color: 'bg-blue-500' },
 };
+
+/**
+ * Phase 3: filter tagMap theo channel scope của conversation hiện tại.
+ * - Global tag (channelIds rỗng) → luôn hiển thị
+ * - Scoped tag → chỉ hiển thị nếu channelId nằm trong scope
+ * - Nếu tag không có channelIds field (API legacy) → fallback coi như global
+ * - Nếu channelId null (cross-channel / fallback) → giữ nguyên tagMap
+ */
+function filterTagsByChannel(
+  tagMap: Map<number, TagSummary>,
+  channelId: string | null | undefined,
+): TagSummary[] {
+  if (!channelId) {
+    // Không rõ channel → fallback hiển thị tất cả (giống cũ)
+    return Array.from(tagMap.values());
+  }
+  const out: TagSummary[] = [];
+  for (const tag of tagMap.values()) {
+    const scope = tag.channelIds ?? [];
+    if (scope.length === 0 || scope.includes(channelId)) {
+      out.push(tag);
+    }
+  }
+  return out;
+}
 
 function SafeAvatarImg({
   src,
@@ -195,6 +215,14 @@ export default function InboxPage() {
   const [selectedAccountId, setSelectedAccountId] = useState<string>('all');
   const [accountDropdownOpen, setAccountDropdownOpen] = useState(false);
 
+  // Tag cache — load 1 lần, dùng cho toàn page (filter chips, badges, submenu, ...).
+  // Production schema: tag.id là number (Tag.id), không còn là code string cũ.
+  // Phase 3: scope theo account filter. selectedAccountId='all' → key '__all__' (admin view);
+  // channel id → chỉ cache global + scoped tới channel đó.
+  const tagCacheChannelKey =
+    selectedAccountId !== 'all' ? selectedAccountId : undefined;
+  const { tagMap, refresh: refreshTags } = useTagCache(tagCacheChannelKey);
+
   // Conversations State
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
@@ -225,7 +253,7 @@ export default function InboxPage() {
 
   // Tags Popup & Action Menu State
   const [tagDropdownOpen, setTagDropdownOpen] = useState(false);
-  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
+  const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
   const [actionMenuConvId, setActionMenuConvId] = useState<string | null>(null);
   const [showTagSubmenu, setShowTagSubmenu] = useState(false);
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
@@ -783,18 +811,26 @@ export default function InboxPage() {
   };
 
   // Cập nhật nhãn cho cuộc hội thoại
-  const handleToggleTagOnConv = async (convId: string, tagId: string) => {
+  const handleToggleTagOnConv = async (convId: string, tagId: number) => {
     const conv = conversations.find((c) => c.id === convId);
     if (!conv) return;
 
-    const currentTags = conv.tags || [];
-    const newTags = currentTags.includes(tagId)
-      ? currentTags.filter((t) => t !== tagId)
-      : [...currentTags, tagId];
+    const currentTagIds = conv.tagIds || [];
+    const newTagIds = currentTagIds.includes(tagId)
+      ? currentTagIds.filter((t) => t !== tagId)
+      : [...currentTagIds, tagId];
 
     try {
-      const updated = await FrontendInboxService.updateTags(convId, newTags);
-      setConversations((prev) => prev.map((c) => (c.id === convId ? updated : c)));
+      const patch = await FrontendInboxService.updateTags(convId, newTagIds);
+      // Phase 3 fix: merge patch vào conv hiện tại — KHÔNG replace toàn bộ
+      // (trước đây stub trả về full ConversationItem với field rỗng, làm mất channelId/platform/...)
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === convId
+            ? { ...c, tagIds: patch.tagIds, tags: patch.tags }
+            : c,
+        ),
+      );
       toast.success('Đã cập nhật nhãn hội thoại');
     } catch (err: any) {
       toast.error(err?.message || 'Không thể cập nhật nhãn');
@@ -927,10 +963,10 @@ export default function InboxPage() {
     // Dùng `!conv.assignee` (truthy) thay vì so sánh strict với null.
     if (activeTab === 'unassigned' && conv.assignee) return false;
 
-    // 2. Lọc theo Nhãn (Tags)
+    // 2. Lọc theo Nhãn (Tags) — match ANY (đúng hành vi UI cũ)
     if (selectedTagIds.length > 0) {
-      const convTags = conv.tags || [];
-      if (!selectedTagIds.some((t) => convTags.includes(t))) return false;
+      const convTagIds = conv.tagIds || [];
+      if (!selectedTagIds.some((t) => convTagIds.includes(t))) return false;
     }
 
     return true;
@@ -1062,7 +1098,7 @@ export default function InboxPage() {
             {tagDropdownOpen && (
               <div className="absolute left-3 top-10 w-[220px] bg-white rounded-xl shadow-xl border border-slate-200 p-2 z-50 animate-in fade-in zoom-in-95 duration-100">
                 <div className="space-y-1 max-h-52 overflow-y-auto">
-                  {tagsList.map((tag) => {
+                  {filterTagsByChannel(tagMap, selectedAccountId === 'all' ? null : selectedAccountId).map((tag) => {
                     const isChecked = selectedTagIds.includes(tag.id);
                     return (
                       <label
@@ -1082,8 +1118,8 @@ export default function InboxPage() {
                           onChange={() => { }}
                           className="w-3.5 h-3.5 rounded border-slate-300 text-primary-500 focus:ring-primary-400 cursor-pointer"
                         />
-                        <span className={`w-2.5 h-2.5 rounded-full ${tag.color} shrink-0`} />
-                        <span className="flex-1 truncate">{tag.label}</span>
+                        <TagBadge name={tag.name} color={tag.color} size="sm" static />
+                        <span className="flex-1 truncate">{tag.name}</span>
                       </label>
                     );
                   })}
@@ -1381,13 +1417,14 @@ export default function InboxPage() {
                         <span className={`${pf.bg} ${pf.text} text-[9px] font-semibold px-1.5 py-0.5 rounded`}>
                           {pf.label}
                         </span>
-                        {(conv.tags || []).map((tagId) => {
-                          const tagObj = tagsList.find((t) => t.id === tagId);
+                        {(conv.tagIds || []).map((tagId) => {
+                          const tagObj = tagMap.get(tagId);
                           return tagObj ? (
                             <span
                               key={tagId}
-                              className={`w-2 h-2 rounded-full ${tagObj.color}`}
-                              title={tagObj.label}
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: tagObj.color }}
+                              title={tagObj.name}
                             />
                           ) : null;
                         })}
@@ -1500,8 +1537,8 @@ export default function InboxPage() {
                             {/* Submenu choose tags */}
                             {showTagSubmenu && (
                               <div className="p-1.5 border-t border-slate-100 space-y-1 bg-slate-50 rounded-b-lg">
-                                {tagsList.map((tag) => {
-                                  const isTagged = (conv.tags || []).includes(tag.id);
+                                {filterTagsByChannel(tagMap, conv.channelId).map((tag) => {
+                                  const isTagged = (conv.tagIds || []).includes(tag.id);
                                   return (
                                     <div
                                       key={tag.id}
@@ -1514,8 +1551,11 @@ export default function InboxPage() {
                                         onChange={() => { }}
                                         className="w-3 h-3 rounded border-slate-300 text-primary-500 cursor-pointer"
                                       />
-                                      <span className={`w-2 h-2 rounded-full ${tag.color}`} />
-                                      <span className="text-[11px] font-medium">{tag.label}</span>
+                                      <span
+                                        className="w-2 h-2 rounded-full shrink-0"
+                                        style={{ backgroundColor: tag.color }}
+                                      />
+                                      <span className="text-[11px] font-medium">{tag.name}</span>
                                     </div>
                                   );
                                 })}
@@ -2050,8 +2090,8 @@ export default function InboxPage() {
                 <div className="p-4 border-b border-slate-100 space-y-2">
                   <p className="text-xs font-bold text-slate-700">Nhãn cuộc hội thoại:</p>
                   <div className="flex flex-wrap gap-1.5">
-                    {tagsList.map((tag) => {
-                      const isSelected = (selectedConvData.tags || []).includes(tag.id);
+                    {filterTagsByChannel(tagMap, selectedConvData.channelId).map((tag) => {
+                      const isSelected = (selectedConvData.tagIds || []).includes(tag.id);
                       return (
                         <button
                           key={tag.id}
@@ -2061,8 +2101,11 @@ export default function InboxPage() {
                               : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                             }`}
                         >
-                          <span className={`w-2 h-2 rounded-full ${tag.color}`} />
-                          {tag.label}
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: tag.color }}
+                          />
+                          {tag.name}
                         </button>
                       );
                     })}

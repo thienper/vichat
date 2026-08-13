@@ -11,6 +11,9 @@ import {
   CustomerNoteItem,
 } from '@/services/customer.service';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
+import { useTagCache } from '@/components/tags/useTagCache';
+import TagBadge from '@/components/tags/TagBadge';
+import type { TagSummary } from '@/types/tag';
 import {
   Search,
   Users,
@@ -30,26 +33,30 @@ import {
   Clock,
 } from 'lucide-react';
 
-const tagPillFilters = [
+const tagPillFilters: Array<{ id: string; label: string; dot: string | null }> = [
   { id: 'all', label: 'Tất cả nhãn', dot: null },
-  { id: 'Khách mới', label: 'Khách mới', dot: 'bg-blue-500' },
-  { id: 'Đã liên hệ', label: 'Đã liên hệ', dot: 'bg-cyan-500' },
-  { id: 'Quan tâm', label: 'Quan tâm', dot: 'bg-purple-500' },
-  { id: 'Đã báo giá', label: 'Đã báo giá', dot: 'bg-amber-500' },
-  { id: 'Đã chốt', label: 'Đã chốt', dot: 'bg-emerald-500' },
-  { id: 'Mất', label: 'Mất', dot: 'bg-red-500' },
-  { id: 'VIP', label: 'VIP', dot: 'bg-purple-600' },
 ];
 
-const availableTags = [
-  { id: 'Khách mới', label: 'Khách mới', bg: 'bg-blue-500 text-white', dot: 'bg-blue-500' },
-  { id: 'Đã liên hệ', label: 'Đã liên hệ', bg: 'bg-cyan-500 text-white', dot: 'bg-cyan-500' },
-  { id: 'Quan tâm', label: 'Quan tâm', bg: 'bg-purple-500 text-white', dot: 'bg-purple-500' },
-  { id: 'Đã báo giá', label: 'Đã báo giá', bg: 'bg-amber-500 text-white', dot: 'bg-amber-500' },
-  { id: 'Đã chốt', label: 'Đã chốt', bg: 'bg-emerald-500 text-white', dot: 'bg-emerald-500' },
-  { id: 'Mất', label: 'Mất', bg: 'bg-red-500 text-white', dot: 'bg-red-500' },
-  { id: 'VIP', label: 'VIP', bg: 'bg-purple-600 text-white', dot: 'bg-purple-600' },
-];
+/**
+ * Phase 3: filter tagMap theo channel scope của customer đang sửa.
+ * - Cross-channel customer (channelId null/undefined) → chỉ hiện global tag.
+ * - Channel-specific customer → hiện global + scoped tags match channel.
+ */
+function filterTagsByChannel(
+  tagMap: Map<number, TagSummary>,
+  channelId?: string | null,
+): TagSummary[] {
+  if (!channelId) {
+    // Cross-channel customer: chỉ hiện global tag (channelIds rỗng)
+    return Array.from(tagMap.values()).filter(
+      (t) => !t.channelIds || t.channelIds.length === 0,
+    );
+  }
+  return Array.from(tagMap.values()).filter((t) => {
+    const scope = t.channelIds ?? [];
+    return scope.length === 0 || scope.includes(channelId);
+  });
+}
 
 const sourcePill: Record<string, { bg: string; text: string; label: string }> = {
   telegram: { bg: 'bg-sky-500 text-white', text: 'Telegram', label: 'Telegram' },
@@ -72,13 +79,19 @@ export default function CustomersPage() {
   const [selectedGroupId, setSelectedGroupId] = useState('all');
   const [selectedTagId, setSelectedTagId] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Tag cache — load 1 lần dùng cho cả filter chips + render badges.
+  // Phase 3: scope theo channel filter. 'all' → key '__all__'; null/undefined → '__global__'.
+  const tagCacheChannelKey =
+    selectedChannelId === 'all' ? undefined : (selectedChannelId || null);
+  const { tagMap } = useTagCache(tagCacheChannelKey);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   // Combined Customer Detail & Notes Modal state
   const [activeDetailCustomer, setActiveDetailCustomer] = useState<Customer | null>(null);
   const [editName, setEditName] = useState('');
   const [editPhone, setEditPhone] = useState('');
-  const [editTags, setEditTags] = useState<string[]>([]);
+  const [editTags, setEditTags] = useState<number[]>([]);
   const [detailNotes, setDetailNotes] = useState<CustomerNoteItem[]>([]);
   const [newNoteText, setNewNoteText] = useState('');
   const [addingNote, setAddingNote] = useState(false);
@@ -146,22 +159,31 @@ export default function CustomersPage() {
 
   /**
    * TỐI ƯU CỰC ĐẠI: Lọc danh sách khách hàng theo nhãn ngay trên Client (0ms latency!)
+   *
+   * Phase 3 fix: `c.tags` là string[] legacy (name), còn `selectedTagId` là
+   * number (Tag.id). Phải dùng `c.tagIds` (number[]) thay vì `c.tags` (string[])
+   * — tránh `selectedTagId` luôn === 'all' và không match được number IDs.
    */
   const filteredCustomers = useMemo(() => {
     if (selectedTagId === 'all') return allCustomers;
-    return allCustomers.filter((c) => c.tags && c.tags.includes(selectedTagId));
+    const targetTagId = Number(selectedTagId);
+    return allCustomers.filter(
+      (c) => (c.tagIds ?? []).includes(targetTagId),
+    );
   }, [allCustomers, selectedTagId]);
 
   /**
    * TỐI ƯU CỰC ĐẠI: Tính số lượng khách hàng theo từng nhãn trên Client trong 0ms
    */
   const countsByTag = useMemo(() => {
-    const counts: Record<string, number> = { all: allCustomers.length };
-    availableTags.forEach((t) => {
-      counts[t.id] = allCustomers.filter((c) => c.tags && c.tags.includes(t.id)).length;
+    const counts: Record<string | number, number> = { all: allCustomers.length };
+    tagMap.forEach((t) => {
+      counts[t.id] = allCustomers.filter(
+        (c) => c.tagIds && c.tagIds.includes(t.id),
+      ).length;
     });
     return counts;
-  }, [allCustomers]);
+  }, [allCustomers, tagMap]);
 
   const toggleSelectAll = () => {
     if (selectedIds.length === filteredCustomers.length) {
@@ -199,7 +221,7 @@ export default function CustomersPage() {
     setActiveDetailCustomer(customer);
     setEditName(customer.name || '');
     setEditPhone(customer.phone || '');
-    setEditTags(customer.tags || []);
+    setEditTags(customer.tagIds || []);
     setDetailNotes(customer.notes || []);
     setNewNoteText('');
   };
@@ -207,11 +229,11 @@ export default function CustomersPage() {
   /**
    * Bật/Tắt chọn 1 nhãn (Toggle tag inclusion)
    */
-  const toggleEditTag = (tagName: string) => {
-    if (editTags.includes(tagName)) {
-      setEditTags(editTags.filter((t) => t !== tagName));
+  const toggleEditTag = (tagId: number) => {
+    if (editTags.includes(tagId)) {
+      setEditTags(editTags.filter((t) => t !== tagId));
     } else {
-      setEditTags([...editTags, tagName]);
+      setEditTags([...editTags, tagId]);
     }
   };
 
@@ -506,9 +528,9 @@ export default function CustomersPage() {
                   className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none focus:border-primary-400 cursor-pointer transition shadow-2xs"
                 >
                   <option value="all">🏷️ Tất cả nhãn</option>
-                  {availableTags.map((t) => (
+                  {Array.from(tagMap.values()).map((t) => (
                     <option key={t.id} value={t.id}>
-                      {t.label}
+                      {t.name}
                     </option>
                   ))}
                 </select>
@@ -631,21 +653,44 @@ export default function CustomersPage() {
 
                         {/* Multiple Tags Rendering */}
                         <td className="py-3 px-4">
-                          {cust.tags && cust.tags.length > 0 ? (
+                          {cust.tagIds && cust.tagIds.length > 0 ? (
                             <div className="flex gap-1.5 flex-wrap">
-                              {cust.tags.map((t, idx) => {
-                                const tagMeta = availableTags.find(
-                                  (tag) => tag.id.toLowerCase() === t.toLowerCase() || tag.label.toLowerCase() === t.toLowerCase(),
-                                ) || { id: t, label: t, dot: 'bg-slate-400' };
-
+                              {cust.tagIds.map((tagId) => {
+                                const tagObj = tagMap.get(tagId);
+                                if (!tagObj) return null;
+                                return (
+                                  <span
+                                    key={tagId}
+                                    onClick={() => handleOpenDetailModal(cust)}
+                                    className="px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer hover:bg-slate-50 transition flex items-center gap-1.5 shadow-2xs"
+                                  >
+                                    <span
+                                      className="w-2 h-2 rounded-full shrink-0"
+                                      style={{ backgroundColor: tagObj.color }}
+                                    />
+                                    <span>{tagObj.name}</span>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          ) : cust.tags && cust.tags.length > 0 ? (
+                            // Legacy fallback — khi backend chưa trả về tagIds (đang migrate)
+                            <div className="flex gap-1.5 flex-wrap">
+                              {cust.tags.map((name, idx) => {
+                                const tagObj = Array.from(tagMap.values()).find(
+                                  (t) => t.name.toLowerCase() === name.toLowerCase(),
+                                );
                                 return (
                                   <span
                                     key={idx}
                                     onClick={() => handleOpenDetailModal(cust)}
                                     className="px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer hover:bg-slate-50 transition flex items-center gap-1.5 shadow-2xs"
                                   >
-                                    <span className={`w-2 h-2 rounded-full ${tagMeta.dot}`} />
-                                    <span>{tagMeta.label}</span>
+                                    <span
+                                      className="w-2 h-2 rounded-full shrink-0"
+                                      style={{ backgroundColor: tagObj?.color || '#94a3b8' }}
+                                    />
+                                    <span>{name}</span>
                                   </span>
                                 );
                               })}
@@ -784,7 +829,7 @@ export default function CustomersPage() {
                 </div>
 
                 <div className="flex gap-1.5 flex-wrap bg-slate-50 p-3 rounded-xl border border-slate-200/80">
-                  {availableTags.map((tagObj) => {
+                  {filterTagsByChannel(tagMap, activeDetailCustomer?.channelId).map((tagObj) => {
                     const isSelected = editTags.includes(tagObj.id);
                     return (
                       <button
@@ -797,8 +842,11 @@ export default function CustomersPage() {
                             : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
                         }`}
                       >
-                        <span className={`w-2 h-2 rounded-full ${tagObj.dot}`} />
-                        <span>{tagObj.label}</span>
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: tagObj.color }}
+                        />
+                        <span>{tagObj.name}</span>
                         {isSelected && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 ml-0.5" />}
                       </button>
                     );

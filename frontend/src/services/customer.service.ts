@@ -34,6 +34,11 @@ export interface Customer {
   pipelineStageLabel: string;
   pipelineStageColor: string;
   tags: string[];
+  /**
+   * New schema: array Tag.id (number[]) — dùng cho hiển thị + filter cache.
+   * @see tags legacy để backward-compat (sẽ bị xóa sau migration 30 ngày)
+   */
+  tagIds?: number[];
   accountName: string;
   assignedStaff?: string;
   createdAt: string;
@@ -103,7 +108,7 @@ export class CustomerService {
    */
   static async updateCustomer(
     id: string,
-    dto: { name?: string; phone?: string; pipelineStage?: string; estimatedValue?: number; tags?: string[] },
+    dto: { name?: string; phone?: string; pipelineStage?: string; estimatedValue?: number; tags?: number[] | string[] },
   ): Promise<Customer> {
     return ApiService.patch<Customer>(`/customer/${id}`, dto);
   }

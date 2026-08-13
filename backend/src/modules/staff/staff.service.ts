@@ -450,11 +450,15 @@ export class StaffService {
     activationToken: string;
     role: 'manager' | 'staff';
   }): Promise<boolean> {
-    const frontendUrl = this.configService.get<string>(
-      'FRONTEND_URL',
-      'http://localhost:3000',
-    );
-    const activateUrl = `${frontendUrl}/activate?token=${params.activationToken}`;
+    const frontendUrl = this.configService.get<string>('FRONTEND_URL');
+    if (!frontendUrl) {
+      // Throw để tránh gửi mail với link localhost → user click vào không hoạt động.
+      // Bắt buộc set FRONTEND_URL trong .env (vd: https://app.viechat.vn cho prod).
+      throw new Error(
+        'FRONTEND_URL chưa được cấu hình trong .env. Vui lòng thêm FRONTEND_URL=https://your-domain.com (KHÔNG có trailing slash).',
+      );
+    }
+    const activateUrl = `${frontendUrl.replace(/\/+$/, '')}/activate?token=${params.activationToken}`;
     const from = this.configService.get<string>('SMTP_FROM', 'noreply@viechat.vn');
     const roleLabel = params.role === 'manager' ? 'Quản lý' : 'Nhân viên';
 
