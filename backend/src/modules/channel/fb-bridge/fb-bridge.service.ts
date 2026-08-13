@@ -91,7 +91,7 @@ export class FbBridgeService {
       for (const ch of fbChannels) {
         try {
           // 1. Dùng debug_token để lấy user_id từ page access token
-          const debugUrl = `https://graph.facebook.com/v20.0/debug_token?input_token=${encodeURIComponent(ch.encryptedToken)}&access_token=${encodeURIComponent(appToken)}`;
+          const debugUrl = `https://graph.facebook.com/v20.0/debug_token?input_token=${encodeURIComponent(ch.encryptedToken || '')}&access_token=${encodeURIComponent(appToken)}`;
           const debugRes = await fetch(debugUrl);
           const debugData = await debugRes.json() as { data?: { user_id?: string; is_valid?: boolean } };
 
