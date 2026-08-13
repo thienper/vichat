@@ -84,6 +84,13 @@ export class ZaloBridgeService {
   ) {}
 
   /**
+   * Lấy active Zalo API instance cho channelId (dùng cho revoke/undo)
+   */
+  getActiveApi(channelId: string): any | null {
+    return this.channelListenerService.getActiveZaloApi(channelId);
+  }
+
+  /**
    * Khởi tạo phiên quét mã QR Zalo bằng zca-js
    */
   async startQrSession(tenantId: string): Promise<InitQrSessionResponseDto> {

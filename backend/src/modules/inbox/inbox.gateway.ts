@@ -96,4 +96,25 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
   emitConversationUpdated(tenantId: string, conversation: Record<string, unknown>): void {
     this.server.to(`tenant:${tenantId}`).emit('conversation_updated', conversation);
   }
+
+  /**
+   * Phát sự kiện khi tin nhắn hẹn giờ đã được gửi (để frontend refresh banner)
+   */
+  emitScheduledMessageSent(tenantId: string, data: Record<string, unknown>): void {
+    this.server.to(`tenant:${tenantId}`).emit('scheduled_message_sent', data);
+  }
+
+  /**
+   * Phát sự kiện cập nhật tin nhắn (pin, revoke, react)
+   */
+  emitMessageUpdated(tenantId: string, data: Record<string, unknown>): void {
+    this.server.to(`tenant:${tenantId}`).emit('message_updated', data);
+  }
+
+  /**
+   * Phát sự kiện xóa tin nhắn
+   */
+  emitMessageDeleted(tenantId: string, data: Record<string, unknown>): void {
+    this.server.to(`tenant:${tenantId}`).emit('message_deleted', data);
+  }
 }

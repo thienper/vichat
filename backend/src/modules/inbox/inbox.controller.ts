@@ -94,7 +94,7 @@ export class InboxController {
 
   /**
    * GET /api/v1/inbox/conversations
-   * Lấy danh sách hội thoại của tenant
+   * Lấy danh sách hội thoại của tenant (có hỗ trợ phân trang limit/page)
    */
   @Get('conversations')
   async getConversations(
@@ -104,9 +104,13 @@ export class InboxController {
     @Query('search') search?: string,
     @Query('filterTab') filterTab?: string,
     @Query('tagId') tagId?: string,
+    @Query('limit') limit?: string,
+    @Query('page') page?: string,
   ): Promise<ConversationResponseDto[]> {
     const tenantId = await this.getTenantId(req);
     const accessibleChannelIds = await this.getAccessibleChannelIds(req);
+    const take = limit ? Math.min(Math.max(parseInt(limit, 10) || 20, 1), 100) : undefined;
+    const skip = page && take ? (Math.max(parseInt(page, 10) || 1, 1) - 1) * take : undefined;
     return this.inboxService.getConversations(
       tenantId,
       channelId,
@@ -116,6 +120,9 @@ export class InboxController {
       tagId,
       this.getActor(req) ?? undefined,
       accessibleChannelIds ?? undefined,
+      undefined,
+      take,
+      skip,
     );
   }
 
@@ -164,20 +171,25 @@ export class InboxController {
 
   /**
    * GET /api/v1/inbox/messages/:conversationId
-   * Lấy lịch sử tin nhắn của cuộc hội thoại
+   * Lấy lịch sử tin nhắn của cuộc hội thoại (phân trang 20 tin nhắn/lần)
    */
   @Get('messages/:conversationId')
   async getMessages(
     @Req() req: Request,
     @Param('conversationId') conversationId: string,
-  ): Promise<MessageResponseDto[]> {
+    @Query('limit') limit?: string,
+    @Query('before') before?: string,
+  ): Promise<{ messages: MessageResponseDto[]; hasMore: boolean }> {
     const tenantId = await this.getTenantId(req);
     const accessibleChannelIds = await this.getAccessibleChannelIds(req);
+    const take = limit ? Math.min(Math.max(parseInt(limit, 10) || 20, 1), 100) : 20;
     return this.inboxService.getMessages(
       tenantId,
       conversationId,
       this.getActor(req) ?? undefined,
       accessibleChannelIds ?? undefined,
+      take,
+      before,
     );
   }
 
@@ -377,5 +389,79 @@ export class InboxController {
       actor,
       accessibleChannelIds ?? undefined,
     );
+  }
+
+  // ── Message Actions ──────────────────────────────────────────
+
+  /**
+   * PATCH /api/v1/inbox/messages/:id/pin
+   * Toggle ghim tin nhắn
+   */
+  @Patch('messages/:id/pin')
+  async togglePinMessage(
+    @Req() req: Request,
+    @Param('id') messageId: string,
+  ): Promise<{ id: string; isPinned: boolean }> {
+    const tenantId = await this.getTenantId(req);
+    return this.inboxService.togglePinMessage(tenantId, messageId);
+  }
+
+  /**
+   * PATCH /api/v1/inbox/messages/:id/revoke
+   * Thu hồi tin nhắn (ẩn nội dung + thu hồi trên nền tảng gốc)
+   */
+  @Patch('messages/:id/revoke')
+  async revokeMessage(
+    @Req() req: Request,
+    @Param('id') messageId: string,
+  ): Promise<{ id: string; isRevoked: boolean }> {
+    const tenantId = await this.getTenantId(req);
+    return this.inboxService.revokeMessage(tenantId, messageId);
+  }
+
+  /**
+   * DELETE /api/v1/inbox/messages/:id
+   * Xóa tin nhắn (hard delete)
+   */
+  @Delete('messages/:id')
+  async deleteMessage(
+    @Req() req: Request,
+    @Param('id') messageId: string,
+  ): Promise<{ success: boolean }> {
+    const tenantId = await this.getTenantId(req);
+    return this.inboxService.deleteMessage(tenantId, messageId);
+  }
+
+  /**
+   * POST /api/v1/inbox/messages/:id/react
+   * Thêm/xóa reaction emoji trên tin nhắn
+   */
+  @Post('messages/:id/react')
+  async reactToMessage(
+    @Req() req: Request,
+    @Param('id') messageId: string,
+    @Body() body: { emoji: string },
+  ): Promise<{ id: string; reactions: unknown[] }> {
+    const tenantId = await this.getTenantId(req);
+    const user = (req as any).user;
+    const userId = user?.id || user?.sub || 'unknown';
+    const userName = user?.name || user?.email || 'User';
+    if (!body.emoji) throw new BadRequestException('Thiếu emoji');
+    return this.inboxService.reactToMessage(tenantId, messageId, body.emoji, userId, userName);
+  }
+
+  /**
+   * POST /api/v1/inbox/messages/forward
+   * Chuyển tiếp tin nhắn sang 1 hoặc nhiều cuộc hội thoại
+   */
+  @Post('messages/forward')
+  async forwardMessage(
+    @Req() req: Request,
+    @Body() body: { messageId: string; targetConversationIds: string[] },
+  ): Promise<{ success: boolean; sentCount: number }> {
+    const tenantId = await this.getTenantId(req);
+    if (!body.messageId) throw new BadRequestException('Thiếu messageId');
+    if (!body.targetConversationIds?.length) throw new BadRequestException('Thiếu danh sách cuộc hội thoại đích');
+    return this.inboxService.forwardMessage(tenantId, body.messageId, body.targetConversationIds);
   }
 }

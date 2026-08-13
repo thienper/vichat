@@ -43,6 +43,12 @@ export interface ConversationItem {
   updatedAt: string;
 }
 
+export interface ReactionItem {
+  emoji: string;
+  userId: string;
+  userName: string;
+}
+
 export interface MessageItem {
   id: string;
   tenantId: string;
@@ -56,19 +62,26 @@ export interface MessageItem {
   isAiGenerated: boolean;
   senderName?: string | null;
   senderAvatar?: string | null;
+  isRevoked?: boolean;
+  isPinned?: boolean;
+  reactions?: ReactionItem[] | null;
+  replyToId?: string | null;
+  forwardedFromId?: string | null;
   createdAt: string;
   status?: 'sending' | 'sent' | 'failed';
 }
 
 export class FrontendInboxService {
   /**
-   * Lấy danh sách cuộc hội thoại
+   * Lấy danh sách hội thoại của tenant (có hỗ trợ phân trang limit/page)
    */
   static async getConversations(
     channelId?: string,
     platform?: string,
     search?: string,
     filterTab?: string,
+    limit?: number,
+    page?: number,
   ): Promise<ConversationItem[]> {
     try {
       const params = new URLSearchParams();
@@ -76,6 +89,8 @@ export class FrontendInboxService {
       if (platform && platform !== 'all') params.append('platform', platform);
       if (search) params.append('search', search);
       if (filterTab && filterTab !== 'all') params.append('filterTab', filterTab);
+      if (limit) params.append('limit', String(limit));
+      if (page) params.append('page', String(page));
 
       const queryString = params.toString() ? `?${params.toString()}` : '';
       return await ApiService.get<ConversationItem[]>(`/inbox/conversations${queryString}`);
@@ -107,14 +122,22 @@ export class FrontendInboxService {
   }
 
   /**
-   * Lấy danh sách tin nhắn của 1 hội thoại
+   * Lấy danh sách tin nhắn của 1 hội thoại (có phân trang limit & cursor before)
    */
-  static async getMessages(conversationId: string): Promise<MessageItem[]> {
+  static async getMessages(
+    conversationId: string,
+    limit: number = 20,
+    before?: string,
+  ): Promise<{ messages: MessageItem[]; hasMore: boolean }> {
     try {
-      return await ApiService.get<MessageItem[]>(`/inbox/messages/${conversationId}`);
+      const params = new URLSearchParams({ limit: String(limit) });
+      if (before) params.append('before', before);
+      return await ApiService.get<{ messages: MessageItem[]; hasMore: boolean }>(
+        `/inbox/messages/${conversationId}?${params.toString()}`,
+      );
     } catch (err) {
       console.warn(`Lỗi tải tin nhắn cho hội thoại ${conversationId}:`, err);
-      return [];
+      return { messages: [], hasMore: false };
     }
   }
 
@@ -143,7 +166,8 @@ export class FrontendInboxService {
     formData.append('file', file);
 
     const token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
-    const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
+    const API_ORIGIN = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001').replace(/\/+$/, '');
+    const API_BASE_URL = API_ORIGIN.endsWith('/api/v1') ? API_ORIGIN : `${API_ORIGIN}/api/v1`;
 
     const res = await fetch(`${API_BASE_URL}/inbox/upload`, {
       method: 'POST',
@@ -212,5 +236,32 @@ export class FrontendInboxService {
       `/inbox/conversations/${conversationId}/self-claim`,
       {},
     );
+  }
+
+  // ── Message Actions ──────────────────────────────────────────
+
+  /** Toggle ghim tin nhắn */
+  static async togglePinMessage(messageId: string): Promise<{ id: string; isPinned: boolean }> {
+    return ApiService.patch<{ id: string; isPinned: boolean }>(`/inbox/messages/${messageId}/pin`, {});
+  }
+
+  /** Thu hồi tin nhắn */
+  static async revokeMessage(messageId: string): Promise<{ id: string; isRevoked: boolean }> {
+    return ApiService.patch<{ id: string; isRevoked: boolean }>(`/inbox/messages/${messageId}/revoke`, {});
+  }
+
+  /** Xóa tin nhắn */
+  static async deleteMessage(messageId: string): Promise<{ success: boolean }> {
+    return ApiService.delete<{ success: boolean }>(`/inbox/messages/${messageId}`);
+  }
+
+  /** Thả reaction emoji */
+  static async reactToMessage(messageId: string, emoji: string): Promise<{ id: string; reactions: ReactionItem[] }> {
+    return ApiService.post<{ id: string; reactions: ReactionItem[] }>(`/inbox/messages/${messageId}/react`, { emoji });
+  }
+
+  /** Chuyển tiếp tin nhắn */
+  static async forwardMessage(messageId: string, targetConversationIds: string[]): Promise<{ success: boolean; sentCount: number }> {
+    return ApiService.post<{ success: boolean; sentCount: number }>('/inbox/messages/forward', { messageId, targetConversationIds });
   }
 }

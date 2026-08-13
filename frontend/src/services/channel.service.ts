@@ -134,10 +134,13 @@ export class ChannelService {
   }
 
   /**
-   * Xóa kênh chat
+   * Xóa / Ngắt kết nối / Làm sạch dữ liệu kênh chat theo mode
    */
-  static async deleteChannel(channelId: string): Promise<{ success: boolean; message: string }> {
-    return ApiService.delete<{ success: boolean; message: string }>(`/channel/${channelId}`);
+  static async deleteChannel(
+    channelId: string,
+    mode: 'disconnect' | 'clear_data' | 'purge_all' = 'disconnect',
+  ): Promise<{ success: boolean; message: string }> {
+    return ApiService.delete<{ success: boolean; message: string }>(`/channel/${channelId}?mode=${mode}`);
   }
 
   /**

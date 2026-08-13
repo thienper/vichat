@@ -10,11 +10,19 @@ import {
   Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, ChevronUp, Check, Layers, Sparkles, Loader2,
   Volume2, VolumeX, Users, MoreHorizontal, PanelRightClose, PanelRightOpen, Download, ExternalLink, Globe, X,
   WifiOff, QrCode, Lock, AlertTriangle, AlertCircle, Trash2, RotateCcw, Zap, ShoppingCart, Package,
-  Hand, UserCheck, UserMinus, ArrowRightLeft
+  Hand, UserCheck, UserMinus, ArrowRightLeft, Clock, Smile, Reply
 } from 'lucide-react';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import { QuickReplyService, QuickReply } from '@/services/quick-reply.service';
 import { ProductService, Product } from '@/services/product.service';
+import { ScheduledMessageService, ScheduledMessageItem } from '@/services/scheduled-message.service';
+import { ScheduledMessageModal } from '@/components/inbox/ScheduledMessageModal';
+import { ScheduledMessagesBanner } from '@/components/inbox/ScheduledMessagesBanner';
+import { EmojiPicker } from '@/components/inbox/EmojiPicker';
+import { MessageActionBar } from '@/components/inbox/MessageActionBar';
+import { ForwardMessageModal } from '@/components/inbox/ForwardMessageModal';
+import { PinnedMessagesBanner } from '@/components/inbox/PinnedMessagesBanner';
+import { ChatSkeletonLoader } from '@/components/inbox/ChatSkeletonLoader';
 import {
   FrontendInboxService,
   ConversationItem,
@@ -229,9 +237,88 @@ export default function InboxPage() {
   const [actionMenuConvId, setActionMenuConvId] = useState<string | null>(null);
   const [showTagSubmenu, setShowTagSubmenu] = useState(false);
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
 
   // Quick Replies State
   const [quickReplies, setQuickReplies] = useState<QuickReply[]>([]);
+
+  // Scheduled Messages State
+  const [scheduledModalOpen, setScheduledModalOpen] = useState(false);
+  const [editingScheduledMessage, setEditingScheduledMessage] = useState<ScheduledMessageItem | null>(null);
+  const [scheduledMessages, setScheduledMessages] = useState<ScheduledMessageItem[]>([]);
+
+  // Message Actions State
+  const [forwardModalOpen, setForwardModalOpen] = useState(false);
+  const [forwardingMessage, setForwardingMessage] = useState<MessageItem | null>(null);
+  const [replyToMessage, setReplyToMessage] = useState<MessageItem | null>(null);
+
+  // Pagination State (20 tin nhắn gần nhất + load more khi scroll lên đỉnh)
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  // Web Client-Side In-Memory Cache (convId -> { messages, hasMore }) cho phản hồi 0ms khi chuyển chat
+  const messagesCacheRef = useRef<Map<string, { messages: MessageItem[]; hasMore: boolean }>>(new Map());
+  const activeConvIdRef = useRef<string | null>(null);
+
+  // Filter pinned messages in current conversation
+  const pinnedMessages = useMemo(
+    () => messages.filter((m) => m.isPinned && !m.isRevoked),
+    [messages],
+  );
+
+  // Cuộn xuống dưới cùng của khung chat
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    if (messagesContainerRef.current) {
+      messagesContainerRef.current.scrollTo({
+        top: messagesContainerRef.current.scrollHeight,
+        behavior,
+      });
+    } else if (messagesEndRef.current) {
+      messagesEndRef.current.scrollIntoView({ behavior });
+    }
+  }, []);
+
+  // Xử lý chọn hội thoại lập tức (0ms cached swap hoặc reset tin nhắn cũ & bật Skeleton Loader ngay lập tức)
+  const handleSelectConv = useCallback((convId: string) => {
+    activeConvIdRef.current = convId;
+    setSelectedConvId(convId);
+
+    const cached = messagesCacheRef.current.get(convId);
+    if (cached) {
+      setMessages(cached.messages);
+      setHasMoreMessages(cached.hasMore);
+      setLoadingMessages(false);
+    } else {
+      // Đặt tin nhắn = [] NGAY LẬP TỨC để xóa tin nhắn của cuộc hội thoại cũ (Khắc phục triệt để lỗi hiện tin cũ 1s)
+      setMessages([]);
+      setHasMoreMessages(false);
+      setLoadingMessages(true);
+    }
+
+    setConversations((prev) =>
+      prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c)),
+    );
+    setTimeout(() => scrollToBottom('auto'), 50);
+  }, [scrollToBottom]);
+
+  const fetchScheduledMessages = useCallback(async (convId: string) => {
+    try {
+      const data = await ScheduledMessageService.getByConversation(convId);
+      setScheduledMessages(data);
+    } catch {
+      setScheduledMessages([]);
+    }
+  }, []);
+
+  const handleDeleteScheduled = async (id: string) => {
+    try {
+      await ScheduledMessageService.delete(id);
+      toast.success('Đã hủy tin nhắn hẹn giờ');
+      if (selectedConvId) fetchScheduledMessages(selectedConvId);
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể xóa tin nhắn hẹn giờ');
+    }
+  };
 
   // Product Picker Modal State & Handlers
   const [isProductPickerOpen, setIsProductPickerOpen] = useState(false);
@@ -300,8 +387,6 @@ export default function InboxPage() {
     try {
       await FrontendInboxService.selfClaimConversation(convId);
       toast.success('Đã nhận xử lý hội thoại');
-      // Refresh danh sách để row biến mất khỏi tab "Chưa ai nhận"
-      // và xuất hiện trong "Tất cả" với badge người phụ trách.
       await loadConversations(true);
     } catch (err) {
       toast.error((err as Error).message || 'Không thể nhận hội thoại');
@@ -336,22 +421,7 @@ export default function InboxPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const moreToolsRef = useRef<HTMLDivElement>(null);
   const messageInputRef = useRef<HTMLTextAreaElement>(null);
-  // Lock gửi đồng bộ — tránh bấm Enter 2 lần liên tiếp tạo 2 message giống nhau.
-  // Dùng ref thay vì `sending` state vì state chưa flush khi handler thứ 2 chạy ngay sau đó,
-  // nhưng ref.current cập nhật tức thì (synchronous) → chặn được double-send trong cùng 1 frame.
   const sendingRef = useRef(false);
-
-  // Cuộn xuống dưới cùng của khung chat
-  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
-    if (messagesContainerRef.current) {
-      messagesContainerRef.current.scrollTo({
-        top: messagesContainerRef.current.scrollHeight,
-        behavior,
-      });
-    } else if (messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior });
-    }
-  }, []);
 
   // Tải danh sách kênh chat đã kết nối
   const loadChannels = useCallback(async () => {
@@ -388,9 +458,21 @@ export default function InboxPage() {
           matched = data.find((c) => c.customerId === paramCustomerId || c.customer?.id === paramCustomerId);
         }
 
-        if (matched) return matched.id;
-        if (!prev && data.length > 0) return data[0].id;
-        return prev;
+        const target = matched ? matched.id : (!prev && data.length > 0 ? data[0].id : prev);
+        if (target && target !== prev) {
+          activeConvIdRef.current = target;
+          const cached = messagesCacheRef.current.get(target);
+          if (cached) {
+            setMessages(cached.messages);
+            setHasMoreMessages(cached.hasMore);
+            setLoadingMessages(false);
+          } else {
+            setMessages([]);
+            setHasMoreMessages(false);
+            setLoadingMessages(true);
+          }
+        }
+        return target;
       });
     } catch (err) {
       console.error('Lỗi khi tải cuộc hội thoại:', err);
@@ -399,18 +481,72 @@ export default function InboxPage() {
     }
   }, [selectedAccountId, activeTab, searchQuery, paramConvId, paramRemoteId, paramCustomerId]);
 
-  // Tải lịch sử tin nhắn khi chọn hội thoại
+  // Tải 20 tin nhắn mới nhất khi chọn hội thoại (Ưu tiên Cache Web 0ms -> Fetch ngầm nâng cấp)
   const loadMessages = useCallback(async (convId: string, isSilent = false) => {
+    activeConvIdRef.current = convId;
+    const cached = messagesCacheRef.current.get(convId);
+    if (cached) {
+      setMessages(cached.messages);
+      setHasMoreMessages(cached.hasMore);
+      if (!isSilent) setLoadingMessages(false);
+      // Fetch fresh data in background silently
+      FrontendInboxService.getMessages(convId, 20).then((res) => {
+        if (activeConvIdRef.current === convId) {
+          messagesCacheRef.current.set(convId, res);
+          setMessages(res.messages);
+          setHasMoreMessages(res.hasMore);
+        }
+      }).catch(() => {});
+      return;
+    }
+
     if (!isSilent) setLoadingMessages(true);
     try {
-      const data = await FrontendInboxService.getMessages(convId);
-      setMessages(data);
+      const res = await FrontendInboxService.getMessages(convId, 20);
+      if (activeConvIdRef.current === convId) {
+        messagesCacheRef.current.set(convId, res);
+        setMessages(res.messages);
+        setHasMoreMessages(res.hasMore);
+      }
     } catch (err) {
       console.error('Lỗi khi tải tin nhắn:', err);
     } finally {
-      if (!isSilent) setLoadingMessages(false);
+      if (!isSilent && activeConvIdRef.current === convId) {
+        setLoadingMessages(false);
+      }
     }
   }, []);
+
+  // Tải thêm tin nhắn cũ hơn khi cuộn lên đỉnh
+  const loadMoreMessages = useCallback(async () => {
+    if (!selectedConvId || loadingMore || !hasMoreMessages || messages.length === 0) return;
+    setLoadingMore(true);
+    const oldestMsgId = messages[0].id;
+    const container = messagesContainerRef.current;
+    const previousScrollHeight = container ? container.scrollHeight : 0;
+
+    try {
+      const res = await FrontendInboxService.getMessages(selectedConvId, 20, oldestMsgId);
+      setMessages((prev) => {
+        const newArr = [...res.messages, ...prev];
+        if (selectedConvId) {
+          messagesCacheRef.current.set(selectedConvId, { messages: newArr, hasMore: res.hasMore });
+        }
+        return newArr;
+      });
+      setHasMoreMessages(res.hasMore);
+
+      requestAnimationFrame(() => {
+        if (container) {
+          container.scrollTop = container.scrollHeight - previousScrollHeight;
+        }
+      });
+    } catch (err) {
+      console.error('Lỗi khi tải thêm tin nhắn cũ:', err);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [selectedConvId, loadingMore, hasMoreMessages, messages]);
 
   // Tải danh sách trả lời nhanh thực từ DB
   const loadQuickReplies = useCallback(async () => {
@@ -431,48 +567,39 @@ export default function InboxPage() {
     loadConversations(false);
   }, [loadConversations]);
 
-  // Tự động chuyển hội thoại active nếu URL param thay đổi khi conversations đã có sẵn
-  useEffect(() => {
-    if (conversations.length === 0) return;
-    let matched: ConversationItem | undefined;
-    if (paramConvId) {
-      matched = conversations.find((c) => c.id === paramConvId);
-    }
-    if (!matched && paramRemoteId) {
-      matched = conversations.find((c) => c.remoteId === paramRemoteId);
-    }
-    if (!matched && paramCustomerId) {
-      matched = conversations.find((c) => c.customerId === paramCustomerId || c.customer?.id === paramCustomerId);
-    }
 
-    if (matched) {
-      setSelectedConvId(matched.id);
-    }
-  }, [paramConvId, paramRemoteId, paramCustomerId, conversations]);
 
   useEffect(() => {
     if (selectedConvId) {
       loadMessages(selectedConvId, false);
+      fetchScheduledMessages(selectedConvId);
       setConversations((prev) =>
         prev.map((conv) => (conv.id === selectedConvId ? { ...conv, unreadCount: 0 } : conv)),
       );
     } else {
       setMessages([]);
+      setScheduledMessages([]);
     }
-  }, [selectedConvId, loadMessages]);
+  }, [selectedConvId, loadMessages, fetchScheduledMessages]);
 
-  // Auto scroll xuống tin nhắn dưới cùng khi chọn hội thoại hoặc tin nhắn thay đổi
+  // Auto scroll xuống tin nhắn dưới cùng khi CHỌN HỘI THOẠI MỚI & TIN NHẮN ĐÃ LOAD XONG LÊN MÀN HÌNH
+  const lastScrolledConvIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (messages.length > 0) {
-      scrollToBottom('auto');
-      const timer1 = setTimeout(() => scrollToBottom('smooth'), 100);
-      const timer2 = setTimeout(() => scrollToBottom('smooth'), 300);
-      return () => {
-        clearTimeout(timer1);
-        clearTimeout(timer2);
-      };
+    if (selectedConvId && messages.length > 0 && !loadingMessages) {
+      if (lastScrolledConvIdRef.current !== selectedConvId) {
+        lastScrolledConvIdRef.current = selectedConvId;
+        scrollToBottom('auto');
+        const timer1 = setTimeout(() => scrollToBottom('smooth'), 50);
+        const timer2 = setTimeout(() => scrollToBottom('smooth'), 150);
+        const timer3 = setTimeout(() => scrollToBottom('smooth'), 300);
+        return () => {
+          clearTimeout(timer1);
+          clearTimeout(timer2);
+          clearTimeout(timer3);
+        };
+      }
     }
-  }, [messages, selectedConvId, scrollToBottom]);
+  }, [selectedConvId, messages, loadingMessages, scrollToBottom]);
 
   // Polling fallback: chỉ cập nhật danh sách hội thoại mỗi 30s (WebSocket là kênh chính)
   // KHÔNG poll loadMessages — WebSocket push tin nhắn mới realtime
@@ -495,6 +622,34 @@ export default function InboxPage() {
     };
 
     const handleNewMessage = (msg: MessageItem) => {
+      // Synchronize messagesCacheRef for this conversation
+      const cachedConv = messagesCacheRef.current.get(msg.conversationId);
+      if (cachedConv) {
+        const exists = cachedConv.messages.some((m) => m.id === msg.id);
+        if (!exists) {
+          let updatedList = [...cachedConv.messages];
+          if (msg.direction === 'outbound') {
+            const tempIdx = updatedList.findIndex(
+              (m) =>
+                m.id.startsWith('temp-') &&
+                ((msg.content && m.content === msg.content) ||
+                  (msg.mediaUrl && m.mediaUrl === msg.mediaUrl))
+            );
+            if (tempIdx !== -1) {
+              updatedList[tempIdx] = { ...msg, status: 'sent' };
+            } else {
+              updatedList.push(msg);
+            }
+          } else {
+            updatedList.push(msg);
+          }
+          messagesCacheRef.current.set(msg.conversationId, {
+            messages: updatedList,
+            hasMore: cachedConv.hasMore,
+          });
+        }
+      }
+
       // Nếu tin nhắn thuộc conversation đang xem → append vào messages ngay lập tức
       if (msg.conversationId === selectedConvId) {
         setMessages((prev) => {
@@ -571,15 +726,72 @@ export default function InboxPage() {
       );
     };
 
+    // Khi cron gửi xong tin nhắn hẹn giờ → refresh banner để cập nhật trạng thái (xóa/ẩn mục đã gửi)
+    const handleScheduledMessageSent = (data: { conversationId: string }) => {
+      if (data.conversationId === selectedConvId) {
+        fetchScheduledMessages(data.conversationId);
+      }
+    };
+
+    // Khi tin nhắn được cập nhật (pin/revoke/react) → cập nhật in-place & sync cache
+    const handleMessageUpdated = (data: { id: string; conversationId: string; isPinned?: boolean; isRevoked?: boolean; reactions?: unknown }) => {
+      const cached = messagesCacheRef.current.get(data.conversationId);
+      if (cached) {
+        const updatedMsgs = cached.messages.map((m) =>
+          m.id === data.id
+            ? {
+                ...m,
+                ...(data.isPinned !== undefined ? { isPinned: data.isPinned } : {}),
+                ...(data.isRevoked !== undefined ? { isRevoked: data.isRevoked, content: data.isRevoked ? null : m.content, mediaUrl: data.isRevoked ? null : m.mediaUrl } : {}),
+                ...(data.reactions !== undefined ? { reactions: data.reactions as MessageItem['reactions'] } : {}),
+              }
+            : m,
+        );
+        messagesCacheRef.current.set(data.conversationId, { messages: updatedMsgs, hasMore: cached.hasMore });
+      }
+
+      if (data.conversationId === selectedConvId) {
+        setMessages((prev) => prev.map((m) =>
+          m.id === data.id
+            ? {
+                ...m,
+                ...(data.isPinned !== undefined ? { isPinned: data.isPinned } : {}),
+                ...(data.isRevoked !== undefined ? { isRevoked: data.isRevoked, content: data.isRevoked ? null : m.content, mediaUrl: data.isRevoked ? null : m.mediaUrl } : {}),
+                ...(data.reactions !== undefined ? { reactions: data.reactions as MessageItem['reactions'] } : {}),
+              }
+            : m,
+        ));
+      }
+    };
+
+    // Khi tin nhắn bị xóa → remove khỏi list & sync cache
+    const handleMessageDeleted = (data: { id: string; conversationId: string }) => {
+      const cached = messagesCacheRef.current.get(data.conversationId);
+      if (cached) {
+        const updatedMsgs = cached.messages.filter((m) => m.id !== data.id);
+        messagesCacheRef.current.set(data.conversationId, { messages: updatedMsgs, hasMore: cached.hasMore });
+      }
+
+      if (data.conversationId === selectedConvId) {
+        setMessages((prev) => prev.filter((m) => m.id !== data.id));
+      }
+    };
+
     socket.on('new_message', handleNewMessage);
     socket.on('conversation_updated', handleConversationUpdated);
+    socket.on('scheduled_message_sent', handleScheduledMessageSent);
+    socket.on('message_updated', handleMessageUpdated);
+    socket.on('message_deleted', handleMessageDeleted);
 
     return () => {
       if (syncTimer) clearTimeout(syncTimer);
       socket.off('new_message', handleNewMessage);
       socket.off('conversation_updated', handleConversationUpdated);
+      socket.off('scheduled_message_sent', handleScheduledMessageSent);
+      socket.off('message_updated', handleMessageUpdated);
+      socket.off('message_deleted', handleMessageDeleted);
     };
-  }, [selectedConvId, scrollToBottom, loadConversations]);
+  }, [selectedConvId, scrollToBottom, loadConversations, fetchScheduledMessages]);
 
   // Close dropdowns on outside click
   useEffect(() => {
@@ -694,7 +906,11 @@ export default function InboxPage() {
       isAiGenerated: false,
       createdAt: new Date().toISOString(),
       status: 'sending',
+      replyToId: replyToMessage?.id || undefined,
     };
+
+    // Clear reply-to state after capturing it in temp message
+    setReplyToMessage(null);
 
     // 1. Render ngay lập tức tin nhắn lên màn hình chat (0ms)
     setMessages((prev) => {
@@ -732,6 +948,22 @@ export default function InboxPage() {
         // Nếu WebSocket chưa chèn -> thay thế tempId bằng realMsg
         return prev.map((m) => (m.id === tempId ? { ...realMsg, status: 'sent' } : m));
       });
+
+      // Synchronize in-memory cache
+      const cached = messagesCacheRef.current.get(selectedConvId);
+      if (cached) {
+        const alreadyHasReal = cached.messages.some((m) => m.id === realMsg.id);
+        let updatedList: MessageItem[];
+        if (alreadyHasReal) {
+          updatedList = cached.messages.filter((m) => m.id !== tempId);
+        } else {
+          updatedList = cached.messages.map((m) => (m.id === tempId ? { ...realMsg, status: 'sent' as const } : m));
+          if (!updatedList.some((m) => m.id === realMsg.id)) {
+            updatedList.push({ ...realMsg, status: 'sent' as const });
+          }
+        }
+        messagesCacheRef.current.set(selectedConvId, { messages: updatedList, hasMore: cached.hasMore });
+      }
 
       loadConversations(true);
     } catch (err: any) {
@@ -1299,11 +1531,7 @@ export default function InboxPage() {
                   <div
                     key={conv.id}
                     onClick={() => {
-                      setSelectedConvId(conv.id);
-                      setConversations((prev) =>
-                        prev.map((c) => (c.id === conv.id ? { ...c, unreadCount: 0 } : c)),
-                      );
-                      setTimeout(() => scrollToBottom('auto'), 50);
+                      handleSelectConv(conv.id);
                     }}
                     className={`flex items-start gap-2.5 px-3 py-2.5 cursor-pointer transition border-l-3 group relative ${selectedConvId === conv.id
                         ? 'bg-primary-50/80 border-l-primary-500'
@@ -1656,8 +1884,84 @@ export default function InboxPage() {
             )}
           </div>
 
+          {/* Header Banners Stack ở đầu khung chat (Ghim + Hẹn giờ) */}
+          <div className="flex flex-col shrink-0">
+            {/* Pinned Messages Banner */}
+            {selectedConvId && (
+              <PinnedMessagesBanner
+                pinnedMessages={pinnedMessages}
+                onUnpin={async (msgId) => {
+                  try {
+                    const res = await FrontendInboxService.togglePinMessage(msgId);
+                    setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, isPinned: res.isPinned } : m)));
+                    toast.success('Đã bỏ ghim tin nhắn');
+                  } catch {
+                    toast.error('Không thể bỏ ghim');
+                  }
+                }}
+                onJumpToMessage={(msgId) => {
+                  const el = document.getElementById(`msg-${msgId}`);
+                  if (el) {
+                    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    el.classList.add('ring-2', 'ring-amber-400', 'transition-all');
+                    setTimeout(() => el.classList.remove('ring-2', 'ring-amber-400'), 2000);
+                  }
+                }}
+              />
+            )}
+
+            {/* Pinned Scheduled Messages Banner */}
+            {selectedConvId && (
+              <ScheduledMessagesBanner
+                scheduledMessages={scheduledMessages}
+                onEdit={(msg) => {
+                  setEditingScheduledMessage(msg);
+                  setScheduledModalOpen(true);
+                }}
+                onDelete={handleDeleteScheduled}
+                onAddNew={() => {
+                  if (scheduledMessages.length >= 3) {
+                    toast.error('Mỗi cuộc hội thoại chỉ được tạo tối đa 3 tin nhắn hẹn giờ đang chờ gửi.');
+                    return;
+                  }
+                  setEditingScheduledMessage(null);
+                  setScheduledModalOpen(true);
+                }}
+                disabled={isSelectedConvDisconnected}
+              />
+            )}
+          </div>
+
           {/* Messages Area — Modern Compact Chat Bubbles */}
-          <div ref={messagesContainerRef} className="flex-1 overflow-y-auto p-5 space-y-3">
+          <div
+            ref={messagesContainerRef}
+            onScroll={(e) => {
+              const target = e.currentTarget;
+              if (target.scrollTop <= 30 && hasMoreMessages && !loadingMore) {
+                loadMoreMessages();
+              }
+            }}
+            className="flex-1 overflow-y-auto p-5 space-y-3"
+          >
+            {/* Indicator / Button tải thêm tin nhắn cũ */}
+            {hasMoreMessages && (
+              <div className="flex justify-center py-1">
+                <button
+                  onClick={loadMoreMessages}
+                  disabled={loadingMore}
+                  className="px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-[11px] font-bold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                >
+                  {loadingMore ? (
+                    <>
+                      <Loader2 className="w-3 h-3 animate-spin text-primary-500" />
+                      <span>Đang tải tin nhắn cũ...</span>
+                    </>
+                  ) : (
+                    <span>Tải thêm tin nhắn cũ</span>
+                  )}
+                </button>
+              </div>
+            )}
             {isSelectedConvDisconnected && (
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center justify-between shadow-2xs mb-2 animate-in fade-in duration-150">
                 <div className="flex items-center gap-2">
@@ -1674,11 +1978,8 @@ export default function InboxPage() {
                 </button>
               </div>
             )}
-            {loadingMessages && messages.length === 0 ? (
-              <div className="flex items-center justify-center py-12 text-slate-400 gap-2">
-                <Loader2 className="w-6 h-6 animate-spin text-primary-500" />
-                <span className="text-xs">Đang tải lịch sử tin nhắn...</span>
-              </div>
+            {loadingMessages && (!messages || messages.length === 0) ? (
+              <ChatSkeletonLoader />
             ) : messages.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-full text-slate-400">
                 <Sparkles className="w-10 h-10 text-slate-300 stroke-[1.5] mb-2" />
@@ -1692,7 +1993,8 @@ export default function InboxPage() {
                 return messages.map((msg) => (
                   <div
                     key={msg.id}
-                    className={`flex items-end gap-2 ${msg.direction === 'outbound' ? 'flex-row-reverse ml-auto' : 'mr-auto'}`}
+                    id={`msg-${msg.id}`}
+                    className={`group/message relative flex items-end gap-2 transition-all duration-300 rounded-2xl ${msg.direction === 'outbound' ? 'flex-row-reverse ml-auto' : 'mr-auto'}`}
                   >
                     {/* Sender Avatar */}
                     {(() => {
@@ -1721,7 +2023,62 @@ export default function InboxPage() {
                         />
                       );
                     })()}
-                    <div className={`flex flex-col ${msg.direction === 'outbound' ? 'items-end' : 'items-start'} max-w-[70%] space-y-1`}>
+                    <div className={`relative flex flex-col ${msg.direction === 'outbound' ? 'items-end' : 'items-start'} max-w-[70%] space-y-1`}>
+                      {/* Hover Action Bar */}
+                      <MessageActionBar
+                        messageId={msg.id}
+                        direction={msg.direction}
+                        isPinned={msg.isPinned}
+                        isRevoked={msg.isRevoked}
+                        onReply={() => {
+                          setReplyToMessage(msg);
+                          messageInputRef.current?.focus();
+                        }}
+                        onForward={() => {
+                          setForwardingMessage(msg);
+                          setForwardModalOpen(true);
+                        }}
+                        onPin={async () => {
+                          if (!msg.isPinned && pinnedMessages.length >= 3) {
+                            toast.error('Mỗi cuộc hội thoại chỉ được ghim tối đa 3 tin nhắn.');
+                            return;
+                          }
+                          try {
+                            const res = await FrontendInboxService.togglePinMessage(msg.id);
+                            setMessages((prev) => prev.map((m) => m.id === msg.id ? { ...m, isPinned: res.isPinned } : m));
+                            toast.success(res.isPinned ? 'Đã ghim tin nhắn' : 'Đã bỏ ghim');
+                          } catch (err: unknown) {
+                            toast.error(err instanceof Error ? err.message : 'Không thể ghim tin nhắn');
+                          }
+                        }}
+                        onRevoke={async () => {
+                          if (!confirm('Bạn có chắc muốn thu hồi tin nhắn này? Hành động này không thể hoàn tác.')) return;
+                          try {
+                            await FrontendInboxService.revokeMessage(msg.id);
+                            toast.success('Đã thu hồi tin nhắn');
+                          } catch { toast.error('Không thể thu hồi'); }
+                        }}
+                        onDelete={async () => {
+                          if (!confirm('Bạn có chắc muốn xóa tin nhắn này?')) return;
+                          try {
+                            await FrontendInboxService.deleteMessage(msg.id);
+                            toast.success('Đã xóa tin nhắn');
+                          } catch { toast.error('Không thể xóa'); }
+                        }}
+                        onReact={async (emoji) => {
+                          try {
+                            await FrontendInboxService.reactToMessage(msg.id, emoji);
+                          } catch { toast.error('Không thể thả cảm xúc'); }
+                        }}
+                      />
+
+                      {/* Pin Badge */}
+                      {msg.isPinned && (
+                        <div className="flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400 font-bold px-1">
+                          <Pin className="w-3 h-3" /> Đã ghim
+                        </div>
+                      )}
+
                       {/* Sender Name & Timestamp Header */}
                       <div className="text-[10px] text-slate-400 px-1 italic flex items-center gap-1.5">
                         {msg.senderName && msg.direction === 'inbound' && (
@@ -1730,30 +2087,83 @@ export default function InboxPage() {
                         <span>{new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                       </div>
 
-                      {/* Media Attachment */}
-                      {msg.mediaUrl && (
-                        <img
-                          src={msg.mediaUrl}
-                          alt="Media Attachment"
-                          onLoad={() => scrollToBottom('smooth')}
-                          className="max-w-xs max-h-60 rounded-2xl object-cover border border-slate-200 shadow-xs cursor-pointer hover:opacity-95 transition"
-                          onClick={() => setPreviewImage(msg.mediaUrl!)}
-                        />
+                      {/* Reply-to Reference */}
+                      {msg.replyToId && (() => {
+                        const replyMsg = messages.find((m) => m.id === msg.replyToId);
+                        return replyMsg ? (
+                          <div className={`text-[10px] px-2.5 py-1 rounded-xl border max-w-full truncate ${
+                            msg.direction === 'outbound'
+                              ? 'bg-primary-500/20 border-primary-400/30 text-primary-100'
+                              : 'bg-slate-100 border-slate-200 text-slate-500'
+                          }`}>
+                            ↩ {replyMsg.senderName || 'Bạn'}: {replyMsg.content?.slice(0, 60) || '[Hình ảnh]'}
+                          </div>
+                        ) : null;
+                      })()}
+
+                      {/* Revoked State */}
+                      {msg.isRevoked ? (
+                        <div className={`px-3.5 py-2.5 rounded-2xl text-xs italic w-fit max-w-full shadow-2xs ${
+                          msg.direction === 'outbound'
+                            ? 'bg-primary-600/40 text-primary-200 rounded-br-xs'
+                            : 'bg-slate-100 text-slate-400 border border-slate-200/80 rounded-bl-xs'
+                        }`}>
+                          <RotateCcw className="w-3 h-3 inline mr-1" />
+                          Tin nhắn đã thu hồi
+                        </div>
+                      ) : (
+                        <>
+                          {/* Media Attachment */}
+                          {msg.mediaUrl && (
+                            <img
+                              src={msg.mediaUrl}
+                              alt="Media Attachment"
+                              onLoad={() => scrollToBottom('smooth')}
+                              className="max-w-xs max-h-60 rounded-2xl object-cover border border-slate-200 shadow-xs cursor-pointer hover:opacity-95 transition"
+                              onClick={() => setPreviewImage(msg.mediaUrl!)}
+                            />
+                          )}
+
+                          {/* Text Bubble */}
+                          {msg.content && msg.content.trim() !== '' && msg.content !== '[File/Hình ảnh]' && msg.content !== '[Hình ảnh/File]' && (
+                            <div
+                              className={`px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line break-words w-fit max-w-full shadow-2xs ${msg.direction === 'outbound'
+                                  ? 'bg-primary-600 text-white rounded-br-xs font-normal'
+                                  : 'bg-white text-slate-800 border border-slate-200/80 rounded-bl-xs font-normal'
+                                }`}
+                            >
+                              {msg.content}
+                            </div>
+                          )}
+                        </>
                       )}
 
-                      {/* Text Bubble - Compact & Beautiful */}
-                      {msg.content && msg.content.trim() !== '' && msg.content !== '[File/Hình ảnh]' && msg.content !== '[Hình ảnh/File]' && (
-                        <div
-                          className={`px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line break-words w-fit max-w-full shadow-2xs ${msg.direction === 'outbound'
-                              ? 'bg-primary-600 text-white rounded-br-xs font-normal'
-                              : 'bg-white text-slate-800 border border-slate-200/80 rounded-bl-xs font-normal'
-                            }`}
-                        >
-                          {msg.content}
+                      {/* Reactions Display */}
+                      {msg.reactions && msg.reactions.length > 0 && (
+                        <div className="flex items-center gap-0.5 flex-wrap mt-0.5">
+                          {Object.entries(
+                            msg.reactions.reduce<Record<string, number>>((acc, r) => {
+                              acc[r.emoji] = (acc[r.emoji] || 0) + 1;
+                              return acc;
+                            }, {}),
+                          ).map(([emoji, count]) => (
+                            <button
+                              key={emoji}
+                              onClick={async () => {
+                                try { await FrontendInboxService.reactToMessage(msg.id, emoji); }
+                                catch { /* silent */ }
+                              }}
+                              className="flex items-center gap-0.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-full px-1.5 py-0.5 text-xs transition cursor-pointer"
+                              title={msg.reactions?.filter((r) => r.emoji === emoji).map((r) => r.userName).join(', ')}
+                            >
+                              <span>{emoji}</span>
+                              {count > 1 && <span className="text-[9px] text-slate-500 font-bold">{count}</span>}
+                            </button>
+                          ))}
                         </div>
                       )}
 
-                      {/* Outbound Message Status Indicator (Chỉ hiển thị khi gửi THẤT BẠI để bấm Thử lại) */}
+                      {/* Outbound Message Status Indicator */}
                       {msg.direction === 'outbound' && msg.status === 'failed' && (
                         <div className="flex items-center gap-1 text-[10px] justify-end mt-0.5 px-1 select-none">
                           <div className="flex items-center gap-1 bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
@@ -1780,6 +2190,26 @@ export default function InboxPage() {
 
           {/* Message Input Box */}
           <div className="px-5 py-3 bg-white border-t border-slate-200 relative">
+            {/* Reply-to Banner */}
+            {replyToMessage && (
+              <div className="flex items-center gap-2 bg-primary-50 dark:bg-primary-950/30 border border-primary-200 dark:border-primary-800 rounded-xl px-3 py-2 mb-2 animate-in fade-in slide-in-from-bottom-1 duration-100">
+                <Reply className="w-4 h-4 text-primary-500 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <div className="text-[10px] font-bold text-primary-600 dark:text-primary-400">
+                    Trả lời {replyToMessage.senderName || (replyToMessage.direction === 'outbound' ? 'Bạn' : 'Khách')}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {replyToMessage.content || (replyToMessage.mediaUrl ? '[Hình ảnh/File]' : '')}
+                  </div>
+                </div>
+                <button
+                  onClick={() => setReplyToMessage(null)}
+                  className="text-slate-400 hover:text-slate-600 transition cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
             {/* Popover gợi ý tin nhắn nhanh khi gõ `/` */}
             {slashMatch && matchingSlashReplies.length > 0 && (
               <div className="absolute left-5 right-5 bottom-full mb-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-2 z-50 animate-in fade-in slide-in-from-bottom-2 duration-150 max-h-64 flex flex-col">
@@ -1840,6 +2270,52 @@ export default function InboxPage() {
                 title="Gửi hình ảnh"
               >
                 <ImageIcon className="w-4 h-4 text-slate-500" />
+              </button>
+
+              {/* Nút chọn Emoji — Đặt bên phải Gửi ảnh */}
+              <div className="relative">
+                <button
+                  onClick={() => setEmojiPickerOpen(!emojiPickerOpen)}
+                  disabled={isSelectedConvDisconnected}
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer disabled:opacity-40 shrink-0 ${
+                    emojiPickerOpen
+                      ? 'bg-amber-100 text-amber-600 dark:bg-amber-950/60'
+                      : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                  title="Chọn biểu tượng cảm xúc"
+                >
+                  <Smile className="w-4 h-4" />
+                </button>
+                <EmojiPicker
+                  isOpen={emojiPickerOpen}
+                  onClose={() => setEmojiPickerOpen(false)}
+                  onSelectEmoji={(emoji) => {
+                    setMessageInput((prev) => prev + emoji);
+                    messageInputRef.current?.focus();
+                  }}
+                />
+              </div>
+
+              {/* Nút Hẹn Giờ Gửi Tin Nhắn — Đặt bên phải Gửi ảnh, trước 3 chấm */}
+              <button
+                onClick={() => {
+                  if (scheduledMessages.length >= 3) {
+                    toast.error('Mỗi cuộc hội thoại chỉ được tạo tối đa 3 tin nhắn hẹn giờ đang chờ gửi.');
+                    return;
+                  }
+                  setEditingScheduledMessage(null);
+                  setScheduledModalOpen(true);
+                }}
+                disabled={!selectedConvId || isSelectedConvDisconnected}
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition disabled:opacity-40 shrink-0 relative"
+                title="Hẹn giờ gửi tin nhắn"
+              >
+                <Clock className="w-4 h-4 text-slate-500" />
+                {scheduledMessages.length > 0 && (
+                  <span className="absolute -top-1 -right-1 bg-primary-500 text-white text-[9px] font-bold w-3.5 h-3.5 rounded-full flex items-center justify-center">
+                    {scheduledMessages.length}
+                  </span>
+                )}
               </button>
 
               {/* More Options / Tools Button (...) — Đặt cạnh nút Gửi hình ảnh */}
@@ -2490,6 +2966,33 @@ export default function InboxPage() {
           </div>
         </div>
       )}
+
+      {/* Scheduled Message Modal (Popup nhập tin nhắn hẹn giờ) */}
+      {selectedConvId && (
+        <ScheduledMessageModal
+          isOpen={scheduledModalOpen}
+          onClose={() => {
+            setScheduledModalOpen(false);
+            setEditingScheduledMessage(null);
+          }}
+          conversationId={selectedConvId}
+          editItem={editingScheduledMessage}
+          onSuccess={() => {
+            setScheduledModalOpen(false);
+            setEditingScheduledMessage(null);
+            if (selectedConvId) fetchScheduledMessages(selectedConvId);
+          }}
+        />
+      )}
+
+      {/* Forward Message Modal */}
+      <ForwardMessageModal
+        isOpen={forwardModalOpen}
+        onClose={() => { setForwardModalOpen(false); setForwardingMessage(null); }}
+        message={forwardingMessage}
+        conversations={conversations}
+        currentConversationId={selectedConvId || undefined}
+      />
     </>
   );
 }

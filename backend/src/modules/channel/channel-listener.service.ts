@@ -38,7 +38,7 @@ export class ChannelListenerService implements OnModuleInit {
    *     cùng nội dung trong vòng 3 giây sau khi VieChat gửi.
    */
   private recentViechatSentContent = new Map<string, number>();
-  private static readonly ECHO_WINDOW_MS = 3_000;
+  private static readonly ECHO_WINDOW_MS = 15_000;
 
   /**
    * Header JPEG tĩnh để khôi phục stripped thumbnail Telegram thành JPEG đầy đủ.
@@ -104,11 +104,13 @@ export class ChannelListenerService implements OnModuleInit {
    *
    * Echo detection dựa trên (channelId, threadId, content) trong vòng ECHO_WINDOW_MS
    * — chính xác hơn match msgId vì user thật không thể gõ đúng cùng nội dung
-   * trong vòng 3 giây sau khi VieChat gửi.
+   * trong vòng 15 giây sau khi VieChat gửi.
    */
   markViechatSent(channelId: string, threadId: string, content: string): void {
     if (!content) return; // text rỗng (chỉ media) — không đủ info để match
-    const key = `${channelId}|${threadId}|${content}`;
+    const cleanThread = String(threadId).replace(/^group_|^user_|^g_/, '');
+    const cleanContent = content.trim();
+    const key = `${channelId}|${cleanThread}|${cleanContent}`;
     this.recentViechatSentContent.set(key, Date.now());
     setTimeout(
       () => this.recentViechatSentContent.delete(key),
@@ -120,7 +122,7 @@ export class ChannelListenerService implements OnModuleInit {
    * Kiểm tra một message event từ zca-js có phải echo của tin VieChat vừa gửi không.
    * Trả về true nếu match → caller nên skip (return sớm khỏi listener handler).
    *
-   * Match rule: cùng channelId + cùng threadId + cùng content + sentAt trong vòng 3s.
+   * Match rule: cùng channelId + cùng threadId + cùng content + sentAt trong vòng 15s.
    */
   isViechatEchoByContent(
     channelId: string,
@@ -128,7 +130,9 @@ export class ChannelListenerService implements OnModuleInit {
     content: string,
   ): boolean {
     if (!content || !threadId) return false;
-    const key = `${channelId}|${threadId}|${content}`;
+    const cleanThread = String(threadId).replace(/^group_|^user_|^g_/, '');
+    const cleanContent = content.trim();
+    const key = `${channelId}|${cleanThread}|${cleanContent}`;
     const sentAt = this.recentViechatSentContent.get(key);
     if (!sentAt) return false;
     if (Date.now() - sentAt > ChannelListenerService.ECHO_WINDOW_MS) {
@@ -207,6 +211,19 @@ export class ChannelListenerService implements OnModuleInit {
     } catch (err) {
       this.logger.error('Lỗi khi khởi chạy bộ lắng nghe kênh:', err);
     }
+  }
+
+  /** Dừng bộ lắng nghe Zalo */
+  stopZaloListener(channelId: string): void {
+    const api = this.activeZaloApis.get(channelId);
+    if (api && typeof api.stopListener === 'function') {
+      try {
+        api.stopListener();
+      } catch (err) {
+        this.logger.warn(`Lỗi khi dừng Zalo listener ${channelId}:`, err);
+      }
+    }
+    this.activeZaloApis.delete(channelId);
   }
 
   // ───────────────────────── Backfill Avatar khách cũ ─────────────────────────
@@ -608,6 +625,34 @@ export class ChannelListenerService implements OnModuleInit {
               }
               // Không phải echo VieChat → user gửi từ Zalo app → capture như outbound
               this.logger.log(`[Zalo-SELF] ✗ Tin do account tự gửi từ Zalo app (msgId=${incomingMsgId}, cliMsgId=${incomingCliMsgId}, threadId=${msg.threadId}), lưu outbound...`);
+            } else {
+              // Cho nhóm Zalo: zca-js có thể KHÔNG set isSelf=true cho echo group message.
+              // Cần kiểm tra echo bổ sung bằng content-based matching để tránh nhân đôi tin nhắn.
+              const textContent = typeof data.content === 'string'
+                ? data.content
+                : (data.content?.title || data.content?.description || '');
+              if (textContent && this.isViechatEchoByContent(
+                channel.id,
+                String(msg.threadId || ''),
+                textContent,
+              )) {
+                this.logger.log(
+                  `[Zalo-GROUP-ECHO] Bỏ qua echo group (isSelf=false nhưng match content) — ` +
+                  `msgId=${incomingMsgId}, threadId=${msg.threadId}, content="${textContent.substring(0, 50)}"`,
+                );
+                return;
+              }
+              // Fallback: kiểm tra bằng msgId cho tin media-only trong group
+              if (!textContent && (
+                (incomingMsgId && this.isViechatSentZaloMsg(incomingMsgId)) ||
+                (incomingCliMsgId && this.isViechatSentZaloMsg(incomingCliMsgId))
+              )) {
+                this.logger.log(
+                  `[Zalo-GROUP-ECHO] Bỏ qua echo group (matched by msgId) — ` +
+                  `msgId=${incomingMsgId || incomingCliMsgId}, threadId=${msg.threadId}`,
+                );
+                return;
+              }
             }
 
             const rawSenderUid = String(data.uidFrom || 'zalo_user');

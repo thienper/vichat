@@ -262,23 +262,119 @@ export class ChannelService {
   }
 
   /**
-   * Xóa kênh chat
+   * Xóa / Ngắt kết nối / Làm sạch dữ liệu kênh chat theo mode
    */
-  async deleteChannel(tenantId: string, channelId: string): Promise<{ success: boolean; message: string }> {
-    const result = await this.prisma.channel.deleteMany({
+  async deleteChannel(
+    tenantId: string,
+    channelId: string,
+    mode: 'disconnect' | 'clear_data' | 'purge_all' = 'disconnect',
+  ): Promise<{ success: boolean; message: string }> {
+    const channel = await this.prisma.channel.findFirst({
       where: {
         id: channelId,
         tenantId,
       },
     });
 
-    if (result.count === 0) {
+    if (!channel) {
       throw new NotFoundException('Không tìm thấy kênh chat để xóa');
     }
 
+    if (mode === 'disconnect') {
+      // Option 1: Ngắt kết nối kênh nhưng GIỮ LẠI cuộc hội thoại
+      if (channel.platform === 'zalo') {
+        this.channelListenerService.stopZaloListener(channelId);
+      } else if (channel.platform === 'telegram') {
+        await this.channelListenerService.stopTelegramListener(channelId);
+      }
+
+      await this.prisma.channel.update({
+        where: { id: channelId },
+        data: { isConnected: false },
+      });
+
+      return {
+        success: true,
+        message: 'Đã ngắt kết nối kênh thành công. Dữ liệu các cuộc hội thoại và khách hàng được giữ nguyên.',
+      };
+    }
+
+    // Lấy tất cả hội thoại liên quan đến kênh
+    const convs = await this.prisma.conversation.findMany({
+      where: { channelId, tenantId },
+      select: { id: true, customerId: true },
+    });
+    const convIds = convs.map((c) => c.id);
+    const custIds = convs.map((c) => c.customerId).filter(Boolean) as string[];
+
+    if (mode === 'clear_data') {
+      // Option 2: Xóa HẾT dữ liệu cuộc hội thoại, tin nhắn... nhưng GIỮ LẠI KÊNH CHAT
+      await this.prisma.$transaction(async (tx) => {
+        if (convIds.length > 0) {
+          await tx.message.deleteMany({ where: { conversationId: { in: convIds } } });
+          await tx.scheduledMessage.deleteMany({ where: { conversationId: { in: convIds } } });
+          await tx.conversation.deleteMany({ where: { id: { in: convIds } } });
+        }
+        await tx.customerTag.deleteMany({
+          where: {
+            OR: [
+              ...(custIds.length > 0 ? [{ customerId: { in: custIds } }] : []),
+              { customer: { channelId } },
+            ],
+          },
+        });
+        await tx.customer.deleteMany({
+          where: {
+            OR: [
+              { channelId },
+              ...(custIds.length > 0 ? [{ id: { in: custIds } }] : []),
+            ],
+          },
+        });
+      });
+
+      return {
+        success: true,
+        message: 'Đã làm sạch toàn bộ dữ liệu cuộc hội thoại, tin nhắn và khách hàng của kênh này thành công.',
+      };
+    }
+
+    // Option 3: Purge ALL — Xóa SẠCH cả kênh VÀ toàn bộ dữ liệu liên quan
+    if (channel.platform === 'zalo') {
+      this.channelListenerService.stopZaloListener(channelId);
+    } else if (channel.platform === 'telegram') {
+      await this.channelListenerService.stopTelegramListener(channelId);
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.staffChannelAccess.deleteMany({ where: { channelId } });
+      if (convIds.length > 0) {
+        await tx.message.deleteMany({ where: { conversationId: { in: convIds } } });
+        await tx.scheduledMessage.deleteMany({ where: { conversationId: { in: convIds } } });
+        await tx.conversation.deleteMany({ where: { id: { in: convIds } } });
+      }
+      await tx.customerTag.deleteMany({
+        where: {
+          OR: [
+            ...(custIds.length > 0 ? [{ customerId: { in: custIds } }] : []),
+            { customer: { channelId } },
+          ],
+        },
+      });
+      await tx.customer.deleteMany({
+        where: {
+          OR: [
+            { channelId },
+            ...(custIds.length > 0 ? [{ id: { in: custIds } }] : []),
+          ],
+        },
+      });
+      await tx.channel.delete({ where: { id: channelId } });
+    });
+
     return {
       success: true,
-      message: 'Đã xóa kênh chat thành công',
+      message: 'Đã xóa vĩnh viễn kênh chat và toàn bộ dữ liệu liên quan thành công.',
     };
   }
 

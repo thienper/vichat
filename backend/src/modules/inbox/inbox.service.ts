@@ -42,9 +42,11 @@ export class InboxService {
     search?: string,
     filterTab?: string,
     tagId?: string,
-actor?: ActorScope,
+    actor?: ActorScope,
     accessibleChannelIds?: AccessibleChannelIds,
     targetConvId?: string,
+    take?: number,
+    skip?: number,
   ): Promise<ConversationResponseDto[]> {
     let where: any = { tenantId, isDeleted: false };
     if (actor) {
@@ -83,61 +85,77 @@ actor?: ActorScope,
     if (search) {
       where.OR = [
         { title: { contains: search, mode: 'insensitive' } },
-        { lastMessageText: { contains: search, mode: 'insensitive' } },
+        { customer: { name: { contains: search, mode: 'insensitive' } } },
+        { customer: { phone: { contains: search } } },
       ];
     }
 
     const conversations = await this.prisma.conversation.findMany({
       where,
+      include: {
+        customer: {
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            avatarUrl: true,
+            platform: true,
+            remoteId: true,
+          },
+        },
+        assignedUser: {
+          select: {
+            id: true,
+            username: true,
+            displayName: true,
+            avatarUrl: true,
+            role: { select: { name: true } },
+          },
+        },
+      },
       orderBy: [
         { isPinned: 'desc' },
         { lastMessageAt: 'desc' },
+        { updatedAt: 'desc' },
       ],
-      take: 100, // Giới hạn để tránh tải toàn bộ DB (scalability)
+      ...(take ? { take } : { take: 100 }),
+      ...(skip ? { skip } : {}),
     });
 
-    // Fetch thông tin người phụ trách (assignee) theo batch — schema chưa có
-    // relation Conversation ↔ User nên không dùng include được.
-    const assigneeIds = [
-      ...new Set(conversations.map((c) => c.assignedUserId).filter(Boolean) as string[]),
+    // Lấy fallback thông tin khách hàng cho các bản ghi cũ chưa có customerId nếu có remoteId
+    const missingRemoteIds = [
+      ...new Set(
+        conversations
+          .filter((c) => !c.customer && c.remoteId)
+          .map((c) => c.remoteId!),
+      ),
     ];
-    const assignees = assigneeIds.length
-      ? await this.prisma.user.findMany({
-        where: { id: { in: assigneeIds }, tenantId },
-        select: {
-          id: true,
-          username: true,
-          displayName: true,
-          avatarUrl: true,
-          role: { select: { name: true } },
-        },
-      })
-      : [];
-    const assigneeMap = new Map(assignees.map((u) => [u.id, u]));
 
-    // Lấy thông tin khách hàng đi kèm (qua customerId VÀ qua remoteId để đảm bảo không bị bỏ sót avatar)
-    const customerIds = conversations.map((c) => c.customerId).filter(Boolean) as string[];
-    const remoteIds = conversations.map((c) => c.remoteId).filter(Boolean) as string[];
-
-    const customers = (customerIds.length > 0 || remoteIds.length > 0)
+    const fallbackCustomers = missingRemoteIds.length > 0
       ? await this.prisma.customer.findMany({
-        where: {
-          tenantId,
-          isDeleted: false,
-          OR: [
-            ...(customerIds.length > 0 ? [{ id: { in: customerIds } }] : []),
-            ...(remoteIds.length > 0 ? [{ remoteId: { in: remoteIds } }] : []),
-          ],
-        },
-      })
+          where: {
+            tenantId,
+            isDeleted: false,
+            remoteId: { in: missingRemoteIds },
+          },
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            avatarUrl: true,
+            platform: true,
+            remoteId: true,
+          },
+        })
       : [];
 
-    const customerMapById = new Map(customers.map((cust) => [cust.id, cust]));
-    const customerMapByRemote = new Map(customers.filter((cust) => cust.remoteId).map((cust) => [cust.remoteId!, cust]));
+    const customerMapByRemote = new Map(
+      fallbackCustomers.filter((cust) => cust.remoteId).map((cust) => [cust.remoteId!, cust]),
+    );
 
     return conversations.map((c: any) => {
-      const cust = (c.customerId ? customerMapById.get(c.customerId) : null) || (c.remoteId ? customerMapByRemote.get(c.remoteId) : null);
-      const assignee = c.assignedUserId ? assigneeMap.get(c.assignedUserId) : null;
+      const cust = c.customer || (c.remoteId ? customerMapByRemote.get(c.remoteId) : null);
+      const assignee = c.assignedUser;
       return {
         id: c.id,
         tenantId: c.tenantId,
@@ -160,24 +178,24 @@ actor?: ActorScope,
         updatedAt: c.updatedAt || new Date(),
         customer: cust
           ? {
-            id: cust.id,
-            name: cust.name,
-            phone: cust.phone,
-            avatarUrl: cust.avatarUrl,
-            platform: cust.platform,
-            remoteId: cust.remoteId,
-          }
+              id: cust.id,
+              name: cust.name,
+              phone: cust.phone,
+              avatarUrl: cust.avatarUrl,
+              platform: cust.platform,
+              remoteId: cust.remoteId,
+            }
           : undefined,
         // Thông tin người đang phụ trách — để UI hiển thị "đang giữ bởi X"
         // và nút "Chuyển". Null khi conversation chưa có ai nhận.
         assignee: assignee
           ? {
-            id: assignee.id,
-            username: assignee.username,
-            displayName: assignee.displayName,
-            avatarUrl: assignee.avatarUrl,
-            role: assignee.role?.name ?? 'staff',
-          }
+              id: assignee.id,
+              username: assignee.username,
+              displayName: assignee.displayName,
+              avatarUrl: assignee.avatarUrl,
+              role: assignee.role?.name ?? 'staff',
+            }
           : null,
       };
     });
@@ -311,7 +329,7 @@ const existingMap = new Map(existingTags.map((t) => [t.name, t.id]));
   }
 
   /**
-   * Lấy danh sách tin nhắn của một hội thoại
+   * Lấy danh sách tin nhắn của một hội thoại (phân trang 20 tin nhắn gần nhất)
    * BR-04: Staff chỉ đọc nếu conversation gán cho mình hoặc chưa ai nhận.
    */
   async getMessages(
@@ -319,7 +337,9 @@ const existingMap = new Map(existingTags.map((t) => [t.name, t.id]));
     conversationId: string,
     actor?: ActorScope,
     accessibleChannelIds?: AccessibleChannelIds,
-  ): Promise<MessageResponseDto[]> {
+    limit: number = 20,
+    before?: string,
+  ): Promise<{ messages: MessageResponseDto[]; hasMore: boolean }> {
     let where: any = { id: conversationId, tenantId };
     if (actor) {
       where = applyStaffAssignmentScope(where, actor);
@@ -327,7 +347,12 @@ const existingMap = new Map(existingTags.map((t) => [t.name, t.id]));
     if (accessibleChannelIds !== undefined && accessibleChannelIds !== null) {
       where = applyChannelScope(where, accessibleChannelIds);
     }
-    const conversation = await this.prisma.conversation.findFirst({ where });
+    const conversation = await this.prisma.conversation.findFirst({
+      where,
+      include: {
+        customer: { select: { avatarUrl: true } },
+      },
+    });
 
     if (!conversation) {
       throw new NotFoundException('Không tìm thấy cuộc hội thoại');
@@ -345,28 +370,38 @@ const existingMap = new Map(existingTags.map((t) => [t.name, t.id]));
       });
     }
 
-    let customerAvatar: string | null = null;
-    if (conversation.customerId) {
-      const cust = await this.prisma.customer.findFirst({
-        where: { id: conversation.customerId, tenantId },
-        select: { avatarUrl: true },
-      });
-      customerAvatar = cust?.avatarUrl || null;
-    }
+    let customerAvatar: string | null = conversation.customer?.avatarUrl || null;
     if (!customerAvatar && conversation.remoteId) {
       const cust = await this.prisma.customer.findFirst({
         where: { tenantId, remoteId: conversation.remoteId },
         select: { avatarUrl: true },
       });
-      customerAvatar = cust?.avatarUrl || null;
     }
 
-    const messages = await this.prisma.message.findMany({
-      where: { conversationId },
-      orderBy: { createdAt: 'asc' },
+    const messageWhere: any = { conversationId };
+    if (before) {
+      const beforeMsg = await this.prisma.message.findFirst({
+        where: { id: before, conversationId },
+        select: { createdAt: true },
+      });
+      if (beforeMsg) {
+        messageWhere.createdAt = { lt: beforeMsg.createdAt };
+      }
+    }
+
+    const rawMessages = await this.prisma.message.findMany({
+      where: messageWhere,
+      orderBy: { createdAt: 'desc' },
+      take: limit + 1,
     });
 
-    return messages.map((m) => ({
+    const hasMore = rawMessages.length > limit;
+    const pageMessages = hasMore ? rawMessages.slice(0, limit) : rawMessages;
+
+    // Đảo ngược lại theo thứ tự thời gian tăng dần (cũ đến mới) để render khung chat
+    pageMessages.reverse();
+
+    const mappedMessages = pageMessages.map((m) => ({
       id: m.id,
       tenantId: m.tenantId,
       conversationId: m.conversationId,
@@ -379,8 +414,15 @@ const existingMap = new Map(existingTags.map((t) => [t.name, t.id]));
       isAiGenerated: m.isAiGenerated,
       senderName: m.senderName,
       senderAvatar: m.senderAvatar || (m.direction === 'inbound' ? customerAvatar : null),
+      isRevoked: m.isRevoked,
+      isPinned: m.isPinned,
+      reactions: m.reactions,
+      replyToId: m.replyToId,
+      forwardedFromId: m.forwardedFromId,
       createdAt: m.createdAt,
     }));
+
+    return { messages: mappedMessages, hasMore };
   }
 
   /**
@@ -978,5 +1020,217 @@ const existingMap = new Map(existingTags.map((t) => [t.name, t.id]));
     });
 
     return { id: conversationId, assignedUserId: actor.id };
+  }
+
+  // ── Message Actions ──────────────────────────────────────────
+
+  /**
+   * Toggle ghim tin nhắn
+   */
+  async togglePinMessage(tenantId: string, messageId: string): Promise<{ id: string; isPinned: boolean }> {
+    const msg = await this.prisma.message.findFirst({
+      where: { id: messageId, tenantId },
+      select: { id: true, isPinned: true, conversationId: true },
+    });
+    if (!msg) throw new NotFoundException('Không tìm thấy tin nhắn');
+
+    if (!msg.isPinned) {
+      const currentPinnedCount = await this.prisma.message.count({
+        where: { conversationId: msg.conversationId, isPinned: true },
+      });
+      if (currentPinnedCount >= 3) {
+        throw new BadRequestException('Mỗi cuộc hội thoại chỉ được ghim tối đa 3 tin nhắn');
+      }
+    }
+
+    const updated = await this.prisma.message.update({
+      where: { id: messageId },
+      data: { isPinned: !msg.isPinned },
+    });
+
+    this.inboxGateway.emitMessageUpdated(tenantId, {
+      id: updated.id,
+      conversationId: msg.conversationId,
+      isPinned: updated.isPinned,
+    });
+
+    return { id: updated.id, isPinned: updated.isPinned };
+  }
+
+  /**
+   * Thu hồi tin nhắn — cập nhật DB + gọi platform bridge nếu có remoteId
+   */
+  async revokeMessage(tenantId: string, messageId: string): Promise<{ id: string; isRevoked: boolean }> {
+    const msg = await this.prisma.message.findFirst({
+      where: { id: messageId, tenantId },
+      select: {
+        id: true, conversationId: true, direction: true, isRevoked: true,
+        remoteId: true, platform: true, content: true, mediaUrl: true,
+        conversation: { select: { channelId: true, remoteId: true } },
+      },
+    });
+    if (!msg) throw new NotFoundException('Không tìm thấy tin nhắn');
+    if (msg.isRevoked) throw new BadRequestException('Tin nhắn đã được thu hồi trước đó');
+    if (msg.direction !== 'outbound') throw new BadRequestException('Chỉ có thể thu hồi tin nhắn do bạn gửi');
+
+    // Thu hồi trên nền tảng gốc (best-effort, không throw nếu fail)
+    await this.revokeOnPlatform(msg).catch((err) => {
+      this.logger.warn(`Không thể thu hồi trên nền tảng gốc (msgId=${messageId}): ${err?.message || err}`);
+    });
+
+    const updated = await this.prisma.message.update({
+      where: { id: messageId },
+      data: {
+        isRevoked: true,
+        content: null,
+        mediaUrl: null,
+      },
+    });
+
+    this.inboxGateway.emitMessageUpdated(tenantId, {
+      id: updated.id,
+      conversationId: msg.conversationId,
+      isRevoked: true,
+    });
+
+    return { id: updated.id, isRevoked: true };
+  }
+
+  /**
+   * Helper: Thu hồi tin nhắn trên Zalo/Telegram/Facebook
+   */
+  private async revokeOnPlatform(msg: {
+    remoteId: string | null;
+    platform: string;
+    conversation: { channelId: string; remoteId: string };
+  }): Promise<void> {
+    if (!msg.remoteId) return; // Không có remoteId → tin chưa gửi platform hoặc platform không trả ID
+
+    const channel = await this.prisma.channel.findFirst({
+      where: { id: msg.conversation.channelId },
+      select: { id: true, platform: true, encryptedCookie: true, encryptedToken: true },
+    });
+    if (!channel) return;
+
+    if (channel.platform === 'zalo' && channel.encryptedCookie) {
+      try {
+        const api = this.zaloBridgeService.getActiveApi(channel.id);
+        if (api && typeof api.undo === 'function') {
+          const isGroup = msg.conversation.remoteId.startsWith('group_');
+          const threadId = msg.conversation.remoteId.replace(/^group_|^user_/, '');
+          const threadType = isGroup ? 1 : 0;
+          await api.undo(
+            { msgId: msg.remoteId, cliMsgId: msg.remoteId },
+            threadId,
+            threadType,
+          );
+          this.logger.log(`[Zalo] Thu hồi thành công tin nhắn remoteId=${msg.remoteId}`);
+        }
+      } catch (err: unknown) {
+        this.logger.warn(`[Zalo] Thu hồi thất bại: ${err instanceof Error ? err.message : err}`);
+      }
+    }
+    // Telegram & Facebook: thu hồi trên VieChat DB only (API không hỗ trợ unsend tin nhắn bot)
+  }
+
+  /**
+   * Xóa tin nhắn (hard delete từ DB)
+   */
+  async deleteMessage(tenantId: string, messageId: string): Promise<{ success: boolean }> {
+    const msg = await this.prisma.message.findFirst({
+      where: { id: messageId, tenantId },
+      select: { id: true, conversationId: true },
+    });
+    if (!msg) throw new NotFoundException('Không tìm thấy tin nhắn');
+
+    await this.prisma.message.delete({ where: { id: messageId } });
+
+    this.inboxGateway.emitMessageDeleted(tenantId, {
+      id: messageId,
+      conversationId: msg.conversationId,
+    });
+
+    return { success: true };
+  }
+
+  /**
+   * Toggle reaction (emoji) trên tin nhắn
+   */
+  async reactToMessage(
+    tenantId: string,
+    messageId: string,
+    emoji: string,
+    userId: string,
+    userName: string,
+  ): Promise<{ id: string; reactions: unknown[] }> {
+    const msg = await this.prisma.message.findFirst({
+      where: { id: messageId, tenantId },
+      select: { id: true, conversationId: true, reactions: true },
+    });
+    if (!msg) throw new NotFoundException('Không tìm thấy tin nhắn');
+
+    const reactions: Array<{ emoji: string; userId: string; userName: string }> =
+      Array.isArray(msg.reactions) ? (msg.reactions as Array<{ emoji: string; userId: string; userName: string }>) : [];
+
+    // Toggle: nếu user đã react cùng emoji → xóa, ngược lại → thêm
+    const existingIdx = reactions.findIndex((r) => r.emoji === emoji && r.userId === userId);
+    if (existingIdx >= 0) {
+      reactions.splice(existingIdx, 1);
+    } else {
+      reactions.push({ emoji, userId, userName });
+    }
+
+    const updated = await this.prisma.message.update({
+      where: { id: messageId },
+      data: { reactions: (reactions.length > 0 ? reactions : []) as any },
+    });
+
+    this.inboxGateway.emitMessageUpdated(tenantId, {
+      id: updated.id,
+      conversationId: msg.conversationId,
+      reactions: updated.reactions,
+    });
+
+    return { id: updated.id, reactions };
+  }
+
+  /**
+   * Chuyển tiếp tin nhắn sang 1 hoặc nhiều cuộc hội thoại
+   * Gửi qua platform bridge của từng conversation đích
+   */
+  async forwardMessage(
+    tenantId: string,
+    messageId: string,
+    targetConversationIds: string[],
+  ): Promise<{ success: boolean; sentCount: number }> {
+    const msg = await this.prisma.message.findFirst({
+      where: { id: messageId, tenantId },
+      select: { id: true, content: true, mediaUrl: true, contentType: true },
+    });
+    if (!msg) throw new NotFoundException('Không tìm thấy tin nhắn gốc');
+    if (!msg.content && !msg.mediaUrl) throw new BadRequestException('Tin nhắn không có nội dung để chuyển tiếp');
+
+    let sentCount = 0;
+
+    // Batch load target conversations + channels
+    const conversations = await this.prisma.conversation.findMany({
+      where: { id: { in: targetConversationIds }, tenantId },
+      select: { id: true, channelId: true, remoteId: true, platform: true },
+    });
+
+    for (const conv of conversations) {
+      try {
+        await this.sendMessage(tenantId, {
+          conversationId: conv.id,
+          content: msg.content || undefined,
+          mediaUrl: msg.mediaUrl || undefined,
+        });
+        sentCount++;
+      } catch (err: unknown) {
+        this.logger.warn(`Forward to conv ${conv.id} failed: ${err instanceof Error ? err.message : err}`);
+      }
+    }
+
+    return { success: sentCount > 0, sentCount };
   }
 }

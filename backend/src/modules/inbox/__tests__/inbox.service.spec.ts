@@ -32,12 +32,18 @@ describe('InboxService - receiveGroupMessages Logic', () => {
     },
     message: {
       create: jest.fn(),
+      findFirst: jest.fn(),
+      update: jest.fn(),
+      delete: jest.fn(),
+      findMany: jest.fn(),
+      count: jest.fn(),
     },
   };
 
   const mockR2Service = {};
   const mockZaloBridgeService = {
     sendMessage: jest.fn().mockResolvedValue(true),
+    getActiveApi: jest.fn().mockReturnValue(null),
   };
   const mockTelegramBridgeService = {
     sendMessage: jest.fn().mockResolvedValue(true),
@@ -48,6 +54,8 @@ describe('InboxService - receiveGroupMessages Logic', () => {
   const mockInboxGateway = {
     emitNewMessage: jest.fn(),
     emitConversationUpdated: jest.fn(),
+    emitMessageUpdated: jest.fn(),
+    emitMessageDeleted: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -365,6 +373,105 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       expect(result).toBe(true);
       expect(mockPrismaService.conversation.delete).toHaveBeenCalledWith({ where: { id: 'conv-1' } });
       expect(mockPrismaService.customer.delete).toHaveBeenCalledWith({ where: { id: 'cust-1' } });
+    });
+
+    it('getMessages should return paginated messages with limit and hasMore flag', async () => {
+      mockPrismaService.conversation.findFirst.mockResolvedValue({ id: 'conv-1', tenantId: 'tenant-1' });
+      mockPrismaService.message.findMany.mockResolvedValue([
+        { id: 'msg-2', conversationId: 'conv-1', createdAt: new Date() },
+        { id: 'msg-1', conversationId: 'conv-1', createdAt: new Date(Date.now() - 1000) },
+      ]);
+
+      const res = await service.getMessages('tenant-1', 'conv-1', undefined, undefined, 20);
+      expect(res.messages).toHaveLength(2);
+      expect(res.hasMore).toBe(false);
+    });
+  });
+
+  describe('Message Actions', () => {
+    it('togglePinMessage should toggle pin state and emit event', async () => {
+      mockPrismaService.message.findFirst.mockResolvedValue({ id: 'msg-1', isPinned: false, conversationId: 'conv-1' });
+      mockPrismaService.message.count.mockResolvedValue(1);
+      mockPrismaService.message.update.mockResolvedValue({ id: 'msg-1', isPinned: true });
+
+      const res = await service.togglePinMessage('tenant-1', 'msg-1');
+      expect(res).toEqual({ id: 'msg-1', isPinned: true });
+      expect(mockInboxGateway.emitMessageUpdated).toHaveBeenCalledWith('tenant-1', {
+        id: 'msg-1',
+        conversationId: 'conv-1',
+        isPinned: true,
+      });
+    });
+
+    it('togglePinMessage should throw BadRequestException if max 3 messages are already pinned', async () => {
+      mockPrismaService.message.findFirst.mockResolvedValue({ id: 'msg-4', isPinned: false, conversationId: 'conv-1' });
+      mockPrismaService.message.count.mockResolvedValue(3);
+
+      await expect(service.togglePinMessage('tenant-1', 'msg-4')).rejects.toThrow('Mỗi cuộc hội thoại chỉ được ghim tối đa 3 tin nhắn');
+    });
+
+    it('revokeMessage should revoke outbound message and update DB', async () => {
+      mockPrismaService.message.findFirst.mockResolvedValue({
+        id: 'msg-1',
+        conversationId: 'conv-1',
+        direction: 'outbound',
+        isRevoked: false,
+        remoteId: 'remote-1',
+        platform: 'zalo',
+        conversation: { channelId: 'ch-1', remoteId: 'user_123' },
+      });
+      mockPrismaService.message.update.mockResolvedValue({ id: 'msg-1', isRevoked: true });
+
+      const res = await service.revokeMessage('tenant-1', 'msg-1');
+      expect(res).toEqual({ id: 'msg-1', isRevoked: true });
+      expect(mockInboxGateway.emitMessageUpdated).toHaveBeenCalledWith('tenant-1', {
+        id: 'msg-1',
+        conversationId: 'conv-1',
+        isRevoked: true,
+      });
+    });
+
+    it('deleteMessage should hard delete message and emit deleted event', async () => {
+      mockPrismaService.message.findFirst.mockResolvedValue({ id: 'msg-1', conversationId: 'conv-1' });
+      mockPrismaService.message.delete.mockResolvedValue({ id: 'msg-1' });
+
+      const res = await service.deleteMessage('tenant-1', 'msg-1');
+      expect(res).toEqual({ success: true });
+      expect(mockInboxGateway.emitMessageDeleted).toHaveBeenCalledWith('tenant-1', {
+        id: 'msg-1',
+        conversationId: 'conv-1',
+      });
+    });
+
+    it('reactToMessage should add emoji reaction if not present', async () => {
+      mockPrismaService.message.findFirst.mockResolvedValue({ id: 'msg-1', conversationId: 'conv-1', reactions: null });
+      mockPrismaService.message.update.mockResolvedValue({ id: 'msg-1', reactions: [{ emoji: '❤️', userId: 'u-1', userName: 'User 1' }] });
+
+      const res = await service.reactToMessage('tenant-1', 'msg-1', '❤️', 'u-1', 'User 1');
+      expect(res.id).toBe('msg-1');
+      expect(res.reactions).toHaveLength(1);
+      expect(mockInboxGateway.emitMessageUpdated).toHaveBeenCalled();
+    });
+
+    it('forwardMessage should forward message content to target conversations', async () => {
+      mockPrismaService.message.findFirst.mockResolvedValue({
+        id: 'msg-1',
+        content: 'Forwarded content',
+        mediaUrl: null,
+        contentType: 'text',
+      });
+      mockPrismaService.conversation.findMany.mockResolvedValue([
+        { id: 'conv-2', channelId: 'ch-1', remoteId: 'user_222', platform: 'zalo' },
+      ]);
+      jest.spyOn(service, 'sendMessage').mockResolvedValue({ id: 'msg-new' } as any);
+
+      const res = await service.forwardMessage('tenant-1', 'msg-1', ['conv-2']);
+      expect(res).toEqual({ success: true, sentCount: 1 });
+      expect(service.sendMessage).toHaveBeenCalledWith('tenant-1', {
+        conversationId: 'conv-2',
+        content: 'Forwarded content',
+        mediaUrl: undefined,
+      });
     });
   });
 });

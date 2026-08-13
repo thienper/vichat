@@ -346,18 +346,24 @@ export default function ChannelsPage() {
     }
   };
 
+  const [deleteMode, setDeleteMode] = useState<'disconnect' | 'clear_data' | 'purge_all'>('disconnect');
+  const [deletingChannel, setDeletingChannel] = useState(false);
+
   /**
-   * Xóa kênh chat
+   * Xóa / Ngắt kết nối / Làm sạch dữ liệu kênh chat theo mode
    */
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
+    setDeletingChannel(true);
     try {
-      await ChannelService.deleteChannel(deleteTarget.id);
-      toast.success(`Đã xóa kênh "${deleteTarget.name}"`);
+      const res = await ChannelService.deleteChannel(deleteTarget.id, deleteMode);
+      toast.success(res.message || `Thao tác thành công trên kênh "${deleteTarget.name}"`);
       setDeleteTarget(null);
       loadChannels();
     } catch (err: any) {
-      toast.error(err?.message || 'Không thể xóa kênh');
+      toast.error(err?.message || 'Không thể thực hiện thao tác xóa kênh');
+    } finally {
+      setDeletingChannel(false);
     }
   };
 
@@ -1290,17 +1296,141 @@ export default function ChannelsPage() {
         </div>
       )}
 
-      {/* Confirm Modal Xóa Kênh */}
+      {/* Modal Tùy chọn Xóa / Làm sạch dữ liệu Kênh */}
       {deleteTarget && (
-        <ConfirmModal
-          isOpen={true}
-          title="Xác nhận xóa kênh"
-          description={`Bạn có chắc chắn muốn xóa kênh "${deleteTarget.name}" khỏi hệ thống VieChat?`}
-          confirmText="Xóa kênh"
-          cancelText="Hủy"
-          onConfirm={handleConfirmDelete}
-          onCancel={() => setDeleteTarget(null)}
-        />
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150 select-none">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 max-w-lg w-full p-6 space-y-5 animate-in zoom-in-95 duration-150 relative">
+            <button
+              onClick={() => setDeleteTarget(null)}
+              className="absolute top-4 right-4 w-8 h-8 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 hover:text-slate-600 transition cursor-pointer"
+            >
+              <X className="w-4.5 h-4.5" />
+            </button>
+
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-red-100 dark:bg-red-950/50 text-red-600 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                  Quản lý dữ liệu kênh: {deleteTarget.name}
+                </h3>
+                <p className="text-xs text-slate-500">Vui lòng chọn 1 trong 3 tùy chọn xử lý bên dưới:</p>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {/* Option 1 */}
+              <label
+                onClick={() => setDeleteMode('disconnect')}
+                className={`flex items-start gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition ${
+                  deleteMode === 'disconnect'
+                    ? 'border-primary-500 bg-primary-50/50 dark:bg-primary-950/20'
+                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="deleteMode"
+                  checked={deleteMode === 'disconnect'}
+                  onChange={() => setDeleteMode('disconnect')}
+                  className="mt-0.5 text-primary-600 focus:ring-primary-500"
+                />
+                <div className="space-y-0.5">
+                  <div className="font-bold text-xs text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                    <span>1. Ngắt kết nối kênh (Xóa mềm - Giữ nguyên dữ liệu)</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    Dừng bộ lắng nghe tin nhắn của kênh. Giữ nguyên 100% cuộc hội thoại, tin nhắn và khách hàng cũ trong hệ thống. Khi kết nối lại sau này, dữ liệu vẫn được nối khớp.
+                  </p>
+                </div>
+              </label>
+
+              {/* Option 2 */}
+              <label
+                onClick={() => setDeleteMode('clear_data')}
+                className={`flex items-start gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition ${
+                  deleteMode === 'clear_data'
+                    ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-950/20'
+                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="deleteMode"
+                  checked={deleteMode === 'clear_data'}
+                  onChange={() => setDeleteMode('clear_data')}
+                  className="mt-0.5 text-amber-600 focus:ring-amber-500"
+                />
+                <div className="space-y-0.5">
+                  <div className="font-bold text-xs text-amber-800 dark:text-amber-400 flex items-center gap-1.5">
+                    <span>2. Chỉ xóa sạch dữ liệu của kênh (Giữ lại kênh chat)</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    Giữ lại thông tin kênh và cấu hình kết nối. Xóa sạch toàn bộ cuộc hội thoại, tin nhắn và khách hàng thuộc kênh này trong DB để test lại từ đầu.
+                  </p>
+                </div>
+              </label>
+
+              {/* Option 3 */}
+              <label
+                onClick={() => setDeleteMode('purge_all')}
+                className={`flex items-start gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition ${
+                  deleteMode === 'purge_all'
+                    ? 'border-red-500 bg-red-50/50 dark:bg-red-950/20'
+                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="deleteMode"
+                  checked={deleteMode === 'purge_all'}
+                  onChange={() => setDeleteMode('purge_all')}
+                  className="mt-0.5 text-red-600 focus:ring-red-500"
+                />
+                <div className="space-y-0.5">
+                  <div className="font-bold text-xs text-red-800 dark:text-red-400 flex items-center gap-1.5">
+                    <span>3. Xóa sạch tất cả (Kênh + Toàn bộ dữ liệu)</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    Xóa vĩnh viễn cả kênh chat lẫn toàn bộ dữ liệu cuộc hội thoại, tin nhắn, khách hàng liên quan khỏi hệ thống.
+                  </p>
+                </div>
+              </label>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-600 dark:text-slate-300 font-bold text-xs transition cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={deletingChannel}
+                className={`px-4 py-2 rounded-xl font-bold text-xs text-white transition cursor-pointer flex items-center gap-1.5 shadow-2xs ${
+                  deleteMode === 'purge_all'
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : deleteMode === 'clear_data'
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-primary-600 hover:bg-primary-700'
+                }`}
+              >
+                {deletingChannel ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Đang xử lý...</span>
+                  </>
+                ) : (
+                  <span>Thực hiện</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </>
   );
