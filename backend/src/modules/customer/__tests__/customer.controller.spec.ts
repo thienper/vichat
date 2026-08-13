@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { CustomerController } from '../customer.controller';
 import { CustomerService } from '../customer.service';
 import { PrismaService } from '../../../infra/prisma.service';
+import { StaffService } from '../../staff/staff.service';
 import { Request } from 'express';
 
 describe('CustomerController', () => {
@@ -25,6 +26,10 @@ describe('CustomerController', () => {
     },
   };
 
+  const mockStaffService = {
+    getAccessibleChannelIds: jest.fn(),
+  };
+
   const mockRequest = {
     headers: {},
     user: { tenantId: 'tenant-1', id: 'user-1' },
@@ -36,6 +41,7 @@ describe('CustomerController', () => {
       providers: [
         { provide: CustomerService, useValue: mockCustomerService },
         { provide: PrismaService, useValue: mockPrismaService },
+        { provide: StaffService, useValue: mockStaffService },
       ],
     }).compile();
 
@@ -56,7 +62,7 @@ describe('CustomerController', () => {
       const result = await controller.getCustomers(mockRequest, { stage: 'quoted' });
 
       expect(result).toEqual({ customers: [], total: 0 });
-      expect(mockCustomerService.getCustomers).toHaveBeenCalledWith('tenant-1', { stage: 'quoted' });
+      expect(mockCustomerService.getCustomers).toHaveBeenCalledWith('tenant-1', { stage: 'quoted' }, undefined, undefined);
     });
   });
 

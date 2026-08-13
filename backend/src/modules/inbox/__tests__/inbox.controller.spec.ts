@@ -3,6 +3,7 @@ import { InboxController } from '../inbox.controller';
 import { InboxService } from '../inbox.service';
 import { PrismaService } from '../../../infra/prisma.service';
 import { R2Service } from '../../../infra/r2.service';
+import { StaffService } from '../../staff/staff.service';
 import { Request } from 'express';
 
 describe('InboxController - Soft Delete & Trash Endpoints', () => {
@@ -25,6 +26,10 @@ describe('InboxController - Soft Delete & Trash Endpoints', () => {
 
   const mockR2Service = {};
 
+  const mockStaffService = {
+    getAccessibleChannelIds: jest.fn(),
+  };
+
   const mockReq = {
     user: { tenantId: 'tenant-1' },
     headers: {},
@@ -37,6 +42,7 @@ describe('InboxController - Soft Delete & Trash Endpoints', () => {
         { provide: InboxService, useValue: mockInboxService },
         { provide: PrismaService, useValue: mockPrismaService },
         { provide: R2Service, useValue: mockR2Service },
+        { provide: StaffService, useValue: mockStaffService },
       ],
     }).compile();
 
