@@ -10,7 +10,6 @@ import { JwtAuthGuard } from './shared/guards/jwt-auth.guard';
 import { AuthModule } from './modules/auth/auth.module';
 import { TenantModule } from './modules/tenant/tenant.module';
 import { UserModule } from './modules/user/user.module';
-import { StaffModule } from './modules/staff/staff.module';
 import { ChannelModule } from './modules/channel/channel.module';
 import { InboxModule } from './modules/inbox/inbox.module';
 import { CustomerModule } from './modules/customer/customer.module';
@@ -32,11 +31,16 @@ import { WatermarkModule } from './modules/watermark/watermark.module';
 import { LandingModule } from './modules/landing/landing.module';
 import { ArticleModule } from './modules/article/article.module';
 import { WebhookModule } from './modules/webhook/webhook.module';
+import { StaffModule } from './modules/staff/staff.module';
+
+import { ScheduleModule } from '@nestjs/schedule';
+import { ScheduledMessageModule } from './modules/scheduled-message/scheduled-message.module';
 
 @Module({
   imports: [
     // Global config
     ConfigModule.forRoot({ isGlobal: true }),
+    ScheduleModule.forRoot(),
 
     // Shared kernel (JWT passport strategy, guards)
     SharedModule,
@@ -45,10 +49,10 @@ import { WebhookModule } from './modules/webhook/webhook.module';
     AuthModule,
     TenantModule,
     UserModule,
-    StaffModule,
     ChannelModule,
     InboxModule,
     CustomerModule,
+    StaffModule,
     AiModule,
     OrderModule,
     ProductModule,
@@ -67,6 +71,7 @@ import { WebhookModule } from './modules/webhook/webhook.module';
     LandingModule,
     ArticleModule,
     WebhookModule,
+    ScheduledMessageModule,
   ],
   providers: [
     // Global JWT auth — every route requires a valid token unless marked @Public()

@@ -12,10 +12,14 @@ import { R2Service } from '../../infra/r2.service';
  * Unified Inbox (hội thoại, tin nhắn, realtime WebSocket)
  */
 @Module({
-  imports: [forwardRef(() => ChannelModule), StaffModule, forwardRef(() => TagModule)],
+  imports: [
+    forwardRef(() => ChannelModule),
+    forwardRef(() => StaffModule),
+    forwardRef(() => TagModule),
+  ],
   controllers: [InboxController],
   providers: [InboxService, InboxGateway, PrismaService, R2Service],
-  exports: [InboxService],
+  exports: [InboxService, InboxGateway],
 })
 export class InboxModule {}
 

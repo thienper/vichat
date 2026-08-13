@@ -44,6 +44,7 @@ model User {
   updatedAt           DateTime       @updatedAt
 
   channelAccess StaffChannelAccess[]
+  assignedConversations Conversation[] @relation("AssignedUser")
 
   @@unique([tenantId, username])
   @@unique([tenantId, email])
@@ -207,14 +208,21 @@ model Conversation {
   isDeleted        Boolean           @default(false) // Xóa mềm cuộc hội thoại
   deletedAt        DateTime?
   assignedUserId   String?
+  customer         Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  assignedUser     User?             @relation("AssignedUser", fields: [assignedUserId], references: [id], onDelete: SetNull)
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
   messages         Message[]
   conversationTags ConversationTag[]
+  scheduledMessages ScheduledMessage[]
 
   @@index([tenantId, channelId])
   @@index([tenantId, lastMessageAt])
   @@index([tenantId, isDeleted])
+  @@index([tenantId, isDeleted, isPinned, lastMessageAt])
+  @@index([tenantId, remoteId])
+  @@index([tenantId, assignedUserId])
+  @@index([customerId])
   @@index([tagIds], type: Gin)
 }
 
@@ -234,6 +242,11 @@ model Message {
   senderName       String?
   senderAvatar     String?
   isRevoked        Boolean      @default(false)
+  isPinned         Boolean      @default(false)
+  reactions        Json?        // [{emoji: "❤️", userId: "...", userName: "..."}, ...]
+  replyToId        String?      // ID tin nhắn đang trả lời
+  forwardedFromId  String?      // ID tin nhắn gốc được chuyển tiếp
+  metadata         Json?        // Metadata cấu trúc cho tin nhắn rich (file size/ext, location lat/lon, contact phone/avatar, sticker ID)
   createdAt        DateTime     @default(now())
 
   @@index([conversationId, createdAt])
@@ -267,8 +280,10 @@ model Customer {
   tags           CustomerTag[]
   notes          CustomerNote[]
   groups         CustomerGroupMember[]
+  conversations  Conversation[]
 
   @@index([tenantId])
+  @@index([tenantId, remoteId])
   @@index([tenantId, pipelineStage])
   @@index([tenantId, isDeleted])
   @@index([tagIds], type: Gin)
@@ -488,4 +503,25 @@ model Product {
 
   @@unique([tenantId, code])
   @@index([tenantId])
+}
+
+// ── Scheduled Message ────────────────
+model ScheduledMessage {
+  id             String       @id @default(uuid())
+  tenantId       String
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String?
+  text           String?
+  mediaUrl       String?
+  scheduledAt    DateTime
+  repeatType     String       @default("ONCE") // "ONCE", "DAILY", "WEEKLY", "MONTHLY"
+  status         String       @default("PENDING") // "PENDING", "SENT", "FAILED", "CANCELLED"
+  lastSentAt     DateTime?
+  failureReason  String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([tenantId, conversationId])
+  @@index([status, scheduledAt])
 }

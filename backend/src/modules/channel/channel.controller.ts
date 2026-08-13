@@ -201,15 +201,17 @@ export class ChannelController {
 
   /**
    * DELETE /api/v1/channel/:id
-   * Xóa kênh chat
+   * Xóa / ngắt kết nối / làm sạch dữ liệu kênh chat
+   * @param mode 'disconnect' | 'clear_data' | 'purge_all'
    */
   @Delete(':id')
   async deleteChannel(
     @Req() req: Request,
     @Param('id') channelId: string,
+    @Query('mode') mode?: 'disconnect' | 'clear_data' | 'purge_all',
   ): Promise<{ success: boolean; message: string }> {
     const tenantId = await this.getTenantId(req);
-    return this.channelService.deleteChannel(tenantId, channelId);
+    return this.channelService.deleteChannel(tenantId, channelId, mode || 'disconnect');
   }
 
   /**

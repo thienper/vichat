@@ -11,5 +11,11 @@ export class MessageResponseDto {
   isAiGenerated: boolean;
   senderName?: string | null;
   senderAvatar?: string | null;
+  isRevoked?: boolean;
+  isPinned?: boolean;
+  reactions?: unknown;
+  replyToId?: string | null;
+  forwardedFromId?: string | null;
+  metadata?: Record<string, any> | null;
   createdAt: Date | string;
 }
