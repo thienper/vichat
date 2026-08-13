@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Topbar from '@/components/layout/Topbar';
 import toast from 'react-hot-toast';
 import { ProductService, Product, ProductAttribute } from '@/services/product.service';
@@ -30,20 +30,33 @@ export default function ProductsPage() {
   useEffect(() => {
     ChannelService.getChannels().then((chs) => {
       setChannels(chs.filter((c) => c.isConnected));
-    }).catch(() => {});
+    }).catch(() => { });
   }, []);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAccountFilter, setSelectedAccountFilter] = useState('all');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [isTemplateBannerOpen, setIsTemplateBannerOpen] = useState(false);
+  const [filterDropdownOpen, setFilterDropdownOpen] = useState(false);
+  const [ownerDropdownOpen, setOwnerDropdownOpen] = useState(false);
+
+  // Close dropdowns on click outside
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (!target.closest('[data-dropdown="filter"]')) setFilterDropdownOpen(false);
+      if (!target.closest('[data-dropdown="owner"]')) setOwnerDropdownOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
   // Form States — Create / Edit Product
-  const [formOwnerAccount, setFormOwnerAccount] = useState('Nguyen Thi Ha');
+  const [formOwnerAccount, setFormOwnerAccount] = useState('Công ty');
   const [formCode, setFormCode] = useState('');
   const [formName, setFormName] = useState('');
   const [formIsFeatured, setFormIsFeatured] = useState(false);
@@ -255,20 +268,42 @@ export default function ProductsPage() {
               <Search className="w-3.5 h-3.5" /> Tìm
             </button>
 
-            {/* Account Selector */}
-            <select
-              value={selectedAccountFilter}
-              onChange={(e) => setSelectedAccountFilter(e.target.value)}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none cursor-pointer"
-            >
-              <option value="all">— Tất cả tài khoản —</option>
-              <option value="Công ty">🏢 Dùng chung (Cả công ty)</option>
-              {channels.map((channel) => (
-                <option key={channel.id} value={channel.name}>
-                  {channel.name}
-                </option>
-              ))}
-            </select>
+            {/* Account Selector — Custom dropdown with avatar */}
+            <div className="relative" data-dropdown="filter">
+              <button
+                type="button"
+                onClick={() => setFilterDropdownOpen(!filterDropdownOpen)}
+                className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none cursor-pointer hover:border-slate-300 transition min-w-[180px]"
+              >
+                {selectedAccountFilter === 'all' ? (
+                  <span>— Tất cả tài khoản —</span>
+                ) : selectedAccountFilter === 'Công ty' ? (
+                  <><span>🏢</span><span>Dùng chung</span></>
+                ) : (
+                  <>
+                    {(() => { const ch = channels.find(c => c.name === selectedAccountFilter); return ch?.avatarUrl ? <img src={ch.avatarUrl} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" /> : <span className="w-5 h-5 rounded-full bg-slate-400 flex items-center justify-center text-[10px] text-white font-bold shrink-0">{selectedAccountFilter.charAt(0)}</span>; })()}
+                    <span className="truncate">{selectedAccountFilter}</span>
+                  </>
+                )}
+                <ChevronDown className="w-3.5 h-3.5 ml-auto text-slate-400" />
+              </button>
+              {filterDropdownOpen && (
+                <div className="absolute z-50 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-lg py-1 max-h-60 overflow-y-auto">
+                  <button type="button" onClick={() => { setSelectedAccountFilter('all'); setFilterDropdownOpen(false); }} className={`w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-slate-50 ${selectedAccountFilter === 'all' ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-slate-700'}`}>
+                    <span className="text-sm">📋</span><span>— Tất cả tài khoản —</span>
+                  </button>
+                  <button type="button" onClick={() => { setSelectedAccountFilter('Công ty'); setFilterDropdownOpen(false); }} className={`w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-slate-50 ${selectedAccountFilter === 'Công ty' ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-slate-700'}`}>
+                    <span className="text-sm">🏢</span><span>Dùng chung</span>
+                  </button>
+                  {channels.map((ch) => (
+                    <button key={ch.id} type="button" onClick={() => { setSelectedAccountFilter(ch.name); setFilterDropdownOpen(false); }} className={`w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-slate-50 ${selectedAccountFilter === ch.name ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-slate-700'}`}>
+                      {ch.avatarUrl ? <img src={ch.avatarUrl} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" /> : <span className="w-5 h-5 rounded-full bg-slate-400 flex items-center justify-center text-[10px] text-white font-bold shrink-0">{ch.name.charAt(0)}</span>}
+                      <span className="truncate">{ch.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Action Buttons Right */}
@@ -415,8 +450,8 @@ export default function ProductsPage() {
                       <div className="flex items-center gap-1.5">
                         <span
                           className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${p.sharingScope === 'private'
-                              ? 'bg-slate-100 text-slate-600 border-slate-200'
-                              : 'bg-blue-50 text-primary-600 border-primary-100'
+                            ? 'bg-slate-100 text-slate-600 border-slate-200'
+                            : 'bg-blue-50 text-primary-600 border-primary-100'
                             }`}
                         >
                           {p.sharingScope === 'private' ? 'Riêng TK' : 'Cả công ty'}
@@ -538,23 +573,41 @@ export default function ProductsPage() {
                   <span>Thông tin sản phẩm</span>
                 </div>
 
-                {/* Owner Account Dropdown */}
+                {/* Owner Account Dropdown — Custom with avatar */}
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700 block">
                     Tài khoản sở hữu <span className="text-red-500">*</span>
                   </label>
-                  <select
-                    value={formOwnerAccount}
-                    onChange={(e) => setFormOwnerAccount(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none"
-                  >
-                    <option value="Công ty">🏢 Dùng chung (Cả công ty)</option>
-                    {channels.map((channel) => (
-                      <option key={channel.id} value={channel.name}>
-                        {channel.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="relative" data-dropdown="owner">
+                    <button
+                      type="button"
+                      onClick={() => setOwnerDropdownOpen(!ownerDropdownOpen)}
+                      className="w-full flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none cursor-pointer hover:border-slate-300 transition"
+                    >
+                      {formOwnerAccount === 'Công ty' ? (
+                        <><span>🏢</span><span>Dùng chung</span></>
+                      ) : (
+                        <>
+                          {(() => { const ch = channels.find(c => c.name === formOwnerAccount); return ch?.avatarUrl ? <img src={ch.avatarUrl} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" /> : <span className="w-5 h-5 rounded-full bg-slate-400 flex items-center justify-center text-[10px] text-white font-bold shrink-0">{formOwnerAccount.charAt(0)}</span>; })()}
+                          <span className="truncate">{formOwnerAccount}</span>
+                        </>
+                      )}
+                      <ChevronDown className="w-3.5 h-3.5 ml-auto text-slate-400" />
+                    </button>
+                    {ownerDropdownOpen && (
+                      <div className="absolute z-50 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-lg py-1 max-h-60 overflow-y-auto">
+                        <button type="button" onClick={() => { setFormOwnerAccount('Công ty'); setOwnerDropdownOpen(false); }} className={`w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-slate-50 ${formOwnerAccount === 'Công ty' ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-slate-700'}`}>
+                          <span className="text-sm">🏢</span><span>Dùng chung</span>
+                        </button>
+                        {channels.map((ch) => (
+                          <button key={ch.id} type="button" onClick={() => { setFormOwnerAccount(ch.name); setOwnerDropdownOpen(false); }} className={`w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-slate-50 ${formOwnerAccount === ch.name ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-slate-700'}`}>
+                            {ch.avatarUrl ? <img src={ch.avatarUrl} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" /> : <span className="w-5 h-5 rounded-full bg-slate-400 flex items-center justify-center text-[10px] text-white font-bold shrink-0">{ch.name.charAt(0)}</span>}
+                            <span className="truncate">{ch.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                   <span className="text-[11px] text-slate-400 block pt-0.5">
                     Tài khoản Zalo dùng để lưu ảnh sản phẩm (mỗi tài khoản 1 thư mục riêng).
                   </span>
@@ -732,8 +785,8 @@ export default function ProductsPage() {
                     type="button"
                     onClick={() => setImageTabMode('upload')}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${imageTabMode === 'upload'
-                        ? 'bg-primary-600 text-white shadow-xs'
-                        : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                      ? 'bg-primary-600 text-white shadow-xs'
+                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
                       }`}
                   >
                     <Upload className="w-3.5 h-3.5" /> Tải tệp từ máy
@@ -742,8 +795,8 @@ export default function ProductsPage() {
                     type="button"
                     onClick={() => setImageTabMode('url')}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${imageTabMode === 'url'
-                        ? 'bg-primary-600 text-white shadow-xs'
-                        : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                      ? 'bg-primary-600 text-white shadow-xs'
+                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
                       }`}
                   >
                     <Link2 className="w-3.5 h-3.5" /> Nhập link ảnh URL
