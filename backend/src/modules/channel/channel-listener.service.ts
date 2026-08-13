@@ -358,7 +358,7 @@ export class ChannelListenerService implements OnModuleInit {
       try {
         const photoBuffer = await this.downloadTelegramAvatar(client, BigInt(c.remoteId));
         if (photoBuffer) {
-          const key = `telegram/avatar_${c.remoteId}_${Date.now()}.jpg`;
+          const key = `telegram/avatar_${c.remoteId}.jpg`;
           const url = await this.r2Service.uploadFile(key, photoBuffer, 'image/jpeg');
           await this.prisma.customer.update({ where: { id: c.id }, data: { avatarUrl: url } });
           updated++;
@@ -565,7 +565,7 @@ export class ChannelListenerService implements OnModuleInit {
       }
       const buffer = await this.downloadTelegramAvatar(client, me);
       if (buffer) {
-        const key = `telegram/channel_avatar_${channel.id}_${Date.now()}.jpg`;
+        const key = `telegram/channel_avatar_${channel.id}.jpg`;
         const url = await this.r2Service.uploadFile(key, buffer, 'image/jpeg');
         await this.prisma.channel.update({ where: { id: channel.id }, data: { avatarUrl: url } });
         this.logger.log(`[TG-AVATAR] Đã lưu avatar Telegram channel "${channel.name}": ${url}`);
@@ -1237,9 +1237,20 @@ export class ChannelListenerService implements OnModuleInit {
                 // downloadProfilePhoto và tự lấy strippedThumb; đa lớp dự phòng.
                 const photoBuffer = await this.downloadTelegramAvatar(client, sender || BigInt(senderId));
                 if (photoBuffer) {
-                  const key = `telegram/avatar_${senderId}_${Date.now()}.jpg`;
+                  // Dùng key cố định (không có timestamp) → cùng sender luôn overwrite 1 file duy nhất
+                  const key = `telegram/avatar_${senderId}.jpg`;
                   customerAvatar = await this.r2Service.uploadFile(key, photoBuffer, 'image/jpeg');
                   this.logger.log(`[TG-AVATAR] Đã lưu avatar sender ${senderId}: ${customerAvatar}`);
+
+                  // Lưu avatarUrl vào customer DB ngay để các message sau không upload lại
+                  try {
+                    await this.prisma.customer.updateMany({
+                      where: { tenantId: channel.tenantId, platform: 'telegram', remoteId: senderId },
+                      data: { avatarUrl: customerAvatar },
+                    });
+                  } catch {
+                    // ignore: customer chưa tồn tại thì sẽ được tạo sau với avatarUrl
+                  }
                 } else {
                   this.logger.warn(`[TG-AVATAR] sender ${senderId}: không lấy được avatar (download rác + không có strippedThumb).`);
                 }
@@ -1282,7 +1293,7 @@ export class ChannelListenerService implements OnModuleInit {
                   if (!existingConv?.avatarUrl) {
                     const buf = await this.downloadTelegramAvatar(client, chatInfo);
                     if (buf) {
-                      const key = `telegram/group_avatar_${groupId}_${Date.now()}.jpg`;
+                      const key = `telegram/group_avatar_${groupId}.jpg`;
                       groupAvatarUrl = await this.r2Service.uploadFile(key, buf, 'image/jpeg');
                       this.logger.log(`[TG-GROUP-AVATAR] Đã tải avatar nhóm "${groupTitle}": ${groupAvatarUrl}`);
                     }

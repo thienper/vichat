@@ -401,7 +401,7 @@ export class TelegramBridgeService {
       // Dùng helper chung đa lớp dự phòng (downloadProfilePhoto + strippedThumb) của ChannelListenerService.
       const buffer = await this.channelListenerService.downloadTelegramAvatar(client, me);
       if (buffer) {
-        const key = `telegram/channel_avatar_${channelId}_${Date.now()}.jpg`;
+        const key = `telegram/channel_avatar_${channelId}.jpg`;
         const url = await this.r2Service.uploadFile(key, buffer, 'image/jpeg');
         await this.prisma.channel.update({ where: { id: channelId }, data: { avatarUrl: url } });
         this.logger.log(`[TG-AVATAR][login] Đã lưu avatar channel "${channelName}": ${url}`);
