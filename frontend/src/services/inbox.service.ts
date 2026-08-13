@@ -28,7 +28,17 @@ export interface ConversationItem {
   title?: string | null;
   avatarUrl?: string | null; // Avatar nhóm (group) hoặc avatar khách (1:1) — backend tính sẵn
   isGroup: boolean;
+  /**
+   * Legacy: JSON column chứa tag NAMES (string) — sẽ bị xóa sau migration 30 ngày.
+   * Vẫn được giữ để backward-compat với code cũ. Dùng `tagIds` cho code mới.
+   * @deprecated
+   */
   tags: string[];
+  /**
+   * New schema: array Tag.id (number[]) — dùng cho hiển thị + filter.
+   * Cache column GIN indexed ở backend. Auto-sync với ConversationTag table.
+   */
+  tagIds?: number[];
   lastMessageAt?: string | null;
   lastMessageText?: string | null;
   unreadCount: number;
@@ -100,10 +110,28 @@ export class FrontendInboxService {
   }
 
   /**
-   * Cập nhật nhãn (tags) cho cuộc hội thoại
+   * Cập nhật nhãn (tags) cho cuộc hội thoại — dùng endpoint production mới.
+   *
+   * Input là mảng Tag.id (number[]). Endpoint mới:
+   *   PUT /tags/assign-conversation/:convId
+   *   Body: { tagIds: number[] } | { add: number[], remove: number[] }
+   *
+   * Phase 3 fix: trả về partial ConversationItem với CHỉ tagIds + tags.
+   * Caller PHẢI merge vào state hiện tại, không replace toàn bộ conv.
    */
-  static async updateTags(conversationId: string, tags: string[]): Promise<ConversationItem> {
-    return ApiService.patch<ConversationItem>(`/inbox/conversations/${conversationId}/tags`, { tags });
+  static async updateTags(
+    conversationId: string,
+    tagIds: number[],
+  ): Promise<Pick<ConversationItem, 'id' | 'tagIds' | 'tags'>> {
+    const res = await ApiService.put<{ conversationId: string; tagIds: number[]; tags: any[] }>(
+      `/tags/assign-conversation/${conversationId}`,
+      { tagIds },
+    );
+    return {
+      id: res.conversationId,
+      tagIds: res.tagIds,
+      tags: res.tags.map((t) => t.name),
+    };
   }
 
   /**

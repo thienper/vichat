@@ -1,10 +1,11 @@
-import { Injectable, NotFoundException, ForbiddenException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, Logger, Inject, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../../infra/prisma.service';
 import { QueryCustomerDto } from './dto/query-customer.dto';
 import { UpdateCustomerDto } from './dto/update-customer.dto';
 import { CreateCustomerNoteDto } from './dto/create-customer-note.dto';
 import { CreateCustomerGroupDto } from './dto/create-customer-group.dto';
 import { ActorScope, applyStaffCustomerScope, applyChannelScope, AccessibleChannelIds } from '../staff/staff-scope';
+import { TagAssignService } from '../tag/tag-assign.service';
 
 const pipelineStageLabels: Record<string, { label: string; color: string }> = {
   new: { label: 'Mới', color: 'bg-blue-500 text-white' },
@@ -15,11 +16,28 @@ const pipelineStageLabels: Record<string, { label: string; color: string }> = {
   lost: { label: 'Mất', color: 'bg-red-500 text-white' },
 };
 
+/**
+ * Map code cũ (pipeline stage code) → display label (backward-compat cho frontend cũ).
+ */
+const tagCodeToLabel: Record<string, string> = {
+  new: 'Khách mới',
+  contacted: 'Đã liên hệ',
+  interested: 'Quan tâm',
+  quoted: 'Đã báo giá',
+  closed: 'Đã chốt',
+  lost: 'Mất',
+  vip: 'VIP',
+};
+
 @Injectable()
 export class CustomerService {
   private readonly logger = new Logger(CustomerService.name);
 
-  constructor(private readonly prisma: PrismaService) { }
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(forwardRef(() => TagAssignService))
+    private readonly tagAssignService: TagAssignService,
+  ) { }
 
   /**
    * Lấy danh sách khách hàng (chỉ khách hàng 1-on-1) kèm bộ lọc & thống kê
@@ -63,56 +81,40 @@ export class CustomerService {
     }
 
     if (tagId && tagId !== 'all') {
-      const labelToCodes: Record<string, string[]> = {
-        'Khách mới': ['Khách mới', 'new'],
-        'Đã liên hệ': ['Đã liên hệ', 'contacted'],
-        'Quan tâm': ['Quan tâm', 'interested'],
-        'Đã báo giá': ['Đã báo giá', 'quoted'],
-        'Đã chốt': ['Đã chốt', 'closed'],
-        'Mất': ['Mất', 'lost'],
-        'VIP': ['VIP', 'vip'],
-      };
+      // New schema: filter trực tiếp trên Customer.tagIds[] (GIN indexed).
+      // tagId có thể là:
+      //   - single:   "5"
+      //   - comma:    "5,7,9" (mặc định ANY — khách có ít nhất 1 trong các nhãn)
+      // Backward-compat: nếu tagId là label/code cũ (vd "VIP", "Đã báo giá") → lookup sang tagId.
+      const ids = tagId
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const numericIds = ids.filter((s) => /^\d+$/.test(s)).map(Number);
 
-      const possibleTagNames = labelToCodes[tagId] || [tagId];
+      let resolvedIds: number[] = numericIds;
+      if (numericIds.length === 0) {
+        // Backward-compat path: tagId là label/code → resolve qua Tag.name
+        const labelToCodes: Record<string, string[]> = {
+          'Khách mới': ['Khách mới', 'new'],
+          'Đã liên hệ': ['Đã liên hệ', 'contacted'],
+          'Quan tâm': ['Quan tâm', 'interested'],
+          'Đã báo giá': ['Đã báo giá', 'quoted'],
+          'Đã chốt': ['Đã chốt', 'closed'],
+          'Mất': ['Mất', 'lost'],
+          'VIP': ['VIP', 'vip'],
+        };
+        const possibleTagNames = ids.flatMap((id) => labelToCodes[id] || [id]);
+        const matched = await this.prisma.tag.findMany({
+          where: { tenantId, name: { in: possibleTagNames, mode: 'insensitive' } },
+          select: { id: true },
+        });
+        resolvedIds = matched.map((t) => t.id);
+      }
 
-      // 1. Tìm các customerId từ bảng CustomerTag
-      const matchedCustomerTags = await this.prisma.customerTag.findMany({
-        where: {
-          tag: {
-            name: { in: possibleTagNames, mode: 'insensitive' },
-          },
-        },
-        select: { customerId: true },
-      });
-      const tagCustIds = matchedCustomerTags.map((ct) => ct.customerId);
-
-      // 2. Tìm các customerId & remoteId từ Conversation.tags
-      const conversationsWithTags = await this.prisma.conversation.findMany({
-        where: { tenantId },
-        select: { customerId: true, remoteId: true, tags: true },
-      });
-
-      const convMatchedCustIds = new Set<string>();
-      const convMatchedRemoteIds = new Set<string>();
-
-      conversationsWithTags.forEach((conv) => {
-        const tagsArr = Array.isArray(conv.tags) ? (conv.tags as string[]) : [];
-        const hasMatch = tagsArr.some((t) =>
-          possibleTagNames.some((p) => p.toLowerCase() === String(t).toLowerCase()),
-        );
-        if (hasMatch) {
-          if (conv.customerId) convMatchedCustIds.add(conv.customerId);
-          if (conv.remoteId) convMatchedRemoteIds.add(conv.remoteId);
-        }
-      });
-
-      const finalCustIds = Array.from(new Set([...tagCustIds, ...Array.from(convMatchedCustIds)]));
-      const finalRemoteIds = Array.from(convMatchedRemoteIds);
-
-      where.OR = [
-        { id: { in: finalCustIds } },
-        { remoteId: { in: finalRemoteIds } },
-      ];
+      if (resolvedIds.length > 0) {
+        where.tagIds = { hasSome: resolvedIds };
+      }
     }
 
     if (search && search.trim()) {
@@ -143,6 +145,8 @@ export class CustomerService {
         orderBy: { createdAt: 'desc' },
         include: {
           tags: {
+            // Filter tag đã archive ngay tại DB để UI list không phải post-filter.
+            where: { tag: { archivedAt: null } },
             include: { tag: true },
           },
           notes: {
@@ -311,7 +315,12 @@ export class CustomerService {
   /**
    * Cập nhật thông tin khách hàng (Tên, SĐT, Pipeline stage...)
    */
-  async updateCustomer(tenantId: string, customerId: string, dto: UpdateCustomerDto) {
+  async updateCustomer(
+    tenantId: string,
+    customerId: string,
+    dto: UpdateCustomerDto,
+    actor?: ActorScope,
+  ) {
     const cust = await this.prisma.customer.findFirst({
       where: { id: customerId, tenantId },
     });
@@ -321,33 +330,59 @@ export class CustomerService {
     }
 
     if (dto.tags !== undefined) {
-      await this.prisma.customerTag.deleteMany({
-        where: { customerId },
-      });
+      // Convert tag codes → names rồi lookup tagIds, dùng TagAssignService.
+      const tagNames = (dto.tags || [])
+        .map((c) => tagCodeToLabel[c] || c)
+        .filter((s) => s && s.trim().length > 0);
 
-      for (const tagName of dto.tags) {
-        if (!tagName.trim()) continue;
-        const cleanName = tagName.trim();
-        const tag = await this.prisma.tag.upsert({
-          where: { tenantId_name: { tenantId, name: cleanName } },
-          update: {},
-          create: { tenantId, name: cleanName, color: '#086AD8' },
+      let tagIds: number[] = [];
+      if (tagNames.length > 0) {
+        const existing = await this.prisma.tag.findMany({
+          where: { tenantId, name: { in: tagNames } },
+          select: { id: true, name: true },
         });
-
-        await this.prisma.customerTag.create({
-          data: {
-            customerId,
-            tagId: tag.id,
-          },
-        }).catch(() => { });
+        const map = new Map(existing.map((t) => [t.name, t.id]));
+        const missing = tagNames.filter((n) => !map.has(n));
+        if (missing.length > 0) {
+          await this.prisma.tag.createMany({
+            data: missing.map((name) => ({
+              tenantId,
+              name,
+              slug: this.slugifyTag(name),
+              color: '#086AD8',
+            })),
+            skipDuplicates: true,
+          });
+          const created = await this.prisma.tag.findMany({
+            where: { tenantId, name: { in: missing } },
+            select: { id: true, name: true },
+          });
+          for (const t of created) map.set(t.name, t.id);
+        }
+        tagIds = Array.from(map.values());
       }
 
-      // Đồng bộ tags sang Conversation của khách hàng này
+      // Gọi TagAssignService — sync CustomerTag + tagIds cache + cascade ConversationTag.
+      // Dùng actor thật từ controller (không phải fake actor). Nếu thiếu actor thì
+      // fallback về 'admin' để giữ backward-compat với caller chưa truyền (staff-scope path).
+      const tagActor = actor ?? {
+        id: 'admin',
+        tenantId,
+        role: 'admin' as ActorScope['role'],
+      };
+      await this.tagAssignService.assignToCustomer(
+        tenantId,
+        customerId,
+        { tagIds },
+        tagActor,
+      );
+
+      // Backward-compat: vẫn update Conversation.tags (JSON) cho data cũ
       const whereConv: any = { tenantId, OR: [{ customerId }] };
       if (cust.remoteId) whereConv.OR.push({ remoteId: cust.remoteId });
       await this.prisma.conversation.updateMany({
         where: whereConv,
-        data: { tags: dto.tags },
+        data: { tags: tagNames },
       }).catch(() => { });
     }
 
@@ -595,5 +630,20 @@ export class CustomerService {
     );
 
     return updated;
+  }
+
+  /**
+   * Helper: slugify tag name (mirror với TagService.slugify).
+   */
+  private slugifyTag(input: string): string {
+    return input
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, '')
+      .trim()
+      .replace(/\s+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '') || 'tag';
   }
 }

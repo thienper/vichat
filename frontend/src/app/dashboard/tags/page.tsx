@@ -1,542 +1,907 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import toast from 'react-hot-toast';
 import Topbar from '@/components/layout/Topbar';
-import { TagService, TagItem, IndustryTagTemplate } from '@/services/tag.service';
+import ConfirmModal from '@/components/common/ConfirmModal';
+import TagBadge from '@/components/tags/TagBadge';
+import TagColorPicker from '@/components/tags/TagColorPicker';
+import TagRow from '@/components/tags/TagRow';
+import TagGroupsPanel from '@/components/tags/TagGroupsPanel';
+import { TagService } from '@/services/tag.service';
+import { ChannelService, ChannelItem } from '@/services/channel.service';
+import { invalidateTagCache } from '@/components/tags/useTagCache';
+import type {
+  Tag,
+  TagGroup,
+  CreateTagPayload,
+  UpdateTagPayload,
+} from '@/types/tag';
 import {
-  Tag, MessageSquare, Plus, Edit3, Trash2, ChevronDown, ChevronUp,
-  X, Check, Search, Filter, Sparkles, Users, Globe, Eye, ArrowRight,
+  Tag as TagIcon,
+  Sparkles,
+  Plus,
+  Search,
+  RefreshCw,
+  Loader2,
+  Check,
+  X,
+  Tag as LucideTag,
+  Globe,
+  Layers,
 } from 'lucide-react';
 
-const accountsList = [
-  { id: 'acc-1', name: 'Chí Thiện 🔥', avatar: 'C', color: 'bg-amber-500' },
-  { id: 'acc-2', name: 'Nguyen Thi Ha', avatar: 'N', color: 'bg-emerald-500' },
-  { id: 'acc-3', name: 'Trang của Thiện', avatar: 'T', color: 'bg-blue-500' },
-];
+// ── Confirm action union ────────────────────────────────────────────
+type ConfirmAction =
+  | { kind: 'archive'; tag: Tag }
+  | { kind: 'restore'; tag: Tag }
+  | { kind: 'hardDelete'; tag: Tag }
+  | { kind: 'seed' }
+  | { kind: 'deleteGroup'; group: TagGroup };
 
-const colorSwatches = [
-  '#0d6efd', '#198754', '#ffc107', '#dc3545', '#6f42c1',
-  '#0dcaf0', '#d63384', '#20c997', '#6c757d', '#fd7e14',
+// ── RBAC helpers ────────────────────────────────────────────────────
+function getCurrentRole(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const raw = localStorage.getItem('user');
+    if (!raw) return '';
+    const u = JSON.parse(raw);
+    return (u?.role || '').toString().toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+// ── Default seed names (mirror backend DEFAULT_TAGS) ────────────────
+const SEED_TAG_NAMES = [
+  'Khách mới',
+  'Đã liên hệ',
+  'Quan tâm',
+  'Đã báo giá',
+  'Đã chốt',
+  'Mất',
+  'VIP',
 ];
 
 export default function TagsPage() {
-  const [tags, setTags] = useState<TagItem[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
+  const [groups, setGroups] = useState<TagGroup[]>([]);
+  const [channels, setChannels] = useState<ChannelItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [isLibraryOpen, setIsLibraryOpen] = useState(false);
-
-  // Form States — Create / Edit Tag
-  const [editingTag, setEditingTag] = useState<TagItem | null>(null);
-  const [formName, setFormName] = useState('');
-  const [formColor, setFormColor] = useState('#0d6efd');
-  const [formAccounts, setFormAccounts] = useState<string[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Modal State — Gán nhãn từ chat
-  const [isAutoTagModalOpen, setIsAutoTagModalOpen] = useState(false);
-  const [searchKeyword, setSearchKeyword] = useState('');
-  const [selectedAccountFilter, setSelectedAccountFilter] = useState('all');
-  const [selectedTargetTagId, setSelectedTargetTagId] = useState<string>('');
-  const [searchResults, setSearchResults] = useState<Array<{ id: string; name: string; phone: string }>>([]);
-  const [hasSearched, setHasSearched] = useState(false);
+  // Filters
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [groupFilter, setGroupFilter] = useState<number | null>(null);
+  const [channelFilter, setChannelFilter] = useState<string>('');
+  const [showArchived, setShowArchived] = useState(false);
+  const [activeTab, setActiveTab] = useState<'tags' | 'groups'>('tags');
 
-  const industryTemplates = TagService.getIndustryTemplates();
+  // Form state
+  const [editingTag, setEditingTag] = useState<Tag | null>(null);
+  const [formName, setFormName] = useState('');
+  const [formColor, setFormColor] = useState('#3B82F6');
+  const [formGroupId, setFormGroupId] = useState<number | null>(null);
+  const [formDescription, setFormDescription] = useState('');
+  // Phase 3: channel scope trong form. Mảng rỗng + formAllChannels=true = global.
+  const [formChannelIds, setFormChannelIds] = useState<string[]>([]);
+  const [formAllChannels, setFormAllChannels] = useState(true);
 
-  useEffect(() => {
-    async function loadData() {
-      setLoading(true);
-      try {
-        const data = await TagService.getTags();
-        setTags(data);
-        if (data.length > 0) setSelectedTargetTagId(data[0].id);
-      } catch (err) {
-        console.error('Failed to load tags', err);
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadData();
+  // Confirm modal
+  const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
+
+  // Reorder busy flag (prevent spam up/down)
+  const [reorderingId, setReorderingId] = useState<number | null>(null);
+
+  // RBAC
+  const canManage = useMemo(() => {
+    const r = getCurrentRole();
+    return r === 'orgadmin' || r === 'manager';
   }, []);
 
-  const handleOpenEdit = (t: TagItem) => {
-    setEditingTag(t);
-    setFormName(t.name);
-    setFormColor(t.color);
-    setFormAccounts(t.allowedAccounts || []);
-  };
+  // ── Load data ───────────────────────────────────────────────────────
+  const loadData = useCallback(
+    async (showRefreshing = false) => {
+      if (showRefreshing) setRefreshing(true);
+      else setLoading(true);
+      try {
+        const archived = showArchived ? 'true' : 'false';
+        const [tagRes, groupsRes, channelsRes] = await Promise.all([
+          TagService.listTags({
+            q: search || undefined,
+            groupId: groupFilter ?? undefined,
+            // Phase 3: filter theo channel — rỗng = tất cả, có giá trị = tag global HOẶC tag scoped tới channel đó
+            channelId: channelFilter || undefined,
+            archived,
+            limit: 200,
+          }),
+          TagService.listGroups(),
+          ChannelService.getChannels(),
+        ]);
+        setTags(tagRes.items);
+        setGroups(groupsRes);
+        setChannels(channelsRes);
+      } catch (err) {
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : 'Không thể tải danh sách nhãn.',
+        );
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [search, groupFilter, channelFilter, showArchived],
+  );
 
-  const handleResetForm = () => {
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  // ── Debounce search input (300ms) ───────────────────────────────────
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => {
+      setSearch(searchInput.trim());
+    }, 300);
+    return () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+    };
+  }, [searchInput]);
+
+  // ── Form handlers ───────────────────────────────────────────────────
+  const resetForm = () => {
     setEditingTag(null);
     setFormName('');
-    setFormColor('#0d6efd');
-    setFormAccounts([]);
+    setFormColor('#3B82F6');
+    setFormGroupId(null);
+    setFormDescription('');
+    setFormChannelIds([]);
+    setFormAllChannels(true);
   };
 
-  const handleSaveTag = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formName.trim()) return;
+  const startEdit = (tag: Tag) => {
+    setEditingTag(tag);
+    setFormName(tag.name);
+    setFormColor(tag.color);
+    setFormGroupId(tag.groupId);
+    setFormDescription(tag.description || '');
+    setFormChannelIds(tag.channelIds ?? []);
+    setFormAllChannels((tag.channelIds ?? []).length === 0);
+    setActiveTab('tags');
+    // Scroll form into view
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
+  const handleSubmitForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = formName.trim();
+    if (!trimmed) {
+      toast.error('Tên nhãn không được để trống.');
+      return;
+    }
+    // Phase 3: nếu không tick "Tất cả kênh" mà cũng không tick kênh nào → reject
+    if (!formAllChannels && formChannelIds.length === 0) {
+      toast.error('Vui lòng tick ít nhất 1 kênh, hoặc chọn "Tất cả kênh".');
+      return;
+    }
+    const finalChannelIds = formAllChannels ? [] : formChannelIds;
     setSubmitting(true);
     try {
       if (editingTag) {
-        setTags(
-          tags.map((t) =>
-            t.id === editingTag.id
-              ? {
-                  ...t,
-                  name: formName,
-                  color: formColor,
-                  allowedAccounts: formAccounts,
-                  scope: formAccounts.length > 0 ? 'specific' : 'all',
-                }
-              : t,
-          ),
-        );
-      } else {
-        const created = await TagService.createTag({
-          name: formName,
+        const payload: UpdateTagPayload = {
+          name: trimmed,
           color: formColor,
-          allowedAccounts: formAccounts,
-        });
-        setTags([...tags, created]);
+          groupId: formGroupId,
+          description: formDescription.trim() || null,
+          channelIds: finalChannelIds,
+        };
+        const updated = await TagService.updateTag(editingTag.id, payload);
+        invalidateTagCache();
+        setTags((prev) =>
+          prev.map((t) => (t.id === updated.id ? updated : t)),
+        );
+        // Phase 3: surface cascade count cho admin biết
+        const anyUpdated = updated as Tag & { cascadeRemoved?: number };
+        if (anyUpdated.cascadeRemoved && anyUpdated.cascadeRemoved > 0) {
+          toast.success(
+            `Đã cập nhật nhãn. Đã gỡ ${anyUpdated.cascadeRemoved} lượt gán không còn hợp lệ.`,
+          );
+        } else {
+          toast.success('Đã cập nhật nhãn.');
+        }
+        resetForm();
+      } else {
+        const payload: CreateTagPayload = {
+          name: trimmed,
+          color: formColor,
+          groupId: formGroupId,
+          description: formDescription.trim() || null,
+          channelIds: finalChannelIds,
+        };
+        await TagService.createTag(payload);
+        invalidateTagCache();
+        toast.success('Đã tạo nhãn mới.');
+        resetForm();
+        await loadData(true);
       }
-      handleResetForm();
     } catch (err) {
-      console.error(err);
+      toast.error(
+        err instanceof Error ? err.message : 'Không thể lưu nhãn.',
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleDeleteTag = (id: string) => {
-    if (confirm('Bạn có chắc chắn muốn xoá nhãn này?')) {
-      setTags(tags.filter((t) => t.id !== id));
+  // ── Tag actions ─────────────────────────────────────────────────────
+  const handleArchive = (tag: Tag) => setConfirmAction({ kind: 'archive', tag });
+  const handleRestore = (tag: Tag) => setConfirmAction({ kind: 'restore', tag });
+  const handleHardDelete = (tag: Tag) =>
+    setConfirmAction({ kind: 'hardDelete', tag });
+  const handleSeed = () => setConfirmAction({ kind: 'seed' });
+
+  const performConfirm = async () => {
+    if (!confirmAction) return;
+    setConfirmLoading(true);
+    try {
+      switch (confirmAction.kind) {
+        case 'archive': {
+          await TagService.archiveTag(confirmAction.tag.id);
+          invalidateTagCache();
+          toast.success(`Đã lưu trữ "${confirmAction.tag.name}".`);
+          await loadData(true);
+          break;
+        }
+        case 'restore': {
+          await TagService.restoreTag(confirmAction.tag.id);
+          invalidateTagCache();
+          toast.success(`Đã khôi phục "${confirmAction.tag.name}".`);
+          await loadData(true);
+          break;
+        }
+        case 'hardDelete': {
+          await TagService.deleteTag(confirmAction.tag.id);
+          invalidateTagCache();
+          setTags((prev) => prev.filter((t) => t.id !== confirmAction.tag.id));
+          toast.success(`Đã xoá vĩnh viễn "${confirmAction.tag.name}".`);
+          break;
+        }
+        case 'seed': {
+          const res = await TagService.seedDefaults();
+          invalidateTagCache();
+          if (res.seeded > 0) {
+            toast.success(`Đã thêm ${res.seeded} nhãn mặc định.`);
+          } else {
+            toast.success('Tất cả nhãn mặc định đã tồn tại.');
+          }
+          await loadData(true);
+          break;
+        }
+        case 'deleteGroup': {
+          await TagService.deleteGroup(confirmAction.group.id);
+          invalidateTagCache();
+          toast.success(`Đã xoá nhóm "${confirmAction.group.name}".`);
+          await loadData(true);
+          break;
+        }
+      }
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Thao tác thất bại.',
+      );
+    } finally {
+      setConfirmLoading(false);
+      setConfirmAction(null);
     }
   };
 
-  const handleAddTemplateTag = async (tpl: IndustryTagTemplate) => {
-    const created = await TagService.createTag({
-      name: tpl.name,
-      color: tpl.color,
-    });
-    setTags([...tags, created]);
+  // ── Group handlers ──────────────────────────────────────────────────
+  const handleCreateGroup = async (payload: { name: string; color: string }) => {
+    try {
+      await TagService.createGroup({
+        ...payload,
+        position: groups.length,
+      });
+      toast.success('Đã tạo nhóm.');
+      await loadData(true);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Không thể tạo nhóm.');
+      throw err;
+    }
   };
 
-  const handlePerformKeywordSearch = () => {
-    if (!searchKeyword.trim()) return;
-    setHasSearched(true);
-    setSearchResults([
-      { id: 'c-1', name: 'Nguyễn Văn Nam', phone: '0901234567' },
-      { id: 'c-2', name: 'Trần Thị Mai', phone: '0987654321' },
-    ]);
+  const handleRenameGroup = async (
+    id: number,
+    payload: { name?: string; color?: string },
+  ) => {
+    try {
+      await TagService.updateGroup(id, payload);
+      toast.success('Đã cập nhật nhóm.');
+      await loadData(true);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Không thể cập nhật nhóm.');
+      throw err;
+    }
   };
 
-  const handleApplyTagBulk = () => {
-    alert(`Đã gán nhãn hàng loạt cho ${searchResults.length} khách hàng khớp từ khoá!`);
-    setIsAutoTagModalOpen(false);
+  const handleReorderGroup = async (id: number, direction: 'up' | 'down') => {
+    const sorted = [...groups].sort((a, b) => a.position - b.position);
+    const idx = sorted.findIndex((g) => g.id === id);
+    if (idx < 0) return;
+    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= sorted.length) return;
+
+    const current = sorted[idx];
+    const swap = sorted[swapIdx];
+    setReorderingId(id);
+    try {
+      // Swap positions atomically (backend handles per-call)
+      await Promise.all([
+        TagService.updateGroup(current.id, { position: swap.position }),
+        TagService.updateGroup(swap.id, { position: current.position }),
+      ]);
+      await loadData(true);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Không thể đổi thứ tự.');
+    } finally {
+      setReorderingId(null);
+    }
   };
+
+  const handleDeleteGroup = (groupId: number) => {
+    const g = groups.find((x) => x.id === groupId);
+    if (!g) return;
+    setConfirmAction({ kind: 'deleteGroup', group: g });
+  };
+
+  // ── Confirm dialog descriptor ──────────────────────────────────────
+  const confirmDescriptor = useMemo(() => {
+    if (!confirmAction) return null;
+    switch (confirmAction.kind) {
+      case 'archive':
+        return {
+          variant: 'warning' as const,
+          title: 'Lưu trữ nhãn?',
+          description: `Nhãn "${confirmAction.tag.name}" sẽ bị ẩn khỏi danh sách gán, nhưng vẫn còn trong DB và có thể khôi phục lại bất kỳ lúc nào.`,
+          confirmText: 'Lưu trữ',
+        };
+      case 'restore':
+        return {
+          variant: 'primary' as const,
+          title: 'Khôi phục nhãn?',
+          description: `Nhãn "${confirmAction.tag.name}" sẽ hoạt động trở lại và xuất hiện trong danh sách gán.`,
+          confirmText: 'Khôi phục',
+        };
+      case 'hardDelete':
+        return {
+          variant: 'danger' as const,
+          title: 'Xoá vĩnh viễn nhãn?',
+          description: `Hành động này KHÔNG thể hoàn tác. Nhãn "${confirmAction.tag.name}" sẽ bị xoá khỏi hệ thống vĩnh viễn (kể cả lịch sử gán).`,
+          confirmText: 'Xoá vĩnh viễn',
+        };
+      case 'seed':
+        return {
+          variant: 'primary' as const,
+          title: 'Seed 7 nhãn mặc định?',
+          description: `Sẽ thêm các nhãn: ${SEED_TAG_NAMES.join(', ')}. Thao tác idempotent — nhãn đã có sẽ được bỏ qua.`,
+          confirmText: 'Seed ngay',
+        };
+      case 'deleteGroup':
+        return {
+          variant: 'danger' as const,
+          title: 'Xoá nhóm nhãn?',
+          description:
+            confirmAction.group.tagCount > 0
+              ? `Nhóm "${confirmAction.group.name}" hiện có ${confirmAction.group.tagCount} nhãn. Các nhãn sẽ được chuyển về "Không thuộc nhóm" (không bị xoá).`
+              : `Nhóm "${confirmAction.group.name}" trống. Xoá ngay?`,
+          confirmText: 'Xoá nhóm',
+        };
+    }
+  }, [confirmAction]);
 
   return (
     <>
       <Topbar title="Quản lý Nhãn" />
+
       <div className="flex-1 overflow-y-auto p-6 space-y-5 select-none bg-slate-50/50">
-        {/* Notice Subtext Header */}
+        {/* ============= Notice banner ============= */}
         <div className="text-xs text-slate-500 font-medium leading-relaxed bg-blue-50/70 p-3.5 rounded-2xl border border-blue-100 shadow-2xs flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Tag className="w-4 h-4 text-primary-500 shrink-0" />
+            <TagIcon className="w-4 h-4 text-primary-500 shrink-0" />
             <span>
-              <strong>Nhãn khách hàng:</strong> Phân loại KH theo nhãn (vd: VIP, Đã chốt, Báo giá...) — nhãn dùng để lọc nhanh trong Hộp thư & Pipeline.
+              <strong>Nhãn khách hàng:</strong> Phân loại khách theo nhãn (VD:
+              VIP, Đã chốt, Báo giá...) — dùng để lọc nhanh trong Hộp thư &
+              Pipeline.
             </span>
           </div>
         </div>
 
-        {/* Top Action Banner 1: Bulk Auto-Tagging */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-4 flex-wrap">
-          <button
-            onClick={() => setIsAutoTagModalOpen(true)}
-            className="px-4 py-2.5 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 transition cursor-pointer shadow-md shadow-blue-500/20 flex items-center gap-2"
-          >
-            <MessageSquare className="w-4 h-4" /> Gán nhãn từ nội dung chat
-          </button>
+        {/* ============= Action strip ============= */}
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            {canManage ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handleSeed}
+                  className="px-3.5 py-2 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 transition cursor-pointer shadow-md shadow-blue-500/20 flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Seed 7 nhãn mặc định
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('groups')}
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 transition cursor-pointer flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Tạo nhóm
+                </button>
+              </>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => loadData(true)}
+              disabled={refreshing}
+              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 transition cursor-pointer flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`}
+              />
+              Làm mới
+            </button>
+          </div>
           <span className="text-xs text-slate-500 font-medium">
-            Tìm KH có tin nhắn chứa từ khoá (vd đơn hàng, báo giá) ➔ gán 1 nhãn hàng loạt.
+            {tags.length} nhãn · {groups.length} nhóm
           </span>
         </div>
 
-        {/* Top Action Banner 2: Industry Tag Library */}
-        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-          <div className="px-5 py-3 flex items-center justify-between bg-white">
-            <div className="flex items-center gap-2 text-xs">
-              <Sparkles className="w-4 h-4 text-amber-500" />
-              <span className="font-bold text-slate-800">
-                Thư viện nhãn theo ngành nghề —{' '}
-                <span className="text-slate-500 font-normal">
-                  chọn ngành, bấm + Thêm để đưa nhãn (đã set màu) vào danh sách
-                </span>
-              </span>
-            </div>
-
-            <button
-              onClick={() => setIsLibraryOpen(!isLibraryOpen)}
-              className="px-3 py-1 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50 transition cursor-pointer flex items-center gap-1"
-            >
-              {isLibraryOpen ? (
-                <>
-                  <ChevronUp className="w-3.5 h-3.5" /> Thu gọn
-                </>
-              ) : (
-                <>
-                  <ChevronDown className="w-3.5 h-3.5" /> Mở thư viện
-                </>
-              )}
-            </button>
+        {/* ============= Filter bar ============= */}
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-3.5 flex items-center gap-3 flex-wrap">
+          {/* Search */}
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Tìm theo tên nhãn..."
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 text-xs font-medium outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100 focus:bg-white transition"
+            />
           </div>
 
-          {isLibraryOpen && (
-            <div className="p-4 border-t border-slate-100 bg-slate-50/50">
-              <div className="flex items-center gap-2 flex-wrap">
-                {industryTemplates.map((tpl) => (
-                  <div
-                    key={tpl.id}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white flex items-center gap-2 text-xs shadow-2xs"
-                  >
-                    <span
-                      className="px-2.5 py-0.5 rounded-full text-white font-bold text-[11px]"
-                      style={{ backgroundColor: tpl.color }}
-                    >
-                      {tpl.name}
-                    </span>
-                    <button
-                      onClick={() => handleAddTemplateTag(tpl)}
-                      className="text-primary-600 font-bold hover:underline cursor-pointer flex items-center gap-0.5 text-[11px]"
-                    >
-                      <Plus className="w-3 h-3" /> Thêm
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
+          {/* Group filter */}
+          <select
+            value={groupFilter ?? ''}
+            onChange={(e) =>
+              setGroupFilter(e.target.value ? Number(e.target.value) : null)
+            }
+            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none cursor-pointer"
+          >
+            <option value="">Tất cả nhóm</option>
+            {groups.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+          </select>
+
+          {/* Phase 3: Channel filter — chỉ hiện tag global HOẶC tag scoped cho kênh này */}
+          <select
+            value={channelFilter}
+            onChange={(e) => setChannelFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none cursor-pointer"
+          >
+            <option value="">Tất cả kênh</option>
+            {channels.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+
+          {/* Show archived */}
+          <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700 select-none">
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={(e) => setShowArchived(e.target.checked)}
+              className="w-4 h-4 rounded border-slate-300 text-primary-500 focus:ring-primary-400 cursor-pointer"
+            />
+            Hiện đã lưu trữ
+          </label>
+
+          {(search || groupFilter || channelFilter || showArchived) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchInput('');
+                setSearch('');
+                setGroupFilter(null);
+                setChannelFilter('');
+                setShowArchived(false);
+              }}
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-700 underline"
+            >
+              Xoá lọc
+            </button>
           )}
         </div>
 
-        {/* Main Grid: Left Create Form + Right Tags List */}
+        {/* ============= Main grid ============= */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left Column: ➕ Tạo nhãn mới (5 cols) */}
+          {/* ===== Left col — Form ===== */}
           <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
-            <h4 className="font-bold text-sm text-slate-800 flex items-center gap-2 border-b border-slate-100 pb-3">
-              <Plus className="w-4 h-4 text-primary-500" />
-              <span>{editingTag ? 'Sửa nhãn' : 'Tạo nhãn mới'}</span>
-            </h4>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h4 className="font-bold text-sm text-slate-800 flex items-center gap-2">
+                <Plus className="w-4 h-4 text-primary-500" />
+                <span>
+                  {editingTag ? `Sửa — ${editingTag.name}` : 'Tạo nhãn mới'}
+                </span>
+              </h4>
+              {editingTag && canManage ? (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="text-xs text-slate-400 hover:text-slate-600 font-semibold cursor-pointer flex items-center gap-1 transition"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  Huỷ sửa
+                </button>
+              ) : null}
+            </div>
 
-            <form onSubmit={handleSaveTag} className="space-y-4">
-              {/* Tag Name */}
-              <div className="space-y-1">
-                <div className="flex justify-between items-center text-xs font-bold text-slate-700">
-                  <span>Tên nhãn</span>
-                  <span className="text-slate-400 font-normal">(tối đa 25 ký tự)</span>
-                </div>
-                <input
-                  type="text"
-                  required
-                  maxLength={25}
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  placeholder="VD: VIP, Khách quen..."
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-primary-500"
-                />
-              </div>
-
-              {/* Color Selector */}
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-700 block">Chọn màu</label>
-                <div className="flex items-center gap-2 flex-wrap">
-                  {colorSwatches.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setFormColor(c)}
-                      className={`w-7 h-7 rounded-full cursor-pointer transition-transform ${
-                        formColor === c ? 'scale-110 ring-2 ring-offset-2 ring-primary-500' : 'hover:scale-105'
-                      }`}
-                      style={{ backgroundColor: c }}
-                    />
-                  ))}
-                  <input
-                    type="color"
-                    value={formColor}
-                    onChange={(e) => setFormColor(e.target.value)}
-                    className="w-7 h-7 rounded-full cursor-pointer border border-slate-200 p-0 overflow-hidden"
-                  />
-                </div>
-
-                <div className="flex items-center gap-2 pt-1">
-                  <span className="text-xs font-bold text-slate-500">Mã màu:</span>
+            {canManage ? (
+              <form onSubmit={handleSubmitForm} className="space-y-4">
+                {/* Name */}
+                <div className="space-y-1">
+                  <div className="flex justify-between items-center">
+                    <label className="text-xs font-bold text-slate-700">
+                      Tên nhãn <span className="text-red-500">*</span>
+                    </label>
+                    <span className="text-[11px] text-slate-400 font-normal">
+                      {formName.length}/25
+                    </span>
+                  </div>
                   <input
                     type="text"
-                    value={formColor}
-                    onChange={(e) => setFormColor(e.target.value)}
-                    className="px-2.5 py-1 rounded-lg border border-slate-200 font-mono text-xs font-bold w-24 text-slate-700"
+                    required
+                    maxLength={25}
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                    placeholder="VD: VIP, Khách quen..."
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50/50 text-xs font-medium outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100 focus:bg-white transition"
                   />
                 </div>
-              </div>
 
-              {/* Account Scope Checklist */}
-              <div className="space-y-2 p-3.5 rounded-2xl border border-slate-200 bg-slate-50/50">
-                <label className="text-xs font-bold text-slate-700 block">
-                  Phạm vi <span className="text-slate-400 font-normal">(tick nhiều TK — không tick = dùng chung)</span>
-                </label>
-
-                <div className="space-y-2">
-                  {accountsList.map((acc) => {
-                    const isChecked = formAccounts.includes(acc.name);
-                    return (
-                      <label
-                        key={acc.id}
-                        className="flex items-center gap-2.5 cursor-pointer text-xs font-semibold text-slate-700"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => {
-                            if (isChecked) {
-                              setFormAccounts(formAccounts.filter((a) => a !== acc.name));
-                            } else {
-                              setFormAccounts([...formAccounts, acc.name]);
-                            }
-                          }}
-                          className="w-4 h-4 rounded border-slate-300 text-primary-500"
-                        />
-                        <div
-                          className={`w-5 h-5 rounded-full ${acc.color} flex items-center justify-center text-white text-[10px] font-bold`}
-                        >
-                          {acc.avatar}
-                        </div>
-                        <span>{acc.name}</span>
-                      </label>
-                    );
-                  })}
+                {/* Color */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700 block">
+                    Màu
+                  </label>
+                  <TagColorPicker value={formColor} onChange={setFormColor} />
                 </div>
 
-                <span className="text-[11px] text-slate-400 block leading-tight pt-1">
-                  ⓘ Không tick TK nào = dùng chung mọi TK. Tick 1+ TK = nhãn chỉ hiện ở các TK đó.
-                </span>
-              </div>
-
-              {/* Live Preview */}
-              <div className="space-y-1 pt-1">
-                <span className="text-[11px] font-bold text-slate-500 block">Xem trước:</span>
-                <div className="inline-block">
-                  <span
-                    className="px-3 py-1 rounded-full text-white text-xs font-bold shadow-2xs"
-                    style={{ backgroundColor: formColor }}
+                {/* Group */}
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 block">
+                    Nhóm
+                  </label>
+                  <select
+                    value={formGroupId ?? ''}
+                    onChange={(e) =>
+                      setFormGroupId(
+                        e.target.value ? Number(e.target.value) : null,
+                      )
+                    }
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none cursor-pointer"
                   >
-                    {formName || 'Tên nhãn'}
+                    <option value="">— Không thuộc nhóm —</option>
+                    {groups.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Description */}
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 block">
+                    Mô tả <span className="text-slate-400 font-normal">(tuỳ chọn)</span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={formDescription}
+                    onChange={(e) => setFormDescription(e.target.value)}
+                    placeholder="Ghi chú ngắn về nhãn..."
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50/50 text-xs font-medium outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100 focus:bg-white transition resize-y"
+                  />
+                </div>
+
+                {/* Phase 3: Channel scope picker */}
+                <div className="space-y-1.5 pt-1 border-t border-slate-100">
+                  <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-primary-500" />
+                    Phạm vi kênh
+                  </label>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    Chọn kênh mà nhãn được phép gán. Tick &ldquo;Tất cả kênh&rdquo; = nhãn toàn cục (dùng mọi nơi).
+                  </p>
+
+                  {/* Toggle all vs list */}
+                  <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700 select-none bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2">
+                    <input
+                      type="checkbox"
+                      checked={formAllChannels}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setFormAllChannels(checked);
+                        if (checked) setFormChannelIds([]);
+                      }}
+                      className="w-4 h-4 rounded border-slate-300 text-primary-500 focus:ring-primary-400 cursor-pointer"
+                    />
+                    <Globe className="w-3.5 h-3.5 text-slate-500" />
+                    Tất cả kênh
+                  </label>
+
+                  {/* Channel list — disable khi AllChannels=true */}
+                  <div
+                    className={[
+                      'rounded-lg border border-slate-200 divide-y divide-slate-100 overflow-hidden',
+                      formAllChannels ? 'opacity-50 pointer-events-none' : '',
+                    ].join(' ')}
+                  >
+                    {channels.length === 0 ? (
+                      <p className="text-[11px] text-slate-400 px-3 py-2">
+                        Chưa có kênh nào trong tenant.
+                      </p>
+                    ) : (
+                      channels.map((c) => {
+                        const checked = formChannelIds.includes(c.id);
+                        return (
+                          <label
+                            key={c.id}
+                            className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 cursor-pointer hover:bg-slate-50"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setFormChannelIds((prev) =>
+                                    prev.includes(c.id) ? prev : [...prev, c.id],
+                                  );
+                                } else {
+                                  setFormChannelIds((prev) =>
+                                    prev.filter((x) => x !== c.id),
+                                  );
+                                }
+                              }}
+                              className="w-4 h-4 rounded border-slate-300 text-primary-500 focus:ring-primary-400 cursor-pointer"
+                            />
+                            <span className="flex-1 truncate">{c.name}</span>
+                            <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
+                              {c.platform}
+                            </span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {!formAllChannels && (
+                    <p className="text-[11px] text-slate-500 font-medium">
+                      Đã chọn: <strong>{formChannelIds.length}</strong> kênh
+                    </p>
+                  )}
+                </div>
+
+                {/* Live preview */}
+                <div className="space-y-1 pt-1 border-t border-slate-100">
+                  <span className="text-[11px] font-bold text-slate-500 block">
+                    Xem trước
                   </span>
+                  <TagBadge
+                    name={formName.trim() || 'Tên nhãn'}
+                    color={formColor}
+                    variant="filled"
+                    size="md"
+                    static
+                  />
                 </div>
-              </div>
 
-              {/* Submit Buttons */}
-              <div className="flex items-center gap-2 pt-2">
-                {editingTag && (
-                  <button
-                    type="button"
-                    onClick={handleResetForm}
-                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50"
-                  >
-                    Huỷ
-                  </button>
-                )}
-
+                {/* Submit */}
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="flex-1 py-2.5 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 active:scale-[0.99] transition cursor-pointer shadow-md shadow-blue-500/20 flex items-center justify-center gap-1.5"
+                  className="w-full py-2.5 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 active:scale-[0.99] transition cursor-pointer shadow-md shadow-blue-500/20 flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  <Check className="w-4 h-4" />
-                  <span>{editingTag ? 'Cập nhật nhãn' : 'Thêm nhãn'}</span>
+                  {submitting ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Check className="w-4 h-4" />
+                  )}
+                  <span>
+                    {editingTag ? 'Cập nhật nhãn' : 'Lưu nhãn mới'}
+                  </span>
                 </button>
+              </form>
+            ) : (
+              // Staff read-only notice
+              <div className="bg-slate-50/60 border border-slate-200 rounded-2xl p-4 text-center space-y-2">
+                <LucideTag className="w-7 h-7 mx-auto text-slate-400" />
+                <p className="text-xs font-bold text-slate-700">
+                  Chỉ đọc
+                </p>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  Bạn chỉ có quyền xem và gán nhãn trong Hộp thư & Khách hàng.
+                  Liên hệ Quản lý hoặc Chủ doanh nghiệp để tạo/sửa nhãn.
+                </p>
               </div>
-            </form>
+            )}
           </div>
 
-          {/* Right Column: 🏷️ Đã có (6 nhãn) (7 cols) */}
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h4 className="font-bold text-sm text-slate-800 flex items-center gap-2">
-                <Tag className="w-4 h-4 text-primary-500" />
-                <span>Đã có ({tags.length} nhãn)</span>
-              </h4>
-
-              <button
-                onClick={() => setIsLibraryOpen(!isLibraryOpen)}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 flex items-center gap-1.5"
-              >
-                <Tag className="w-3.5 h-3.5" /> Thư viện nhãn
-              </button>
-            </div>
-
-            {/* Tag Cards Grid (2 cols) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {tags.map((t) => (
-                <div
-                  key={t.id}
-                  className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs hover:shadow-xs transition-all space-y-3 flex flex-col justify-between"
+          {/* ===== Right col — Tabs + Content ===== */}
+          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+            {/* Tab header */}
+            <div className="px-5 py-3 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap bg-slate-50/30">
+              <div className="flex items-center gap-1 bg-slate-100 rounded-xl p-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('tags')}
+                  className={[
+                    'px-3.5 py-1.5 rounded-lg text-xs font-bold transition',
+                    activeTab === 'tags'
+                      ? 'bg-white text-primary-600 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-800',
+                  ].join(' ')}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className="px-3 py-1 rounded-full text-white text-xs font-extrabold shadow-2xs"
-                      style={{ backgroundColor: t.color }}
-                    >
-                      {t.name}
-                    </span>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => handleOpenEdit(t)}
-                        className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-800 transition cursor-pointer"
-                        title="Sửa nhãn"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteTag(t.id)}
-                        className="p-1.5 rounded-lg bg-red-600 text-white hover:bg-red-700 transition cursor-pointer"
-                        title="Xoá nhãn"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 text-[11px] text-slate-500 font-medium">
-                    <span className="flex items-center gap-1">
-                      <Users className="w-3 h-3 text-slate-400" /> {t.customerCount} KH
-                    </span>
-                    <span>·</span>
-                    <span className="flex items-center gap-1">
-                      <Globe className="w-3 h-3 text-slate-400" />{' '}
-                      {t.scope === 'all' ? 'Chung (mọi TK)' : 'Riêng TK'}
-                    </span>
-                  </div>
-                </div>
-              ))}
+                  Nhãn ({tags.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('groups')}
+                  className={[
+                    'px-3.5 py-1.5 rounded-lg text-xs font-bold transition',
+                    activeTab === 'groups'
+                      ? 'bg-white text-primary-600 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-800',
+                  ].join(' ')}
+                >
+                  Nhóm ({groups.length})
+                </button>
+              </div>
             </div>
+
+            {/* Tab content */}
+            {activeTab === 'tags' ? (
+              <TagsTable
+                tags={tags}
+                loading={loading}
+                canManage={canManage}
+                onEdit={startEdit}
+                onArchive={handleArchive}
+                onRestore={handleRestore}
+                onHardDelete={handleHardDelete}
+              />
+            ) : (
+              <div className="p-5">
+                <TagGroupsPanel
+                  groups={groups}
+                  canManage={canManage}
+                  submitting={reorderingId !== null}
+                  onCreate={handleCreateGroup}
+                  onRename={handleRenameGroup}
+                  onReorder={handleReorderGroup}
+                  onDelete={handleDeleteGroup}
+                />
+              </div>
+            )}
           </div>
         </div>
       </div>
 
-      {/* ================= MODAL: GÁN NHÃN TỪ CHAT (IMAGE 2) ================= */}
-      {isAutoTagModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-[680px] w-full p-6 space-y-5 animate-in zoom-in-95 duration-150">
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-                <MessageSquare className="w-5 h-5 text-primary-500" /> Gán NHÃN cho KH theo nội dung chat
-              </h3>
-              <button
-                onClick={() => setIsAutoTagModalOpen(false)}
-                className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Account Filter */}
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-700">🗄️ Tài khoản:</span>
-              <select
-                value={selectedAccountFilter}
-                onChange={(e) => setSelectedAccountFilter(e.target.value)}
-                className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none"
-              >
-                <option value="all">— Tất cả TK —</option>
-                {accountsList.map((acc) => (
-                  <option key={acc.id} value={acc.name}>
-                    {acc.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Keyword Search Row */}
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 flex-wrap">
-                <input
-                  type="text"
-                  value={searchKeyword}
-                  onChange={(e) => setSearchKeyword(e.target.value)}
-                  placeholder="Từ khoá... vd: đơn hàng, báo giá, tên/SĐT khách"
-                  className="flex-1 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-primary-500"
-                />
-
-                <select className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700">
-                  <option value="both">Cả 2 chiều</option>
-                </select>
-
-                <select className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700">
-                  <option value="all">Toàn bộ</option>
-                </select>
-
-                <button
-                  onClick={handlePerformKeywordSearch}
-                  className="px-4 py-2 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 transition cursor-pointer shadow-xs flex items-center gap-1.5"
-                >
-                  <Search className="w-3.5 h-3.5" /> Tìm
-                </button>
-              </div>
-
-              <span className="text-[11px] text-slate-400 block leading-tight font-medium">
-                Tìm trong <strong>nội dung chat</strong> lẫn <strong>tên / SĐT khách</strong>. Nhiều từ khoá cách nhau dấu phẩy = <strong>HOẶC</strong>. Chọn TK ở trên để tìm đúng phạm vi (mặc định: tất cả TK).
-              </span>
-            </div>
-
-            {/* Search Results Container */}
-            <div className="border border-slate-200 rounded-2xl p-8 text-center bg-slate-50/50 min-h-[160px] flex items-center justify-center">
-              {hasSearched ? (
-                <div className="w-full text-left space-y-2">
-                  <span className="text-xs font-bold text-slate-700">
-                    Tìm thấy {searchResults.length} khách hàng khớp từ khoá:
-                  </span>
-                  <div className="divide-y divide-slate-100 bg-white rounded-xl border border-slate-200 overflow-hidden text-xs">
-                    {searchResults.map((r) => (
-                      <div key={r.id} className="p-2.5 flex justify-between items-center">
-                        <span className="font-bold text-slate-800">{r.name}</span>
-                        <span className="font-mono text-slate-500">{r.phone}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <p className="text-xs text-slate-400 font-medium">
-                  Nhập từ khoá rồi bấm <strong>Tìm</strong> để xem danh sách KH khớp.
-                </p>
-              )}
-            </div>
-
-            {/* Footer Tag Selector & Assign Button */}
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <select
-                value={selectedTargetTagId}
-                onChange={(e) => setSelectedTargetTagId(e.target.value)}
-                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none"
-              >
-                {tags.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-
-              <button
-                onClick={handleApplyTagBulk}
-                className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold transition cursor-pointer shadow-md shadow-emerald-500/20 flex items-center gap-1.5"
-              >
-                <ArrowRight className="w-4 h-4" /> Gán
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ============= Confirm modal ============= */}
+      {confirmAction && confirmDescriptor ? (
+        <ConfirmModal
+          isOpen
+          title={confirmDescriptor.title}
+          description={confirmDescriptor.description}
+          variant={confirmDescriptor.variant}
+          confirmText={confirmDescriptor.confirmText}
+          onConfirm={performConfirm}
+          onCancel={() => {
+            if (!confirmLoading) setConfirmAction(null);
+          }}
+        />
+      ) : null}
     </>
+  );
+}
+
+// ── TagsTable sub-component ─────────────────────────────────────────
+interface TagsTableProps {
+  tags: Tag[];
+  loading: boolean;
+  canManage: boolean;
+  onEdit: (tag: Tag) => void;
+  onArchive: (tag: Tag) => void;
+  onRestore: (tag: Tag) => void;
+  onHardDelete: (tag: Tag) => void;
+}
+
+function TagsTable({
+  tags,
+  loading,
+  canManage,
+  onEdit,
+  onArchive,
+  onRestore,
+  onHardDelete,
+}: TagsTableProps) {
+  if (loading) {
+    return (
+      <div className="p-8 text-center">
+        <Loader2 className="w-5 h-5 animate-spin mx-auto text-slate-400" />
+        <p className="text-xs font-medium text-slate-400 mt-2">
+          Đang tải danh sách...
+        </p>
+      </div>
+    );
+  }
+
+  if (tags.length === 0) {
+    return (
+      <div className="py-12 text-center">
+        <LucideTag className="w-8 h-8 mx-auto mb-2 text-slate-300" />
+        <p className="text-xs font-bold text-slate-500">
+          Chưa có nhãn nào.
+        </p>
+        <p className="text-[11px] text-slate-400 mt-1">
+          {canManage
+            ? 'Bấm "Seed 7 nhãn mặc định" để bắt đầu, hoặc tự tạo nhãn mới.'
+            : 'Liên hệ Quản lý để được tạo nhãn.'}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-left border-collapse min-w-[700px]">
+        <thead>
+          <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
+            <th className="py-3 px-4 w-10">#</th>
+            <th className="py-3 px-4">Tên nhãn</th>
+            <th className="py-3 px-4">Nhóm</th>
+            <th className="py-3 px-4">Phạm vi</th>
+            <th className="py-3 px-4">Sử dụng</th>
+            <th className="py-3 px-4">Trạng thái</th>
+            <th className="py-3 px-4 text-right pr-6">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {tags.map((tag, idx) => (
+            <TagRow
+              key={tag.id}
+              index={idx + 1}
+              tag={tag}
+              canManage={canManage}
+              onEdit={() => onEdit(tag)}
+              onArchive={() => onArchive(tag)}
+              onRestore={() => onRestore(tag)}
+              onHardDelete={() => onHardDelete(tag)}
+            />
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
