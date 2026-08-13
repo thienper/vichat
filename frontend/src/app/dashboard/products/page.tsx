@@ -25,7 +25,7 @@ const unlockOptions = [
 
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
-  const [channels, setChannels] = useState<Array<{ id: string; name: string; platform: string; avatarUrl?: string }>>([]);
+  const [channels, setChannels] = useState<Array<{ id: string; name: string; platform: string; avatarUrl?: string | null }>>([]);
 
   useEffect(() => {
     ChannelService.getChannels().then((chs) => {
