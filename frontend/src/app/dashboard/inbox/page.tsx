@@ -23,6 +23,11 @@ import { MessageActionBar } from '@/components/inbox/MessageActionBar';
 import { ForwardMessageModal } from '@/components/inbox/ForwardMessageModal';
 import { PinnedMessagesBanner } from '@/components/inbox/PinnedMessagesBanner';
 import { ChatSkeletonLoader } from '@/components/inbox/ChatSkeletonLoader';
+import { FileMessageBubble } from '@/components/inbox/FileMessageBubble';
+import { LocationMessageBubble } from '@/components/inbox/LocationMessageBubble';
+import { ContactMessageBubble } from '@/components/inbox/ContactMessageBubble';
+import { StickerMessageBubble } from '@/components/inbox/StickerMessageBubble';
+import { SafeAvatarImg } from '@/components/common/SafeAvatarImg';
 import {
   FrontendInboxService,
   ConversationItem,
@@ -63,49 +68,6 @@ const platformLabel: Record<string, { bg: string; text: string; label: string; c
   facebook: { bg: 'bg-indigo-100', text: 'text-indigo-700', label: 'Facebook', color: 'bg-indigo-500' },
   fb_official: { bg: 'bg-blue-100', text: 'text-blue-700', label: 'Facebook', color: 'bg-blue-500' },
 };
-
-function SafeAvatarImg({
-  src,
-  alt,
-  className,
-  fallbackLetter,
-  fallbackBg = 'bg-slate-400',
-  title,
-}: {
-  src?: string | null;
-  alt: string;
-  className: string;
-  fallbackLetter: string;
-  fallbackBg?: string;
-  title?: string;
-}) {
-  const [imgError, setImgError] = useState(false);
-
-  useEffect(() => {
-    setImgError(false);
-  }, [src]);
-
-  if (!src || imgError) {
-    return (
-      <div
-        className={`${className} ${fallbackBg} flex items-center justify-center text-white font-bold shrink-0 shadow-2xs select-none`}
-        title={title || alt}
-      >
-        {fallbackLetter}
-      </div>
-    );
-  }
-
-  return (
-    <img
-      src={src}
-      alt={alt}
-      className={className}
-      title={title || alt}
-      onError={() => setImgError(true)}
-    />
-  );
-}
 
 /**
  * Thay thế động các biến trong mẫu trả lời nhanh với data thực từ cuộc hội thoại:
@@ -262,7 +224,7 @@ export default function InboxPage() {
 
   // Filter pinned messages in current conversation
   const pinnedMessages = useMemo(
-    () => messages.filter((m) => m.isPinned && !m.isRevoked),
+    () => (Array.isArray(messages) ? messages.filter((m) => m && m.isPinned && !m.isRevoked) : []),
     [messages],
   );
 
@@ -504,12 +466,16 @@ export default function InboxPage() {
     try {
       const res = await FrontendInboxService.getMessages(convId, 20);
       if (activeConvIdRef.current === convId) {
-        messagesCacheRef.current.set(convId, res);
-        setMessages(res.messages);
-        setHasMoreMessages(res.hasMore);
+        const safeMsgs = Array.isArray(res?.messages) ? res.messages : [];
+        messagesCacheRef.current.set(convId, { messages: safeMsgs, hasMore: !!res?.hasMore });
+        setMessages(safeMsgs);
+        setHasMoreMessages(!!res?.hasMore);
       }
     } catch (err) {
       console.error('Lỗi khi tải tin nhắn:', err);
+      if (activeConvIdRef.current === convId) {
+        setMessages([]);
+      }
     } finally {
       if (!isSilent && activeConvIdRef.current === convId) {
         setLoadingMessages(false);
@@ -519,7 +485,7 @@ export default function InboxPage() {
 
   // Tải thêm tin nhắn cũ hơn khi cuộn lên đỉnh
   const loadMoreMessages = useCallback(async () => {
-    if (!selectedConvId || loadingMore || !hasMoreMessages || messages.length === 0) return;
+    if (!selectedConvId || loadingMore || !hasMoreMessages || !Array.isArray(messages) || messages.length === 0) return;
     setLoadingMore(true);
     const oldestMsgId = messages[0].id;
     const container = messagesContainerRef.current;
@@ -585,7 +551,7 @@ export default function InboxPage() {
   // Auto scroll xuống tin nhắn dưới cùng khi CHỌN HỘI THOẠI MỚI & TIN NHẮN ĐÃ LOAD XONG LÊN MÀN HÌNH
   const lastScrolledConvIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (selectedConvId && messages.length > 0 && !loadingMessages) {
+    if (selectedConvId && Array.isArray(messages) && messages.length > 0 && !loadingMessages) {
       if (lastScrolledConvIdRef.current !== selectedConvId) {
         lastScrolledConvIdRef.current = selectedConvId;
         scrollToBottom('auto');
@@ -867,7 +833,12 @@ export default function InboxPage() {
   };
 
   // Xử lý gửi tin nhắn lạc quan (Optimistic Message Sending 0ms delay)
-  const handleSendMessage = async (mediaUrl?: string, retryMsgId?: string) => {
+  const handleSendMessage = async (
+    mediaUrl?: string,
+    retryMsgId?: string,
+    overrideContentType?: string,
+    overrideMetadata?: Record<string, any>,
+  ) => {
     if (!selectedConvId) return;
     // Chặn double-send đồng bộ: nếu đang có request gửi → bỏ qua call thứ 2 ngay lập tức.
     // State `sending` chỉ flush sau render, không kịp chặn Enter 2 lần trong cùng 1 frame.
@@ -878,19 +849,25 @@ export default function InboxPage() {
     let targetMediaUrl = mediaUrl;
 
     if (retryMsgId) {
-      const existing = messages.find((m) => m.id === retryMsgId);
+      const existing = Array.isArray(messages) ? messages.find((m) => m.id === retryMsgId) : undefined;
       if (existing) {
         targetContent = existing.content || '';
         targetMediaUrl = existing.mediaUrl || undefined;
       }
     }
 
-    if (!targetContent && !targetMediaUrl) return;
+    if (!targetContent && !targetMediaUrl) {
+      sendingRef.current = false;
+      return;
+    }
 
     const tempId = retryMsgId || `temp-${Date.now()}`;
     const selectedConv = conversations.find((c) => c.id === selectedConvId);
     const convChannel = channels.find((c) => c.id === selectedConv?.channelId);
     const accountAvatar = convChannel?.avatarUrl || (convChannel as any)?.avatar || (selectedAccount as any)?.avatarUrl || undefined;
+
+    const isImg = targetMediaUrl ? /\.(jpg|jpeg|png|gif|webp)$/i.test(targetMediaUrl) : false;
+    const determinedType = overrideContentType || (targetMediaUrl ? (isImg ? 'image' : 'file') : 'text');
 
     const tempMsg: MessageItem = {
       id: tempId,
@@ -900,9 +877,14 @@ export default function InboxPage() {
       direction: 'outbound',
       senderName: convChannel?.name || selectedAccount?.name,
       senderAvatar: accountAvatar,
-      contentType: targetMediaUrl ? 'media' : 'text',
+      contentType: determinedType,
       content: targetContent,
       mediaUrl: targetMediaUrl,
+      metadata: overrideMetadata || (determinedType === 'file' && targetMediaUrl ? {
+        fileName: targetMediaUrl.split('/').pop() || 'Tài liệu',
+        fileSize: 0,
+        fileExt: (targetMediaUrl.split('.').pop() || 'file').toLowerCase(),
+      } : undefined),
       isAiGenerated: false,
       createdAt: new Date().toISOString(),
       status: 'sending',
@@ -936,7 +918,13 @@ export default function InboxPage() {
     setSending(true);
     try {
       // 2. Gửi API bất đồng bộ ở background
-      const realMsg = await FrontendInboxService.sendMessage(selectedConvId, targetContent, targetMediaUrl);
+      const realMsg = await FrontendInboxService.sendMessage(
+        selectedConvId,
+        targetContent,
+        targetMediaUrl,
+        determinedType,
+        tempMsg.metadata || undefined,
+      );
 
       // 3. Cập nhật trạng thái thành công (Đã gửi)
       setMessages((prev) => {
@@ -1042,7 +1030,14 @@ export default function InboxPage() {
     const toastId = toast.loading('Đang tải file lên Cloudflare R2...');
     try {
       const res = await FrontendInboxService.uploadMedia(file);
-      await handleSendMessage(res.mediaUrl);
+      const isImage = file.type.startsWith('image/');
+      const fileContentType = isImage ? 'image' : 'file';
+      const fileMetadata = isImage ? undefined : {
+        fileName: file.name,
+        fileSize: file.size,
+        fileExt: file.name.split('.').pop()?.toLowerCase() || 'file',
+      };
+      await handleSendMessage(res.mediaUrl, undefined, fileContentType, fileMetadata);
       toast.success('Đã gửi file thành công', { id: toastId });
     } catch (err: any) {
       toast.error(err?.message || 'Không thể tải file lên Cloudflare R2', { id: toastId });
@@ -1115,7 +1110,7 @@ export default function InboxPage() {
   };
 
   // Phân loại đính kèm theo kiểu Zalo (Ảnh/Video, File, Link)
-  const imageMessages = messages.filter((m) => {
+  const imageMessages = (Array.isArray(messages) ? messages : []).filter((m) => {
     if (!m.mediaUrl) return false;
     return (
       /\.(jpg|jpeg|png|gif|webp|svg)/i.test(m.mediaUrl) ||
@@ -1125,12 +1120,12 @@ export default function InboxPage() {
     );
   });
 
-  const fileMessages = messages.filter((m) => {
+  const fileMessages = (Array.isArray(messages) ? messages : []).filter((m) => {
     if (!m.mediaUrl) return false;
     return !/\.(jpg|jpeg|png|gif|webp|svg)/i.test(m.mediaUrl) && m.contentType !== 'image';
   });
 
-  const extractedLinks = messages.flatMap((m) => {
+  const extractedLinks = (Array.isArray(messages) ? messages : []).flatMap((m) => {
     if (!m.content) return [];
     const urlRegex = /(https?:\/\/[^\s]+)/g;
     const matches = m.content.match(urlRegex);
@@ -1978,9 +1973,9 @@ export default function InboxPage() {
                 </button>
               </div>
             )}
-            {loadingMessages && (!messages || messages.length === 0) ? (
+            {loadingMessages && (!Array.isArray(messages) || messages.length === 0) ? (
               <ChatSkeletonLoader />
-            ) : messages.length === 0 ? (
+            ) : !Array.isArray(messages) || messages.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-full text-slate-400">
                 <Sparkles className="w-10 h-10 text-slate-300 stroke-[1.5] mb-2" />
                 <p className="text-sm font-medium text-slate-600">Chưa có tin nhắn nào</p>
@@ -1988,9 +1983,9 @@ export default function InboxPage() {
               </div>
             ) : (
               (() => {
-                const lastOutboundMsgId = [...messages].reverse().find((m) => m.direction === 'outbound')?.id;
+                const lastOutboundMsgId = [...(Array.isArray(messages) ? messages : [])].reverse().find((m) => m.direction === 'outbound')?.id;
 
-                return messages.map((msg) => (
+                return (Array.isArray(messages) ? messages : []).map((msg) => (
                   <div
                     key={msg.id}
                     id={`msg-${msg.id}`}
@@ -2089,7 +2084,7 @@ export default function InboxPage() {
 
                       {/* Reply-to Reference */}
                       {msg.replyToId && (() => {
-                        const replyMsg = messages.find((m) => m.id === msg.replyToId);
+                        const replyMsg = Array.isArray(messages) ? messages.find((m) => m.id === msg.replyToId) : undefined;
                         return replyMsg ? (
                           <div className={`text-[10px] px-2.5 py-1 rounded-xl border max-w-full truncate ${
                             msg.direction === 'outbound'
@@ -2113,27 +2108,60 @@ export default function InboxPage() {
                         </div>
                       ) : (
                         <>
-                          {/* Media Attachment */}
-                          {msg.mediaUrl && (
-                            <img
-                              src={msg.mediaUrl}
-                              alt="Media Attachment"
-                              onLoad={() => scrollToBottom('smooth')}
-                              className="max-w-xs max-h-60 rounded-2xl object-cover border border-slate-200 shadow-xs cursor-pointer hover:opacity-95 transition"
-                              onClick={() => setPreviewImage(msg.mediaUrl!)}
+                          {/* 1. File Attachment (Word, Excel, PDF, HTML, TXT, Archive) */}
+                          {msg.contentType === 'file' && msg.mediaUrl ? (
+                            <FileMessageBubble
+                              mediaUrl={msg.mediaUrl}
+                              content={msg.content}
+                              metadata={msg.metadata}
+                              isOutbound={msg.direction === 'outbound'}
                             />
-                          )}
+                          ) : msg.contentType === 'location' ? (
+                            /* 2. Location Sharing */
+                            <LocationMessageBubble
+                              content={msg.content}
+                              mediaUrl={msg.mediaUrl}
+                              metadata={msg.metadata}
+                              isOutbound={msg.direction === 'outbound'}
+                            />
+                          ) : msg.contentType === 'contact' ? (
+                            /* 3. Business Card / Contact Sharing */
+                            <ContactMessageBubble
+                              content={msg.content}
+                              metadata={msg.metadata}
+                              isOutbound={msg.direction === 'outbound'}
+                            />
+                          ) : msg.contentType === 'sticker' ? (
+                            /* 4. Zalo Sticker */
+                            <StickerMessageBubble
+                              mediaUrl={msg.mediaUrl}
+                              metadata={msg.metadata}
+                              onLoad={() => scrollToBottom('smooth')}
+                            />
+                          ) : (
+                            /* 5. Standard Media & Text */
+                            <>
+                              {msg.mediaUrl && (
+                                <img
+                                  src={msg.mediaUrl}
+                                  alt="Media Attachment"
+                                  onLoad={() => scrollToBottom('smooth')}
+                                  className="max-w-xs max-h-60 rounded-2xl object-cover border border-slate-200 shadow-xs cursor-pointer hover:opacity-95 transition"
+                                  onClick={() => setPreviewImage(msg.mediaUrl!)}
+                                />
+                              )}
 
-                          {/* Text Bubble */}
-                          {msg.content && msg.content.trim() !== '' && msg.content !== '[File/Hình ảnh]' && msg.content !== '[Hình ảnh/File]' && (
-                            <div
-                              className={`px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line break-words w-fit max-w-full shadow-2xs ${msg.direction === 'outbound'
-                                  ? 'bg-primary-600 text-white rounded-br-xs font-normal'
-                                  : 'bg-white text-slate-800 border border-slate-200/80 rounded-bl-xs font-normal'
-                                }`}
-                            >
-                              {msg.content}
-                            </div>
+                              {msg.content && msg.content.trim() !== '' && msg.content !== '[File/Hình ảnh]' && msg.content !== '[Hình ảnh/File]' && msg.content !== '[Sticker Zalo]' && !msg.content.startsWith('Danh thiếp:') && (
+                                <div
+                                  className={`px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line break-words w-fit max-w-full shadow-2xs ${msg.direction === 'outbound'
+                                      ? 'bg-primary-600 text-white rounded-br-xs font-normal'
+                                      : 'bg-white text-slate-800 border border-slate-200/80 rounded-bl-xs font-normal'
+                                    }`}
+                                >
+                                  {msg.content}
+                                </div>
+                              )}
+                            </>
                           )}
                         </>
                       )}

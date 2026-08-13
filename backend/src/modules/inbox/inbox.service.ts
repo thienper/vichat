@@ -411,6 +411,7 @@ const existingMap = new Map(existingTags.map((t) => [t.name, t.id]));
       contentType: m.contentType,
       content: m.content,
       mediaUrl: m.mediaUrl,
+      metadata: m.metadata as Record<string, any> | null,
       isAiGenerated: m.isAiGenerated,
       senderName: m.senderName,
       senderAvatar: m.senderAvatar || (m.direction === 'inbound' ? customerAvatar : null),
@@ -510,6 +511,17 @@ const existingMap = new Map(existingTags.map((t) => [t.name, t.id]));
       );
     }
 
+    // Xác định contentType chính xác (ưu tiên dto.contentType -> mediaUrl extension -> 'text')
+    let contentType = dto.contentType;
+    if (!contentType) {
+      if (dto.mediaUrl) {
+        const isImageExt = /\.(jpg|jpeg|png|gif|webp)$/i.test(dto.mediaUrl);
+        contentType = isImageExt ? 'image' : 'file';
+      } else {
+        contentType = 'text';
+      }
+    }
+
     // Tạo bản ghi tin nhắn mới trong DB
     const message = await this.prisma.message.create({
       data: {
@@ -517,9 +529,10 @@ const existingMap = new Map(existingTags.map((t) => [t.name, t.id]));
         conversationId: conversation.id,
         platform: channel.platform,
         direction: 'outbound',
-        contentType: dto.mediaUrl ? 'image' : 'text',
+        contentType,
         content: dto.content || null,
         mediaUrl: dto.mediaUrl || null,
+        metadata: dto.metadata ?? undefined,
         senderName: channel.name,
         senderAvatar: channel.avatarUrl,
       },
@@ -545,6 +558,7 @@ const existingMap = new Map(existingTags.map((t) => [t.name, t.id]));
       contentType: message.contentType,
       content: message.content,
       mediaUrl: message.mediaUrl,
+      metadata: (message as any).metadata || null,
       isAiGenerated: message.isAiGenerated,
       senderName: message.senderName,
       senderAvatar: message.senderAvatar,
@@ -577,6 +591,7 @@ const existingMap = new Map(existingTags.map((t) => [t.name, t.id]));
     content?: string;
     mediaUrl?: string;
     contentType?: string;
+    metadata?: Record<string, any>;
     isGroup?: boolean;
     groupId?: string;
     groupTitle?: string;
@@ -594,6 +609,7 @@ const existingMap = new Map(existingTags.map((t) => [t.name, t.id]));
       content,
       mediaUrl,
       contentType = 'text',
+      metadata,
       isGroup = false,
       groupId,
       groupTitle,
@@ -721,6 +737,7 @@ const existingMap = new Map(existingTags.map((t) => [t.name, t.id]));
         contentType,
         content: content || null,
         mediaUrl: mediaUrl || null,
+        metadata: metadata ? (metadata as any) : undefined,
         senderName: customerName,
         senderAvatar: customerAvatar,
       },
@@ -738,6 +755,7 @@ const existingMap = new Map(existingTags.map((t) => [t.name, t.id]));
       contentType: message.contentType,
       content: message.content,
       mediaUrl: message.mediaUrl,
+      metadata: message.metadata,
       senderName: message.senderName,
       senderAvatar: message.senderAvatar,
       status: 'delivered',

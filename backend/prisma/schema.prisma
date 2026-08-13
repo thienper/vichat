@@ -237,6 +237,7 @@ model Message {
   reactions       Json?        // [{emoji: "❤️", userId: "...", userName: "..."}, ...]
   replyToId       String?      // ID tin nhắn đang trả lời
   forwardedFromId String?      // ID tin nhắn gốc được chuyển tiếp
+  metadata        Json?        // Metadata cấu trúc cho tin nhắn rich (file size/ext, location lat/lon, contact phone/avatar, sticker ID)
   createdAt       DateTime     @default(now())
 
   @@index([conversationId, createdAt])

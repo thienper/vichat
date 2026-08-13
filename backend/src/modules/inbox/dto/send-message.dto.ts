@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsNotEmpty, IsObject, IsOptional, IsString } from 'class-validator';
 
 export class SendMessageDto {
   @IsString()
@@ -16,4 +16,9 @@ export class SendMessageDto {
   @IsString()
   @IsOptional()
   contentType?: string; // text, image, voice, video, file, sticker
+
+  @IsObject()
+  @IsOptional()
+  metadata?: Record<string, any>;
 }
+

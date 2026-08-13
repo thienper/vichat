@@ -16,5 +16,6 @@ export class MessageResponseDto {
   reactions?: unknown;
   replyToId?: string | null;
   forwardedFromId?: string | null;
+  metadata?: Record<string, any> | null;
   createdAt: Date | string;
 }

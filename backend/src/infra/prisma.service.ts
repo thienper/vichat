@@ -1,13 +1,59 @@
-import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(PrismaService.name);
+
   async onModuleInit() {
     await this.$connect();
+    await this.ensureSchema();
   }
 
   async onModuleDestroy() {
     await this.$disconnect();
+  }
+
+  /**
+   * Tự động kiểm tra & tạo đầy đủ các bảng và thuộc tính mới khi khởi động backend
+   * Tránh trường hợp Supabase pooler bỏ qua DDL làm phát sinh lỗi HTTP 500
+   */
+  private async ensureSchema() {
+    try {
+      // 1. Kiểm tra & tạo bảng ScheduledMessage
+      await this.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS "ScheduledMessage" (
+          "id" TEXT NOT NULL,
+          "tenantId" TEXT NOT NULL,
+          "conversationId" TEXT NOT NULL,
+          "userId" TEXT,
+          "text" TEXT,
+          "mediaUrl" TEXT,
+          "scheduledAt" TIMESTAMP(3) NOT NULL,
+          "repeatType" TEXT NOT NULL DEFAULT 'ONCE',
+          "status" TEXT NOT NULL DEFAULT 'PENDING',
+          "lastSentAt" TIMESTAMP(3),
+          "failureReason" TEXT,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "ScheduledMessage_pkey" PRIMARY KEY ("id")
+        );
+      `);
+
+      await this.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "ScheduledMessage_tenantId_conversationId_idx" ON "ScheduledMessage"("tenantId", "conversationId");`);
+      await this.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "ScheduledMessage_status_scheduledAt_idx" ON "ScheduledMessage"("status", "scheduledAt");`);
+
+      // 2. Kiểm tra & thêm các cột mới cho bảng Message
+      await this.$executeRawUnsafe(`ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "isPinned" BOOLEAN NOT NULL DEFAULT false;`);
+      await this.$executeRawUnsafe(`ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "isRevoked" BOOLEAN NOT NULL DEFAULT false;`);
+      await this.$executeRawUnsafe(`ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "reactions" JSONB;`);
+      await this.$executeRawUnsafe(`ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "replyToId" TEXT;`);
+      await this.$executeRawUnsafe(`ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "forwardedFromId" TEXT;`);
+      await this.$executeRawUnsafe(`ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "metadata" JSONB;`);
+
+      this.logger.log('✓ Tự động kiểm tra và đồng bộ cấu trúc bảng Database hoàn tất.');
+    } catch (err: any) {
+      this.logger.warn(`Auto schema check warning: ${err?.message || err}`);
+    }
   }
 }

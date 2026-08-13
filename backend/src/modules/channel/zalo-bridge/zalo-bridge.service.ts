@@ -305,9 +305,9 @@ export class ZaloBridgeService {
           } else {
             this.logger.warn(`[Zalo-ECHO-GUARD] No msgId found in attachment sendRes: ${JSON.stringify(sendRes)}`);
           }
-          // Mark content để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
-          if (channelId && content) {
-            this.channelListenerService.markViechatSent(channelId, cleanThreadId, content);
+          // Mark content/mediaUrl để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
+          if (channelId) {
+            this.channelListenerService.markViechatSent(channelId, cleanThreadId, content, mediaUrl);
           }
         } else if (content && typeof api.sendMessage === 'function') {
           const sendRes = await api.sendMessage({ msg: content }, cleanThreadId, threadType);

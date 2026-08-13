@@ -67,6 +67,7 @@ export interface MessageItem {
   reactions?: ReactionItem[] | null;
   replyToId?: string | null;
   forwardedFromId?: string | null;
+  metadata?: Record<string, any> | null;
   createdAt: string;
   status?: 'sending' | 'sent' | 'failed';
 }
@@ -149,12 +150,14 @@ export class FrontendInboxService {
     content?: string,
     mediaUrl?: string,
     contentType?: string,
+    metadata?: Record<string, any>,
   ): Promise<MessageItem> {
     return ApiService.post<MessageItem>('/inbox/messages/send', {
       conversationId,
       content,
       mediaUrl,
       contentType,
+      metadata,
     });
   }
 

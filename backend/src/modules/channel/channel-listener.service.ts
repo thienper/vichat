@@ -6,6 +6,7 @@ import { NewMessage } from 'telegram/events';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
 import { InboxService } from '../inbox/inbox.service';
+import * as QRCode from 'qrcode';
 
 /** Khoảng thời gian kiểm tra kết nối Telegram và tự động reconnect (ms) */
 const TELEGRAM_RECONNECT_INTERVAL_MS = 30_000;
@@ -106,11 +107,19 @@ export class ChannelListenerService implements OnModuleInit {
    * — chính xác hơn match msgId vì user thật không thể gõ đúng cùng nội dung
    * trong vòng 15 giây sau khi VieChat gửi.
    */
-  markViechatSent(channelId: string, threadId: string, content: string): void {
-    if (!content) return; // text rỗng (chỉ media) — không đủ info để match
+  /**
+   * Đánh dấu một tin nhắn vừa được VieChat gửi qua Zalo bridge.
+   * Bridge gọi ngay sau khi api.sendMessage() thành công.
+   *
+   * Echo detection dựa trên (channelId, threadId, content/mediaUrl) trong vòng ECHO_WINDOW_MS.
+   */
+  markViechatSent(channelId: string, threadId: string, content?: string, mediaUrl?: string): void {
+    const textKey = (content || '').trim();
+    const mediaKey = mediaUrl ? (mediaUrl.split('/').pop()?.split('?')[0] || '') : '';
+    const rawKeyText = textKey || mediaKey;
+    if (!rawKeyText) return;
     const cleanThread = String(threadId).replace(/^group_|^user_|^g_/, '');
-    const cleanContent = content.trim();
-    const key = `${channelId}|${cleanThread}|${cleanContent}`;
+    const key = `${channelId}|${cleanThread}|${rawKeyText}`;
     this.recentViechatSentContent.set(key, Date.now());
     setTimeout(
       () => this.recentViechatSentContent.delete(key),
@@ -121,18 +130,20 @@ export class ChannelListenerService implements OnModuleInit {
   /**
    * Kiểm tra một message event từ zca-js có phải echo của tin VieChat vừa gửi không.
    * Trả về true nếu match → caller nên skip (return sớm khỏi listener handler).
-   *
-   * Match rule: cùng channelId + cùng threadId + cùng content + sentAt trong vòng 15s.
    */
   isViechatEchoByContent(
     channelId: string,
     threadId: string | undefined,
-    content: string,
+    content?: string,
+    mediaUrl?: string,
   ): boolean {
-    if (!content || !threadId) return false;
+    if (!threadId) return false;
+    const textKey = (content || '').trim();
+    const mediaKey = mediaUrl ? (mediaUrl.split('/').pop()?.split('?')[0] || '') : '';
+    const rawKeyText = textKey || mediaKey;
+    if (!rawKeyText) return false;
     const cleanThread = String(threadId).replace(/^group_|^user_|^g_/, '');
-    const cleanContent = content.trim();
-    const key = `${channelId}|${cleanThread}|${cleanContent}`;
+    const key = `${channelId}|${cleanThread}|${rawKeyText}`;
     const sentAt = this.recentViechatSentContent.get(key);
     if (!sentAt) return false;
     if (Date.now() - sentAt > ChannelListenerService.ECHO_WINDOW_MS) {
@@ -140,7 +151,7 @@ export class ChannelListenerService implements OnModuleInit {
       this.recentViechatSentContent.delete(key);
       return false;
     }
-    // Match — consume one-time để nếu có duplicate event (Zalo bắn 2 lần) cũng skip
+    // Match — consume one-time
     this.recentViechatSentContent.delete(key);
     return true;
   }
@@ -602,16 +613,17 @@ export class ChannelListenerService implements OnModuleInit {
               //      check cả data.msgId và data.cliMsgId để bắt mọi trường hợp.
               const textContent = typeof data.content === 'string'
                 ? data.content
-                : (data.content?.title || data.content?.description || '');
+                : (data.content?.title || data.content?.description || data.content?.fileName || data.content?.href || '');
+              const mediaUrlContent = data.content?.href || data.content?.url || data.href || undefined;
+
               this.logger.log(`[Zalo-SELF] Echo check: msgId="${incomingMsgId}", cliMsgId="${incomingCliMsgId}", hasContent=${!!textContent}, registeredIds=[${[...this.sentZaloMsgIds].join(',')}]`);
-              const isEchoByContent = textContent
-                ? this.isViechatEchoByContent(
-                    channel.id,
-                    String(msg.threadId || ''),
-                    textContent,
-                  )
-                : false;
-              const isEchoByMsgId = !textContent && (
+              const isEchoByContent = this.isViechatEchoByContent(
+                channel.id,
+                String(msg.threadId || ''),
+                textContent,
+                mediaUrlContent,
+              );
+              const isEchoByMsgId = !isEchoByContent && (
                 (incomingMsgId && this.isViechatSentZaloMsg(incomingMsgId)) ||
                 (incomingCliMsgId && this.isViechatSentZaloMsg(incomingCliMsgId))
               );
@@ -619,7 +631,7 @@ export class ChannelListenerService implements OnModuleInit {
                 // Echo từ VieChat → đã lưu DB rồi (bởi sendMessage flow), bỏ qua
                 this.logger.log(
                   `[Zalo-SELF-ECHO] Bỏ qua echo từ VieChat ` +
-                  `(matched by ${isEchoByContent ? 'content' : 'msgId'}, msgId=${incomingMsgId || incomingCliMsgId}, threadId=${msg.threadId})`,
+                  `(matched by ${isEchoByContent ? 'content/media' : 'msgId'}, msgId=${incomingMsgId || incomingCliMsgId}, threadId=${msg.threadId})`,
                 );
                 return;
               }
@@ -630,15 +642,18 @@ export class ChannelListenerService implements OnModuleInit {
               // Cần kiểm tra echo bổ sung bằng content-based matching để tránh nhân đôi tin nhắn.
               const textContent = typeof data.content === 'string'
                 ? data.content
-                : (data.content?.title || data.content?.description || '');
-              if (textContent && this.isViechatEchoByContent(
+                : (data.content?.title || data.content?.description || data.content?.fileName || data.content?.href || '');
+              const mediaUrlContent = data.content?.href || data.content?.url || data.href || undefined;
+
+              if (this.isViechatEchoByContent(
                 channel.id,
                 String(msg.threadId || ''),
                 textContent,
+                mediaUrlContent,
               )) {
                 this.logger.log(
-                  `[Zalo-GROUP-ECHO] Bỏ qua echo group (isSelf=false nhưng match content) — ` +
-                  `msgId=${incomingMsgId}, threadId=${msg.threadId}, content="${textContent.substring(0, 50)}"`,
+                  `[Zalo-GROUP-ECHO] Bỏ qua echo group (isSelf=false nhưng match content/media) — ` +
+                  `msgId=${incomingMsgId}, threadId=${msg.threadId}, content="${String(textContent).substring(0, 50)}"`,
                 );
                 return;
               }
@@ -739,14 +754,240 @@ export class ChannelListenerService implements OnModuleInit {
 
             let text = '';
             let mediaUrl: string | undefined = undefined;
+            let contentType = 'text';
+            let metadata: Record<string, any> | undefined = undefined;
 
-            if (typeof data.content === 'string') {
+            const msgType = String(data.msgType || msg.msgType || data.type || msg.type || '').toLowerCase();
+            let rawContent: any = data.content;
+
+            // Auto-parse JSON string nếu Zalo gửi payload dạng Stringified JSON (cho Stickers, Contacts, Files, Locations)
+            if (typeof rawContent === 'string' && rawContent.trim().startsWith('{')) {
+              try {
+                rawContent = JSON.parse(rawContent);
+              } catch {
+                // Giữ nguyên string nếu không parse được JSON
+              }
+            }
+
+            if (
+              msgType.includes('sticker') ||
+              (rawContent && typeof rawContent === 'object' && (rawContent.stickerId || rawContent.id || rawContent.cateId || rawContent.catId))
+            ) {
+              contentType = 'sticker';
+              const stickerId = String(rawContent?.stickerId || rawContent?.id || data.stickerId || '');
+              const cateId = String(rawContent?.cateId || rawContent?.catId || data.cateId || '');
+              let uploadedR2StickerUrl: string | undefined = undefined;
+
+              // 1. Dùng api.getStickersDetail với number ID để lấy CDN URL chính xác từ Zalo API
+              let fetchedApiUrl: string | undefined = undefined;
+              const numStickerId = Number(stickerId);
+              if (!isNaN(numStickerId) && numStickerId > 0 && api && typeof api.getStickersDetail === 'function') {
+                try {
+                  const stickerDetails: any = await Promise.race([
+                    api.getStickersDetail([numStickerId]),
+                    new Promise((r) => setTimeout(() => r(null), 3000)),
+                  ]);
+                  const detail = Array.isArray(stickerDetails) ? stickerDetails[0] : stickerDetails;
+                  fetchedApiUrl = detail?.stickerUrl || detail?.stickerWebpUrl || detail?.stickerSpriteUrl || detail?.url || detail?.uri || detail?.staticUrl;
+                  if (fetchedApiUrl) {
+                    this.logger.log(`[Zalo Sticker API] Lấy thành công URL sticker từ Zalo API (${numStickerId}): ${fetchedApiUrl}`);
+                  }
+                } catch (err: any) {
+                  this.logger.warn(`Lỗi getStickersDetail(${numStickerId}): ${err?.message || err}`);
+                }
+              }
+
+              // 2. Thu thập danh sách URL nguyên bản của Zalo để tải về R2
+              const candidateUrls = [
+                fetchedApiUrl,
+                rawContent?.stickerUrl,
+                rawContent?.stickerWebpUrl,
+                rawContent?.stickerSpriteUrl,
+                rawContent?.url,
+                rawContent?.spriteUrl,
+                rawContent?.href,
+                rawContent?.staticUrl,
+                data.stickerUrl,
+                data.url,
+                stickerId ? `https://stc-chat.zdn.vn/stickers/m/${stickerId}.png` : null,
+                stickerId && cateId ? `https://stc-chat.zdn.vn/stickers/b/${cateId}/${stickerId}.png` : null,
+                stickerId ? `https://stc-chat.zdn.vn/stickers/b/${stickerId}.png` : null,
+              ].filter((u): u is string => !!u && typeof u === 'string' && u.startsWith('http'));
+
+              // Thử tải buffer ảnh từ các URL Zalo và upload trực tiếp lên Cloudflare R2
+              for (const targetUrl of candidateUrls) {
+                try {
+                  const imgRes = await fetch(targetUrl, {
+                    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+                  });
+                  if (imgRes.ok) {
+                    const mime = imgRes.headers.get('content-type') || 'image/png';
+                    if (mime.includes('image') || mime.includes('octet-stream')) {
+                      const arrayBuf = await imgRes.arrayBuffer();
+                      const fileBuffer = Buffer.from(arrayBuf);
+                      if (fileBuffer.length > 50) {
+                        const r2Key = `zalo/stickers/${cateId || 'pack'}_${stickerId || Date.now()}_${Date.now()}.png`;
+                        uploadedR2StickerUrl = await this.r2Service.uploadFile(
+                          r2Key,
+                          fileBuffer,
+                          mime.includes('image') ? mime : 'image/png',
+                        );
+                        this.logger.log(`[Zalo Sticker R2 Success] Đã upload sticker Zalo lên Cloudflare R2: ${uploadedR2StickerUrl}`);
+                        break;
+                      }
+                    }
+                  }
+                } catch (e: any) {
+                  this.logger.warn(`Không thể tải sticker Zalo từ URL ${targetUrl}: ${e?.message || e}`);
+                }
+              }
+
+              text = '[Sticker Zalo]';
+              mediaUrl = uploadedR2StickerUrl || candidateUrls[0] || undefined;
+              metadata = { stickerId, cateId, stickerUrl: mediaUrl };
+            } else if (
+              msgType.includes('contact') ||
+              msgType.includes('recommend') ||
+              msgType.includes('share.contact') ||
+              msgType === '6' ||
+              (rawContent && typeof rawContent === 'object' && (rawContent.phone || rawContent.phoneNum || rawContent.userId || rawContent.uid || rawContent.contactUid || rawContent.action === 'recommened.user'))
+            ) {
+              contentType = 'contact';
+
+              // Zalo gửi danh thiếp có cấu trúc:
+              // {
+              //   title: "Tên liên hệ",
+              //   description: "{\"qrCodeUrl\":\"https://qr-talk.zdn.vn/...\",\"gUid\":\"...\"}",  ← JSON lồng JSON!
+              //   thumb: "https://s120.avatar.talk.zdn.vn/...",
+              //   params: "3653557723480232189",  ← contactUid
+              //   action: "recommened.user"
+              // }
+
+              // Parse description (JSON lồng JSON) để lấy qrCodeUrl chính thức
+              let descriptionData: any = {};
+              if (rawContent?.description && typeof rawContent.description === 'string') {
+                try {
+                  descriptionData = JSON.parse(rawContent.description);
+                } catch {
+                  // description không phải JSON, bỏ qua
+                }
+              }
+
+              const contactName = rawContent?.title || rawContent?.name || rawContent?.dName || rawContent?.displayName || data.dName || 'Danh thiếp';
+              const phone = rawContent?.phone || rawContent?.phoneNum || rawContent?.phoneNumber || descriptionData?.phone || '';
+              const avatar = rawContent?.thumb || rawContent?.avatar || rawContent?.avatarUrl || rawContent?.avt || undefined;
+              const contactRemoteId = String(rawContent?.params || rawContent?.contactUid || rawContent?.userId || rawContent?.uid || descriptionData?.gUid || '');
+
+              // QR Code URL chính thức từ Zalo CDN (qr-talk.zdn.vn)
+              const officialZaloQrUrl = descriptionData?.qrCodeUrl || rawContent?.qrCodeUrl || rawContent?.qrCode || rawContent?.qr || '';
+
+              this.logger.log(
+                `[Zalo Contact Card] name="${contactName}", phone="${phone}", contactId="${contactRemoteId}", ` +
+                `officialQrUrl="${officialZaloQrUrl}", avatar="${avatar ? 'có' : 'không'}"`,
+              );
+
+              // Download ảnh QR chính thức từ Zalo CDN và upload lên Cloudflare R2
+              let qrCodeUrl: string | undefined = undefined;
+
+              if (officialZaloQrUrl && officialZaloQrUrl.startsWith('http')) {
+                try {
+                  const imgRes = await fetch(officialZaloQrUrl, {
+                    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+                  });
+                  if (imgRes.ok) {
+                    const mime = imgRes.headers.get('content-type') || 'image/jpeg';
+                    const arrayBuf = await imgRes.arrayBuffer();
+                    const fileBuffer = Buffer.from(arrayBuf);
+                    if (fileBuffer.length > 50) {
+                      const r2Key = `zalo/contacts/qr_${contactRemoteId || Date.now()}_${Date.now()}.png`;
+                      qrCodeUrl = await this.r2Service.uploadFile(
+                        r2Key,
+                        fileBuffer,
+                        mime.includes('image') ? mime : 'image/jpeg',
+                      );
+                      this.logger.log(`[Zalo Contact Card] ✅ Upload QR chính thức Zalo lên R2 thành công: ${qrCodeUrl}`);
+                    }
+                  } else {
+                    this.logger.warn(`[Zalo Contact Card] Tải QR từ ${officialZaloQrUrl} thất bại: HTTP ${imgRes.status}`);
+                  }
+                } catch (e: any) {
+                  this.logger.warn(`[Zalo Contact Card] Lỗi tải QR từ Zalo CDN: ${e?.message || e}`);
+                }
+              }
+
+              // Fallback: Nếu không tải được QR từ Zalo CDN, thử api.getQR
+              if (!qrCodeUrl && contactRemoteId && api && typeof api.getQR === 'function') {
+                try {
+                  const qrRes: any = await Promise.race([
+                    api.getQR(contactRemoteId),
+                    new Promise((r) => setTimeout(() => r(null), 3000)),
+                  ]);
+                  const fallbackQrUrl = qrRes?.[contactRemoteId] || (typeof qrRes === 'string' ? qrRes : undefined);
+                  if (fallbackQrUrl && fallbackQrUrl.startsWith('http')) {
+                    const imgRes = await fetch(fallbackQrUrl, {
+                      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+                    });
+                    if (imgRes.ok) {
+                      const mime = imgRes.headers.get('content-type') || 'image/jpeg';
+                      const arrayBuf = await imgRes.arrayBuffer();
+                      const fileBuffer = Buffer.from(arrayBuf);
+                      if (fileBuffer.length > 50) {
+                        const r2Key = `zalo/contacts/qr_api_${contactRemoteId}_${Date.now()}.png`;
+                        qrCodeUrl = await this.r2Service.uploadFile(r2Key, fileBuffer, mime.includes('image') ? mime : 'image/jpeg');
+                        this.logger.log(`[Zalo Contact Card] ✅ Upload QR từ api.getQR lên R2 thành công: ${qrCodeUrl}`);
+                      }
+                    }
+                  }
+                } catch (err: any) {
+                  this.logger.warn(`[Zalo Contact Card] Lỗi api.getQR(${contactRemoteId}): ${err?.message || err}`);
+                }
+              }
+
+              text = `Danh thiếp: ${contactName}${phone ? ' - ' + phone : ''}`;
+              metadata = {
+                name: contactName,
+                phone,
+                avatarUrl: avatar,
+                remoteId: contactRemoteId,
+                qrCodeUrl,
+              };
+            } else if (
+              msgType.includes('file') ||
+              msgType.includes('doc') ||
+              (rawContent && typeof rawContent === 'object' && (rawContent.fileSize || rawContent.checksum || (rawContent.href && /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|zip|rar|txt|html|htm|csv)/i.test(rawContent.href))))
+            ) {
+              contentType = 'file';
+              const fileName = rawContent?.title || rawContent?.fileName || rawContent?.name || data.fileName || 'Tài liệu Zalo';
+              const fileExt = fileName.split('.').pop()?.toLowerCase() || 'file';
+              const fileSize = rawContent?.fileSize || rawContent?.size || data.fileSize || 0;
+              mediaUrl = rawContent?.href || rawContent?.url || data.href || undefined;
+              text = fileName;
+              metadata = { fileName, fileSize, fileExt };
+            } else if (
+              msgType.includes('location') ||
+              (rawContent && typeof rawContent === 'object' && (rawContent.lat || rawContent.latitude))
+            ) {
+              contentType = 'location';
+              const lat = Number(rawContent?.lat || rawContent?.latitude || 0);
+              const lon = Number(rawContent?.lon || rawContent?.longitude || 0);
+              const address = rawContent?.address || rawContent?.description || rawContent?.title || 'Vị trí được chia sẻ';
+              text = address;
+              mediaUrl = rawContent?.thumb || rawContent?.href || undefined;
+              metadata = { latitude: lat, longitude: lon, address, title: rawContent?.title };
+            } else if (typeof data.content === 'string') {
               text = (data.content === '[File/Hình ảnh]' || data.content === '[Hình ảnh]') ? '' : data.content;
+              if (data.content?.startsWith('http') && /\.(jpg|png|gif|webp|jpeg)/i.test(data.content)) {
+                contentType = 'image';
+                mediaUrl = data.content;
+              }
             } else if (data.content && typeof data.content === 'object') {
               const rawTitle = data.content.title || data.content.description || '';
               text = (rawTitle === '[File/Hình ảnh]' || rawTitle === '[Hình ảnh]') ? '' : rawTitle;
               if (data.content.href || data.content.thumb) {
                 mediaUrl = data.content.href || data.content.thumb;
+                if (mediaUrl && /\.(jpg|png|gif|webp|jpeg)/i.test(mediaUrl)) {
+                  contentType = 'image';
+                }
               }
             }
 
@@ -870,6 +1111,8 @@ export class ChannelListenerService implements OnModuleInit {
               customerAvatar: msg.isSelf ? outboundCustomerAvatar : customerAvatar,
               content: text,
               mediaUrl,
+              contentType,
+              metadata,
               isGroup,
               groupId,
               groupTitle,
