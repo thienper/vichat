@@ -64,47 +64,19 @@ const platformLabel: Record<string, { bg: string; text: string; label: string; c
   fb_official: { bg: 'bg-blue-100', text: 'text-blue-700', label: 'Facebook', color: 'bg-blue-500' },
 };
 
-function SafeAvatarImg({
-  src,
-  alt,
-  className,
-  fallbackLetter,
-  fallbackBg = 'bg-slate-400',
-  title,
-}: {
-  src?: string | null;
-  alt: string;
-  className: string;
-  fallbackLetter: string;
-  fallbackBg?: string;
-  title?: string;
-}) {
-  const [imgError, setImgError] = useState(false);
-
-  useEffect(() => {
-    setImgError(false);
-  }, [src]);
-
-  if (!src || imgError) {
-    return (
-      <div
-        className={`${className} ${fallbackBg} flex items-center justify-center text-white font-bold shrink-0 shadow-2xs select-none`}
-        title={title || alt}
-      >
-        {fallbackLetter}
-      </div>
+function filterTagsByChannel(
+  tagMap: Map<number, TagSummary>,
+  channelId?: string | null,
+): TagSummary[] {
+  if (!channelId) {
+    return Array.from(tagMap.values()).filter(
+      (t) => !t.channelIds || t.channelIds.length === 0,
     );
   }
-
-  return (
-    <img
-      src={src}
-      alt={alt}
-      className={className}
-      title={title || alt}
-      onError={() => setImgError(true)}
-    />
-  );
+  return Array.from(tagMap.values()).filter((t) => {
+    const scope = t.channelIds ?? [];
+    return scope.length === 0 || scope.includes(channelId);
+  });
 }
 
 /**
