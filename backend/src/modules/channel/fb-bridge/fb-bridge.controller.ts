@@ -58,7 +58,7 @@ export class FbBridgeController {
     @Query('note') note?: string,
   ) {
     const tenantId = await this.getTenantId(req);
-    const authUrl = this.fbBridgeService.getAuthUrl(tenantId, displayName, purpose, note);
+    const authUrl = await this.fbBridgeService.getAuthUrl(tenantId, displayName, purpose, note);
     return { authUrl };
   }
 
@@ -71,7 +71,7 @@ export class FbBridgeController {
     @Body() body: { displayName?: string; purpose?: string; note?: string },
   ) {
     const tenantId = await this.getTenantId(req);
-    const authUrl = this.fbBridgeService.getAuthUrl(
+    const authUrl = await this.fbBridgeService.getAuthUrl(
       tenantId,
       body?.displayName,
       body?.purpose,
