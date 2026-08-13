@@ -21,12 +21,13 @@
       "@shared/*": ["src/shared/*"],
       "@modules/*": ["src/modules/*"],
       "@infra/*": ["src/infra/*"]
-    }
+    },
+    "types": ["jest", "node"]
   },
   "watchOptions": {
     "watchFile": "PriorityPollingInterval",
     "watchDirectory": "DynamicPriorityPolling",
     "synchronousWatchDirectory": true
   },
-  "exclude": ["dist", "test", "src/**/*.spec.ts"]
+  "exclude": ["dist", "test"]
 }

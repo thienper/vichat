@@ -3,6 +3,7 @@ import { ChannelController } from '../channel.controller';
 import { ChannelService } from '../channel.service';
 import { PrismaService } from '../../../infra/prisma.service';
 import { Request } from 'express';
+import { StaffService } from '../../staff/staff.service';
 
 describe('ChannelController', () => {
   let controller: ChannelController;
@@ -35,6 +36,10 @@ describe('ChannelController', () => {
     },
   };
 
+  const mockStaffService = {
+    getAccessibleChannelIds: jest.fn(),
+  };
+
   const mockRequest = {
     headers: {},
     user: { tenantId: 'tenant-1' },
@@ -46,6 +51,7 @@ describe('ChannelController', () => {
       providers: [
         { provide: ChannelService, useValue: mockChannelService },
         { provide: PrismaService, useValue: mockPrismaService },
+        { provide: StaffService, useValue: mockStaffService },
       ],
     }).compile();
 
@@ -63,7 +69,7 @@ describe('ChannelController', () => {
     it('should call service.toggleReceiveGroup and return response DTO', async () => {
       mockChannelService.toggleReceiveGroup.mockResolvedValue(mockChannelResponse);
 
-      const result = await controller.toggleReceiveGroup(mockRequest, 'channel-123', {
+      const result = await controller.toggleReceiveGroup(mockRequest as any, 'channel-123', {
         receiveGroupMessages: false,
       });
 

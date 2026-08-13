@@ -37,7 +37,7 @@ export function getInboxSocket(): Socket {
   });
 
   socket.on('connect_error', (err) => {
-    console.error('[InboxSocket] Connection error:', err.message);
+    console.warn('[InboxSocket] Connection error (retrying...):', err.message);
   });
 
   return socket;
