@@ -8,65 +8,7 @@ import { PrismaService } from '../../infra/prisma.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 
-const DEFAULT_PRODUCTS = [
-  {
-    code: '040165',
-    name: 'VIP Ổ khoá',
-    price: 300000,
-    originalPrice: 450000,
-    ownerAccount: 'Chí Thiện 🔥',
-    imageCount: 1,
-    imageUrls: [
-      'https://images.unsplash.com/photo-1558002038-1055907df827?w=500&auto=format&fit=crop&q=60',
-    ],
-    isFeatured: true,
-    isSelling: true,
-    sharingScope: 'private',
-    categoryGroup: 'Khóa thông minh',
-    unlockFeatures: ['Vân tay', 'Mật mã', 'Thẻ từ'],
-    customAttributes: [{ name: 'Bảo hành', value: '24 tháng' }],
-  },
-  {
-    code: 'SP002',
-    name: 'Khóa Cửa Vân Tay Face 3D Premium',
-    price: 1200000,
-    originalPrice: 1500000,
-    ownerAccount: 'Nguyen Thi Ha',
-    imageCount: 3,
-    imageUrls: [
-      'https://images.unsplash.com/photo-1582139329536-e7284fece509?w=500&auto=format&fit=crop&q=60',
-    ],
-    isFeatured: true,
-    isSelling: true,
-    sharingScope: 'company',
-    categoryGroup: 'Khóa cao cấp',
-    unlockFeatures: [
-      'Vân tay',
-      'Face 3D',
-      'App điện thoại mở từ xa +1tr',
-    ],
-    customAttributes: [
-      { name: 'Chất liệu', value: 'Hợp kim nhôm nguyên khối' },
-    ],
-  },
-  {
-    code: 'SP003',
-    name: 'Bộ Camera An Ninh AI 360',
-    price: 850000,
-    originalPrice: 1100000,
-    ownerAccount: 'Trang của Thiện',
-    imageCount: 2,
-    imageUrls: [
-      'https://images.unsplash.com/photo-1557597774-9d273605dfa9?w=500&auto=format&fit=crop&q=60',
-    ],
-    isFeatured: false,
-    isSelling: true,
-    sharingScope: 'company',
-    categoryGroup: 'Thiết bị an ninh',
-    unlockFeatures: ['App điện thoại cài đặt'],
-    customAttributes: [{ name: 'Độ phân giải', value: '2K UltraHD' }],
-  },
-];
+
 
 @Injectable()
 export class ProductService {
@@ -74,21 +16,12 @@ export class ProductService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Lấy danh sách sản phẩm của tenant (tự động seed nếu tenant chưa có) */
-  async findAll(tenantId: string, userId?: string) {
-    let list = await this.prisma.product.findMany({
+  /** Lấy danh sách sản phẩm của tenant */
+  async findAll(tenantId: string) {
+    const list = await this.prisma.product.findMany({
       where: { tenantId },
       orderBy: { createdAt: 'desc' },
     });
-
-    if (list.length === 0) {
-      await this.seedDefaults(tenantId, userId);
-      list = await this.prisma.product.findMany({
-        where: { tenantId },
-        orderBy: { createdAt: 'desc' },
-      });
-    }
-
     return list.map(this.formatProduct);
   }
 
@@ -199,32 +132,6 @@ export class ProductService {
     this.logger.log(`Product deleted: ${id} for tenant ${tenantId}`);
   }
 
-  /** Seed 3 mẫu sản phẩm mặc định khi tenant mới tạo */
-  async seedDefaults(tenantId: string, userId?: string): Promise<void> {
-    const data = DEFAULT_PRODUCTS.map((p) => ({
-      tenantId,
-      code: p.code,
-      name: p.name,
-      price: p.price,
-      originalPrice: p.originalPrice,
-      ownerAccount: p.ownerAccount,
-      imageCount: p.imageCount,
-      imageUrls: p.imageUrls,
-      isFeatured: p.isFeatured,
-      isSelling: p.isSelling,
-      sharingScope: p.sharingScope,
-      categoryGroup: p.categoryGroup,
-      unlockFeatures: p.unlockFeatures,
-      customAttributes: p.customAttributes as any,
-      createdBy: userId || null,
-    }));
-
-    await this.prisma.product.createMany({
-      data,
-      skipDuplicates: true,
-    });
-    this.logger.log(`Seeded default products for tenant: ${tenantId}`);
-  }
 
   private formatProduct = (p: any) => {
     return {

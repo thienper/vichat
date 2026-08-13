@@ -21,13 +21,12 @@ import { CurrentUser } from '../../shared/decorators/current-user.decorator';
 export class ProductController {
   constructor(private readonly productService: ProductService) {}
 
-  /** Lấy tất cả sản phẩm của tenant (tự động seed nếu tenant chưa có) */
+  /** Lấy tất cả sản phẩm của tenant */
   @Get()
   findAll(
     @CurrentUser('tenantId') tenantId: string,
-    @CurrentUser('sub') userId: string,
   ) {
-    return this.productService.findAll(tenantId, userId);
+    return this.productService.findAll(tenantId);
   }
 
   /** Lấy chi tiết 1 sản phẩm theo ID */

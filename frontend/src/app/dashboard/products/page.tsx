@@ -5,17 +5,12 @@ import Topbar from '@/components/layout/Topbar';
 import toast from 'react-hot-toast';
 import { ProductService, Product, ProductAttribute } from '@/services/product.service';
 import { FrontendInboxService } from '@/services/inbox.service';
+import { ChannelService } from '@/services/channel.service';
 import {
   Search, Plus, FileSpreadsheet, LayoutGrid, List, Star, Image as ImageIcon,
   Edit3, Copy, Trash2, ChevronDown, ChevronUp, X, Check, Info, Database,
   Sliders, Link2, Sparkles, MessageCircle, Loader2, Key, Smartphone, Radio, Upload,
 } from 'lucide-react';
-
-const accountsList = [
-  { id: 'acc-1', name: 'Nguyen Thi Ha', avatar: 'N', color: 'bg-emerald-500' },
-  { id: 'acc-2', name: 'Chí Thiện 🔥', avatar: 'C', color: 'bg-amber-500' },
-  { id: 'acc-3', name: 'Trang của Thiện', avatar: 'T', color: 'bg-blue-500' },
-];
 
 const unlockOptions = [
   'Vân tay',
@@ -30,6 +25,13 @@ const unlockOptions = [
 
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
+  const [channels, setChannels] = useState<Array<{ id: string; name: string; platform: string; avatarUrl?: string }>>([]);
+
+  useEffect(() => {
+    ChannelService.getChannels().then((chs) => {
+      setChannels(chs.filter((c) => c.isConnected));
+    }).catch(() => {});
+  }, []);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAccountFilter, setSelectedAccountFilter] = useState('all');
@@ -261,9 +263,9 @@ export default function ProductsPage() {
             >
               <option value="all">— Tất cả tài khoản —</option>
               <option value="Công ty">🏢 Dùng chung (Cả công ty)</option>
-              {accountsList.map((acc) => (
-                <option key={acc.id} value={acc.name}>
-                  {acc.name}
+              {channels.map((channel) => (
+                <option key={channel.id} value={channel.name}>
+                  {channel.name}
                 </option>
               ))}
             </select>
@@ -290,18 +292,16 @@ export default function ProductsPage() {
             <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
               <button
                 onClick={() => setViewMode('grid')}
-                className={`p-1.5 rounded-lg transition cursor-pointer ${
-                  viewMode === 'grid' ? 'bg-primary-500 text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'
-                }`}
+                className={`p-1.5 rounded-lg transition cursor-pointer ${viewMode === 'grid' ? 'bg-primary-500 text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'
+                  }`}
                 title="Xem dạng Lưới"
               >
                 <LayoutGrid className="w-4 h-4" />
               </button>
               <button
                 onClick={() => setViewMode('list')}
-                className={`p-1.5 rounded-lg transition cursor-pointer ${
-                  viewMode === 'list' ? 'bg-primary-500 text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'
-                }`}
+                className={`p-1.5 rounded-lg transition cursor-pointer ${viewMode === 'list' ? 'bg-primary-500 text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'
+                  }`}
                 title="Xem dạng Danh sách"
               >
                 <List className="w-4 h-4" />
@@ -414,11 +414,10 @@ export default function ProductsPage() {
 
                       <div className="flex items-center gap-1.5">
                         <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
-                            p.sharingScope === 'private'
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${p.sharingScope === 'private'
                               ? 'bg-slate-100 text-slate-600 border-slate-200'
                               : 'bg-blue-50 text-primary-600 border-primary-100'
-                          }`}
+                            }`}
                         >
                           {p.sharingScope === 'private' ? 'Riêng TK' : 'Cả công ty'}
                         </span>
@@ -550,9 +549,9 @@ export default function ProductsPage() {
                     className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none"
                   >
                     <option value="Công ty">🏢 Dùng chung (Cả công ty)</option>
-                    {accountsList.map((acc) => (
-                      <option key={acc.id} value={acc.name}>
-                        {acc.name}
+                    {channels.map((channel) => (
+                      <option key={channel.id} value={channel.name}>
+                        {channel.name}
                       </option>
                     ))}
                   </select>
@@ -732,22 +731,20 @@ export default function ProductsPage() {
                   <button
                     type="button"
                     onClick={() => setImageTabMode('upload')}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-                      imageTabMode === 'upload'
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${imageTabMode === 'upload'
                         ? 'bg-primary-600 text-white shadow-xs'
                         : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                    }`}
+                      }`}
                   >
                     <Upload className="w-3.5 h-3.5" /> Tải tệp từ máy
                   </button>
                   <button
                     type="button"
                     onClick={() => setImageTabMode('url')}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-                      imageTabMode === 'url'
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${imageTabMode === 'url'
                         ? 'bg-primary-600 text-white shadow-xs'
                         : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                    }`}
+                      }`}
                   >
                     <Link2 className="w-3.5 h-3.5" /> Nhập link ảnh URL
                   </button>
