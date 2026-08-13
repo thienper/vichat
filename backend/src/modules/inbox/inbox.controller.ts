@@ -166,7 +166,8 @@ export class InboxController {
     @Body('tags') tags: string[],
   ): Promise<ConversationResponseDto> {
     const tenantId = await this.getTenantId(req);
-    return this.inboxService.updateTags(tenantId, conversationId, tags || []);
+    const actor = this.getActor(req) ?? undefined;
+    return this.inboxService.updateTags(tenantId, conversationId, tags || [], actor);
   }
 
   /**

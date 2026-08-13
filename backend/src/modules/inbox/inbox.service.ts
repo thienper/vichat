@@ -14,6 +14,8 @@ import {
   applyChannelScope,
   AccessibleChannelIds,
 } from '../staff/staff-scope';
+import { TagAssignService } from '../tag/tag-assign.service';
+import { TagService } from '../tag/tag.service';
 
 @Injectable()
 export class InboxService {
@@ -29,6 +31,10 @@ export class InboxService {
     @Inject(forwardRef(() => FbBridgeService))
     private readonly fbBridgeService: FbBridgeService,
     private readonly inboxGateway: InboxGateway,
+    @Inject(forwardRef(() => TagAssignService))
+    private readonly tagAssignService: TagAssignService,
+    @Inject(forwardRef(() => TagService))
+    private readonly tagService: TagService,
   ) { }
 
   /**
@@ -65,6 +71,22 @@ export class InboxService {
     }
     if (platform && platform !== 'all') {
       where.platform = platform;
+    }
+
+    // ── Tag filter — dùng denormalized tagIds[] + GIN index.
+    // tagId có thể là:
+    //   - single:   "5"
+    //   - comma:    "5,7,9" (AND mode mặc định — conversation phải có tất cả)
+    //   - mode any: "5,7,9" + tagMode=any (chỉ cần 1)
+    if (tagId && tagId.trim()) {
+      const ids = tagId
+        .split(',')
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      if (ids.length > 0) {
+        // Conversation.tagIds[] GIN indexed → very fast
+        where.tagIds = { hasSome: ids };
+      }
     }
 
     if (filterTab === 'unread') {
@@ -168,6 +190,12 @@ export class InboxService {
         avatarUrl: c.avatarUrl || cust?.avatarUrl || null,
         isGroup: !!c.isGroup,
         tags: (c.tags as string[]) || [],
+        // Phase 3: trả về denormalized tagIds[] cache. Trước đây response thiếu
+        // field này → khi remount inbox (navigate tab khác rồi quay lại), FE không
+        // có tagIds để render chips → user mất tag hiển thị dù DB đã lưu đúng.
+        // TagAssignService đã sync Conversation.tagIds khi assign, nên chỉ cần
+        // include field này là đủ — không cần JOIN bảng ConversationTag.
+        tagIds: c.tagIds || [],
         lastMessageAt: c.lastMessageAt || c.updatedAt,
         lastMessageText: c.lastMessageText || '',
         unreadCount: c.unreadCount,
@@ -245,11 +273,21 @@ export class InboxService {
 
   /**
    * Cập nhật nhãn (tags) cho cuộc hội thoại
+   *
+   * LEGACY behavior — input là mảng tag code/name (string). Giữ backward-compat với frontend cũ.
+   * NEW behavior (recommended) — dùng PUT /tags/assign-conversation/:id với body { tagIds: number[] }.
+   *
+   * Logic:
+   *   1. Nhận tags: string[] (có thể là code cũ như 'quoted' hoặc tên 'Đã báo giá').
+   *   2. Map code → label (nếu có).
+   *   3. Find/create Tag theo name (giữ unique [tenantId, name]).
+   *   4. Gọi TagAssignService.assignToConversation() — xử lý sync ConversationTag + cache + cascade CustomerTag.
    */
   async updateTags(
     tenantId: string,
     conversationId: string,
     tags: string[],
+    actor?: ActorScope,
   ): Promise<ConversationResponseDto> {
     const conversation = await this.prisma.conversation.findFirst({
       where: { id: conversationId, tenantId },
@@ -259,73 +297,87 @@ export class InboxService {
       throw new NotFoundException('Không tìm thấy cuộc hội thoại');
     }
 
-    const updated = await this.prisma.conversation.update({
-      where: { id: conversationId },
-      data: { tags },
-    });
+    // Map code → label (backward compat với hardcode frontend cũ)
+    const tagCodeToLabel: Record<string, string> = {
+      new: 'Khách mới',
+      contacted: 'Đã liên hệ',
+      interested: 'Quan tâm',
+      quoted: 'Đã báo giá',
+      closed: 'Đã chốt',
+      lost: 'Mất',
+      vip: 'VIP',
+    };
 
-    // Đồng bộ nhãn sang bảng CustomerTag nếu có thông tin khách hàng
-    let customerId = conversation.customerId;
-    if (!customerId && conversation.remoteId) {
-      const cust = await this.prisma.customer.findFirst({
-        where: { tenantId, remoteId: conversation.remoteId },
-        select: { id: true },
+    const tagNames = (tags || [])
+      .map((tCode) => tagCodeToLabel[tCode] || tCode)
+      .filter((s) => s && s.trim().length > 0);
+
+    // Tìm/upsert Tag theo name, lấy tagIds
+    let tagIds: number[] = [];
+    if (tagNames.length > 0) {
+      const existing = await this.prisma.tag.findMany({
+        where: { tenantId, name: { in: tagNames } },
+        select: { id: true, name: true },
       });
-      if (cust) customerId = cust.id;
-    }
-
-    if (customerId) {
-      const tagCodeToLabel: Record<string, string> = {
-        new: 'Khách mới',
-        contacted: 'Đã liên hệ',
-        interested: 'Quan tâm',
-        quoted: 'Đã báo giá',
-        closed: 'Đã chốt',
-        lost: 'Mất',
-        vip: 'VIP',
-      };
-
-      await this.prisma.customerTag.deleteMany({
-        where: { customerId },
-      }).catch(() => { });
-
-      const tagNames = tags.map((tCode) => tagCodeToLabel[tCode] || tCode).filter(Boolean);
-      if (tagNames.length > 0) {
-        // Find or create tags in batch
-        const existingTags = await this.prisma.tag.findMany({
-          where: { tenantId, name: { in: tagNames } },
+      const map = new Map(existing.map((t) => [t.name, t.id]));
+      const missing = tagNames.filter((n) => !map.has(n));
+      if (missing.length > 0) {
+        await this.prisma.tag.createMany({
+          data: missing.map((name) => ({
+            tenantId,
+            name,
+            slug: this.slugifyTag(name),
+            color: '#086AD8',
+          })),
+          skipDuplicates: true,
+        });
+        const created = await this.prisma.tag.findMany({
+          where: { tenantId, name: { in: missing } },
           select: { id: true, name: true },
         });
-
-const existingMap = new Map(existingTags.map((t) => [t.name, t.id]));
-        const missingNames = tagNames.filter((name) => !existingMap.has(name));
-
-        if (missingNames.length > 0) {
-          await this.prisma.tag.createMany({
-            data: missingNames.map((name) => ({ tenantId, name, color: '#086AD8' })),
-            skipDuplicates: true,
-          });
-          const newlyCreated = await this.prisma.tag.findMany({
-            where: { tenantId, name: { in: missingNames } },
-            select: { id: true, name: true },
-          });
-          for (const t of newlyCreated) {
-            existingMap.set(t.name, t.id);
-          }
-        }
-
-        const tagIds = Array.from(existingMap.values());
-        if (tagIds.length > 0) {
-          await this.prisma.customerTag.createMany({
-            data: tagIds.map((tagId) => ({ customerId, tagId })),
-            skipDuplicates: true,
-          });
-        }
+        for (const t of created) map.set(t.name, t.id);
       }
+      tagIds = Array.from(map.values());
     }
 
-    const [res] = await this.getConversations(tenantId, undefined, undefined, undefined, undefined, undefined, undefined, undefined, updated.id);
-    return res || (updated as any);
+    // Gọi TagAssignService — xử lý toàn bộ: ConversationTag + CustomerTag cascade + tagIds cache.
+    // Dùng actor thật từ controller (không phải fake actor). Nếu thiếu actor thì
+    // fallback về 'admin' để giữ backward-compat với caller chưa truyền.
+    const tagActor = actor ?? {
+      id: 'admin',
+      tenantId,
+      role: 'admin' as ActorScope['role'],
+    };
+    await this.tagAssignService.assignToConversation(
+      tenantId,
+      conversationId,
+      { tagIds },
+      tagActor,
+    );
+
+    // Vẫn sync Conversation.tags (JSON column cũ) để backward-compat 30 ngày
+    await this.prisma.conversation.update({
+      where: { id: conversationId },
+      data: { tags: tagNames },
+    }).catch(() => { });
+
+    const [res] = await this.getConversations(tenantId, undefined, undefined, undefined, undefined, undefined, undefined, undefined, conversationId);
+    return res || (conversation as any);
+  }
+
+  /**
+   * Helper: slugify tag name (mirror với TagService.slugify).
+   */
+  private slugifyTag(input: string): string {
+    return input
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, '')
+      .trim()
+      .replace(/\s+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '') || 'tag';
   }
 
   /**

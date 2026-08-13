@@ -135,8 +135,12 @@ export class CustomerController {
     @Param('id') customerId: string,
     @Body() dto: UpdateCustomerDto,
   ) {
-    const { tenantId } = await this.getAuthInfo(req);
-    return this.customerService.updateCustomer(tenantId, customerId, dto);
+    const { tenantId, userId } = await this.getAuthInfo(req);
+    const user = (req as any).user as { role?: string } | undefined;
+    const actor = user?.role
+      ? { id: userId, tenantId, role: user.role as 'orgadmin' | 'manager' | 'staff' }
+      : undefined;
+    return this.customerService.updateCustomer(tenantId, customerId, dto, actor);
   }
 
   /**

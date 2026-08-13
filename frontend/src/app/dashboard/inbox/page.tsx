@@ -34,15 +34,10 @@ import {
   MessageItem,
 } from '@/services/inbox.service';
 import { StaffService } from '@/services/staff.service';
-
-const tagsList = [
-  { id: 'quoted', label: 'Đã báo giá', color: 'bg-amber-500' },
-  { id: 'closed', label: 'Đã chốt', color: 'bg-emerald-500' },
-  { id: 'contacted', label: 'Đã liên hệ', color: 'bg-cyan-500' },
-  { id: 'new', label: 'Khách mới', color: 'bg-blue-500' },
-  { id: 'lost', label: 'Mất', color: 'bg-red-500' },
-  { id: 'vip', label: 'VIP', color: 'bg-purple-500' },
-];
+import { TagService } from '@/services/tag.service';
+import TagBadge from '@/components/tags/TagBadge';
+import { useTagCache, invalidateTagCache } from '@/components/tags/useTagCache';
+import type { TagSummary } from '@/types/tag';
 
 const quickReplyTemplates = [
   {
@@ -68,6 +63,49 @@ const platformLabel: Record<string, { bg: string; text: string; label: string; c
   facebook: { bg: 'bg-indigo-100', text: 'text-indigo-700', label: 'Facebook', color: 'bg-indigo-500' },
   fb_official: { bg: 'bg-blue-100', text: 'text-blue-700', label: 'Facebook', color: 'bg-blue-500' },
 };
+
+function SafeAvatarImg({
+  src,
+  alt,
+  className,
+  fallbackLetter,
+  fallbackBg = 'bg-slate-400',
+  title,
+}: {
+  src?: string | null;
+  alt: string;
+  className: string;
+  fallbackLetter: string;
+  fallbackBg?: string;
+  title?: string;
+}) {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
+
+  if (!src || imgError) {
+    return (
+      <div
+        className={`${className} ${fallbackBg} flex items-center justify-center text-white font-bold shrink-0 shadow-2xs select-none`}
+        title={title || alt}
+      >
+        {fallbackLetter}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className={className}
+      title={title || alt}
+      onError={() => setImgError(true)}
+    />
+  );
+}
 
 /**
  * Thay thế động các biến trong mẫu trả lời nhanh với data thực từ cuộc hội thoại:
@@ -165,6 +203,14 @@ export default function InboxPage() {
   const [selectedAccountId, setSelectedAccountId] = useState<string>('all');
   const [accountDropdownOpen, setAccountDropdownOpen] = useState(false);
 
+  // Tag cache — load 1 lần, dùng cho toàn page (filter chips, badges, submenu, ...).
+  // Production schema: tag.id là number (Tag.id), không còn là code string cũ.
+  // Phase 3: scope theo account filter. selectedAccountId='all' → key '__all__' (admin view);
+  // channel id → chỉ cache global + scoped tới channel đó.
+  const tagCacheChannelKey =
+    selectedAccountId !== 'all' ? selectedAccountId : undefined;
+  const { tagMap, refresh: refreshTags } = useTagCache(tagCacheChannelKey);
+
   // Conversations State
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
@@ -195,7 +241,7 @@ export default function InboxPage() {
 
   // Tags Popup & Action Menu State
   const [tagDropdownOpen, setTagDropdownOpen] = useState(false);
-  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
+  const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
   const [actionMenuConvId, setActionMenuConvId] = useState<string | null>(null);
   const [showTagSubmenu, setShowTagSubmenu] = useState(false);
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
@@ -458,7 +504,7 @@ export default function InboxPage() {
           setMessages(res.messages);
           setHasMoreMessages(res.hasMore);
         }
-      }).catch(() => {});
+      }).catch(() => { });
       return;
     }
 
@@ -706,11 +752,11 @@ export default function InboxPage() {
         const updatedMsgs = cached.messages.map((m) =>
           m.id === data.id
             ? {
-                ...m,
-                ...(data.isPinned !== undefined ? { isPinned: data.isPinned } : {}),
-                ...(data.isRevoked !== undefined ? { isRevoked: data.isRevoked, content: data.isRevoked ? null : m.content, mediaUrl: data.isRevoked ? null : m.mediaUrl } : {}),
-                ...(data.reactions !== undefined ? { reactions: data.reactions as MessageItem['reactions'] } : {}),
-              }
+              ...m,
+              ...(data.isPinned !== undefined ? { isPinned: data.isPinned } : {}),
+              ...(data.isRevoked !== undefined ? { isRevoked: data.isRevoked, content: data.isRevoked ? null : m.content, mediaUrl: data.isRevoked ? null : m.mediaUrl } : {}),
+              ...(data.reactions !== undefined ? { reactions: data.reactions as MessageItem['reactions'] } : {}),
+            }
             : m,
         );
         messagesCacheRef.current.set(data.conversationId, { messages: updatedMsgs, hasMore: cached.hasMore });
@@ -720,11 +766,11 @@ export default function InboxPage() {
         setMessages((prev) => prev.map((m) =>
           m.id === data.id
             ? {
-                ...m,
-                ...(data.isPinned !== undefined ? { isPinned: data.isPinned } : {}),
-                ...(data.isRevoked !== undefined ? { isRevoked: data.isRevoked, content: data.isRevoked ? null : m.content, mediaUrl: data.isRevoked ? null : m.mediaUrl } : {}),
-                ...(data.reactions !== undefined ? { reactions: data.reactions as MessageItem['reactions'] } : {}),
-              }
+              ...m,
+              ...(data.isPinned !== undefined ? { isPinned: data.isPinned } : {}),
+              ...(data.isRevoked !== undefined ? { isRevoked: data.isRevoked, content: data.isRevoked ? null : m.content, mediaUrl: data.isRevoked ? null : m.mediaUrl } : {}),
+              ...(data.reactions !== undefined ? { reactions: data.reactions as MessageItem['reactions'] } : {}),
+            }
             : m,
         ));
       }
@@ -1003,18 +1049,26 @@ export default function InboxPage() {
   };
 
   // Cập nhật nhãn cho cuộc hội thoại
-  const handleToggleTagOnConv = async (convId: string, tagId: string) => {
+  const handleToggleTagOnConv = async (convId: string, tagId: number) => {
     const conv = conversations.find((c) => c.id === convId);
     if (!conv) return;
 
-    const currentTags = conv.tags || [];
-    const newTags = currentTags.includes(tagId)
-      ? currentTags.filter((t) => t !== tagId)
-      : [...currentTags, tagId];
+    const currentTagIds = conv.tagIds || [];
+    const newTagIds = currentTagIds.includes(tagId)
+      ? currentTagIds.filter((t) => t !== tagId)
+      : [...currentTagIds, tagId];
 
     try {
-      const updated = await FrontendInboxService.updateTags(convId, newTags);
-      setConversations((prev) => prev.map((c) => (c.id === convId ? updated : c)));
+      const patch = await FrontendInboxService.updateTags(convId, newTagIds);
+      // Phase 3 fix: merge patch vào conv hiện tại — KHÔNG replace toàn bộ
+      // (trước đây stub trả về full ConversationItem với field rỗng, làm mất channelId/platform/...)
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === convId
+            ? { ...c, tagIds: patch.tagIds, tags: patch.tags }
+            : c,
+        ),
+      );
       toast.success('Đã cập nhật nhãn hội thoại');
     } catch (err: any) {
       toast.error(err?.message || 'Không thể cập nhật nhãn');
@@ -1062,16 +1116,16 @@ export default function InboxPage() {
     const list = quickReplies.length > 0
       ? quickReplies
       : quickReplyTemplates.map((t, idx) => ({
-          id: `static-${idx}`,
-          shortcut: t.shortcut,
-          title: t.title,
-          content: t.text,
-          scope: 'shop',
-          channelIds: [],
-          isDefault: true,
-          createdAt: '',
-          updatedAt: '',
-        }));
+        id: `static-${idx}`,
+        shortcut: t.shortcut,
+        title: t.title,
+        content: t.text,
+        scope: 'shop',
+        channelIds: [],
+        isDefault: true,
+        createdAt: '',
+        updatedAt: '',
+      }));
 
     return list.filter((item) => {
       if (!item.channelIds || item.channelIds.length === 0) return true;
@@ -1154,10 +1208,10 @@ export default function InboxPage() {
     // Dùng `!conv.assignee` (truthy) thay vì so sánh strict với null.
     if (activeTab === 'unassigned' && conv.assignee) return false;
 
-    // 2. Lọc theo Nhãn (Tags)
+    // 2. Lọc theo Nhãn (Tags) — match ANY (đúng hành vi UI cũ)
     if (selectedTagIds.length > 0) {
-      const convTags = conv.tags || [];
-      if (!selectedTagIds.some((t) => convTags.includes(t))) return false;
+      const convTagIds = conv.tagIds || [];
+      if (!selectedTagIds.some((t) => convTagIds.includes(t))) return false;
     }
 
     return true;
@@ -1249,8 +1303,8 @@ export default function InboxPage() {
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
                 className={`px-2.5 py-1 rounded-full text-[12px] font-semibold cursor-pointer transition ${activeTab === tab.id
-                    ? 'bg-primary-500 text-white shadow-xs'
-                    : 'text-slate-500 hover:bg-slate-100'
+                  ? 'bg-primary-500 text-white shadow-xs'
+                  : 'text-slate-500 hover:bg-slate-100'
                   }`}
               >
                 {tab.label}
@@ -1263,8 +1317,8 @@ export default function InboxPage() {
             <button
               onClick={() => setTagDropdownOpen(!tagDropdownOpen)}
               className={`flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-semibold cursor-pointer transition ${selectedTagIds.length > 0
-                  ? 'border-primary-400 bg-primary-50 text-primary-600'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                ? 'border-primary-400 bg-primary-50 text-primary-600'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                 }`}
             >
               <TagIcon className="w-3.5 h-3.5 text-amber-500" />
@@ -1289,7 +1343,7 @@ export default function InboxPage() {
             {tagDropdownOpen && (
               <div className="absolute left-3 top-10 w-[220px] bg-white rounded-xl shadow-xl border border-slate-200 p-2 z-50 animate-in fade-in zoom-in-95 duration-100">
                 <div className="space-y-1 max-h-52 overflow-y-auto">
-                  {tagsList.map((tag) => {
+                  {filterTagsByChannel(tagMap, selectedAccountId === 'all' ? null : selectedAccountId).map((tag) => {
                     const isChecked = selectedTagIds.includes(tag.id);
                     return (
                       <label
@@ -1309,8 +1363,8 @@ export default function InboxPage() {
                           onChange={() => { }}
                           className="w-3.5 h-3.5 rounded border-slate-300 text-primary-500 focus:ring-primary-400 cursor-pointer"
                         />
-                        <span className={`w-2.5 h-2.5 rounded-full ${tag.color} shrink-0`} />
-                        <span className="flex-1 truncate">{tag.label}</span>
+                        <TagBadge name={tag.name} color={tag.color} size="sm" static />
+                        <span className="flex-1 truncate">{tag.name}</span>
                       </label>
                     );
                   })}
@@ -1400,8 +1454,8 @@ export default function InboxPage() {
                       setAccountDropdownOpen(false);
                     }}
                     className={`flex items-center justify-between p-2.5 rounded-lg cursor-pointer transition ${selectedAccountId === 'all'
-                        ? 'bg-primary-50 text-primary-600 font-bold'
-                        : 'hover:bg-slate-50 text-slate-700'
+                      ? 'bg-primary-50 text-primary-600 font-bold'
+                      : 'hover:bg-slate-50 text-slate-700'
                       }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -1439,8 +1493,8 @@ export default function InboxPage() {
                             setAccountDropdownOpen(false);
                           }}
                           className={`flex items-center justify-between p-2.5 rounded-lg cursor-pointer transition ${isSelected
-                              ? 'bg-primary-50 text-primary-600 font-bold'
-                              : 'hover:bg-slate-50 text-slate-700'
+                            ? 'bg-primary-50 text-primary-600 font-bold'
+                            : 'hover:bg-slate-50 text-slate-700'
                             }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
@@ -1529,8 +1583,8 @@ export default function InboxPage() {
                       handleSelectConv(conv.id);
                     }}
                     className={`flex items-start gap-2.5 px-3 py-2.5 cursor-pointer transition border-l-3 group relative ${selectedConvId === conv.id
-                        ? 'bg-primary-50/80 border-l-primary-500'
-                        : 'border-l-transparent hover:bg-slate-50'
+                      ? 'bg-primary-50/80 border-l-primary-500'
+                      : 'border-l-transparent hover:bg-slate-50'
                       }`}
                   >
                     {/* Avatar (Group vs Private with Connected Channel Badge) */}
@@ -1604,13 +1658,14 @@ export default function InboxPage() {
                         <span className={`${pf.bg} ${pf.text} text-[9px] font-semibold px-1.5 py-0.5 rounded`}>
                           {pf.label}
                         </span>
-                        {(conv.tags || []).map((tagId) => {
-                          const tagObj = tagsList.find((t) => t.id === tagId);
+                        {(conv.tagIds || []).map((tagId) => {
+                          const tagObj = tagMap.get(tagId);
                           return tagObj ? (
                             <span
                               key={tagId}
-                              className={`w-2 h-2 rounded-full ${tagObj.color}`}
-                              title={tagObj.label}
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: tagObj.color }}
+                              title={tagObj.name}
                             />
                           ) : null;
                         })}
@@ -1723,8 +1778,8 @@ export default function InboxPage() {
                             {/* Submenu choose tags */}
                             {showTagSubmenu && (
                               <div className="p-1.5 border-t border-slate-100 space-y-1 bg-slate-50 rounded-b-lg">
-                                {tagsList.map((tag) => {
-                                  const isTagged = (conv.tags || []).includes(tag.id);
+                                {filterTagsByChannel(tagMap, conv.channelId).map((tag) => {
+                                  const isTagged = (conv.tagIds || []).includes(tag.id);
                                   return (
                                     <div
                                       key={tag.id}
@@ -1737,8 +1792,11 @@ export default function InboxPage() {
                                         onChange={() => { }}
                                         className="w-3 h-3 rounded border-slate-300 text-primary-500 cursor-pointer"
                                       />
-                                      <span className={`w-2 h-2 rounded-full ${tag.color}`} />
-                                      <span className="text-[11px] font-medium">{tag.label}</span>
+                                      <span
+                                        className="w-2 h-2 rounded-full shrink-0"
+                                        style={{ backgroundColor: tag.color }}
+                                      />
+                                      <span className="text-[11px] font-medium">{tag.name}</span>
                                     </div>
                                   );
                                 })}
@@ -1846,8 +1904,8 @@ export default function InboxPage() {
                 <button
                   onClick={() => handleToggleMute(selectedConvData.id)}
                   className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${selectedConvData.isMuted
-                      ? 'bg-red-50 text-red-600 border-red-200 hover:bg-red-100 dark:bg-red-950/50 dark:border-red-800 dark:text-red-400'
-                      : 'bg-slate-100 text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
+                    ? 'bg-red-50 text-red-600 border-red-200 hover:bg-red-100 dark:bg-red-950/50 dark:border-red-800 dark:text-red-400'
+                    : 'bg-slate-100 text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
                     }`}
                   title={selectedConvData.isMuted ? 'Đang TẮT nhận tin — Bấm để BẬT lại' : 'Đang BẬT nhận tin — Bấm để TẮT'}
                 >
@@ -1865,8 +1923,8 @@ export default function InboxPage() {
                 <button
                   onClick={() => setShowRightSidebar(!showRightSidebar)}
                   className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${showRightSidebar
-                      ? 'bg-violet-50 text-violet-700 border-violet-200 hover:bg-violet-100 dark:bg-violet-950/60 dark:border-violet-800 dark:text-violet-300'
-                      : 'bg-slate-100 text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
+                    ? 'bg-violet-50 text-violet-700 border-violet-200 hover:bg-violet-100 dark:bg-violet-950/60 dark:border-violet-800 dark:text-violet-300'
+                    : 'bg-slate-100 text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
                     }`}
                   title={showRightSidebar ? 'Thu gọn khung thông tin hội thoại' : 'Mở rộng khung thông tin hội thoại'}
                 >
@@ -2086,11 +2144,10 @@ export default function InboxPage() {
                       {msg.replyToId && (() => {
                         const replyMsg = Array.isArray(messages) ? messages.find((m) => m.id === msg.replyToId) : undefined;
                         return replyMsg ? (
-                          <div className={`text-[10px] px-2.5 py-1 rounded-xl border max-w-full truncate ${
-                            msg.direction === 'outbound'
+                          <div className={`text-[10px] px-2.5 py-1 rounded-xl border max-w-full truncate ${msg.direction === 'outbound'
                               ? 'bg-primary-500/20 border-primary-400/30 text-primary-100'
                               : 'bg-slate-100 border-slate-200 text-slate-500'
-                          }`}>
+                            }`}>
                             ↩ {replyMsg.senderName || 'Bạn'}: {replyMsg.content?.slice(0, 60) || '[Hình ảnh]'}
                           </div>
                         ) : null;
@@ -2098,11 +2155,10 @@ export default function InboxPage() {
 
                       {/* Revoked State */}
                       {msg.isRevoked ? (
-                        <div className={`px-3.5 py-2.5 rounded-2xl text-xs italic w-fit max-w-full shadow-2xs ${
-                          msg.direction === 'outbound'
+                        <div className={`px-3.5 py-2.5 rounded-2xl text-xs italic w-fit max-w-full shadow-2xs ${msg.direction === 'outbound'
                             ? 'bg-primary-600/40 text-primary-200 rounded-br-xs'
                             : 'bg-slate-100 text-slate-400 border border-slate-200/80 rounded-bl-xs'
-                        }`}>
+                          }`}>
                           <RotateCcw className="w-3 h-3 inline mr-1" />
                           Tin nhắn đã thu hồi
                         </div>
@@ -2154,8 +2210,8 @@ export default function InboxPage() {
                               {msg.content && msg.content.trim() !== '' && msg.content !== '[File/Hình ảnh]' && msg.content !== '[Hình ảnh/File]' && msg.content !== '[Sticker Zalo]' && !msg.content.startsWith('Danh thiếp:') && (
                                 <div
                                   className={`px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line break-words w-fit max-w-full shadow-2xs ${msg.direction === 'outbound'
-                                      ? 'bg-primary-600 text-white rounded-br-xs font-normal'
-                                      : 'bg-white text-slate-800 border border-slate-200/80 rounded-bl-xs font-normal'
+                                    ? 'bg-primary-600 text-white rounded-br-xs font-normal'
+                                    : 'bg-white text-slate-800 border border-slate-200/80 rounded-bl-xs font-normal'
                                     }`}
                                 >
                                   {msg.content}
@@ -2305,11 +2361,10 @@ export default function InboxPage() {
                 <button
                   onClick={() => setEmojiPickerOpen(!emojiPickerOpen)}
                   disabled={isSelectedConvDisconnected}
-                  className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer disabled:opacity-40 shrink-0 ${
-                    emojiPickerOpen
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer disabled:opacity-40 shrink-0 ${emojiPickerOpen
                       ? 'bg-amber-100 text-amber-600 dark:bg-amber-950/60'
                       : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
-                  }`}
+                    }`}
                   title="Chọn biểu tượng cảm xúc"
                 >
                   <Smile className="w-4 h-4" />
@@ -2351,11 +2406,10 @@ export default function InboxPage() {
                 <button
                   onClick={() => setMoreToolsOpen(!moreToolsOpen)}
                   disabled={isSelectedConvDisconnected}
-                  className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer disabled:opacity-40 shrink-0 ${
-                    moreToolsOpen
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer disabled:opacity-40 shrink-0 ${moreToolsOpen
                       ? 'bg-violet-100 text-violet-700 font-bold'
                       : 'text-slate-500 hover:bg-slate-100'
-                  }`}
+                    }`}
                   title="Công cụ tiện ích mở rộng (...)"
                 >
                   <MoreHorizontal className="w-4 h-4" />
@@ -2554,19 +2608,22 @@ export default function InboxPage() {
                 <div className="p-4 border-b border-slate-100 space-y-2">
                   <p className="text-xs font-bold text-slate-700">Nhãn cuộc hội thoại:</p>
                   <div className="flex flex-wrap gap-1.5">
-                    {tagsList.map((tag) => {
-                      const isSelected = (selectedConvData.tags || []).includes(tag.id);
+                    {filterTagsByChannel(tagMap, selectedConvData.channelId).map((tag) => {
+                      const isSelected = (selectedConvData.tagIds || []).includes(tag.id);
                       return (
                         <button
                           key={tag.id}
                           onClick={() => handleToggleTagOnConv(selectedConvData.id, tag.id)}
                           className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer flex items-center gap-1 border ${isSelected
-                              ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
-                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                            ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                             }`}
                         >
-                          <span className={`w-2 h-2 rounded-full ${tag.color}`} />
-                          {tag.label}
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: tag.color }}
+                          />
+                          {tag.name}
                         </button>
                       );
                     })}
@@ -3171,8 +3228,8 @@ function ReassignModal({
                   onClick={() => handleSelect(s.id)}
                   disabled={submitting || isCurrent}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition text-left mb-1 ${isCurrent
-                      ? 'bg-slate-50 opacity-50 cursor-not-allowed'
-                      : 'hover:bg-primary-50 cursor-pointer disabled:opacity-60 disabled:cursor-wait'
+                    ? 'bg-slate-50 opacity-50 cursor-not-allowed'
+                    : 'hover:bg-primary-50 cursor-pointer disabled:opacity-60 disabled:cursor-wait'
                     }`}
                   title={isCurrent ? 'Người này đang giữ hội thoại' : `Chuyển cho ${s.displayName || s.username}`}
                 >

@@ -21,35 +21,35 @@ model Role {
 }
 
 model User {
-  id              String    @id @default(uuid())
-  tenantId        String
-  tenant          Tenant    @relation(fields: [tenantId], references: [id])
-  roleId          Int
-  role            Role      @relation(fields: [roleId], references: [id])
-  refreshTokens   RefreshToken[]
-  username        String
-  email           String
-  phone           String?
-  passwordHash    String
-  displayName     String?
-  avatarUrl       String?
-  isActive        Boolean   @default(true)
-  activatedAt     DateTime?
-  activationToken String?
+  id                  String         @id @default(uuid())
+  tenantId            String
+  tenant              Tenant         @relation(fields: [tenantId], references: [id])
+  roleId              Int
+  role                Role           @relation(fields: [roleId], references: [id])
+  refreshTokens       RefreshToken[]
+  username            String
+  email               String
+  phone               String?
+  passwordHash        String
+  displayName         String?
+  avatarUrl           String?
+  isActive            Boolean        @default(true)
+  activatedAt         DateTime?
+  activationToken     String?
   /// Token TTL chỉ set/clear bởi invite/resendInvite/activate — không dùng updatedAt.
   activationExpiresAt DateTime?
-  failedLogins    Int       @default(0)
-  lockedUntil     DateTime?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  failedLogins        Int            @default(0)
+  lockedUntil         DateTime?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  channelAccess StaffChannelAccess[]
+  assignedConversations Conversation[] @relation("AssignedUser")
 
   @@unique([tenantId, username])
   @@unique([tenantId, email])
   @@index([tenantId])
   @@index([tenantId, isActive])
-
-  channelAccess StaffChannelAccess[]
-  assignedConversations Conversation[] @relation("AssignedUser")
 }
 
 // ── Staff Audit Log ────────────────
@@ -59,7 +59,7 @@ model StaffAuditLog {
   tenantId  String
   actorId   String
   targetId  String
-  action    String   // CREATE, UPDATE, TOGGLE_ACTIVE, RESET_PASSWORD, SOFT_DELETE, RESTORE, HARD_DELETE, ROLE_CHANGE, CHANNEL_ACCESS_CHANGED
+  action    String // CREATE, UPDATE, TOGGLE_ACTIVE, RESET_PASSWORD, SOFT_DELETE, RESTORE, HARD_DELETE, ROLE_CHANGE, CHANNEL_ACCESS_CHANGED
   meta      Json?
   createdAt DateTime @default(now())
 
@@ -90,16 +90,16 @@ model StaffChannelAccess {
 // ── Refresh Tokens (DB-backed, HttpOnly cookie) ──────
 
 model RefreshToken {
-  id            String    @id @default(uuid())
-  userId        String
-  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  tokenHash     String    @unique // sha256 of the raw opaque token
-  expiresAt     DateTime
-  revokedAt     DateTime? // null = still active
-  replacedById  String?   // id of the token that replaced this one (rotation chain)
-  userAgent     String?
-  ip            String?
-  createdAt     DateTime  @default(now())
+  id           String    @id @default(uuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash    String    @unique // sha256 of the raw opaque token
+  expiresAt    DateTime
+  revokedAt    DateTime? // null = still active
+  replacedById String? // id of the token that replaced this one (rotation chain)
+  userAgent    String?
+  ip           String?
+  createdAt    DateTime  @default(now())
 
   @@index([userId])
 }
@@ -107,138 +107,147 @@ model RefreshToken {
 // ── Tenant & Billing ─────────────────
 
 model Tenant {
-  id            String        @id @default(uuid())
-  name          String
-  slug          String        @unique
-  packageId     Int?
-  package       Package?      @relation(fields: [packageId], references: [id])
-  paidUntil     DateTime?
-  trialEndsAt   DateTime?
-  isActive      Boolean       @default(true)
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  users         User[]
-  settings      TenantSetting[]
+  id          String          @id @default(uuid())
+  name        String
+  slug        String          @unique
+  packageId   Int?
+  package     Package?        @relation(fields: [packageId], references: [id])
+  paidUntil   DateTime?
+  trialEndsAt DateTime?
+  isActive    Boolean         @default(true)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  users       User[]
+  settings    TenantSetting[]
 }
 
 model Package {
-  id              Int     @id @default(autoincrement())
-  name            String  // trial, starter, pro, enterprise
-  priceMonthly    Int     // VND
+  id              Int      @id @default(autoincrement())
+  name            String // trial, starter, pro, enterprise
+  priceMonthly    Int // VND
   maxZaloAccounts Int
   maxStaff        Int
-  featureFlags    Json    // { ai: true, order: true, broadcast: true, ... }
+  featureFlags    Json // { ai: true, order: true, broadcast: true, ... }
   tenants         Tenant[]
 }
 
 model TenantSetting {
-  id        Int    @id @default(autoincrement())
-  tenantId  String
-  tenant    Tenant @relation(fields: [tenantId], references: [id])
-  key       String
-  value     String
-  
+  id       Int    @id @default(autoincrement())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+  key      String
+  value    String
+
   @@unique([tenantId, key])
 }
 
 model PaymentOrder {
-  id          String   @id @default(uuid())
-  tenantId    String
-  packageId   Int
-  months      Int
-  amount      Int      // VND
-  method      String   // vnpay, momo, vietqr
-  status      String   @default("pending") // pending, paid, failed, cancelled
-  txnRef      String?
-  paidAt      DateTime?
-  createdAt   DateTime @default(now())
-  
+  id        String    @id @default(uuid())
+  tenantId  String
+  packageId Int
+  months    Int
+  amount    Int // VND
+  method    String // vnpay, momo, vietqr
+  status    String    @default("pending") // pending, paid, failed, cancelled
+  txnRef    String?
+  paidAt    DateTime?
+  createdAt DateTime  @default(now())
+
   @@index([tenantId])
 }
 
 // ── Channel ──────────────────────────
 
 model Channel {
-  id              String   @id @default(uuid())
-  tenantId        String
-  platform        String   // zalo, fb_official, fb_cookie, telegram
-  name            String
-  uid             String   // Platform-specific UID
-  avatarUrl       String?
-  encryptedToken  String?  // AES-256-GCM encrypted
-  encryptedCookie String?
-  isConnected     Boolean  @default(false)
-  receiveMessages Boolean  @default(true)
-  receiveGroupMessages Boolean @default(true)
-  aiEnabled       Boolean  @default(false)
-  aiLevel         String?  // L1, L2
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id                   String   @id @default(uuid())
+  tenantId             String
+  platform             String // zalo, fb_official, fb_cookie, telegram
+  name                 String
+  uid                  String // Platform-specific UID
+  avatarUrl            String?
+  encryptedToken       String? // AES-256-GCM encrypted
+  encryptedCookie      String?
+  isConnected          Boolean  @default(false)
+  receiveMessages      Boolean  @default(true)
+  receiveGroupMessages Boolean  @default(true)
+  aiEnabled            Boolean  @default(false)
+  aiLevel              String? // L1, L2
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  staffAccess StaffChannelAccess[]
 
   @@unique([tenantId, platform, uid])
   @@index([tenantId])
-
-  staffAccess StaffChannelAccess[]
 }
 
 // ── Inbox ────────────────────────────
 
 model Conversation {
-  id              String    @id @default(uuid())
-  tenantId        String
-  channelId       String
-  customerId      String?
-  platform        String
-  remoteId        String    // ID hội thoại trên nền tảng gốc (UID hoặc GroupID)
-  title           String?
-  avatarUrl       String?   // Avatar hội thoại — với chat nhóm là ảnh nhóm; chat riêng để null (dùng Customer.avatarUrl)
-  isGroup         Boolean   @default(false)
-  tags            Json?     // Mảng nhãn dạng JSON: ["quoted", "vip", "closed"]
-  lastMessageAt   DateTime?
-  lastMessageText String?
-  unreadCount     Int       @default(0)
-  isPinned        Boolean   @default(false)
-  isArchived      Boolean   @default(false)
-  isMuted         Boolean   @default(false) // Tắt nhận tin từ riêng cuộc hội thoại này
-  isDeleted       Boolean   @default(false) // Xóa mềm cuộc hội thoại
-  deletedAt       DateTime?
-  assignedUserId  String?
-  customer        Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  assignedUser    User?     @relation("AssignedUser", fields: [assignedUserId], references: [id], onDelete: SetNull)
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-  messages        Message[]
+  id               String            @id @default(uuid())
+  tenantId         String
+  channelId        String
+  customerId       String?
+  platform         String
+  remoteId         String // ID hội thoại trên nền tảng gốc (UID hoặc GroupID)
+  title            String?
+  avatarUrl        String? // Avatar hội thoại — với chat nhóm là ảnh nhóm; chat riêng để null (dùng Customer.avatarUrl)
+  isGroup          Boolean           @default(false)
+  /// Mảng nhãn dạng JSON cũ (đang được migrate sang bảng ConversationTag).
+  /// Giữ tạm 30 ngày để đảm bảo backward compatibility, sau đó sẽ drop.
+  /// @deprecated sử dụng ConversationTag relation + tagIds cache column.
+  tags             Json?
+  /// Cache array Tag.id để filter nhanh (GIN indexed). Auto-sync với ConversationTag.
+  tagIds           Int[]             @default([])
+  lastMessageAt    DateTime?
+  lastMessageText  String?
+  unreadCount      Int               @default(0)
+  isPinned         Boolean           @default(false)
+  isArchived       Boolean           @default(false)
+  isMuted          Boolean           @default(false) // Tắt nhận tin từ riêng cuộc hội thoại này
+  isDeleted        Boolean           @default(false) // Xóa mềm cuộc hội thoại
+  deletedAt        DateTime?
+  assignedUserId   String?
+  customer         Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  assignedUser     User?             @relation("AssignedUser", fields: [assignedUserId], references: [id], onDelete: SetNull)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  messages         Message[]
+  conversationTags ConversationTag[]
   scheduledMessages ScheduledMessage[]
 
   @@index([tenantId, channelId])
+  @@index([tenantId, lastMessageAt])
+  @@index([tenantId, isDeleted])
   @@index([tenantId, isDeleted, isPinned, lastMessageAt])
   @@index([tenantId, remoteId])
   @@index([tenantId, assignedUserId])
   @@index([customerId])
+  @@index([tagIds], type: Gin)
 }
 
 model Message {
-  id              String       @id @default(uuid())
-  tenantId        String
-  conversationId  String
-  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  platform        String
-  remoteId        String?
-  direction       String       // inbound, outbound
-  contentType     String       @default("text") // text, image, voice, video, file, sticker, call
-  content         String?
-  mediaUrl        String?
-  isAiGenerated   Boolean      @default(false)
+  id               String       @id @default(uuid())
+  tenantId         String
+  conversationId   String
+  conversation     Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  platform         String
+  remoteId         String?
+  direction        String // inbound, outbound
+  contentType      String       @default("text") // text, image, voice, video, file, sticker, call
+  content          String?
+  mediaUrl         String?
+  isAiGenerated    Boolean      @default(false)
   aiPersonaVersion String?
-  senderName      String?
-  senderAvatar    String?
-  isRevoked       Boolean      @default(false)
-  isPinned        Boolean      @default(false)
-  reactions       Json?        // [{emoji: "❤️", userId: "...", userName: "..."}, ...]
-  replyToId       String?      // ID tin nhắn đang trả lời
-  forwardedFromId String?      // ID tin nhắn gốc được chuyển tiếp
-  metadata        Json?        // Metadata cấu trúc cho tin nhắn rich (file size/ext, location lat/lon, contact phone/avatar, sticker ID)
-  createdAt       DateTime     @default(now())
+  senderName       String?
+  senderAvatar     String?
+  isRevoked        Boolean      @default(false)
+  isPinned         Boolean      @default(false)
+  reactions        Json?        // [{emoji: "❤️", userId: "...", userName: "..."}, ...]
+  replyToId        String?      // ID tin nhắn đang trả lời
+  forwardedFromId  String?      // ID tin nhắn gốc được chuyển tiếp
+  metadata         Json?        // Metadata cấu trúc cho tin nhắn rich (file size/ext, location lat/lon, contact phone/avatar, sticker ID)
+  createdAt        DateTime     @default(now())
 
   @@index([conversationId, createdAt])
   @@index([tenantId])
@@ -247,44 +256,54 @@ model Message {
 // ── Customer & CRM ───────────────────
 
 model Customer {
-  id              String   @id @default(uuid())
-  tenantId        String
-  channelId       String?
-  platform        String?
-  remoteId        String?  // UID trên nền tảng
-  name            String?
-  phone           String?
-  gender          String?
-  dateOfBirth     DateTime?
-  avatarUrl       String?
-  pipelineStage   String   @default("new") // new, contacted, interested, quoted, closed, lost
-  estimatedValue  Int?     // VND
-  assignedUserId  String?
-  isFriend        Boolean  @default(false)
-  isDeleted       Boolean  @default(false) // Xóa mềm khách hàng
-  deletedAt       DateTime?
-  lastContactAt   DateTime?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-  tags            CustomerTag[]
-  notes           CustomerNote[]
-  groups          CustomerGroupMember[]
-  conversations   Conversation[]
+  id             String                @id @default(uuid())
+  tenantId       String
+  channelId      String?
+  platform       String?
+  remoteId       String? // UID trên nền tảng
+  name           String?
+  phone          String?
+  gender         String?
+  dateOfBirth    DateTime?
+  avatarUrl      String?
+  pipelineStage  String                @default("new") // new, contacted, interested, quoted, closed, lost
+  estimatedValue Int? // VND
+  assignedUserId String?
+  isFriend       Boolean               @default(false)
+  isDeleted      Boolean               @default(false) // Xóa mềm khách hàng
+  deletedAt      DateTime?
+  lastContactAt  DateTime?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  /// Denormalized cache cho fast ?tagId=&tagMode= filtering (GIN indexed).
+  tagIds         Int[]                 @default([])
+  tags           CustomerTag[]
+  notes          CustomerNote[]
+  groups         CustomerGroupMember[]
+  conversations  Conversation[]
 
   @@index([tenantId])
   @@index([tenantId, remoteId])
   @@index([tenantId, pipelineStage])
   @@index([tenantId, isDeleted])
+  @@index([tagIds], type: Gin)
 }
 
 model CustomerTag {
   id         Int      @id @default(autoincrement())
+  tenantId   String
   customerId String
   customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
   tagId      Int
   tag        Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  source     String   @default("manual")
+  addedBy    String?
+  createdAt  DateTime @default(now())
 
-  @@unique([customerId, tagId])
+  @@unique([tenantId, customerId, tagId])
+  @@index([tenantId])
+  @@index([customerId])
+  @@index([tagId])
 }
 
 model CustomerNote {
@@ -293,31 +312,125 @@ model CustomerNote {
   customerId String
   customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
   content    String
-  createdBy  String   // userId
+  createdBy  String // userId
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 }
 
+// ── Tag (production module) ───────────────────────
+
 model Tag {
-  id        Int           @id @default(autoincrement())
+  id          Int       @id @default(autoincrement())
+  tenantId    String
+  /// Optional visual grouping. FK → TagGroup.id.
+  groupId     Int?
+  group       TagGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  name        String // Display name (1-64 chars, unique per tenant)
+  /// URL-safe slug, lowercase, no diacritics, auto-generated từ name.
+  slug        String
+  color       String    @default("#086AD8")
+  icon        String? // Optional lucide icon name
+  description String?
+  /// Tag built-in do platform push xuống (vd: ViChat Premium tier).
+  /// KHÔNG dùng cho default seed (xem TagService.seedDefaults — user có toàn quyền
+  /// quản lý các tag seed). Khi isSystem=true: chỉ SuperAdmin được edit/delete, và
+  /// service chặn hard archive (400). Hiện không có data path nào set true — reserved.
+  isSystem    Boolean   @default(false)
+  /// Soft archive. UI mặc định ẩn các tag có archivedAt IS NOT NULL.
+  archivedAt  DateTime?
+  createdBy   String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  customers        CustomerTag[]
+  conversationTags ConversationTag[]
+  ruleMappings     TagRuleTag[]
+
+  /// Channel scope. [] = hiện ở mọi kênh (global). Mỗi phần tử là Channel.id (UUID).
+  /// Khi có giá trị: tag chỉ hiện/assign được cho conversation hoặc customer thuộc 1 trong các channel này.
+  channelIds String[] @default([])
+
+  @@unique([tenantId, slug])
+  @@unique([tenantId, name]) // Giữ unique theo name để tương thích data cũ
+  @@index([tenantId])
+  @@index([tenantId, archivedAt])
+  @@index([tenantId, groupId])
+  /// GIN index cho "tags visible in channel X" lookups (channel-scoped listing).
+  @@index([channelIds], type: Gin)
+}
+
+model TagGroup {
+  id        Int      @id @default(autoincrement())
   tenantId  String
   name      String
-  color     String        @default("#086AD8")
-  customers CustomerTag[]
+  color     String?
+  position  Int      @default(0)
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tags Tag[]
 
   @@unique([tenantId, name])
+  @@index([tenantId, position])
+}
+
+model ConversationTag {
+  id             Int          @id @default(autoincrement())
+  tenantId       String
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  tagId          Int
+  tag            Tag          @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  assignedBy     String?
+  assignedAt     DateTime     @default(now())
+  /// Nguồn gán: manual | bulk | rule | backfill | api
+  source         String       @default("manual")
+
+  @@unique([tenantId, conversationId, tagId])
+  @@index([conversationId])
+  @@index([tagId])
+  @@index([tenantId, tagId])
+}
+
+model TagRule {
+  id         Int      @id @default(autoincrement())
+  tenantId   String
+  name       String
+  enabled    Boolean  @default(true)
+  matchType  String   @default("any") // 'all' | 'any'
+  conditions Json // [{ field, op, value }, ...]
+  applyOnce  Boolean  @default(true)
+  priority   Int      @default(0)
+  createdBy  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tags TagRuleTag[]
+
+  @@index([tenantId, enabled])
+}
+
+model TagRuleTag {
+  id     Int     @id @default(autoincrement())
+  ruleId Int
+  rule   TagRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  tagId  Int
+  tag    Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([ruleId, tagId])
 }
 
 model CustomerGroup {
-  id          String   @id @default(uuid())
-  tenantId    String
-  name        String
-  description String?
-  color       String   @default("#086AD8")
+  id             String                @id @default(uuid())
+  tenantId       String
+  name           String
+  description    String?
+  color          String                @default("#086AD8")
   filterCriteria Json? // e.g. { pipelineStage: "quoted" }
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  members     CustomerGroupMember[]
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  members        CustomerGroupMember[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -337,12 +450,12 @@ model CustomerGroupMember {
 // ── Additional tables ──
 
 model DailyMessageStat {
-  id          Int      @id @default(autoincrement())
-  tenantId    String
-  channelId   String
-  date        DateTime @db.Date
-  inboundCount Int     @default(0)
-  outboundCount Int    @default(0)
+  id            Int      @id @default(autoincrement())
+  tenantId      String
+  channelId     String
+  date          DateTime @db.Date
+  inboundCount  Int      @default(0)
+  outboundCount Int      @default(0)
 
   @@unique([tenantId, channelId, date])
 }
@@ -352,13 +465,13 @@ model DailyMessageStat {
 model QuickReply {
   id         String   @id @default(uuid())
   tenantId   String
-  shortcut   String   // /chao, /camon, /diachi1, ...
+  shortcut   String // /chao, /camon, /diachi1, ...
   title      String
   content    String
-  scope      String   @default("shop")  // "shop" | "personal"
-  channelIds String[] @default([])      // [] = hiện ở mọi kênh
-  isDefault  Boolean  @default(false)   // mẫu tạo tự động khi đăng ký
-  createdBy  String?                    // userId tạo
+  scope      String   @default("shop") // "shop" | "personal"
+  channelIds String[] @default([]) // [] = hiện ở mọi kênh
+  isDefault  Boolean  @default(false) // mẫu tạo tự động khi đăng ký
+  createdBy  String? // userId tạo
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
@@ -371,7 +484,7 @@ model QuickReply {
 model Product {
   id               String   @id @default(uuid())
   tenantId         String
-  code             String   // Mã SP (ví dụ: 040165, SP002...)
+  code             String // Mã SP (ví dụ: 040165, SP002...)
   name             String
   price            Int      @default(0)
   originalPrice    Int      @default(0)
@@ -379,12 +492,12 @@ model Product {
   imageCount       Int      @default(0)
   imageUrls        String[] @default([])
   isFeatured       Boolean  @default(false) // Nổi bật để AI ưu tiên tư vấn
-  isSelling        Boolean  @default(true)  // Đang bán
+  isSelling        Boolean  @default(true) // Đang bán
   sharingScope     String   @default("company") // "private" | "company"
-  categoryGroup    String?  // Danh mục sản phẩm (ví dụ: Khóa thông minh)
+  categoryGroup    String? // Danh mục sản phẩm (ví dụ: Khóa thông minh)
   unlockFeatures   String[] @default([]) // Mẫu mở khóa (Vân tay, Mật mã...)
-  customAttributes Json?    // Thuộc tính tùy chỉnh [{ name: string, value: string }]
-  createdBy        String?  // userId tạo
+  customAttributes Json? // Thuộc tính tùy chỉnh [{ name: string, value: string }]
+  createdBy        String? // userId tạo
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
