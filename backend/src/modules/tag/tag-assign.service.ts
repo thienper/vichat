@@ -173,6 +173,7 @@ export class TagAssignService {
       if (toAdd.length > 0) {
         await tx.customerTag.createMany({
           data: toAdd.map((tagId) => ({
+            tenantId,
             customerId,
             tagId,
             addedBy: actor.id,
