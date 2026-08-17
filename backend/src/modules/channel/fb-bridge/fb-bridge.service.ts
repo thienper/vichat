@@ -352,69 +352,105 @@ export class FbBridgeService {
       }
 
       for (const messagingItem of messagingList) {
-        const senderId = String(messagingItem.sender?.id || '');
-
-        // Bỏ qua tin nhắn do chính Trang gửi đi (message echoes)
-        if (senderId === pageId) continue;
-        if (messagingItem.message?.is_echo) continue;
-
-        const messageText =
-          messagingItem.message?.text ||
-          messagingItem.postback?.title ||
-          messagingItem.postback?.payload ||
-          '';
-        let mediaUrl: string | undefined;
-
-        if (messagingItem.message?.attachments?.length > 0) {
-          mediaUrl = messagingItem.message.attachments[0].payload?.url;
-        }
-
-        if (!messageText && !mediaUrl) continue;
-
-        // Lấy tên khách hàng (ưu tiên DB local, fallback Graph API timeout 500ms)
-        let customerName = 'Khách hàng Facebook';
-        let customerAvatar: string | undefined;
-
+        // P1 Fix: Error isolation per message. Trước đây 1 message throw dẫn
+        // đến reject toàn bộ promise → mất batch. Webhook đã respond 200 nên
+        // không retry được. Bây giờ catch per-item, log + continue.
         try {
-          const existingCustomer = await this.prisma.customer.findFirst({
-            where: { tenantId: channel.tenantId, remoteId: senderId },
-          });
-
-          if (existingCustomer) {
-            customerName = existingCustomer.name || customerName;
-            customerAvatar = existingCustomer.avatarUrl || undefined;
-            // Backfill: khách đã có trong DB nhưng chưa có avatar → vẫn gọi Graph (cap 500ms)
-            if (!customerAvatar) {
-              const profile = await this.resolveFbCustomerProfile(channel, senderId);
-              if (profile.avatar) customerAvatar = profile.avatar;
-              if (profile.name) customerName = profile.name;
-            }
-          } else {
-            // Khách mới → resolve profile từ Graph (cap 500ms)
-            const profile = await this.resolveFbCustomerProfile(channel, senderId);
-            if (profile.name) customerName = profile.name;
-            if (profile.avatar) customerAvatar = profile.avatar;
-          }
+          await this.processOneFbMessage(channel, messagingItem, pageId);
         } catch (err) {
-          this.logger.warn(`Không lấy được profile khách FB ${senderId}: ${err}`);
+          this.logger.error(
+            `FB Webhook xử lý 1 message thất bại (senderId=${messagingItem?.sender?.id}, pageId=${pageId}): ${err?.message || err}`,
+          );
         }
-
-        this.logger.log(`FB Webhook → Inbox: sender=${customerName} (${senderId}), content=${messageText}`);
-
-        await this.inboxService.receiveInboundMessage({
-          tenantId: channel.tenantId,
-          channelId: channel.id,
-          platform: channel.platform || 'facebook',
-          remoteCustomerUid: senderId,
-          customerName,
-          customerAvatar,
-          content: messageText,
-          mediaUrl,
-          contentType: mediaUrl ? 'image' : 'text',
-        });
       }
     }
     this.logger.log(`FB Webhook xử lý xong trong ${Date.now() - startMs}ms`);
+  }
+
+  /**
+   * Xử lý 1 message từ Facebook webhook. Tách ra khỏi vòng lặp chính để
+   * dễ test + isolate lỗi (HIGH #2).
+   */
+  private async processOneFbMessage(
+    channel: any,
+    messagingItem: any,
+    pageId: string,
+  ): Promise<void> {
+    const senderId = String(messagingItem.sender?.id || '');
+
+    // Bỏ qua tin nhắn do chính Trang gửi đi (message echoes)
+    if (senderId === pageId) return;
+    if (messagingItem.message?.is_echo) return;
+    if (!senderId) return;
+
+    const messageText =
+      messagingItem.message?.text ||
+      messagingItem.postback?.title ||
+      messagingItem.postback?.payload ||
+      '';
+    let mediaUrl: string | undefined;
+
+    if (messagingItem.message?.attachments?.length > 0) {
+      mediaUrl = messagingItem.message.attachments[0].payload?.url;
+    }
+
+    if (!messageText && !mediaUrl) return;
+
+    // P1 Fix: Idempotency. Meta retry 5 lần trong 5s. Dùng message.mid làm
+    // dedup key. Nếu đã xử lý rồi → skip (return sớm trước khi tốn DB lookup).
+    const externalId = messagingItem.message?.mid || `${senderId}_${Date.now()}`;
+    const fresh = await this.inboxService.tryReserveEventId(
+      'facebook',
+      externalId,
+      channel.tenantId,
+      channel.id,
+    );
+    if (!fresh) {
+      this.logger.log(`FB Webhook: bỏ qua duplicate event ${externalId}`);
+      return;
+    }
+
+    // Lấy tên khách hàng (ưu tiên DB local, fallback Graph API timeout 500ms)
+    let customerName = 'Khách hàng Facebook';
+    let customerAvatar: string | undefined;
+
+    try {
+      const existingCustomer = await this.prisma.customer.findFirst({
+        where: { tenantId: channel.tenantId, remoteId: senderId },
+      });
+
+      if (existingCustomer) {
+        customerName = existingCustomer.name || customerName;
+        customerAvatar = existingCustomer.avatarUrl || undefined;
+        // Backfill: khách đã có trong DB nhưng chưa có avatar → vẫn gọi Graph (cap 500ms)
+        if (!customerAvatar) {
+          const profile = await this.resolveFbCustomerProfile(channel, senderId);
+          if (profile.avatar) customerAvatar = profile.avatar;
+          if (profile.name) customerName = profile.name;
+        }
+      } else {
+        // Khách mới → resolve profile từ Graph (cap 500ms)
+        const profile = await this.resolveFbCustomerProfile(channel, senderId);
+        if (profile.name) customerName = profile.name;
+        if (profile.avatar) customerAvatar = profile.avatar;
+      }
+    } catch (err) {
+      this.logger.warn(`Không lấy được profile khách FB ${senderId}: ${err}`);
+    }
+
+    this.logger.log(`FB Webhook → Inbox: sender=${customerName} (${senderId}), content=${messageText}`);
+
+    await this.inboxService.receiveInboundMessage({
+      tenantId: channel.tenantId,
+      channelId: channel.id,
+      platform: channel.platform || 'facebook',
+      remoteCustomerUid: senderId,
+      customerName,
+      customerAvatar,
+      content: messageText,
+      mediaUrl,
+      contentType: mediaUrl ? 'image' : 'text',
+    });
   }
 
   /**

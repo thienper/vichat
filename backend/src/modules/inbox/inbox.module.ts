@@ -7,6 +7,7 @@ import { StaffModule } from '../staff/staff.module';
 import { TagModule } from '../tag/tag.module';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
+import { MediaSignService } from '../../infra/media-sign.service';
 
 /**
  * Unified Inbox (hội thoại, tin nhắn, realtime WebSocket)
@@ -18,8 +19,8 @@ import { R2Service } from '../../infra/r2.service';
     forwardRef(() => TagModule),
   ],
   controllers: [InboxController],
-  providers: [InboxService, InboxGateway, PrismaService, R2Service],
-  exports: [InboxService, InboxGateway],
+  providers: [InboxService, InboxGateway, PrismaService, R2Service, MediaSignService],
+  exports: [InboxService, InboxGateway, MediaSignService],
 })
 export class InboxModule {}
 

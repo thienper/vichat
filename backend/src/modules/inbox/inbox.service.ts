@@ -1,6 +1,7 @@
 import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, ConflictException, Inject, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
+import { MediaSignService } from '../../infra/media-sign.service';
 import { ConversationResponseDto } from './dto/conversation-response.dto';
 import { MessageResponseDto } from './dto/message-response.dto';
 import { SendMessageDto } from './dto/send-message.dto';
@@ -24,6 +25,7 @@ export class InboxService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly r2Service: R2Service,
+    private readonly mediaSign: MediaSignService,
     @Inject(forwardRef(() => ZaloBridgeService))
     private readonly zaloBridgeService: ZaloBridgeService,
     @Inject(forwardRef(() => TelegramBridgeService))
@@ -411,11 +413,16 @@ export class InboxService {
     }
 
     // Đánh dấu đã đọc và broadcast qua WebSocket
-    if (conversation.unreadCount > 0) {
-      await this.prisma.conversation.update({
-        where: { id: conversationId },
-        data: { unreadCount: 0 },
-      });
+    // P1 Fix: Dùng updateMany với WHERE unreadCount > 0 để tránh race khi 2 clients
+    // cùng mở conv. Trước đây `findFirst` rồi `update` toàn bộ row → race window
+    // giữa 2 transaction: nếu listener inbound tăng unreadCount lên N+1 giữa chừng,
+    // client B đọc N → update 0 (mất unread vừa nhận). Bây giờ updateMany chỉ áp dụng
+    // khi unreadCount > 0 (atomic ở DB).
+    const updateResult = await this.prisma.conversation.updateMany({
+      where: { id: conversationId, unreadCount: { gt: 0 } },
+      data: { unreadCount: 0 },
+    });
+    if (updateResult.count > 0) {
       this.inboxGateway.emitConversationUpdated(tenantId, {
         id: conversationId,
         unreadCount: 0,
@@ -480,6 +487,9 @@ export class InboxService {
 
   /**
    * Upload file/ảnh lên Cloudflare R2
+   *
+   * URL trả về đã ký HMAC qua MediaSignService → frontend có thể embed
+   * trực tiếp làm `<img src>` mà không phải xử lý thêm.
    */
   async uploadMedia(
     fileBuffer: Buffer,
@@ -490,7 +500,8 @@ export class InboxService {
     const cleanFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
     const key = `inbox/${timestamp}_${cleanFileName}`;
 
-    const mediaUrl = await this.r2Service.uploadFile(key, fileBuffer, mimeType);
+    const unsignedUrl = await this.r2Service.uploadFile(key, fileBuffer, mimeType);
+    const mediaUrl = this.mediaSign.signUrl(unsignedUrl);
     return { mediaUrl, key };
   }
 
@@ -627,6 +638,52 @@ export class InboxService {
     });
 
     return messageResponse;
+  }
+
+  /**
+   * Reserve 1 webhook event id cho idempotency. Trả về true nếu event mới
+   * (chưa được xử lý), false nếu đã tồn tại (duplicate — caller phải skip).
+   *
+   * P1: Meta retry 5 lần trong 5s, Telegram getUpdates có thể re-deliver.
+   * Trước đây không có dedup → duplicate messages + unreadCount sai.
+   * Caller pattern:
+   *   const fresh = await this.inboxService.tryReserveEventId('facebook', pageId_msgId);
+   *   if (!fresh) return; // duplicate, skip
+   *   await this.inboxService.receiveInboundMessage({...});
+   *
+   * NHẸ (best-effort): Nếu không reserve được vì lý do khác ngoài duplicate
+   * (DB blip, race), vẫn fallback về true (process) thay vì âm thầm nuốt
+   * message. Ưu tiên availability hơn là strict dedup.
+   */
+  async tryReserveEventId(
+    platform: string,
+    externalId: string,
+    tenantId?: string,
+    channelId?: string,
+  ): Promise<boolean> {
+    if (!externalId || !platform) return true;
+    try {
+      await this.prisma.webhookEvent.create({
+        data: {
+          platform,
+          externalId,
+          tenantId: tenantId || 'unknown',
+          channelId: channelId || null,
+        },
+      });
+      return true; // Mới — caller xử lý tiếp
+    } catch (err: any) {
+      // Unique constraint violation → duplicate
+      if (err?.code === 'P2002') {
+        this.logger.warn(`Duplicate webhook event ignored: ${platform}/${externalId}`);
+        return false;
+      }
+      // Các lỗi khác (DB down, etc.) → log + best-effort cho qua
+      this.logger.warn(
+        `tryReserveEventId failed (${platform}/${externalId}): ${err?.message || err}`,
+      );
+      return true;
+    }
   }
 
   /**
@@ -885,6 +942,11 @@ export class InboxService {
 
   /**
    * Xóa vĩnh viễn (xóa cứng) sạch toàn bộ data cuộc hội thoại & khách hàng từ DB
+   *
+   * P1 Fix: Dùng $transaction để đảm bảo atomicity. Trước đây chạy 2 query tuần tự
+   * (conversation.delete → customer.delete) → nếu query 2 fail sau khi query 1 OK:
+   * - Customer bị xoá vĩnh viễn trong khi conversation (orphan) tồn tại
+   * - Hoặc ngược lại: customer còn, conversation mất → FK cascade nhưng data dơ
    */
   async hardDeleteConversation(tenantId: string, convId: string): Promise<boolean> {
     const conv = await this.prisma.conversation.findFirst({
@@ -894,15 +956,12 @@ export class InboxService {
 
     const customerId = conv.customerId;
 
-    await this.prisma.conversation.delete({
-      where: { id: convId },
-    });
-
-    if (customerId) {
-      await this.prisma.customer.delete({
-        where: { id: customerId },
-      }).catch(() => { });
-    }
+    await this.prisma.$transaction([
+      this.prisma.conversation.delete({ where: { id: convId } }),
+      ...(customerId
+        ? [this.prisma.customer.delete({ where: { id: customerId } })]
+        : []),
+    ]);
 
     this.logger.log(`Permanently deleted conversation ${convId} and customer ${customerId}`);
     return true;
@@ -1225,6 +1284,10 @@ export class InboxService {
 
   /**
    * Toggle reaction (emoji) trên tin nhắn
+   *
+   * P1 Fix: Validate emoji + userId/userName + max 50 reactions. Trước đây
+   * không validate → user spam 1000 emoji → JSONB phình to; controller có
+   * fallback 'unknown'/'User' làm audit trail lệch.
    */
   async reactToMessage(
     tenantId: string,
@@ -1233,6 +1296,16 @@ export class InboxService {
     userId: string,
     userName: string,
   ): Promise<{ id: string; reactions: unknown[] }> {
+    // Validate emoji: 1-8 chars (đủ chứa emoji ZWJ sequence như 👨‍👩‍👧‍👦)
+    if (typeof emoji !== 'string' || emoji.length === 0 || emoji.length > 8) {
+      throw new BadRequestException('Emoji không hợp lệ');
+    }
+
+    // Validate userId: không chấp nhận 'unknown' fallback từ controller
+    if (!userId || userId === 'unknown') {
+      throw new BadRequestException('Thiếu thông tin người dùng để react');
+    }
+
     const msg = await this.prisma.message.findFirst({
       where: { id: messageId, tenantId },
       select: { id: true, conversationId: true, reactions: true },
@@ -1242,12 +1315,20 @@ export class InboxService {
     const reactions: Array<{ emoji: string; userId: string; userName: string }> =
       Array.isArray(msg.reactions) ? (msg.reactions as Array<{ emoji: string; userId: string; userName: string }>) : [];
 
+    // Giới hạn max 50 reactions per message (chống JSONB phình)
+    const MAX_REACTIONS = 50;
+
     // Toggle: nếu user đã react cùng emoji → xóa, ngược lại → thêm
     const existingIdx = reactions.findIndex((r) => r.emoji === emoji && r.userId === userId);
     if (existingIdx >= 0) {
       reactions.splice(existingIdx, 1);
     } else {
-      reactions.push({ emoji, userId, userName });
+      if (reactions.length >= MAX_REACTIONS) {
+        throw new BadRequestException(
+          `Tin nhắn đã đạt giới hạn ${MAX_REACTIONS} reactions. Vui lòng thu hồi reaction cũ trước.`,
+        );
+      }
+      reactions.push({ emoji, userId, userName: (userName || 'User').substring(0, 64) });
     }
 
     const updated = await this.prisma.message.update({

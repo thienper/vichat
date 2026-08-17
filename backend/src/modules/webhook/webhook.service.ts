@@ -1,9 +1,5 @@
+// DEPRECATED — Empty placeholder. See webhook.module.ts for redirect note.
 import { Injectable } from '@nestjs/common';
 
-/**
- * Webhook inbound/outbound
- */
 @Injectable()
-export class WebhookService {
-  // TODO: Implement business logic
-}
+export class WebhookService {}

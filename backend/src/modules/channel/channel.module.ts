@@ -8,6 +8,7 @@ import { FbBridgeService } from './fb-bridge/fb-bridge.service';
 import { FbBridgeController } from './fb-bridge/fb-bridge.controller';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
+import { MediaSignService } from '../../infra/media-sign.service';
 import { InboxModule } from '../inbox/inbox.module';
 import { StaffModule } from '../staff/staff.module';
 
@@ -25,6 +26,7 @@ import { StaffModule } from '../staff/staff.module';
     FbBridgeService,
     PrismaService,
     R2Service,
+    MediaSignService,
   ],
   exports: [
     ChannelService,
@@ -32,6 +34,7 @@ import { StaffModule } from '../staff/staff.module';
     ZaloBridgeService,
     TelegramBridgeService,
     FbBridgeService,
+    MediaSignService,
   ],
 })
 export class ChannelModule {}

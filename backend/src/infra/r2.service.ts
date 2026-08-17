@@ -10,10 +10,22 @@ export class R2Service {
   private publicUrl: string;
 
   constructor(private readonly configService: ConfigService) {
-    const accountId = this.configService.get<string>('R2_ACCOUNT_ID', '9953582c32dc7d079cd8dae26a4d60be');
-    const accessKeyId = this.configService.get<string>('R2_ACCESS_KEY_ID', 'f6e7e7fce7e747ee24ff0b4c3dbce00e');
-    const secretAccessKey = this.configService.get<string>('R2_SECRET_ACCESS_KEY', 'd62e28be1c5c39f3660d35807a4ffc58e2ba32023fe1048bd4f9967ad3fe54f5');
-    this.bucketName = this.configService.get<string>('R2_BUCKET', 'aifa-uploads');
+    // P0 Security fix: Bỏ hardcoded fallback. Cùng pattern với JWT_SECRET batch
+    // trước (xem memory `security-fixes-batch-2026-08`). Production phải set env
+    // qua deployment secret manager — KHÔNG commit vào git.
+    const accountId = this.configService.get<string>('R2_ACCOUNT_ID');
+    const accessKeyId = this.configService.get<string>('R2_ACCESS_KEY_ID');
+    const secretAccessKey = this.configService.get<string>('R2_SECRET_ACCESS_KEY');
+    const bucketName = this.configService.get<string>('R2_BUCKET');
+
+    if (!accountId || !accessKeyId || !secretAccessKey || !bucketName) {
+      throw new Error(
+        'R2 credentials missing. Required env: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, ' +
+          'R2_SECRET_ACCESS_KEY, R2_BUCKET. Rotate keys via Cloudflare dashboard ' +
+          'if previously committed to git.',
+      );
+    }
+    this.bucketName = bucketName;
 
     const port = process.env.PORT || 3001;
     const backendProxyUrl = process.env.BACKEND_URL ? `${process.env.BACKEND_URL}/inbox/media` : `http://localhost:${port}/api/v1/inbox/media`;
@@ -40,6 +52,9 @@ export class R2Service {
 
   /**
    * Upload file buffer to Cloudflare R2 và trả về URL Online công khai
+   *
+   * @param key — R2 object key (vd `inbox/abc.png`). Caller chịu trách nhiệm
+   *              truyền key ổn định khi muốn dedup.
    */
   async uploadFile(key: string, fileBuffer: Buffer, mimeType: string): Promise<string> {
     try {
@@ -83,10 +98,21 @@ export class R2Service {
       };
 
       const buffer = await streamToBuffer(res.Body);
-      const contentType = res.ContentType || 'image/jpeg';
+      // P3 fix: Default sang `application/octet-stream` thay vì `image/jpeg` để
+      // browser tự sniff đúng MIME cho non-image (PDF, ZIP, video). Trước đây
+      // nếu upload không set ContentType, mọi file đều bị serve như JPEG → bug.
+      let contentType = res.ContentType;
+      if (!contentType || contentType === 'application/octet-stream') {
+        contentType = 'application/octet-stream';
+        this.logger.warn(`R2 getFile(${key}): ContentType missing — serving as octet-stream.`);
+      }
       return { buffer, contentType };
-    } catch (err) {
-      this.logger.error(`R2 GetFile Error for ${key}:`, err);
+    } catch (err: any) {
+      if (err.name === 'NoSuchKey' || err?.$metadata?.httpStatusCode === 404) {
+        this.logger.warn(`R2 File not found (404): ${key}`);
+      } else {
+        this.logger.error(`R2 GetFile Error for ${key}:`, err);
+      }
       return null;
     }
   }
@@ -108,5 +134,15 @@ export class R2Service {
       this.logger.error(`R2 Delete Error for ${key}:`, error);
       return false;
     }
+  }
+
+  /** Public CDN URL prefix để các nơi khác build key thành URL đầy đủ */
+  getPublicUrl(): string {
+    return this.publicUrl;
+  }
+
+  /** Bucket name — cần cho các module khác (vd cleanup, migration) */
+  getBucketName(): string {
+    return this.bucketName;
   }
 }

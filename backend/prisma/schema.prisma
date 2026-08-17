@@ -251,6 +251,29 @@ model Message {
 
   @@index([conversationId, createdAt])
   @@index([tenantId])
+  @@index([tenantId, remoteId])
+}
+
+// ── Idempotency ───────────────────────────
+//
+// Bảng dedup cho inbound webhook events. Meta retry webhook 5 lần nếu không
+// nhận 200 trong 5s; Telegram getUpdates có thể re-deliver nếu ack timeout.
+// Trước đây không có dedup → duplicate messages + duplicate unreadCount.
+//
+// Mỗi listener (FB/Zalo/Telegram) gọi `findOrCreate` với (platform, externalId)
+// trước khi lưu Message. Nếu row trùng → skip (return false).
+// Cleanup: scheduled job xoá rows > 30 ngày (sẽ thêm ở cron module sau).
+model WebhookEvent {
+  id          String   @id @default(uuid())
+  tenantId    String
+  channelId   String?
+  platform    String // facebook | zalo | telegram
+  externalId  String // msgId từ platform (vd: Facebook mid, Telegram update_id, Zalo msgId)
+  receivedAt  DateTime @default(now())
+
+  @@unique([platform, externalId])
+  @@index([tenantId])
+  @@index([receivedAt])
 }
 
 // ── Customer & CRM ───────────────────

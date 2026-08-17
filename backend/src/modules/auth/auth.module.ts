@@ -11,10 +11,21 @@ import { QuickReplyModule } from '../quick-reply/quick-reply.module';
   imports: [
     JwtModule.registerAsync({
       imports: [ConfigModule],
-      useFactory: (configService: ConfigService) => ({
-        secret: configService.get<string>('JWT_SECRET', 'GE9z6fGIHHhIzjfBxMz5bFvzFBtX9kmg'),
-        signOptions: { expiresIn: '1h' },
-      }),
+      useFactory: (configService: ConfigService) => {
+        // P0 Security: Fail-fast nếu JWT_SECRET chưa cấu hình. Trước đây fallback
+        // sang secret hardcoded trong source → bất kỳ ai đọc repo đều có thể forge
+        // token hợp lệ. Bắt buộc cấu hình qua env để tránh silent misconfig.
+        const secret = configService.get<string>('JWT_SECRET');
+        if (!secret) {
+          throw new Error(
+            'JWT_SECRET is required but not set. Set it in environment variables before starting the server.',
+          );
+        }
+        return {
+          secret,
+          signOptions: { expiresIn: '1h' },
+        };
+      },
       inject: [ConfigService],
     }),
     QuickReplyModule,
