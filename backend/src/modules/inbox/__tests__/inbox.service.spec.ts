@@ -3,9 +3,12 @@ import { InboxService } from '../inbox.service';
 import { InboxGateway } from '../inbox.gateway';
 import { PrismaService } from '../../../infra/prisma.service';
 import { R2Service } from '../../../infra/r2.service';
+import { MediaSignService } from '../../../infra/media-sign.service';
 import { ZaloBridgeService } from '../../channel/zalo-bridge/zalo-bridge.service';
 import { TelegramBridgeService } from '../../channel/telegram-bridge/telegram-bridge.service';
 import { FbBridgeService } from '../../channel/fb-bridge/fb-bridge.service';
+import { TagAssignService } from '../../tag/tag-assign.service';
+import { TagService } from '../../tag/tag.service';
 
 describe('InboxService - receiveGroupMessages Logic', () => {
   let service: InboxService;
@@ -20,6 +23,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       findMany: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
       delete: jest.fn(),
     },
     customer: {
@@ -38,9 +42,19 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       findMany: jest.fn(),
       count: jest.fn(),
     },
+    webhookEvent: {
+      create: jest.fn(),
+      findFirst: jest.fn(),
+    },
   };
 
   const mockR2Service = {};
+  const mockMediaSignService = {
+    // Identity: trả về input cho dễ assert (production sẽ sign thật)
+    sign: jest.fn().mockImplementation((key: string) => `?sig=mock_${key}`),
+    signUrl: jest.fn().mockImplementation((url: string) => `${url}?sig=mock`),
+    verify: jest.fn().mockReturnValue(true),
+  };
   const mockZaloBridgeService = {
     sendMessage: jest.fn().mockResolvedValue(true),
     getActiveApi: jest.fn().mockReturnValue(null),
@@ -57,6 +71,10 @@ describe('InboxService - receiveGroupMessages Logic', () => {
     emitMessageUpdated: jest.fn(),
     emitMessageDeleted: jest.fn(),
   };
+  const mockTagAssignService = {
+    assignToConversation: jest.fn().mockResolvedValue(undefined),
+  };
+  const mockTagService = {};
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -64,10 +82,13 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         InboxService,
         { provide: PrismaService, useValue: mockPrismaService },
         { provide: R2Service, useValue: mockR2Service },
+        { provide: MediaSignService, useValue: mockMediaSignService },
         { provide: ZaloBridgeService, useValue: mockZaloBridgeService },
         { provide: TelegramBridgeService, useValue: mockTelegramBridgeService },
         { provide: FbBridgeService, useValue: mockFbBridgeService },
         { provide: InboxGateway, useValue: mockInboxGateway },
+        { provide: TagAssignService, useValue: mockTagAssignService },
+        { provide: TagService, useValue: mockTagService },
       ],
     }).compile();
 
@@ -359,24 +380,28 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       expect(mockPrismaService.$transaction).toHaveBeenCalled();
     });
 
-    it('should hard delete conversation and customer from DB', async () => {
+    it('should hard delete conversation and customer from DB atomically', async () => {
       mockPrismaService.conversation.findFirst.mockResolvedValue({
         id: 'conv-1',
         tenantId: 'tenant-1',
         customerId: 'cust-1',
       });
-      mockPrismaService.conversation.delete.mockResolvedValue({ id: 'conv-1' });
-      mockPrismaService.customer.delete.mockResolvedValue({ id: 'cust-1' });
+      // P1 Fix (HIGH #4): hardDelete giờ dùng $transaction để đảm bảo atomicity
+      mockPrismaService.$transaction.mockResolvedValue([{}, {}]);
 
       const result = await service.hardDeleteConversation('tenant-1', 'conv-1');
 
       expect(result).toBe(true);
-      expect(mockPrismaService.conversation.delete).toHaveBeenCalledWith({ where: { id: 'conv-1' } });
-      expect(mockPrismaService.customer.delete).toHaveBeenCalledWith({ where: { id: 'cust-1' } });
+      expect(mockPrismaService.$transaction).toHaveBeenCalled();
+      const txArgs = mockPrismaService.$transaction.mock.calls[0][0];
+      expect(Array.isArray(txArgs)).toBe(true);
+      expect(txArgs).toHaveLength(2); // conversation.delete + customer.delete
     });
 
     it('getMessages should return paginated messages with limit and hasMore flag', async () => {
       mockPrismaService.conversation.findFirst.mockResolvedValue({ id: 'conv-1', tenantId: 'tenant-1' });
+      // P1 Fix (MEDIUM #5): read-receipt giờ dùng updateMany với WHERE unreadCount > 0
+      mockPrismaService.conversation.updateMany.mockResolvedValue({ count: 0 });
       mockPrismaService.message.findMany.mockResolvedValue([
         { id: 'msg-2', conversationId: 'conv-1', createdAt: new Date() },
         { id: 'msg-1', conversationId: 'conv-1', createdAt: new Date(Date.now() - 1000) },
@@ -385,6 +410,12 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       const res = await service.getMessages('tenant-1', 'conv-1', undefined, undefined, 20);
       expect(res.messages).toHaveLength(2);
       expect(res.hasMore).toBe(false);
+      // updateMany phải được gọi với WHERE unreadCount > 0 (atomic race-free)
+      expect(mockPrismaService.conversation.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ unreadCount: { gt: 0 } }),
+        }),
+      );
     });
   });
 

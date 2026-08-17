@@ -12,13 +12,29 @@ import { ConfigService } from '@nestjs/config';
 /**
  * WebSocket Gateway cho Inbox — push realtime tin nhắn mới & cập nhật hội thoại.
  * Namespace: /inbox
- * Auth: JWT Bearer token qua query param hoặc auth header.
+ * Auth: JWT Bearer token qua `auth.token` (Socket.IO) hoặc Authorization header.
+ *       KHÔNG chấp nhận token trong query string (P0: leak qua nginx log / Referer).
  * Room: Mỗi client join vào room `tenant:{tenantId}` sau khi xác thực.
+ *
+ * CORS: Whitelist origins từ ALLOWED_ORIGINS env (comma-separated). P0: trước đây
+ *       `origin: true` cho phép bất kỳ website nào mở WS tới /inbox → token dump.
  */
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:3000')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
 @WebSocketGateway({
   namespace: '/inbox',
   cors: {
-    origin: true,
+    origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+      // Cho phép request không có Origin (server-to-server, internal health check)
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error(`Origin ${origin} not allowed by CORS`));
+      }
+    },
     credentials: true,
   },
 })
@@ -31,10 +47,15 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private readonly jwtSecret: string;
 
   constructor(private readonly configService: ConfigService) {
-    this.jwtSecret = this.configService.get<string>(
-      'JWT_SECRET',
-      'GE9z6fGIHHhIzjfBxMz5bFvzFBtX9kmg',
-    );
+    // P0 Security: Fail-fast nếu JWT_SECRET chưa cấu hình. Trước đây dùng secret
+    // hardcoded làm fallback → bất kỳ ai đọc repo đều có thể forge token hợp lệ.
+    const secret = this.configService.get<string>('JWT_SECRET');
+    if (!secret) {
+      throw new Error(
+        'JWT_SECRET is required but not set. Set it in environment variables before starting the server.',
+      );
+    }
+    this.jwtSecret = secret;
   }
 
   /**
@@ -42,8 +63,9 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
    */
   handleConnection(client: Socket): void {
     try {
+      // P0 Security: Chỉ chấp nhận token từ `auth.token` hoặc Authorization header.
+      // KHÔNG đọc từ query string (leak qua nginx log / browser referer).
       const token =
-        (client.handshake.query?.token as string) ||
         client.handshake.auth?.token ||
         client.handshake.headers?.authorization?.replace('Bearer ', '');
 

@@ -5,6 +5,7 @@ import * as QRCode from 'qrcode';
 import { v4 as uuidv4 } from 'uuid';
 import { PrismaService } from '../../../infra/prisma.service';
 import { R2Service } from '../../../infra/r2.service';
+import { MediaSignService } from '../../../infra/media-sign.service';
 import { QrSessionStatus, InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-session.dto';
 import { ChannelListenerService } from '../channel-listener.service';
 
@@ -30,6 +31,7 @@ export class TelegramBridgeService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly r2Service: R2Service,
+    private readonly mediaSign: MediaSignService,
     @Inject(forwardRef(() => ChannelListenerService))
     private readonly channelListenerService: ChannelListenerService,
   ) {}
@@ -402,7 +404,9 @@ export class TelegramBridgeService {
       const buffer = await this.channelListenerService.downloadTelegramAvatar(client, me);
       if (buffer) {
         const key = `telegram/channel_avatar_${channelId}.jpg`;
-        const url = await this.r2Service.uploadFile(key, buffer, 'image/jpeg');
+        const unsignedUrl = await this.r2Service.uploadFile(key, buffer, 'image/jpeg');
+        // Sign URL với TTL dài (7 ngày) vì avatar channel ít đổi + browser cache
+        const url = this.mediaSign.signUrl(unsignedUrl, 7 * 24 * 3600);
         await this.prisma.channel.update({ where: { id: channelId }, data: { avatarUrl: url } });
         this.logger.log(`[TG-AVATAR][login] Đã lưu avatar channel "${channelName}": ${url}`);
       } else {

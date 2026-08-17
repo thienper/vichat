@@ -30,7 +30,6 @@ import { PaymentModule } from './modules/payment/payment.module';
 import { WatermarkModule } from './modules/watermark/watermark.module';
 import { LandingModule } from './modules/landing/landing.module';
 import { ArticleModule } from './modules/article/article.module';
-import { WebhookModule } from './modules/webhook/webhook.module';
 import { StaffModule } from './modules/staff/staff.module';
 
 import { ScheduleModule } from '@nestjs/schedule';
@@ -70,7 +69,6 @@ import { ScheduledMessageModule } from './modules/scheduled-message/scheduled-me
     WatermarkModule,
     LandingModule,
     ArticleModule,
-    WebhookModule,
     ScheduledMessageModule,
   ],
   providers: [

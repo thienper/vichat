@@ -17,6 +17,7 @@ import {
   BadRequestException,
   NotFoundException,
   ForbiddenException,
+  UnauthorizedException,
   Inject,
   forwardRef,
 } from '@nestjs/common';
@@ -26,8 +27,8 @@ import { InboxService } from './inbox.service';
 import { SendMessageDto } from './dto/send-message.dto';
 import { ConversationResponseDto } from './dto/conversation-response.dto';
 import { MessageResponseDto } from './dto/message-response.dto';
-import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
+import { MediaSignService } from '../../infra/media-sign.service';
 import { Public } from '../../shared/decorators/public.decorator';
 import { StaffService } from '../staff/staff.service';
 
@@ -35,14 +36,20 @@ import { StaffService } from '../staff/staff.service';
 export class InboxController {
   constructor(
     private readonly inboxService: InboxService,
-    private readonly prisma: PrismaService,
     private readonly r2Service: R2Service,
+    private readonly mediaSign: MediaSignService,
     @Inject(forwardRef(() => StaffService))
     private readonly staffService: StaffService,
   ) {}
 
   /**
-   * Helper trích xuất tenantId từ JWT token hoặc fallback tenant
+   * Helper trích xuất tenantId từ JWT token.
+   *
+   * P0 Security: Trước đây fallback về `tenant.findFirst()` hoặc string
+   * `'default-tenant'` khi JWT decode fail → request không auth vẫn pass và
+   * ghi vào data của tenant đầu tiên trong DB (cross-tenant data leak).
+   * Bây giờ throw 401 nếu không có tenantId — caller phải bảo vệ route bằng
+   * JwtAuthGuard hoặc truyền token hợp lệ.
    */
   private async getTenantId(req: Request): Promise<string> {
     const user = (req as any).user;
@@ -57,13 +64,14 @@ export class InboxController {
           const payload = JSON.parse(Buffer.from(parts[1], 'base64').toString());
           if (payload?.tenantId) return payload.tenantId;
         }
-      } catch {}
+      } catch {
+        // Fall through to throw
+      }
     }
 
-    const tenant = await this.prisma.tenant.findFirst();
-    if (tenant) return tenant.id;
-
-    return 'default-tenant';
+    throw new UnauthorizedException(
+      'Không thể xác định tenant. Vui lòng đăng nhập lại hoặc kiểm tra token.',
+    );
   }
 
   /**
@@ -217,10 +225,45 @@ export class InboxController {
   /**
    * POST /api/v1/inbox/upload
    * Upload hình ảnh/file lên Cloudflare R2
+   *
+   * P1 Fix: Giới hạn upload 25MB + whitelist MIME types. Trước đây FileInterceptor
+   * mặc định nhận bất kỳ file nào → DoS / cost explosion (R2 bandwidth + backend
+   * RAM).
+   *
+   * URL trả về đã được ký HMAC (MediaSignService.signUrl) — frontend có thể
+   * dùng trực tiếp làm `<img src>` không cần xử lý thêm.
    */
   @Post('upload')
   @HttpCode(HttpStatus.OK)
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: {
+        fileSize: 25 * 1024 * 1024, // 25MB
+        files: 1,
+      },
+      fileFilter: (_req, file, cb) => {
+        // Whitelist MIME types phổ biến cho chat: image, video, audio, document
+        const allowed =
+          /^image\/(jpeg|jpg|png|gif|webp|heic|heif)$/.test(file.mimetype) ||
+          /^video\/(mp4|webm|quicktime|3gpp)$/.test(file.mimetype) ||
+          /^audio\/(mpeg|ogg|wav|aac|mp4|x-m4a|webm|amr)$/.test(file.mimetype) ||
+          /^application\/(pdf|vnd\.ms-|vnd\.openxmlformats-)\S+$/.test(file.mimetype) || // PDF, Office
+          file.mimetype === 'text/plain' ||
+          file.mimetype === 'application/zip' ||
+          file.mimetype === 'application/x-rar-compressed';
+
+        if (!allowed) {
+          return cb(
+            new BadRequestException(
+              `Định dạng file "${file.mimetype}" không được hỗ trợ. Cho phép: ảnh, video, audio, PDF, Office, ZIP.`,
+            ),
+            false,
+          );
+        }
+        cb(null, true);
+      },
+    }),
+  )
   async uploadMedia(
     @UploadedFile() file: any,
   ): Promise<{ mediaUrl: string; key: string }> {
@@ -233,9 +276,14 @@ export class InboxController {
   /**
    * GET /api/v1/inbox/media/*
    * Stream file hình ảnh/file đính kèm từ Cloudflare R2 về cho trình duyệt và Zalo/Telegram.
-   * @Public(): trình duyệt tải qua thẻ <img src> (không kèm Authorization header) nên phải
-   * miễn trừ JwtAuthGuard toàn cục — nếu không avatar/ảnh Telegram (đi qua proxy này) trả 401
-   * và không hiển thị. Avatar Zalo thì URL thẳng từ CDN nên không bị ảnh hưởng.
+   *
+   * @Public() vì browser `<img>` không kèm Authorization header (xem memory
+   * `inbox-media-endpoint-public`). Authorization thay thế: query `?exp=&sig=`
+   * HMAC (xem `MediaSignService`). Mọi URL do backend tạo qua `MediaSignService.signUrl()`
+   * đều có chữ ký — caller không có URL hợp lệ → 401.
+   *
+   * P2 fix: Cache-Control giảm từ 1 năm → 1 giờ + thêm ETag để browser revalidate
+   * khi file thay đổi (vd Telegram avatar overwrite cùng key).
    */
   @Public()
   @Get('media/*')
@@ -245,13 +293,36 @@ export class InboxController {
       throw new BadRequestException('File key không hợp lệ');
     }
 
+    // Verify HMAC signature — chống URL leak + cross-tenant access. Legacy URLs
+    // (chưa có sig) sẽ bị reject; cần chạy backfill script để re-sign.
+    const exp = req.query.exp;
+    const sig = req.query.sig;
+    if (!this.mediaSign.verify(key, exp, sig)) {
+      throw new UnauthorizedException(
+        'Media URL không hợp lệ hoặc đã hết hạn. Vui lòng tải lại cuộc hội thoại.',
+      );
+    }
+
     const file = await this.r2Service.getFile(key);
     if (!file) {
       throw new NotFoundException('Không tìm thấy file trên Cloudflare R2');
     }
 
+    // ETag dựa trên SHA-256 của buffer (16 chars đầu). Khi file overwrite tại
+    // cùng R2 key (vd Telegram avatar refresh), ETag đổi → browser refetch.
+    const etag = require('crypto')
+      .createHash('sha256')
+      .update(file.buffer)
+      .digest('hex')
+      .slice(0, 16);
+    if (req.headers['if-none-match'] === etag) {
+      res.status(304);
+      return res.end();
+    }
+
     res.setHeader('Content-Type', file.contentType);
-    res.setHeader('Cache-Control', 'public, max-age=31536000');
+    res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
+    res.setHeader('ETag', etag);
     return res.send(file.buffer);
   }
 
@@ -445,8 +516,13 @@ export class InboxController {
   ): Promise<{ id: string; reactions: unknown[] }> {
     const tenantId = await this.getTenantId(req);
     const user = (req as any).user;
-    const userId = user?.id || user?.sub || 'unknown';
-    const userName = user?.name || user?.email || 'User';
+    // P1 Fix: Yêu cầu đã xác thực user. Không fallback 'unknown' vì sẽ làm
+    // audit trail reaction lệch (multiple users cùng id 'unknown' trộn lẫn).
+    if (!user?.id) {
+      throw new UnauthorizedException('Yêu cầu đăng nhập để react');
+    }
+    const userId = user.id;
+    const userName = user.displayName || user.name || user.email || user.username || 'User';
     if (!body.emoji) throw new BadRequestException('Thiếu emoji');
     return this.inboxService.reactToMessage(tenantId, messageId, body.emoji, userId, userName);
   }

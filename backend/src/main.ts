@@ -23,9 +23,24 @@ async function bootstrap() {
     exclude: ['channels/fb-bridge/callback'],
   });
 
-  // CORS — Cho phép origin linh hoạt để tránh lỗi Failed to fetch
+  // CORS — Whitelist origins từ env để tránh bất kỳ website nào cũng gọi được API.
+  // P0 Security: trước đây dùng `origin: true` (reflect any origin) → bất kỳ trang
+  // web nào cũng có thể CSRF/dump token từ victim. Bây giờ chỉ chấp nhận origins
+  // trong ALLOWED_ORIGINS (comma-separated). Ở dev mặc định cho phép localhost:3000.
+  const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:3000')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
   app.enableCors({
-    origin: true,
+    origin: (origin, callback) => {
+      // Cho phép request không có Origin (server-to-server, webhook Meta, curl) hoặc
+      // nằm trong whitelist. Server-to-server đã có auth riêng (verify_token / signed request).
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error(`Origin ${origin} not allowed by CORS`));
+      }
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],

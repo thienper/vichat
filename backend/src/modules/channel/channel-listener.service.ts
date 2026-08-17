@@ -5,6 +5,7 @@ import { StringSession } from 'telegram/sessions';
 import { NewMessage } from 'telegram/events';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
+import { MediaSignService } from '../../infra/media-sign.service';
 import { InboxService } from '../inbox/inbox.service';
 import * as QRCode from 'qrcode';
 
@@ -53,6 +54,7 @@ export class ChannelListenerService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly r2Service: R2Service,
+    private readonly mediaSign: MediaSignService,
     @Inject(forwardRef(() => InboxService))
     private readonly inboxService: InboxService,
   ) { }
@@ -359,7 +361,8 @@ export class ChannelListenerService implements OnModuleInit {
         const photoBuffer = await this.downloadTelegramAvatar(client, BigInt(c.remoteId));
         if (photoBuffer) {
           const key = `telegram/avatar_${c.remoteId}.jpg`;
-          const url = await this.r2Service.uploadFile(key, photoBuffer, 'image/jpeg');
+          const unsignedUrl = await this.r2Service.uploadFile(key, photoBuffer, 'image/jpeg');
+          const url = this.mediaSign.signUrl(unsignedUrl, 7 * 24 * 3600);
           await this.prisma.customer.update({ where: { id: c.id }, data: { avatarUrl: url } });
           updated++;
         } else {
@@ -458,6 +461,40 @@ export class ChannelListenerService implements OnModuleInit {
       (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) || // PNG
       (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46) // WEBP (RIFF)
     );
+  }
+
+  /**
+   * Sniff MIME + extension từ magic bytes của buffer. Dùng cho Telegram
+   * attachments (trước đây code cứng `image/jpeg` cho mọi loại → browser render sai).
+   * Bộ signatures phổ biến cho chat media — KHÔNG phủ toàn bộ RFC.
+   */
+  private detectBufferMedia(buf: Buffer | null | undefined): { mime: string; ext: string } {
+    if (!buf || !Buffer.isBuffer(buf) || buf.length < 12) {
+      return { mime: 'application/octet-stream', ext: 'bin' };
+    }
+    const b = buf;
+    // Image
+    if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { mime: 'image/jpeg', ext: 'jpg' };
+    if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return { mime: 'image/png', ext: 'png' };
+    if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) return { mime: 'image/gif', ext: 'gif' };
+    if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50)
+      return { mime: 'image/webp', ext: 'webp' };
+    if (b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70) return { mime: 'image/heic', ext: 'heic' }; // HEIC/HEIF — ftyp box at offset 4
+    // Video
+    if (b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70 && b.slice(8, 11).toString() === 'mp4')
+      return { mime: 'video/mp4', ext: 'mp4' };
+    if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return { mime: 'video/webm', ext: 'webm' };
+    // Audio
+    if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) return { mime: 'audio/mpeg', ext: 'mp3' };
+    if (b[0] === 0xff && (b[1] === 0xfb || b[1] === 0xf3 || b[1] === 0xf2)) return { mime: 'audio/mpeg', ext: 'mp3' };
+    if (b.slice(0, 4).toString() === 'OggS') return { mime: 'audio/ogg', ext: 'ogg' };
+    if (b.slice(0, 4).toString() === 'RIFF' && b[8] === 0x57 && b[9] === 0x41 && b[10] === 0x56 && b[11] === 0x45)
+      return { mime: 'audio/wav', ext: 'wav' };
+    if (b[0] === 0x4d && b[1] === 0x34 && b[2] === 0x41 && b[3] === 0x20) return { mime: 'audio/mp4', ext: 'm4a' };
+    // Document
+    if (b.slice(0, 5).toString() === '%PDF-') return { mime: 'application/pdf', ext: 'pdf' };
+    if (b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04) return { mime: 'application/zip', ext: 'zip' };
+    return { mime: 'application/octet-stream', ext: 'bin' };
   }
 
   private firstHex(buf: any): string {
@@ -566,7 +603,9 @@ export class ChannelListenerService implements OnModuleInit {
       const buffer = await this.downloadTelegramAvatar(client, me);
       if (buffer) {
         const key = `telegram/channel_avatar_${channel.id}.jpg`;
-        const url = await this.r2Service.uploadFile(key, buffer, 'image/jpeg');
+        const unsignedUrl = await this.r2Service.uploadFile(key, buffer, 'image/jpeg');
+        // Sign URL với TTL dài (7 ngày) vì avatar channel ít đổi + browser cache hit
+        const url = this.mediaSign.signUrl(unsignedUrl, 7 * 24 * 3600);
         await this.prisma.channel.update({ where: { id: channel.id }, data: { avatarUrl: url } });
         this.logger.log(`[TG-AVATAR] Đã lưu avatar Telegram channel "${channel.name}": ${url}`);
       } else {
@@ -826,12 +865,15 @@ export class ChannelListenerService implements OnModuleInit {
                       const arrayBuf = await imgRes.arrayBuffer();
                       const fileBuffer = Buffer.from(arrayBuf);
                       if (fileBuffer.length > 50) {
-                        const r2Key = `zalo/stickers/${cateId || 'pack'}_${stickerId || Date.now()}_${Date.now()}.png`;
-                        uploadedR2StickerUrl = await this.r2Service.uploadFile(
+                        // P1 fix: Date.now() chỉ là fallback khi ID thật sự missing.
+                        // Cùng sticker gửi lại → cùng key → R2 dedup.
+                        const r2Key = `zalo/stickers/${cateId || 'unknown'}_${stickerId || Date.now()}.png`;
+                        const unsignedUrl = await this.r2Service.uploadFile(
                           r2Key,
                           fileBuffer,
                           mime.includes('image') ? mime : 'image/png',
                         );
+                        uploadedR2StickerUrl = this.mediaSign.signUrl(unsignedUrl, 7 * 24 * 3600);
                         this.logger.log(`[Zalo Sticker R2 Success] Đã upload sticker Zalo lên Cloudflare R2: ${uploadedR2StickerUrl}`);
                         break;
                       }
@@ -899,12 +941,14 @@ export class ChannelListenerService implements OnModuleInit {
                     const arrayBuf = await imgRes.arrayBuffer();
                     const fileBuffer = Buffer.from(arrayBuf);
                     if (fileBuffer.length > 50) {
-                      const r2Key = `zalo/contacts/qr_${contactRemoteId || Date.now()}_${Date.now()}.png`;
-                      qrCodeUrl = await this.r2Service.uploadFile(
+                      // P1 fix: key ổn định theo contactRemoteId — không cần Date.now() lặp lại
+                      const r2Key = `zalo/contacts/qr_${contactRemoteId || Date.now()}.png`;
+                      const unsignedUrl = await this.r2Service.uploadFile(
                         r2Key,
                         fileBuffer,
                         mime.includes('image') ? mime : 'image/jpeg',
                       );
+                      qrCodeUrl = this.mediaSign.signUrl(unsignedUrl, 7 * 24 * 3600);
                       this.logger.log(`[Zalo Contact Card] ✅ Upload QR chính thức Zalo lên R2 thành công: ${qrCodeUrl}`);
                     }
                   } else {
@@ -932,8 +976,10 @@ export class ChannelListenerService implements OnModuleInit {
                       const arrayBuf = await imgRes.arrayBuffer();
                       const fileBuffer = Buffer.from(arrayBuf);
                       if (fileBuffer.length > 50) {
-                        const r2Key = `zalo/contacts/qr_api_${contactRemoteId}_${Date.now()}.png`;
-                        qrCodeUrl = await this.r2Service.uploadFile(r2Key, fileBuffer, mime.includes('image') ? mime : 'image/jpeg');
+                        // P1 fix: key ổn định theo contactRemoteId (không Date.now())
+                        const r2Key = `zalo/contacts/qr_api_${contactRemoteId}.png`;
+                        const unsignedUrl = await this.r2Service.uploadFile(r2Key, fileBuffer, mime.includes('image') ? mime : 'image/jpeg');
+                        qrCodeUrl = this.mediaSign.signUrl(unsignedUrl, 7 * 24 * 3600);
                         this.logger.log(`[Zalo Contact Card] ✅ Upload QR từ api.getQR lên R2 thành công: ${qrCodeUrl}`);
                       }
                     }
@@ -1239,7 +1285,8 @@ export class ChannelListenerService implements OnModuleInit {
                 if (photoBuffer) {
                   // Dùng key cố định (không có timestamp) → cùng sender luôn overwrite 1 file duy nhất
                   const key = `telegram/avatar_${senderId}.jpg`;
-                  customerAvatar = await this.r2Service.uploadFile(key, photoBuffer, 'image/jpeg');
+                  const unsignedUrl = await this.r2Service.uploadFile(key, photoBuffer, 'image/jpeg');
+                  customerAvatar = this.mediaSign.signUrl(unsignedUrl, 7 * 24 * 3600);
                   this.logger.log(`[TG-AVATAR] Đã lưu avatar sender ${senderId}: ${customerAvatar}`);
 
                   // Lưu avatarUrl vào customer DB ngay để các message sau không upload lại
@@ -1294,7 +1341,8 @@ export class ChannelListenerService implements OnModuleInit {
                     const buf = await this.downloadTelegramAvatar(client, chatInfo);
                     if (buf) {
                       const key = `telegram/group_avatar_${groupId}.jpg`;
-                      groupAvatarUrl = await this.r2Service.uploadFile(key, buf, 'image/jpeg');
+                      const unsignedUrl = await this.r2Service.uploadFile(key, buf, 'image/jpeg');
+                      groupAvatarUrl = this.mediaSign.signUrl(unsignedUrl, 7 * 24 * 3600);
                       this.logger.log(`[TG-GROUP-AVATAR] Đã tải avatar nhóm "${groupTitle}": ${groupAvatarUrl}`);
                     }
                   }
@@ -1316,10 +1364,17 @@ export class ChannelListenerService implements OnModuleInit {
                 const buffer: any = await Promise.race([downloadPromise, timeoutPromise]);
 
                 if (buffer && Buffer.isBuffer(buffer)) {
+                  // P1 fix: Telegram trả media nhiều loại (image/video/audio/document)
+                  // mà code cũ luôn gắn `image/jpeg` + extension `.jpg` → browser tải về
+                  // filename sai. Sniff magic bytes qua `detectBuffer` để chọn MIME + extension.
+                  const { mime, ext } = this.detectBufferMedia(buffer);
                   const timestamp = Date.now();
-                  const key = `telegram/${timestamp}_attachment.jpg`;
-                  mediaUrl = await this.r2Service.uploadFile(key, buffer, 'image/jpeg');
-                  this.logger.log(`Tải và lưu media Telegram thành công lên R2: ${mediaUrl}`);
+                  const key = `telegram/${timestamp}_attachment.${ext}`;
+                  const unsignedUrl = await this.r2Service.uploadFile(key, buffer, mime);
+                  mediaUrl = this.mediaSign.signUrl(unsignedUrl);
+                  this.logger.log(
+                    `Tải và lưu media Telegram thành công lên R2: ${mediaUrl} (mime=${mime}, ext=${ext})`,
+                  );
                 } else {
                   this.logger.warn(`Tải media Telegram quá thời gian (timeout) hoặc buffer rỗng.`);
                 }

@@ -10,10 +10,10 @@ import {
   HttpStatus,
   All,
   Logger,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { FbBridgeService } from './fb-bridge.service';
-import { PrismaService } from '../../../infra/prisma.service';
 import { Public } from '../../../shared/decorators/public.decorator';
 
 @Public()
@@ -23,9 +23,16 @@ export class FbBridgeController {
 
   constructor(
     private readonly fbBridgeService: FbBridgeService,
-    private readonly prisma: PrismaService,
   ) {}
 
+  /**
+   * Helper trích xuất tenantId từ JWT token.
+   *
+   * P0 Security: Trước đây fallback về `tenant.findFirst()` hoặc string
+   * `'default-tenant'` → cross-tenant data leak. Bây giờ throw 401 nếu thiếu.
+   * Lưu ý: callback POST (incoming webhook) sẽ không có JWT — nó vẫn dùng
+   * resolver khác (lookup FB channel theo `pageId`), không gọi hàm này.
+   */
   private async getTenantId(req: Request): Promise<string> {
     const user = (req as any).user;
     if (user?.tenantId) return user.tenantId;
@@ -39,11 +46,14 @@ export class FbBridgeController {
           const payload = JSON.parse(Buffer.from(parts[1], 'base64').toString());
           if (payload?.tenantId) return payload.tenantId;
         }
-      } catch {}
+      } catch {
+        // Fall through to throw
+      }
     }
 
-    const tenant = await this.prisma.tenant.findFirst();
-    return tenant ? tenant.id : 'default-tenant';
+    throw new UnauthorizedException(
+      'Không thể xác định tenant. Vui lòng đăng nhập lại hoặc kiểm tra token.',
+    );
   }
 
   /**

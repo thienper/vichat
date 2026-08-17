@@ -1,14 +1,7 @@
+// DEPRECATED — Empty placeholder. Real webhook lives in
+// src/modules/channel/fb-bridge/fb-bridge.controller.ts (route /channels/fb-bridge/callback).
+// See webhook.module.ts for the full redirect note.
 import { Controller } from '@nestjs/common';
-import { WebhookService } from './webhook.service';
-import { Public } from '../../shared/decorators/public.decorator';
 
-/**
- * Webhook inbound/outbound (công khai — gọi từ nền tảng, không phải user)
- */
-@Public()
 @Controller('webhook')
-export class WebhookController {
-  constructor(private readonly webhookService: WebhookService) {}
-
-  // TODO: Implement endpoints
-}
+export class WebhookController {}

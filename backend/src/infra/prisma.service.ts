@@ -51,6 +51,26 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       await this.$executeRawUnsafe(`ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "forwardedFromId" TEXT;`);
       await this.$executeRawUnsafe(`ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "metadata" JSONB;`);
 
+      // 3. Bảng WebhookEvent (HIGH #1 idempotency) — auto-create nếu migration
+      //    chưa chạy. Unique (platform, externalId) chống duplicate webhook events.
+      await this.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS "WebhookEvent" (
+          "id" TEXT NOT NULL,
+          "tenantId" TEXT NOT NULL,
+          "channelId" TEXT,
+          "platform" TEXT NOT NULL,
+          "externalId" TEXT NOT NULL,
+          "receivedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "WebhookEvent_pkey" PRIMARY KEY ("id")
+        );
+      `);
+      await this.$executeRawUnsafe(`
+        CREATE UNIQUE INDEX IF NOT EXISTS "WebhookEvent_platform_externalId_key"
+        ON "WebhookEvent"("platform", "externalId");
+      `);
+      await this.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "WebhookEvent_tenantId_idx" ON "WebhookEvent"("tenantId");`);
+      await this.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "WebhookEvent_receivedAt_idx" ON "WebhookEvent"("receivedAt");`);
+
       this.logger.log('✓ Tự động kiểm tra và đồng bộ cấu trúc bảng Database hoàn tất.');
     } catch (err: any) {
       this.logger.warn(`Auto schema check warning: ${err?.message || err}`);
