@@ -31,6 +31,8 @@ import {
   User,
   CheckCircle2,
   Clock,
+  Merge,
+  AlertTriangle,
 } from 'lucide-react';
 
 const tagPillFilters: Array<{ id: string; label: string; dot: string | null }> = [
@@ -68,6 +70,17 @@ const sourcePill: Record<string, { bg: string; text: string; label: string }> = 
 export default function CustomersPage() {
   const router = useRouter();
 
+  const currentRole = (() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const raw = localStorage.getItem('user');
+      return raw ? (JSON.parse(raw)?.role || '').toLowerCase() : '';
+    } catch {
+      return '';
+    }
+  })();
+  const canMergeCustomers = currentRole === 'orgadmin' || currentRole === 'manager';
+
   // Data state
   const [allCustomers, setAllCustomers] = useState<Customer[]>([]);
   const [channels, setChannels] = useState<ChannelItem[]>([]);
@@ -96,6 +109,14 @@ export default function CustomersPage() {
   const [newNoteText, setNewNoteText] = useState('');
   const [addingNote, setAddingNote] = useState(false);
   const [updatingDetail, setUpdatingDetail] = useState(false);
+  // P2 (Gộp khách hàng đa kênh)
+  const [duplicateCandidates, setDuplicateCandidates] = useState<Array<{
+    id: string;
+    name: string | null;
+    phone: string | null;
+    platform: string | null;
+  }>>([]);
+  const [merging, setMerging] = useState<string | null>(null);
 
   // Create Audience Group Modal state
   const [showCreateGroupModal, setShowCreateGroupModal] = useState(false);
@@ -156,6 +177,24 @@ export default function CustomersPage() {
   useEffect(() => {
     loadCustomers();
   }, [loadCustomers]);
+
+  // P2 (Gộp khách hàng đa kênh) — mỗi lần mở chi tiết 1 khách, gợi ý khách khác
+  // trùng số điện thoại (nếu có) để Quản lý xem xét gộp.
+  useEffect(() => {
+    if (!activeDetailCustomer) {
+      setDuplicateCandidates([]);
+      return;
+    }
+    let cancelled = false;
+    CustomerService.getDuplicateCandidates(activeDetailCustomer.id)
+      .then((candidates) => {
+        if (!cancelled) setDuplicateCandidates(candidates);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDetailCustomer?.id]);
 
   /**
    * TỐI ƯU CỰC ĐẠI: Lọc danh sách khách hàng theo nhãn ngay trên Client (0ms latency!)
@@ -306,6 +345,29 @@ export default function CustomersPage() {
       toast.error(err?.message || 'Không thể cập nhật thông tin');
     } finally {
       setUpdatingDetail(false);
+    }
+  };
+
+  // P2 (Gộp khách hàng đa kênh) — gộp candidate vào khách đang xem chi tiết.
+  const handleMergeCustomer = async (secondaryId: string, secondaryLabel: string) => {
+    if (!activeDetailCustomer) return;
+    if (
+      !window.confirm(
+        `Gộp "${secondaryLabel}" vào khách hàng đang xem? Toàn bộ hội thoại/ghi chú/nhãn của "${secondaryLabel}" sẽ chuyển sang đây, và "${secondaryLabel}" sẽ bị xóa (mềm). Không thể tự hoàn tác.`,
+      )
+    ) {
+      return;
+    }
+    setMerging(secondaryId);
+    try {
+      await CustomerService.mergeCustomers(activeDetailCustomer.id, secondaryId);
+      toast.success('Đã gộp khách hàng thành công');
+      setDuplicateCandidates((prev) => prev.filter((c) => c.id !== secondaryId));
+      loadCustomers();
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể gộp khách hàng');
+    } finally {
+      setMerging(null);
     }
   };
 
@@ -919,6 +981,40 @@ export default function CustomersPage() {
                   )}
                 </div>
               </div>
+
+              {/* P2 (Gộp khách hàng đa kênh) — gợi ý khách trùng SĐT, chỉ Quản lý/Chủ DN gộp được */}
+              {duplicateCandidates.length > 0 && canMergeCustomers && (
+                <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 space-y-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-700">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    Có thể trùng với {duplicateCandidates.length} khách hàng khác (cùng SĐT)
+                  </div>
+                  {duplicateCandidates.map((c) => {
+                    const label = c.name || c.phone || c.id;
+                    return (
+                      <div
+                        key={c.id}
+                        className="flex items-center justify-between gap-2 bg-white rounded-lg border border-amber-100 px-2.5 py-1.5 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-800 truncate">{label}</p>
+                          <p className="text-[10px] text-slate-400 uppercase">{c.platform || 'Không rõ kênh'}</p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={merging === c.id}
+                          onClick={() => handleMergeCustomer(c.id, label)}
+                          className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                          title="Gộp khách hàng này vào khách đang xem"
+                        >
+                          {merging === c.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Merge className="w-3 h-3" />}
+                          Gộp
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Meta Info */}
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1 text-[11px] text-slate-500">

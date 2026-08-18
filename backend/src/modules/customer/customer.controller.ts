@@ -13,6 +13,7 @@ import {
   HttpStatus,
   Inject,
   forwardRef,
+  ForbiddenException,
 } from '@nestjs/common';
 import { Request } from 'express';
 import { CustomerService } from './customer.service';
@@ -198,6 +199,37 @@ export class CustomerController {
       assigneeUserId ?? null,
       accessibleChannelIds ?? undefined,
     );
+  }
+
+  /**
+   * GET /api/v1/customer/:id/duplicates
+   * P2 (Gộp khách hàng đa kênh) — gợi ý khách hàng khác trùng số điện thoại.
+   */
+  @Get(':id/duplicates')
+  async findDuplicates(@Req() req: Request, @Param('id') customerId: string) {
+    const { tenantId } = await this.getAuthInfo(req);
+    return this.customerService.findDuplicateCandidates(tenantId, customerId);
+  }
+
+  /**
+   * POST /api/v1/customer/:id/merge
+   * Body: { secondaryId: string }
+   * Gộp `secondaryId` vào khách hàng `:id` (khách chính). Chỉ orgadmin/manager.
+   */
+  @Post(':id/merge')
+  @HttpCode(HttpStatus.OK)
+  async mergeCustomers(
+    @Req() req: Request,
+    @Param('id') primaryId: string,
+    @Body('secondaryId') secondaryId: string,
+  ) {
+    const { tenantId, userId } = await this.getAuthInfo(req);
+    const user = (req as any).user as { role?: string } | undefined;
+    if (!user?.role) {
+      throw new ForbiddenException('Yêu cầu đăng nhập');
+    }
+    const actor = { id: userId, tenantId, role: user.role as 'orgadmin' | 'manager' | 'staff' };
+    return this.customerService.mergeCustomers(tenantId, actor, primaryId, secondaryId);
   }
 
   private async getAccessibleChannelIds(

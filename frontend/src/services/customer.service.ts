@@ -128,6 +128,28 @@ export class CustomerService {
   }
 
   /**
+   * P2 (Gộp khách hàng đa kênh) — gợi ý khách hàng khác trùng số điện thoại.
+   */
+  static async getDuplicateCandidates(customerId: string): Promise<Array<{
+    id: string;
+    name: string | null;
+    phone: string | null;
+    avatarUrl: string | null;
+    platform: string | null;
+    channelId: string | null;
+    createdAt: string;
+  }>> {
+    return ApiService.get(`/customer/${customerId}/duplicates`);
+  }
+
+  /**
+   * Gộp `secondaryId` vào khách hàng `primaryId`. Chỉ orgadmin/manager.
+   */
+  static async mergeCustomers(primaryId: string, secondaryId: string): Promise<{ id: string }> {
+    return ApiService.post(`/customer/${primaryId}/merge`, { secondaryId });
+  }
+
+  /**
    * Lấy danh sách nhóm đối tượng khách hàng (Customer Audience Groups)
    */
   static async getCustomerGroups(): Promise<CustomerGroupItem[]> {
