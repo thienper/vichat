@@ -1,13 +1,23 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  Bell, Settings, RefreshCw, ChevronDown, ChevronUp,
+  Bell, Settings, RefreshCw, ChevronDown,
   Shield, LogOut,
 } from 'lucide-react';
 import { AuthService } from '@/services/auth.service';
 import ThemeToggle from '@/components/theme/ThemeToggle';
+import { Button } from '@/components/ui/button';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 interface TopbarProps {
   title: string;
@@ -22,13 +32,10 @@ interface UserProfile {
 
 export default function Topbar({ title }: TopbarProps) {
   const router = useRouter();
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [user, setUser] = useState<UserProfile>({
     displayName: 'Chủ shop PRO',
     role: 'ORGADMIN',
   });
-
-  const menuRef = useRef<HTMLDivElement>(null);
 
   // Load real logged-in user profile from localStorage
   useEffect(() => {
@@ -48,17 +55,6 @@ export default function Topbar({ title }: TopbarProps) {
     }
   }, []);
 
-  // Close dropdown on outside click
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setUserMenuOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
   const handleLogout = () => {
     AuthService.logout();
   };
@@ -66,121 +62,117 @@ export default function Topbar({ title }: TopbarProps) {
   const initialLetter = (user.displayName || 'C').charAt(0).toUpperCase();
 
   return (
-    <header className="h-16 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between px-6 shrink-0 relative z-40 select-none transition-colors duration-200">
+    <header className="h-16 bg-card/80 backdrop-blur-md border-b border-border flex items-center justify-between px-6 shrink-0 relative z-40 select-none transition-colors duration-200">
       <div className="flex items-center gap-4">
-        <h1 className="text-lg font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
+        <h1 className="text-base font-semibold text-foreground tracking-tight">
           {title}
         </h1>
       </div>
 
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-2">
         {/* Dark/Light Theme Toggle */}
         <ThemeToggle />
 
         {/* Quick action buttons */}
-        <button
-          className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-violet-600 dark:hover:text-violet-400 transition-all cursor-pointer"
+        <Button
+          variant="outline"
+          size="icon"
+          className="h-9 w-9 rounded-lg"
           title="Thông báo"
         >
-          <Bell className="w-4 h-4" />
-        </button>
+          <Bell className="h-4 w-4 text-muted-foreground" />
+        </Button>
 
-        <button
-          className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-violet-600 dark:hover:text-violet-400 transition-all cursor-pointer"
+        <Button
+          variant="outline"
+          size="icon"
+          className="h-9 w-9 rounded-lg"
           title="Cài đặt"
+          onClick={() => router.push('/dashboard/settings/channels')}
         >
-          <Settings className="w-4 h-4" />
-        </button>
+          <Settings className="h-4 w-4 text-muted-foreground" />
+        </Button>
 
-        <button
-          onClick={() => window.location.reload()}
-          className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-violet-600 dark:hover:text-violet-400 transition-all cursor-pointer"
+        <Button
+          variant="outline"
+          size="icon"
+          className="h-9 w-9 rounded-lg"
           title="Làm mới"
+          onClick={() => window.location.reload()}
         >
-          <RefreshCw className="w-4 h-4" />
-        </button>
+          <RefreshCw className="h-4 w-4 text-muted-foreground" />
+        </Button>
 
-        {/* User profile Pill & Dropdown */}
-        <div className="relative ml-2" ref={menuRef}>
-          <button
-            onClick={() => setUserMenuOpen(!userMenuOpen)}
-            className={`flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-full border transition-all cursor-pointer ${
-              userMenuOpen
-                ? 'border-violet-500 bg-violet-50/80 dark:bg-violet-950/40 shadow-xs'
-                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700'
-            }`}
-          >
-            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-violet-600 to-indigo-600 flex items-center justify-center text-white text-xs font-black shadow-xs shrink-0">
-              {initialLetter}
-            </div>
-            <div className="flex flex-col text-left leading-tight min-w-0 max-w-[130px]">
-              <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200 truncate">
-                {user.displayName}
-              </span>
-              <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                {user.role}
-              </span>
-            </div>
-            {userMenuOpen ? (
-              <ChevronUp className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            )}
-          </button>
-
-          {/* User Profile Popup Menu */}
-          {userMenuOpen && (
-            <div className="absolute right-0 top-12 w-[240px] bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 p-3 z-50 animate-in fade-in zoom-in-95 duration-100">
-              {/* Header profile card in popup */}
-              <div className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 mb-2 border border-slate-100 dark:border-slate-700">
-                <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-violet-600 to-indigo-600 flex items-center justify-center text-white text-sm font-black shadow-xs shrink-0">
+        {/* User profile Dropdown Menu */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              className="h-9 pl-1 pr-2.5 rounded-full border border-border bg-card hover:bg-accent flex items-center gap-2 ml-1"
+            >
+              <Avatar className="h-7 w-7">
+                <AvatarFallback className="bg-primary text-primary-foreground text-xs font-bold">
                   {initialLetter}
-                </div>
-                <div className="flex flex-col min-w-0">
-                  <span className="text-xs font-extrabold text-slate-900 dark:text-slate-100 truncate">
-                    {user.displayName}
-                  </span>
-                  <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                    {user.role}
-                  </span>
-                </div>
+                </AvatarFallback>
+              </Avatar>
+              <div className="flex flex-col text-left leading-tight min-w-0 max-w-[130px]">
+                <span className="text-xs font-semibold text-foreground truncate">
+                  {user.displayName}
+                </span>
+                <span className="text-[10px] text-muted-foreground uppercase tracking-wider">
+                  {user.role}
+                </span>
               </div>
+              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+            </Button>
+          </DropdownMenuTrigger>
 
-              {/* Options */}
-              <div className="space-y-0.5 pt-1 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  onClick={() => {
-                    setUserMenuOpen(false);
-                    router.push('/dashboard/settings/staff');
-                  }}
-                  className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                >
-                  <Shield className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                  <span>Đổi mật khẩu</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    setUserMenuOpen(false);
-                    router.push('/dashboard/broadcast');
-                  }}
-                  className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                >
-                  <Bell className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                  <span>Cài đặt thông báo</span>
-                </button>
-
-                <button
-                  onClick={handleLogout}
-                  className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
-                >
-                  <LogOut className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-                  <span>Đăng xuất</span>
-                </button>
+          <DropdownMenuContent align="end" className="w-56 p-1.5">
+            <div className="flex items-center gap-2.5 p-2 rounded-md bg-muted/50 mb-1">
+              <Avatar className="h-8 w-8">
+                <AvatarFallback className="bg-primary text-primary-foreground text-xs font-bold">
+                  {initialLetter}
+                </AvatarFallback>
+              </Avatar>
+              <div className="flex flex-col min-w-0">
+                <span className="text-xs font-medium text-foreground truncate">
+                  {user.displayName}
+                </span>
+                <span className="text-[10px] text-muted-foreground uppercase">
+                  {user.role}
+                </span>
               </div>
             </div>
-          )}
-        </div>
+
+            <DropdownMenuSeparator />
+
+            <DropdownMenuItem
+              onClick={() => router.push('/dashboard/settings/staff')}
+              className="cursor-pointer gap-2 text-xs py-2"
+            >
+              <Shield className="h-4 w-4 text-muted-foreground" />
+              <span>Đổi mật khẩu</span>
+            </DropdownMenuItem>
+
+            <DropdownMenuItem
+              onClick={() => router.push('/dashboard/broadcast')}
+              className="cursor-pointer gap-2 text-xs py-2"
+            >
+              <Bell className="h-4 w-4 text-muted-foreground" />
+              <span>Cài đặt thông báo</span>
+            </DropdownMenuItem>
+
+            <DropdownMenuSeparator />
+
+            <DropdownMenuItem
+              onClick={handleLogout}
+              className="cursor-pointer gap-2 text-xs py-2 text-destructive focus:text-destructive focus:bg-destructive/10"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>Đăng xuất</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </header>
   );

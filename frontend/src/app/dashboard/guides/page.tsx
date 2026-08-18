@@ -7,6 +7,9 @@ import {
   CheckCircle2, Shield, Bot, Key, Globe, Package, Inbox, BarChart3,
   Search, ChevronRight, HelpCircle, AlertCircle, FileText, ArrowRight,
 } from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 
 const tocSections = [
   {
@@ -49,7 +52,7 @@ const tocSections = [
 const featureCards = [
   {
     icon: Camera,
-    iconBg: 'bg-blue-500 text-white',
+    iconBg: 'bg-blue-500/10 text-blue-600 dark:text-blue-400',
     badge: 'NEW',
     title: 'Scan tài liệu gửi khách',
     description:
@@ -57,7 +60,7 @@ const featureCards = [
   },
   {
     icon: Users,
-    iconBg: 'bg-emerald-500 text-white',
+    iconBg: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
     badge: 'NEW',
     title: 'Thành viên nhóm Zalo',
     description:
@@ -65,7 +68,7 @@ const featureCards = [
   },
   {
     icon: MessageSquare,
-    iconBg: 'bg-purple-500 text-white',
+    iconBg: 'bg-purple-500/10 text-purple-600 dark:text-purple-400',
     badge: 'NEW',
     title: 'Bấm trích dẫn ➔ nhảy về tin gốc',
     description:
@@ -73,7 +76,7 @@ const featureCards = [
   },
   {
     icon: Phone,
-    iconBg: 'bg-blue-600 text-white',
+    iconBg: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
     badge: 'NEW',
     title: 'Số điện thoại thông minh hơn',
     description:
@@ -81,7 +84,7 @@ const featureCards = [
   },
   {
     icon: Bell,
-    iconBg: 'bg-amber-500 text-white',
+    iconBg: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
     badge: 'NEW',
     title: 'Thông báo phủ mọi trang',
     description:
@@ -89,7 +92,7 @@ const featureCards = [
   },
   {
     icon: Zap,
-    iconBg: 'bg-amber-400 text-slate-900',
+    iconBg: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
     badge: 'NEW',
     title: 'Mở chat mượt, hết chớp trắng',
     description:
@@ -103,18 +106,18 @@ export default function UserGuidePage() {
   return (
     <>
       <Topbar title="Hướng dẫn sử dụng" />
-      <div className="flex-1 overflow-hidden flex select-none bg-slate-50/50">
+      <div className="flex-1 overflow-hidden flex select-none bg-background text-foreground transition-colors duration-200">
         {/* Left Table of Contents Sidebar */}
-        <div className="w-64 border-r border-slate-200/80 bg-white overflow-y-auto p-4 shrink-0 space-y-5">
-          <div className="flex items-center gap-2 font-bold text-xs text-slate-800 border-b border-slate-100 pb-3">
-            <BookOpen className="w-4 h-4 text-primary-500" />
+        <div className="w-64 border-r border-border bg-card overflow-y-auto p-4 shrink-0 space-y-5">
+          <div className="flex items-center gap-2 font-semibold text-xs text-foreground border-b border-border pb-3">
+            <BookOpen className="w-4 h-4 text-primary" />
             <span>Mục lục</span>
           </div>
 
           <div className="space-y-4">
             {tocSections.map((sec, idx) => (
               <div key={idx} className="space-y-1.5">
-                <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block px-2">
+                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block px-2">
                   {sec.groupTitle}
                 </span>
 
@@ -125,13 +128,14 @@ export default function UserGuidePage() {
                       <button
                         key={item.id}
                         onClick={() => setActiveItem(item.id)}
-                        className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer flex items-center justify-between ${isActive
-                            ? 'bg-blue-50 text-primary-600 font-bold'
-                            : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                          }`}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center justify-between ${
+                          isActive
+                            ? 'bg-primary/10 text-primary font-semibold'
+                            : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                        }`}
                       >
                         <span className="truncate">{item.label}</span>
-                        {isActive && <ChevronRight className="w-3.5 h-3.5 text-primary-500 shrink-0" />}
+                        {isActive && <ChevronRight className="w-3.5 h-3.5 text-primary shrink-0" />}
                       </button>
                     );
                   })}
@@ -144,75 +148,69 @@ export default function UserGuidePage() {
         {/* Right Main Content Area */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {/* Main Hero Banner */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blue-600 via-primary-600 to-indigo-700 text-white p-8 shadow-xl space-y-6">
-            {/* Pill Badge */}
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/15 border border-white/20 backdrop-blur-md text-xs font-bold text-white shadow-2xs">
+          <Card className="relative overflow-hidden border-border bg-gradient-to-br from-slate-900 to-slate-800 text-white p-8 shadow-md space-y-6">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 backdrop-blur-md text-xs font-semibold text-white">
               <span>Phần mềm CRM bán hàng trên Zalo · có Trợ lý AI</span>
             </div>
 
-            {/* Headline */}
             <div className="space-y-3 max-w-[800px]">
-              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
-                Bán hàng & chăm sóc khách trên Zalo — gọn trong một màn hình
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight leading-tight">
+                Bán hàng &amp; chăm sóc khách trên Zalo — gọn trong một màn hình
               </h2>
-              <p className="text-xs sm:text-sm text-blue-100/90 leading-relaxed font-medium">
-                Gộp nhiều tài khoản Zalo cá nhân về một hộp thư chung cho cả đội. <strong>AI tự tư vấn khách bằng tiếng Việt</strong> theo đúng giọng văn & kiến thức sản phẩm của bạn, và <strong>chốt — lên đơn ngay trong khung chat</strong>.
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                Gộp nhiều tài khoản Zalo cá nhân về một hộp thư chung cho cả đội. <strong>AI tự tư vấn khách bằng tiếng Việt</strong> theo đúng giọng văn &amp; kiến thức sản phẩm của bạn, và <strong>chốt — lên đơn ngay trong khung chat</strong>.
               </p>
             </div>
 
-            {/* Highlights row */}
-            <div className="pt-2 border-t border-white/15 flex items-center gap-6 flex-wrap text-xs font-bold text-blue-50">
+            <div className="pt-3 border-t border-white/10 flex items-center gap-6 flex-wrap text-xs font-medium text-slate-300">
               <span className="flex items-center gap-1.5">
-                <Shield className="w-4 h-4 text-emerald-300" /> Tự lưu trữ — dữ liệu của bạn
+                <Shield className="w-4 h-4 text-emerald-400" /> Tự lưu trữ — dữ liệu của bạn
               </span>
               <span className="flex items-center gap-1.5">
-                <Users className="w-4 h-4 text-amber-300" /> Nhiều Zalo · nhiều nhân viên
+                <Users className="w-4 h-4 text-amber-400" /> Nhiều Zalo · nhiều nhân viên
               </span>
               <span className="flex items-center gap-1.5">
-                <Bot className="w-4 h-4 text-purple-300" /> AI tiếng Việt theo shop
+                <Bot className="w-4 h-4 text-purple-400" /> AI tiếng Việt theo shop
               </span>
             </div>
-          </div>
+          </Card>
 
-          {/* Section: ✨ Có gì mới */}
+          {/* Section: Có gì mới */}
           <div className="space-y-4">
             <div className="space-y-1">
-              <h3 className="text-lg font-extrabold text-slate-800 flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-amber-500" /> Có gì mới
+              <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-amber-500" /> Có gì mới
               </h3>
-              <p className="text-xs text-slate-500 font-medium">
-                Các tính năng vừa được bổ sung vào ViChat (VIETNAM CHAT):
+              <p className="text-xs text-muted-foreground">
+                Các tính năng vừa được bổ sung vào VieChat:
               </p>
             </div>
 
-            {/* Feature Cards Grid (2 rows x 3 cols) */}
+            {/* Feature Cards Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {featureCards.map((card, idx) => {
                 const IconComponent = card.icon;
                 return (
-                  <div
+                  <Card
                     key={idx}
-                    className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs hover:shadow-md hover:border-primary-300 transition-all space-y-3 flex flex-col justify-between"
+                    className="border-border bg-card p-5 shadow-xs hover:border-primary/40 transition-all flex flex-col justify-between"
                   >
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
-                        <div
-                          className={`w-9 h-9 rounded-xl ${card.iconBg} flex items-center justify-center shadow-xs`}
-                        >
+                        <div className={`w-9 h-9 rounded-lg ${card.iconBg} flex items-center justify-center`}>
                           <IconComponent className="w-4 h-4" />
                         </div>
-
-                        <span className="px-2 py-0.5 rounded-full bg-blue-50 text-primary-600 font-extrabold text-[10px] uppercase tracking-wider border border-primary-100">
+                        <Badge variant="outline" className="text-[10px] uppercase font-semibold">
                           {card.badge}
-                        </span>
+                        </Badge>
                       </div>
 
-                      <h4 className="font-bold text-xs text-slate-800">{card.title}</h4>
-                      <p className="text-xs text-slate-500 leading-relaxed font-medium">
+                      <h4 className="font-semibold text-xs text-foreground">{card.title}</h4>
+                      <p className="text-xs text-muted-foreground leading-relaxed">
                         {card.description}
                       </p>
                     </div>
-                  </div>
+                  </Card>
                 );
               })}
             </div>

@@ -1,15 +1,12 @@
 import type { Metadata } from "next";
-import { Be_Vietnam_Pro, Plus_Jakarta_Sans } from "next/font/google";
+import { Be_Vietnam_Pro, Plus_Jakarta_Sans, Geist } from "next/font/google";
 import { ThemeProvider } from "@/components/theme/ThemeProvider";
 import { ToastProvider } from "@/components/providers/ToastProvider";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
+import { cn } from "@/lib/utils";
 
-const beVietnamPro = Be_Vietnam_Pro({
-  weight: ["300", "400", "500", "600", "700", "800", "900"],
-  subsets: ["vietnamese", "latin"],
-  variable: "--font-sans",
-  display: "swap",
-});
+const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   weight: ["400", "500", "600", "700", "800"],
@@ -34,7 +31,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="vi" className={`${beVietnamPro.variable} ${plusJakartaSans.variable}`} suppressHydrationWarning>
+    <html lang="vi" className={cn(plusJakartaSans.variable, "font-sans", geist.variable)} suppressHydrationWarning>
       <head>
         <link rel="icon" href="/images/logo-vichat-Photoroom.png" type="image/png" />
         <link rel="apple-touch-icon" href="/images/logo-vichat-Photoroom.png" />
@@ -54,10 +51,12 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className={`${beVietnamPro.className} bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-200`}>
+      <body className={`${geist.className} bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-200`}>
         <ThemeProvider>
-          {children}
-          <ToastProvider />
+          <TooltipProvider delayDuration={200}>
+            {children}
+            <ToastProvider />
+          </TooltipProvider>
         </ThemeProvider>
       </body>
     </html>

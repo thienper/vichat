@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import Topbar from '@/components/layout/Topbar';
 import toast from 'react-hot-toast';
 import { ProductService, Product, ProductAttribute } from '@/services/product.service';
@@ -11,17 +11,35 @@ import {
   Edit3, Copy, Trash2, ChevronDown, ChevronUp, X, Check, Info, Database,
   Sliders, Link2, Sparkles, MessageCircle, Loader2, Key, Smartphone, Radio, Upload,
 } from 'lucide-react';
-
-const unlockOptions = [
-  'Vân tay',
-  'Mật mã',
-  'Face 3D',
-  'Thẻ từ',
-  'Chìa cơ',
-  'App điện thoại cài đặt',
-  'App điện thoại mở từ xa +1tr',
-  'Remote +1tr',
-];
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+} from '@/components/ui/table';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog';
 
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -32,24 +50,12 @@ export default function ProductsPage() {
       setChannels(chs.filter((c) => c.isConnected));
     }).catch(() => { });
   }, []);
+
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAccountFilter, setSelectedAccountFilter] = useState('all');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [isTemplateBannerOpen, setIsTemplateBannerOpen] = useState(false);
-  const [filterDropdownOpen, setFilterDropdownOpen] = useState(false);
-  const [ownerDropdownOpen, setOwnerDropdownOpen] = useState(false);
-
-  // Close dropdowns on click outside
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      if (!target.closest('[data-dropdown="filter"]')) setFilterDropdownOpen(false);
-      if (!target.closest('[data-dropdown="owner"]')) setOwnerDropdownOpen(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -98,15 +104,6 @@ export default function ProductsPage() {
     }
     return true;
   });
-
-  // Toggle Unlock Feature checkbox
-  const toggleUnlockFeature = (feature: string) => {
-    if (formUnlockFeatures.includes(feature)) {
-      setFormUnlockFeatures(formUnlockFeatures.filter((f) => f !== feature));
-    } else {
-      setFormUnlockFeatures([...formUnlockFeatures, feature]);
-    }
-  };
 
   // Custom attributes management
   const addCustomAttribute = () => {
@@ -196,14 +193,12 @@ export default function ProductsPage() {
     try {
       let uploadedUrls: string[] = [];
 
-      // Upload ảnh tệp mới từ máy tính lên R2 (nếu người dùng có chọn file)
       if (formImageFiles.length > 0) {
         const uploadPromises = formImageFiles.map((file) => FrontendInboxService.uploadMedia(file));
         const uploadResults = await Promise.all(uploadPromises);
         uploadedUrls = uploadResults.map((r) => r.mediaUrl);
       }
 
-      // Tổng hợp ảnh: Ảnh URL nhập tay + Ảnh vừa upload tệp lên R2
       const allImageUrls = [...formImageUrls, ...uploadedUrls];
 
       const payload: Partial<Product> = {
@@ -244,160 +239,151 @@ export default function ProductsPage() {
   return (
     <>
       <Topbar title="Quản lý Sản phẩm" />
-      <div className="flex-1 overflow-y-auto p-6 space-y-5 select-none bg-slate-50/50">
+      <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
         {/* Notice Subtext Header */}
-        <div className="text-xs text-slate-500 font-medium leading-relaxed bg-white/80 p-3.5 rounded-2xl border border-slate-200/80 shadow-2xs">
-          Quản lý sản phẩm: thêm/sửa, upload ảnh (gửi nhanh bằng <code className="text-red-500 font-mono font-bold">/sp &lt;mã&gt;</code> trong chat), gắn <strong className="text-slate-700">Nổi bật</strong> để AI ưu tiên gợi ý, chọn chia sẻ <strong className="text-slate-700">riêng tài khoản</strong> hay <strong className="text-slate-700">cả công ty</strong>.
+        <div className="text-xs text-muted-foreground font-normal leading-relaxed bg-muted/40 p-3.5 rounded-lg border border-border">
+          Quản lý sản phẩm: thêm/sửa, upload ảnh (gửi nhanh bằng <code className="text-primary font-mono font-bold">/sp &lt;mã&gt;</code> trong chat), gắn <strong>Nổi bật</strong> để AI ưu tiên gợi ý, chọn chia sẻ <strong>riêng tài khoản</strong> hay <strong>cả công ty</strong>.
         </div>
 
         {/* Filter & Action Controls Bar */}
-        <div className="flex items-center justify-between gap-4 flex-wrap bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-          <div className="flex items-center gap-2 flex-1 min-w-[280px]">
-            <div className="relative flex-1 max-w-[320px]">
-              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm mã / tên SP..."
-                className="w-full pl-10 pr-4 py-2 border border-slate-200 rounded-xl text-xs font-medium focus:border-primary-400 focus:ring-2 focus:ring-primary-100 outline-none transition bg-slate-50/50"
-              />
+        <Card className="border-border bg-card p-4 shadow-xs">
+          <div className="flex items-center justify-between gap-4 flex-wrap">
+            <div className="flex items-center gap-2 flex-1 min-w-[280px] flex-wrap">
+              <div className="relative flex-1 max-w-[280px]">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Tìm mã / tên SP..."
+                  className="pl-9 text-xs h-9"
+                />
+              </div>
+
+              {/* Account Selector */}
+              <div className="w-[180px]">
+                <Select value={selectedAccountFilter} onValueChange={setSelectedAccountFilter}>
+                  <SelectTrigger className="text-xs h-9">
+                    <SelectValue placeholder="— Tất cả tài khoản —" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all" className="text-xs">— Tất cả tài khoản —</SelectItem>
+                    <SelectItem value="Công ty" className="text-xs">🏢 Dùng chung</SelectItem>
+                    {channels.map((ch) => (
+                      <SelectItem key={ch.id} value={ch.name} className="text-xs">
+                        {ch.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
-            <button className="px-4 py-2 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 transition cursor-pointer flex items-center gap-1.5 shadow-xs">
-              <Search className="w-3.5 h-3.5" /> Tìm
-            </button>
-
-            {/* Account Selector — Custom dropdown with avatar */}
-            <div className="relative" data-dropdown="filter">
-              <button
-                type="button"
-                onClick={() => setFilterDropdownOpen(!filterDropdownOpen)}
-                className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none cursor-pointer hover:border-slate-300 transition min-w-[180px]"
+            {/* Action Buttons Right */}
+            <div className="flex items-center gap-2.5">
+              <Button
+                onClick={handleOpenCreateModal}
+                size="sm"
+                className="text-xs font-medium gap-1.5 h-9"
               >
-                {selectedAccountFilter === 'all' ? (
-                  <span>— Tất cả tài khoản —</span>
-                ) : selectedAccountFilter === 'Công ty' ? (
-                  <><span>🏢</span><span>Dùng chung</span></>
-                ) : (
-                  <>
-                    {(() => { const ch = channels.find(c => c.name === selectedAccountFilter); return ch?.avatarUrl ? <img src={ch.avatarUrl} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" /> : <span className="w-5 h-5 rounded-full bg-slate-400 flex items-center justify-center text-[10px] text-white font-bold shrink-0">{selectedAccountFilter.charAt(0)}</span>; })()}
-                    <span className="truncate">{selectedAccountFilter}</span>
-                  </>
-                )}
-                <ChevronDown className="w-3.5 h-3.5 ml-auto text-slate-400" />
-              </button>
-              {filterDropdownOpen && (
-                <div className="absolute z-50 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-lg py-1 max-h-60 overflow-y-auto">
-                  <button type="button" onClick={() => { setSelectedAccountFilter('all'); setFilterDropdownOpen(false); }} className={`w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-slate-50 ${selectedAccountFilter === 'all' ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-slate-700'}`}>
-                    <span className="text-sm">📋</span><span>— Tất cả tài khoản —</span>
-                  </button>
-                  <button type="button" onClick={() => { setSelectedAccountFilter('Công ty'); setFilterDropdownOpen(false); }} className={`w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-slate-50 ${selectedAccountFilter === 'Công ty' ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-slate-700'}`}>
-                    <span className="text-sm">🏢</span><span>Dùng chung</span>
-                  </button>
-                  {channels.map((ch) => (
-                    <button key={ch.id} type="button" onClick={() => { setSelectedAccountFilter(ch.name); setFilterDropdownOpen(false); }} className={`w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-slate-50 ${selectedAccountFilter === ch.name ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-slate-700'}`}>
-                      {ch.avatarUrl ? <img src={ch.avatarUrl} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" /> : <span className="w-5 h-5 rounded-full bg-slate-400 flex items-center justify-center text-[10px] text-white font-bold shrink-0">{ch.name.charAt(0)}</span>}
-                      <span className="truncate">{ch.name}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+                <Plus className="w-4 h-4" /> Thêm sản phẩm
+              </Button>
 
-          {/* Action Buttons Right */}
-          <div className="flex items-center gap-3">
-            <button
-              onClick={handleOpenCreateModal}
-              className="px-4 py-2 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 active:scale-[0.99] transition cursor-pointer shadow-md shadow-blue-500/20 flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" /> Thêm sản phẩm
-            </button>
-
-            <button className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 transition cursor-pointer shadow-2xs flex items-center gap-1.5">
-              <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Nhập Excel/CSV
-            </button>
-
-            <span className="text-xs text-slate-400 font-semibold ml-2">
-              {filteredProducts.length} sản phẩm
-            </span>
-
-            {/* View Mode Toggle */}
-            <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
-              <button
-                onClick={() => setViewMode('grid')}
-                className={`p-1.5 rounded-lg transition cursor-pointer ${viewMode === 'grid' ? 'bg-primary-500 text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                title="Xem dạng Lưới"
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-xs font-medium gap-1.5 h-9"
               >
-                <LayoutGrid className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => setViewMode('list')}
-                className={`p-1.5 rounded-lg transition cursor-pointer ${viewMode === 'list' ? 'bg-primary-500 text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                title="Xem dạng Danh sách"
-              >
-                <List className="w-4 h-4" />
-              </button>
+                <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Nhập CSV
+              </Button>
+
+              <Badge variant="outline" className="text-xs font-medium ml-1">
+                {filteredProducts.length} SP
+              </Badge>
+
+              {/* View Mode Toggle */}
+              <div className="flex items-center bg-muted/40 p-0.5 rounded-lg border border-border">
+                <Button
+                  variant={viewMode === 'grid' ? 'default' : 'ghost'}
+                  size="icon"
+                  onClick={() => setViewMode('grid')}
+                  className="h-7 w-7 rounded-md"
+                  title="Xem dạng Lưới"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                </Button>
+                <Button
+                  variant={viewMode === 'list' ? 'default' : 'ghost'}
+                  size="icon"
+                  onClick={() => setViewMode('list')}
+                  className="h-7 w-7 rounded-md"
+                  title="Xem dạng Danh sách"
+                >
+                  <List className="w-3.5 h-3.5" />
+                </Button>
+              </div>
             </div>
           </div>
-        </div>
+        </Card>
 
         {/* Customer Message Template Banner */}
-        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-          <div className="px-5 py-3 flex items-center justify-between bg-white">
+        <Card className="border-border bg-card shadow-xs overflow-hidden">
+          <div className="px-5 py-3 flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs">
-              <MessageCircle className="w-4 h-4 text-primary-500" />
-              <span className="font-bold text-slate-800">
+              <MessageCircle className="w-4 h-4 text-primary" />
+              <span className="font-semibold text-foreground">
                 Mẫu gửi khách —{' '}
-                <span className="text-slate-500 font-normal">
+                <span className="text-muted-foreground font-normal">
                   gắn theo tài khoản; dùng khi /sp, AI tư vấn & đăng Facebook
                 </span>
               </span>
             </div>
 
-            <button
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => setIsTemplateBannerOpen(!isTemplateBannerOpen)}
-              className="px-3 py-1 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50 transition cursor-pointer flex items-center gap-1"
+              className="text-xs font-medium gap-1 h-7"
             >
               {isTemplateBannerOpen ? (
                 <>
-                  <ChevronUp className="w-3.5 h-3.5" /> Thu gọn
+                  <ChevronUp className="w-3 h-3" /> Thu gọn
                 </>
               ) : (
                 <>
-                  <ChevronDown className="w-3.5 h-3.5" /> Mở
+                  <ChevronDown className="w-3 h-3" /> Mở
                 </>
               )}
-            </button>
+            </Button>
           </div>
 
           {isTemplateBannerOpen && (
-            <div className="p-4 border-t border-slate-100 bg-slate-50/50 text-xs text-slate-600 leading-relaxed font-mono">
+            <div className="p-4 border-t border-border bg-muted/20 text-xs text-muted-foreground leading-relaxed font-mono">
               [SP] - giá: [Giá]đ (gốc [GiáGốc]đ)<br />
               🔓 Mở khoá: [MởKhoá]<br />
               📍 [ThuộcTính]
             </div>
           )}
-        </div>
+        </Card>
 
-        {/* Products Grid View */}
+        {/* Products Grid / Table View */}
         {loading ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-400 font-medium">
-            Đang tải danh sách sản phẩm...
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+            <Skeleton className="h-64 rounded-xl" />
+            <Skeleton className="h-64 rounded-xl" />
+            <Skeleton className="h-64 rounded-xl" />
+            <Skeleton className="h-64 rounded-xl" />
           </div>
         ) : filteredProducts.length > 0 ? (
           viewMode === 'grid' ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
               {filteredProducts.map((p) => (
-                <div
+                <Card
                   key={p.id}
-                  className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md hover:border-primary-300 transition-all flex flex-col justify-between group"
+                  className="border-border bg-card overflow-hidden shadow-xs hover:border-primary/40 transition-all flex flex-col justify-between group"
                 >
                   {/* Product Card Image Container */}
-                  <div className="relative aspect-4/3 bg-slate-100 overflow-hidden">
+                  <div className="relative aspect-4/3 bg-muted overflow-hidden">
                     <img
                       src={p.imageUrl || 'https://images.unsplash.com/photo-1558002038-1055907df827?w=500&auto=format&fit=crop&q=60'}
                       alt={p.name}
@@ -412,25 +398,25 @@ export default function ProductsPage() {
                     )}
 
                     {/* Code Badge */}
-                    <div className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-md bg-slate-900/80 backdrop-blur-xs text-white font-mono font-bold text-[10px]">
+                    <Badge variant="secondary" className="absolute bottom-2 left-2 font-mono text-[9px] px-1.5 py-0 bg-background/80 backdrop-blur-xs">
                       {p.code}
-                    </div>
+                    </Badge>
                   </div>
 
                   {/* Card Content */}
-                  <div className="p-3.5 space-y-2 flex-1 flex flex-col justify-between">
+                  <CardContent className="p-3.5 space-y-2 flex-1 flex flex-col justify-between">
                     <div>
-                      <h4 className="font-bold text-xs text-slate-800 line-clamp-2 leading-snug">
+                      <h4 className="font-semibold text-xs text-foreground line-clamp-2 leading-snug">
                         {p.name}
                       </h4>
 
                       {/* Price */}
                       <div className="flex items-baseline gap-2 mt-1.5">
-                        <span className="text-sm font-extrabold text-emerald-600">
+                        <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
                           {p.price.toLocaleString('vi-VN')}đ
                         </span>
                         {p.originalPrice && p.originalPrice > p.price && (
-                          <span className="text-[11px] text-slate-400 line-through font-semibold">
+                          <span className="text-[11px] text-muted-foreground line-through font-medium">
                             {p.originalPrice.toLocaleString('vi-VN')}đ
                           </span>
                         )}
@@ -439,513 +425,401 @@ export default function ProductsPage() {
 
                     {/* Metadata Badges */}
                     <div className="space-y-1.5 pt-1">
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
-                        <span className="font-bold text-slate-700">{p.ownerAccount}</span>
+                      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <span className="font-medium text-foreground">{p.ownerAccount}</span>
                         <span>·</span>
-                        <span className="flex items-center gap-0.5 text-blue-600 font-semibold">
+                        <span className="flex items-center gap-0.5 text-primary font-medium">
                           <ImageIcon className="w-3 h-3" /> {p.imageCount} ảnh
                         </span>
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${p.sharingScope === 'private'
-                            ? 'bg-slate-100 text-slate-600 border-slate-200'
-                            : 'bg-blue-50 text-primary-600 border-primary-100'
-                            }`}
-                        >
+                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-normal">
                           {p.sharingScope === 'private' ? 'Riêng TK' : 'Cả công ty'}
-                        </span>
+                        </Badge>
                       </div>
                     </div>
 
                     {/* Action Buttons */}
-                    <div className="grid grid-cols-3 gap-1 pt-2 border-t border-slate-100">
-                      <button
+                    <div className="grid grid-cols-3 gap-1 pt-2 border-t border-border">
+                      <Button
+                        variant="outline"
+                        size="sm"
                         onClick={() => handleOpenEditModal(p)}
-                        className="py-1 px-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition"
+                        className="h-7 text-[11px] font-medium gap-1 px-1"
                       >
                         <Edit3 className="w-3 h-3" /> Sửa
-                      </button>
-                      <button
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
                         onClick={() => handleCopyProduct(p)}
-                        className="py-1 px-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition"
+                        className="h-7 text-[11px] font-medium gap-1 px-1"
                         title="Copy lệnh /sp mã"
                       >
-                        <Copy className="w-3 h-3" />
-                      </button>
-                      <button
+                        <Copy className="w-3 h-3" /> Copy
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        size="sm"
                         onClick={() => handleDeleteProduct(p.id)}
-                        className="py-1 px-2 rounded-lg bg-red-600 text-white hover:bg-red-700 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition"
+                        className="h-7 text-[11px] font-medium gap-1 px-1"
                       >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
+                        <Trash2 className="w-3 h-3" /> Xoá
+                      </Button>
                     </div>
-                  </div>
-                </div>
+                  </CardContent>
+                </Card>
               ))}
             </div>
           ) : (
             /* Table View */
-            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+            <Card className="border-border bg-card overflow-hidden shadow-xs">
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[800px]">
-                  <thead>
-                    <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
-                      <th className="py-3.5 px-5">MÃ SP</th>
-                      <th className="py-3.5 px-5">TÊN SẢN PHẨM</th>
-                      <th className="py-3.5 px-5">GIÁ BÁN</th>
-                      <th className="py-3.5 px-5">TÀI KHOẢN SỞ HỮU</th>
-                      <th className="py-3.5 px-5">PHẠM VI</th>
-                      <th className="py-3.5 px-5 text-right pr-6">THAO TÁC</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-xs font-medium">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="border-b border-border bg-muted/40">
+                      <TableHead className="text-xs font-semibold uppercase tracking-wider px-5 py-3.5">MÃ SP</TableHead>
+                      <TableHead className="text-xs font-semibold uppercase tracking-wider px-5 py-3.5">TÊN SẢN PHẨM</TableHead>
+                      <TableHead className="text-xs font-semibold uppercase tracking-wider px-5 py-3.5">GIÁ BÁN</TableHead>
+                      <TableHead className="text-xs font-semibold uppercase tracking-wider px-5 py-3.5">TÀI KHOẢN SỞ HỮU</TableHead>
+                      <TableHead className="text-xs font-semibold uppercase tracking-wider px-5 py-3.5">PHẠM VI</TableHead>
+                      <TableHead className="text-xs font-semibold uppercase tracking-wider px-5 py-3.5 text-right pr-6">THAO TÁC</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {filteredProducts.map((p) => (
-                      <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="py-3.5 px-5 font-mono font-bold text-blue-600">{p.code}</td>
-                        <td className="py-3.5 px-5 font-bold text-slate-800">{p.name}</td>
-                        <td className="py-3.5 px-5 font-bold text-emerald-600">
+                      <TableRow key={p.id} className="hover:bg-muted/40">
+                        <TableCell className="px-5 py-3.5 font-mono font-semibold text-xs text-primary">{p.code}</TableCell>
+                        <TableCell className="px-5 py-3.5 font-medium text-xs text-foreground">{p.name}</TableCell>
+                        <TableCell className="px-5 py-3.5 font-bold text-xs text-emerald-600 dark:text-emerald-400">
                           {p.price.toLocaleString('vi-VN')}đ
-                        </td>
-                        <td className="py-3.5 px-5 font-semibold text-slate-700">{p.ownerAccount}</td>
-                        <td className="py-3.5 px-5">
-                          <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px]">
+                        </TableCell>
+                        <TableCell className="px-5 py-3.5 text-xs text-muted-foreground">{p.ownerAccount}</TableCell>
+                        <TableCell className="px-5 py-3.5">
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-normal">
                             {p.sharingScope === 'private' ? 'Riêng TK' : 'Cả công ty'}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-5 text-right pr-6">
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="px-5 py-3.5 text-right pr-6">
                           <div className="flex items-center justify-end gap-1.5">
-                            <button
+                            <Button
+                              size="sm"
+                              variant="outline"
                               onClick={() => handleOpenEditModal(p)}
-                              className="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 font-bold hover:bg-slate-50"
+                              className="h-7 text-xs font-medium"
                             >
                               Sửa
-                            </button>
-                            <button
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
                               onClick={() => handleDeleteProduct(p.id)}
-                              className="px-2.5 py-1 rounded-lg bg-red-600 text-white font-bold hover:bg-red-700"
+                              className="h-7 text-xs font-medium"
                             >
                               Xoá
-                            </button>
+                            </Button>
                           </div>
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
-            </div>
+            </Card>
           )
         ) : (
-          <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-400 font-medium">
+          <Card className="border-border p-12 text-center text-xs text-muted-foreground">
             Không tìm thấy sản phẩm nào.
-          </div>
+          </Card>
         )}
       </div>
 
-      {/* ================= MODAL: THÊM SẢN PHẨM (IMAGES 2 & 3) ================= */}
-      {isModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-[760px] w-full max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 shrink-0">
-              <div className="flex items-center gap-2 text-primary-600">
-                <Database className="w-5 h-5" />
-                <h3 className="text-base font-bold text-slate-800">
-                  {editingProduct ? 'Sửa sản phẩm' : 'Thêm sản phẩm'}
-                </h3>
+      {/* ================= MODAL: THÊM / SỬA SẢN PHẨM ================= */}
+      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+        <DialogContent className="sm:max-w-[680px] max-h-[90vh] flex flex-col p-0 overflow-hidden">
+          <DialogHeader className="px-6 py-4 border-b border-border">
+            <DialogTitle className="text-base font-semibold flex items-center gap-2">
+              <Database className="w-4 h-4 text-primary" />
+              <span>{editingProduct ? 'Sửa sản phẩm' : 'Thêm sản phẩm'}</span>
+            </DialogTitle>
+          </DialogHeader>
+
+          <form onSubmit={handleFormSubmit} className="flex-1 overflow-y-auto p-6 space-y-5">
+            {/* Basic Info */}
+            <div className="space-y-3.5 p-4 rounded-lg border border-border bg-muted/20">
+              <div className="flex items-center gap-2 text-xs font-semibold text-primary border-b border-border pb-2">
+                <Info className="w-3.5 h-3.5" />
+                <span>Thông tin sản phẩm</span>
               </div>
-              <button
-                onClick={() => setIsModalOpen(false)}
-                className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            {/* Modal Scrollable Content */}
-            <form onSubmit={handleFormSubmit} className="flex-1 overflow-y-auto p-6 space-y-6">
-              {/* SECTION 1: ⓘ Thông tin sản phẩm */}
-              <div className="space-y-4 border border-slate-200/90 rounded-2xl p-4.5 bg-slate-50/40">
-                <div className="flex items-center gap-2 text-xs font-bold text-primary-600 border-b border-slate-100 pb-2">
-                  <Info className="w-4 h-4" />
-                  <span>Thông tin sản phẩm</span>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Tài khoản sở hữu *</Label>
+                <Select value={formOwnerAccount} onValueChange={setFormOwnerAccount}>
+                  <SelectTrigger className="text-xs h-9">
+                    <SelectValue placeholder="Chọn tài khoản" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Công ty" className="text-xs">🏢 Dùng chung</SelectItem>
+                    {channels.map((ch) => (
+                      <SelectItem key={ch.id} value={ch.name} className="text-xs">
+                        {ch.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium">Mã sản phẩm</Label>
+                  <Input
+                    value={formCode}
+                    onChange={(e) => setFormCode(e.target.value)}
+                    placeholder="VD: SP001"
+                    className="text-xs font-mono"
+                  />
                 </div>
 
-                {/* Owner Account Dropdown — Custom with avatar */}
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700 block">
-                    Tài khoản sở hữu <span className="text-red-500">*</span>
-                  </label>
-                  <div className="relative" data-dropdown="owner">
-                    <button
-                      type="button"
-                      onClick={() => setOwnerDropdownOpen(!ownerDropdownOpen)}
-                      className="w-full flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none cursor-pointer hover:border-slate-300 transition"
-                    >
-                      {formOwnerAccount === 'Công ty' ? (
-                        <><span>🏢</span><span>Dùng chung</span></>
-                      ) : (
-                        <>
-                          {(() => { const ch = channels.find(c => c.name === formOwnerAccount); return ch?.avatarUrl ? <img src={ch.avatarUrl} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" /> : <span className="w-5 h-5 rounded-full bg-slate-400 flex items-center justify-center text-[10px] text-white font-bold shrink-0">{formOwnerAccount.charAt(0)}</span>; })()}
-                          <span className="truncate">{formOwnerAccount}</span>
-                        </>
-                      )}
-                      <ChevronDown className="w-3.5 h-3.5 ml-auto text-slate-400" />
-                    </button>
-                    {ownerDropdownOpen && (
-                      <div className="absolute z-50 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-lg py-1 max-h-60 overflow-y-auto">
-                        <button type="button" onClick={() => { setFormOwnerAccount('Công ty'); setOwnerDropdownOpen(false); }} className={`w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-slate-50 ${formOwnerAccount === 'Công ty' ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-slate-700'}`}>
-                          <span className="text-sm">🏢</span><span>Dùng chung</span>
-                        </button>
-                        {channels.map((ch) => (
-                          <button key={ch.id} type="button" onClick={() => { setFormOwnerAccount(ch.name); setOwnerDropdownOpen(false); }} className={`w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-slate-50 ${formOwnerAccount === ch.name ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-slate-700'}`}>
-                            {ch.avatarUrl ? <img src={ch.avatarUrl} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" /> : <span className="w-5 h-5 rounded-full bg-slate-400 flex items-center justify-center text-[10px] text-white font-bold shrink-0">{ch.name.charAt(0)}</span>}
-                            <span className="truncate">{ch.name}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <span className="text-[11px] text-slate-400 block pt-0.5">
-                    Tài khoản Zalo dùng để lưu ảnh sản phẩm (mỗi tài khoản 1 thư mục riêng).
-                  </span>
-                </div>
-
-                {/* Product Code & Product Name */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-700 block">Mã sản phẩm</label>
-                    <input
-                      type="text"
-                      value={formCode}
-                      onChange={(e) => setFormCode(e.target.value)}
-                      placeholder="VD: SP001"
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono font-bold outline-none focus:border-primary-500"
-                    />
-                    <span className="text-[11px] text-slate-400 block">
-                      Để gõ <code className="text-red-500 font-bold">/sp &lt;mã&gt;</code> gửi nhanh trong chat.
-                    </span>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-700 block">
-                      Tên sản phẩm <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formName}
-                      onChange={(e) => setFormName(e.target.value)}
-                      placeholder="Nhập tên sản phẩm"
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium outline-none focus:border-primary-500"
-                    />
-                  </div>
-                </div>
-
-                {/* AI Priority & Selling Status Checkboxes */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <label className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-white cursor-pointer hover:bg-slate-50">
-                    <input
-                      type="checkbox"
-                      checked={formIsFeatured}
-                      onChange={(e) => setFormIsFeatured(e.target.checked)}
-                      className="w-4 h-4 rounded border-slate-300 text-primary-500 focus:ring-primary-400"
-                    />
-                    <span className="text-xs font-bold text-slate-700">
-                      Nổi bật — <span className="font-normal text-slate-500">AI ưu tiên gợi ý SP này cho khách</span>
-                    </span>
-                  </label>
-
-                  <label className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-white cursor-pointer hover:bg-slate-50">
-                    <input
-                      type="checkbox"
-                      checked={formIsSelling}
-                      onChange={(e) => setFormIsSelling(e.target.checked)}
-                      className="w-4 h-4 rounded border-slate-300 text-primary-500 focus:ring-primary-400"
-                    />
-                    <span className="text-xs font-bold text-slate-700">
-                      Đang bán — <span className="font-normal text-slate-500">bỏ tích nếu ngừng kinh doanh</span>
-                    </span>
-                  </label>
-                </div>
-
-                {/* Prices */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-700 block">
-                      Giá đang bán (đ) — <span className="font-normal text-slate-500">giá hiện với khách</span>
-                    </label>
-                    <input
-                      type="number"
-                      value={formSellingPrice}
-                      onChange={(e) => setFormSellingPrice(Number(e.target.value))}
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold outline-none focus:border-primary-500"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-700 block">
-                      Giá niêm yết (đ) — <span className="font-normal text-slate-500">giá gốc, tối đa 1 tỷ</span>
-                    </label>
-                    <input
-                      type="number"
-                      value={formOriginalPrice}
-                      onChange={(e) => setFormOriginalPrice(Number(e.target.value))}
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold outline-none focus:border-primary-500"
-                    />
-                  </div>
-                </div>
-
-                {/* Category Group */}
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700 block">
-                    Nhóm sản phẩm <span className="font-normal text-slate-500">(gom SP khi gửi /sp)</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={formCategoryGroup}
-                    onChange={(e) => setFormCategoryGroup(e.target.value)}
-                    placeholder="vd: Khóa vân tay, Khóa khác..."
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium outline-none focus:border-primary-500"
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium">Tên sản phẩm *</Label>
+                  <Input
+                    required
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                    placeholder="Nhập tên sản phẩm"
+                    className="text-xs"
                   />
                 </div>
               </div>
 
+              {/* Checkboxes */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <label className="flex items-center gap-2 p-2 rounded-md border border-border bg-card cursor-pointer">
+                  <Checkbox
+                    checked={formIsFeatured}
+                    onCheckedChange={(checked) => setFormIsFeatured(!!checked)}
+                  />
+                  <span className="text-xs font-medium">
+                    Nổi bật <span className="text-muted-foreground font-normal">(AI ưu tiên)</span>
+                  </span>
+                </label>
 
+                <label className="flex items-center gap-2 p-2 rounded-md border border-border bg-card cursor-pointer">
+                  <Checkbox
+                    checked={formIsSelling}
+                    onCheckedChange={(checked) => setFormIsSelling(!!checked)}
+                  />
+                  <span className="text-xs font-medium">
+                    Đang bán <span className="text-muted-foreground font-normal">(kinh doanh)</span>
+                  </span>
+                </label>
+              </div>
 
-              {/* SECTION 3: 🎛️ Thuộc tính tùy chỉnh */}
-              <div className="space-y-3 border border-slate-200/90 rounded-2xl p-4.5 bg-slate-50/40">
-                <div className="flex items-center gap-2 text-xs font-bold text-primary-600 border-b border-slate-100 pb-2">
-                  <Sliders className="w-4 h-4" />
-                  <span>Thuộc tính tùy chỉnh</span>
-                  <span className="text-[11px] font-normal text-slate-400">(cấu trúc trường riêng của bạn)</span>
+              {/* Prices */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium">Giá đang bán (đ)</Label>
+                  <Input
+                    type="number"
+                    value={formSellingPrice}
+                    onChange={(e) => setFormSellingPrice(Number(e.target.value))}
+                    className="text-xs font-bold"
+                  />
                 </div>
 
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  Thêm trường RIÊNG của bạn (ngoài thông số có sẵn). Tất cả thuộc tính ở đây sẽ <strong className="text-slate-700">tự ghép vào nội dung gửi khách</strong> khi gõ <code className="text-red-500 font-bold">/sp</code> hoặc AI tư vấn.
-                </p>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium">Giá niêm yết (đ)</Label>
+                  <Input
+                    type="number"
+                    value={formOriginalPrice}
+                    onChange={(e) => setFormOriginalPrice(Number(e.target.value))}
+                    className="text-xs font-bold"
+                  />
+                </div>
+              </div>
 
-                {/* Attribute rows */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Nhóm sản phẩm</Label>
+                <Input
+                  value={formCategoryGroup}
+                  onChange={(e) => setFormCategoryGroup(e.target.value)}
+                  placeholder="vd: Thiết bị số, Phụ kiện..."
+                  className="text-xs"
+                />
+              </div>
+            </div>
+
+            {/* Custom Attributes */}
+            <div className="space-y-3.5 p-4 rounded-lg border border-border bg-muted/20">
+              <div className="flex items-center justify-between border-b border-border pb-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+                  <Sliders className="w-3.5 h-3.5" />
+                  <span>Thuộc tính tùy chỉnh</span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={addCustomAttribute}
+                  className="h-7 text-xs font-medium gap-1"
+                >
+                  <Plus className="w-3 h-3" /> Thêm
+                </Button>
+              </div>
+
+              <div className="space-y-2">
+                {formCustomAttributes.map((attr, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <Input
+                      placeholder="Tên trường (vd: Màu sắc)"
+                      value={attr.name}
+                      onChange={(e) => updateCustomAttribute(idx, 'name', e.target.value)}
+                      className="flex-1 text-xs"
+                    />
+                    <Input
+                      placeholder="Giá trị (vd: Đen titan)"
+                      value={attr.value}
+                      onChange={(e) => updateCustomAttribute(idx, 'value', e.target.value)}
+                      className="flex-1 text-xs"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => removeCustomAttribute(idx)}
+                      className="h-8 w-8 text-muted-foreground hover:text-destructive shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Image section */}
+            <div className="space-y-3.5 p-4 rounded-lg border border-border bg-muted/20">
+              <div className="flex items-center justify-between border-b border-border pb-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>Ảnh sản phẩm ({formImageUrls.length + formImageFiles.length})</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <Button
+                    type="button"
+                    variant={imageTabMode === 'upload' ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setImageTabMode('upload')}
+                    className="h-7 text-xs font-medium"
+                  >
+                    Tải từ máy
+                  </Button>
+                  <Button
+                    type="button"
+                    variant={imageTabMode === 'url' ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setImageTabMode('url')}
+                    className="h-7 text-xs font-medium"
+                  >
+                    Link URL
+                  </Button>
+                </div>
+              </div>
+
+              {imageTabMode === 'upload' ? (
                 <div className="space-y-2">
-                  {formCustomAttributes.map((attr, idx) => (
-                    <div key={idx} className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        placeholder="Tên trường (vd Trọng lượng)"
-                        value={attr.name}
-                        onChange={(e) => updateCustomAttribute(idx, 'name', e.target.value)}
-                        className="flex-1 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium outline-none"
-                      />
-                      <input
-                        type="text"
-                        placeholder="Giá trị (vd 50kg)"
-                        value={attr.value}
-                        onChange={(e) => updateCustomAttribute(idx, 'value', e.target.value)}
-                        className="flex-1 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium outline-none"
-                      />
+                  <Input
+                    type="file"
+                    multiple
+                    accept="image/*"
+                    onChange={(e) => {
+                      if (e.target.files) {
+                        setFormImageFiles((prev) => [...prev, ...Array.from(e.target.files || [])]);
+                      }
+                    }}
+                    className="text-xs cursor-pointer"
+                  />
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="url"
+                    value={formNewImageUrl}
+                    onChange={(e) => setFormNewImageUrl(e.target.value)}
+                    placeholder="Dán link ảnh (https://...)"
+                    className="text-xs flex-1"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      if (formNewImageUrl.trim()) {
+                        setFormImageUrls((prev) => [...prev, formNewImageUrl.trim()]);
+                        setFormNewImageUrl('');
+                        toast.success('Đã thêm link ảnh');
+                      }
+                    }}
+                    className="text-xs"
+                  >
+                    Thêm
+                  </Button>
+                </div>
+              )}
+
+              {/* Previews */}
+              {(formImageUrls.length > 0 || formImageFiles.length > 0) && (
+                <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 pt-2">
+                  {formImageUrls.map((url, idx) => (
+                    <div key={`url-${idx}`} className="relative aspect-square rounded-md overflow-hidden border border-border bg-card">
+                      <img src={url} alt={`Preview ${idx}`} className="w-full h-full object-cover" />
                       <button
                         type="button"
-                        onClick={() => removeCustomAttribute(idx)}
-                        className="w-8 h-8 rounded-xl border border-slate-200 bg-white flex items-center justify-center text-slate-400 hover:text-red-600 cursor-pointer"
+                        onClick={() => setFormImageUrls(formImageUrls.filter((_, i) => i !== idx))}
+                        className="absolute top-1 right-1 bg-destructive text-destructive-foreground p-0.5 rounded-full"
                       >
-                        <X className="w-4 h-4" />
+                        <X className="w-3 h-3" />
                       </button>
                     </div>
                   ))}
-
-                  <button
-                    type="button"
-                    onClick={addCustomAttribute}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer flex items-center gap-1"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Thêm thuộc tính
-                  </button>
-                </div>
-              </div>
-
-
-
-              {/* SECTION 5: 🖼️ Ảnh sản phẩm (Upload File hoặc Nhập Link + Xem trước Live Preview) */}
-              <div className="space-y-3 border border-slate-200/90 rounded-2xl p-4.5 bg-slate-50/40">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                  <div className="flex items-center gap-2 text-xs font-bold text-primary-600">
-                    <ImageIcon className="w-4 h-4" />
-                    <span>Ảnh sản phẩm</span>
-                  </div>
-                  <span className="text-xs font-bold text-slate-500">
-                    {formImageUrls.length + formImageFiles.length} ảnh
-                  </span>
-                </div>
-
-                {/* Switcher Tab: Tải ảnh từ máy | Nhập link ảnh */}
-                <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
-                  <button
-                    type="button"
-                    onClick={() => setImageTabMode('upload')}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${imageTabMode === 'upload'
-                      ? 'bg-primary-600 text-white shadow-xs'
-                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                      }`}
-                  >
-                    <Upload className="w-3.5 h-3.5" /> Tải tệp từ máy
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImageTabMode('url')}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${imageTabMode === 'url'
-                      ? 'bg-primary-600 text-white shadow-xs'
-                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                      }`}
-                  >
-                    <Link2 className="w-3.5 h-3.5" /> Nhập link ảnh URL
-                  </button>
-                </div>
-
-                {/* Tab Content 1: Upload File */}
-                {imageTabMode === 'upload' && (
-                  <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-700 block">
-                      Chọn file ảnh từ máy tính
-                    </label>
-                    <input
-                      type="file"
-                      multiple
-                      accept="image/*"
-                      onChange={(e) => {
-                        if (e.target.files) {
-                          const newFiles = Array.from(e.target.files);
-                          setFormImageFiles((prev) => [...prev, ...newFiles]);
-                        }
-                      }}
-                      className="w-full p-2 border border-slate-200 rounded-xl bg-white text-xs font-medium cursor-pointer"
-                    />
-                    <span className="text-[11px] text-slate-400 block">
-                      Hỗ trợ JPG, PNG, WEBP. Tự động upload lên Cloudflare R2.
-                    </span>
-                  </div>
-                )}
-
-                {/* Tab Content 2: Add URL Link */}
-                {imageTabMode === 'url' && (
-                  <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-700 block">
-                      Nhập đường dẫn hình ảnh (URL)
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="url"
-                        value={formNewImageUrl}
-                        onChange={(e) => setFormNewImageUrl(e.target.value)}
-                        placeholder="Dán link ảnh (vd: https://images.unsplash.com/...)"
-                        className="flex-1 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium outline-none focus:border-primary-500"
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            if (formNewImageUrl.trim()) {
-                              setFormImageUrls((prev) => [...prev, formNewImageUrl.trim()]);
-                              setFormNewImageUrl('');
-                              toast.success('Đã thêm link ảnh thành công');
-                            }
-                          }
-                        }}
-                      />
+                  {formImageFiles.map((file, idx) => (
+                    <div key={`file-${idx}`} className="relative aspect-square rounded-md overflow-hidden border border-border bg-card">
+                      <img src={URL.createObjectURL(file)} alt={`File Preview ${idx}`} className="w-full h-full object-cover" />
                       <button
                         type="button"
-                        onClick={() => {
-                          if (formNewImageUrl.trim()) {
-                            setFormImageUrls((prev) => [...prev, formNewImageUrl.trim()]);
-                            setFormNewImageUrl('');
-                            toast.success('Đã thêm link ảnh thành công');
-                          } else {
-                            toast.error('Vui lòng nhập link ảnh hợp lệ');
-                          }
-                        }}
-                        className="px-4 py-2 rounded-xl bg-primary-500 hover:bg-primary-600 text-white text-xs font-bold transition cursor-pointer flex items-center gap-1 shrink-0"
+                        onClick={() => setFormImageFiles(formImageFiles.filter((_, i) => i !== idx))}
+                        className="absolute top-1 right-1 bg-destructive text-destructive-foreground p-0.5 rounded-full"
                       >
-                        <Plus className="w-4 h-4" /> Thêm link
+                        <X className="w-3 h-3" />
                       </button>
                     </div>
-                  </div>
-                )}
+                  ))}
+                </div>
+              )}
+            </div>
 
-                {/* Live Preview Grid */}
-                {(formImageUrls.length > 0 || formImageFiles.length > 0) && (
-                  <div className="pt-2 space-y-2 border-t border-slate-200/80">
-                    <span className="text-xs font-bold text-slate-700 block">
-                      🖼️ Xem trước hình ảnh ({formImageUrls.length + formImageFiles.length}):
-                    </span>
-                    <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2.5 max-h-48 overflow-y-auto p-1">
-                      {/* Render URL images */}
-                      {formImageUrls.map((url, idx) => (
-                        <div key={`url-${idx}`} className="relative group aspect-square rounded-xl overflow-hidden border border-slate-200 bg-white shadow-2xs">
-                          <img src={url} alt={`Preview ${idx}`} className="w-full h-full object-cover" />
-                          <button
-                            type="button"
-                            onClick={() => setFormImageUrls(formImageUrls.filter((_, i) => i !== idx))}
-                            className="absolute top-1 right-1 bg-red-500/90 hover:bg-red-600 text-white p-1 rounded-full opacity-90 group-hover:opacity-100 transition cursor-pointer shadow-md"
-                            title="Xóa ảnh này"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                          <span className="absolute bottom-1 left-1 bg-black/60 text-white text-[9px] px-1 py-0.5 rounded font-mono">
-                            Link
-                          </span>
-                        </div>
-                      ))}
-
-                      {/* Render Local Files */}
-                      {formImageFiles.map((file, idx) => {
-                        const previewSrc = URL.createObjectURL(file);
-                        return (
-                          <div key={`file-${idx}`} className="relative group aspect-square rounded-xl overflow-hidden border border-slate-200 bg-white shadow-2xs">
-                            <img src={previewSrc} alt={`File Preview ${idx}`} className="w-full h-full object-cover" />
-                            <button
-                              type="button"
-                              onClick={() => setFormImageFiles(formImageFiles.filter((_, i) => i !== idx))}
-                              className="absolute top-1 right-1 bg-red-500/90 hover:bg-red-600 text-white p-1 rounded-full opacity-90 group-hover:opacity-100 transition cursor-pointer shadow-md"
-                              title="Xóa ảnh tệp này"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                            <span className="absolute bottom-1 left-1 bg-emerald-600/90 text-white text-[9px] px-1 py-0.5 rounded font-mono">
-                              Tệp máy
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Modal Actions */}
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-5 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50 cursor-pointer"
-                >
-                  Huỷ
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-6 py-2 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 active:scale-[0.99] transition cursor-pointer shadow-md shadow-blue-500/20 flex items-center gap-1.5 disabled:opacity-70"
-                >
-                  {submitting ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Check className="w-4 h-4" />
-                  )}
-                  <span>{editingProduct ? 'Cập nhật' : 'Tạo sản phẩm'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+            <DialogFooter className="pt-2 border-t border-border">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsModalOpen(false)}
+                className="text-xs"
+              >
+                Hủy
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={submitting}
+                className="text-xs gap-1.5"
+              >
+                {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                <span>{editingProduct ? 'Cập nhật' : 'Tạo sản phẩm'}</span>
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

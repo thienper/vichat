@@ -8,9 +8,28 @@ import { StaffService, StaffMember } from '@/services/staff.service';
 import {
   ListChecks, Plus, Check, X, Loader2, Trash2, Clock, AlertTriangle, Users, User as UserIcon,
 } from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Label } from '@/components/ui/label';
 
-// Giá trị đặc biệt cho lựa chọn "Tất cả nhân viên" trong dropdown "Giao cho" —
-// tách biệt với id thật của user để không thể trùng.
+// Giá trị đặc biệt cho lựa chọn "Tất cả nhân viên" trong dropdown "Giao cho"
 const ASSIGN_ALL_VALUE = '__all__';
 
 const STATUS_TABS: Array<{ id: string; label: string }> = [
@@ -19,12 +38,6 @@ const STATUS_TABS: Array<{ id: string; label: string }> = [
   { id: 'doing', label: 'Đang làm' },
   { id: 'done', label: 'Đã xong' },
 ];
-
-const PRIORITY_LABEL: Record<string, { label: string; className: string }> = {
-  low: { label: 'Thấp', className: 'bg-slate-100 text-slate-600' },
-  normal: { label: 'Bình thường', className: 'bg-blue-100 text-blue-700' },
-  high: { label: 'Cao', className: 'bg-red-100 text-red-700' },
-};
 
 function formatDueDate(iso: string | null): string {
   if (!iso) return '';
@@ -82,8 +95,6 @@ export default function RemindersPage() {
 
   useEffect(() => {
     if (canAssignOthers) {
-      // Loại chính mình ra khỏi danh sách — đã có sẵn lựa chọn "Chính tôi" ở
-      // đầu dropdown, để cả 2 sẽ bị trùng/hiện 2 lần cho cùng 1 người.
       StaffService.list({ status: 'active' })
         .then((list) => setStaffList(list.filter((s) => s.id !== currentUser?.id)))
         .catch(() => undefined);
@@ -153,21 +164,25 @@ export default function RemindersPage() {
   return (
     <>
       <Topbar title="Nhắc việc" />
-      <div className="flex-1 overflow-y-auto p-6 bg-slate-50/50">
-        <div className="max-w-3xl mx-auto space-y-4">
-          <div className="text-xs text-slate-500 font-medium leading-relaxed bg-white/70 p-3 rounded-xl border border-slate-200/80 shadow-2xs">
-            Việc cần làm độc lập với hội thoại — vd "gọi lại khách sau 3 ngày", "gửi báo giá". Khác với "Giao việc" (theo dõi khách hàng đã giao) ở menu bên cạnh.
+      <div className="flex-1 overflow-y-auto p-6 bg-background text-foreground transition-colors duration-200">
+        <div className="max-w-3xl mx-auto space-y-5">
+          {/* Notice info */}
+          <div className="text-xs text-muted-foreground font-normal leading-relaxed bg-muted/40 p-3.5 rounded-lg border border-border">
+            Việc cần làm độc lập với hội thoại — ví dụ: &quot;gọi lại khách sau 3 ngày&quot;, &quot;gửi báo giá&quot;. Khác với &quot;Giao việc&quot; (theo dõi khách hàng đã giao) ở menu bên cạnh.
           </div>
 
           {/* Toolbar */}
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl p-1">
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <div className="flex items-center gap-1 bg-card border border-border rounded-lg p-1">
               {STATUS_TABS.map((tab) => (
                 <button
                   key={tab.id}
                   onClick={() => setStatusTab(tab.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${statusTab === tab.id ? 'bg-primary-500 text-white' : 'text-slate-500 hover:bg-slate-100'
-                    }`}
+                  className={`px-3 py-1 rounded-md text-xs font-medium transition ${
+                    statusTab === tab.id
+                      ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+                  }`}
                 >
                   {tab.label}
                 </button>
@@ -176,164 +191,219 @@ export default function RemindersPage() {
 
             <div className="flex items-center gap-2">
               {canAssignOthers && (
-                <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-xl p-1">
+                <div className="flex items-center gap-1 bg-card border border-border rounded-lg p-1">
                   <button
                     onClick={() => setScope('mine')}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer ${scope === 'mine' ? 'bg-violet-500 text-white' : 'text-slate-500 hover:bg-slate-100'
-                      }`}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition ${
+                      scope === 'mine'
+                        ? 'bg-secondary text-secondary-foreground font-semibold'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+                    }`}
                   >
                     <UserIcon className="w-3 h-3" /> Của tôi
                   </button>
                   <button
                     onClick={() => setScope('all')}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer ${scope === 'all' ? 'bg-violet-500 text-white' : 'text-slate-500 hover:bg-slate-100'
-                      }`}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition ${
+                      scope === 'all'
+                        ? 'bg-secondary text-secondary-foreground font-semibold'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+                    }`}
                   >
                     <Users className="w-3 h-3" /> Cả nhóm
                   </button>
                 </div>
               )}
-              <button
-                onClick={() => setShowForm((v) => !v)}
-                className="px-3.5 py-2 rounded-xl bg-primary-500 hover:bg-primary-600 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-md shadow-blue-500/20"
+              <Button
+                onClick={() => setShowForm(true)}
+                size="sm"
+                className="text-xs font-medium gap-1.5 h-8"
               >
                 <Plus className="w-4 h-4" /> Tạo việc mới
-              </button>
+              </Button>
             </div>
           </div>
 
-          {/* Create form */}
-          {showForm && (
-            <form onSubmit={handleCreate} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
-              <input
-                autoFocus
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Việc cần làm là gì? (vd: Gọi lại khách hàng Hương lúc 14h)"
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 focus:border-primary-500 focus:ring-2 focus:ring-primary-100 text-sm font-medium outline-none"
-              />
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 mb-1 block">Hạn chót</label>
-                  <input
-                    type="datetime-local"
-                    value={dueAt}
-                    onChange={(e) => setDueAt(e.target.value)}
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium outline-none focus:border-primary-500"
+          {/* Create Modal Dialog */}
+          <Dialog open={showForm} onOpenChange={setShowForm}>
+            <DialogContent className="sm:max-w-[480px]">
+              <DialogHeader>
+                <DialogTitle className="text-base font-semibold">Tạo việc cần làm mới</DialogTitle>
+              </DialogHeader>
+              <form onSubmit={handleCreate} className="space-y-4 pt-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="title" className="text-xs font-medium">Tiêu đề việc *</Label>
+                  <Input
+                    id="title"
+                    autoFocus
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="vd: Gọi lại khách hàng Hương lúc 14h"
+                    className="text-xs"
                   />
                 </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 mb-1 block">Ưu tiên</label>
-                  <select
-                    value={priority}
-                    onChange={(e) => setPriority(e.target.value as 'low' | 'normal' | 'high')}
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium outline-none focus:border-primary-500 bg-white"
-                  >
-                    <option value="low">Thấp</option>
-                    <option value="normal">Bình thường</option>
-                    <option value="high">Cao</option>
-                  </select>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="dueAt" className="text-xs font-medium">Hạn chót</Label>
+                    <Input
+                      id="dueAt"
+                      type="datetime-local"
+                      value={dueAt}
+                      onChange={(e) => setDueAt(e.target.value)}
+                      className="text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium">Mức độ ưu tiên</Label>
+                    <Select value={priority} onValueChange={(val) => setPriority(val as 'low' | 'normal' | 'high')}>
+                      <SelectTrigger className="text-xs h-9">
+                        <SelectValue placeholder="Chọn ưu tiên" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="low" className="text-xs">Thấp</SelectItem>
+                        <SelectItem value="normal" className="text-xs">Bình thường</SelectItem>
+                        <SelectItem value="high" className="text-xs">Cao</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
+
                 {canAssignOthers && (
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-500 mb-1 block">Giao cho</label>
-                    <select
-                      value={assignedUserId}
-                      onChange={(e) => setAssignedUserId(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium outline-none focus:border-primary-500 bg-white"
-                    >
-                      <option value="">Chính tôi</option>
-                      <option value={ASSIGN_ALL_VALUE}>👥 Tất cả nhân viên</option>
-                      {staffList.map((s) => (
-                        <option key={s.id} value={s.id}>{s.displayName || s.username}</option>
-                      ))}
-                    </select>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium">Giao cho nhân viên</Label>
+                    <Select value={assignedUserId} onValueChange={setAssignedUserId}>
+                      <SelectTrigger className="text-xs h-9">
+                        <SelectValue placeholder="Chính tôi" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="" className="text-xs">Chính tôi</SelectItem>
+                        <SelectItem value={ASSIGN_ALL_VALUE} className="text-xs">👥 Tất cả nhân viên</SelectItem>
+                        {staffList.map((s) => (
+                          <SelectItem key={s.id} value={s.id} className="text-xs">
+                            {s.displayName || s.username}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                     {assignedUserId === ASSIGN_ALL_VALUE && (
-                      <p className="text-[10px] text-primary-600 font-semibold mt-1">
+                      <p className="text-[11px] text-muted-foreground">
                         Mỗi nhân viên sẽ có 1 bản việc riêng, tự đánh dấu xong độc lập.
                       </p>
                     )}
                   </div>
                 )}
-              </div>
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowForm(false)}
-                  className="px-4 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50 cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-1.5 rounded-lg bg-primary-500 hover:bg-primary-600 text-white text-xs font-bold cursor-pointer flex items-center gap-1.5 disabled:opacity-70"
-                >
-                  {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                  Tạo việc
-                </button>
-              </div>
-            </form>
-          )}
+
+                <DialogFooter className="pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowForm(false)}
+                    className="text-xs"
+                  >
+                    Hủy
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={submitting}
+                    className="text-xs gap-1.5"
+                  >
+                    {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                    Tạo việc
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
 
           {/* List */}
           {loading ? (
-            <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-400 font-medium">
-              Đang tải...
+            <div className="space-y-2">
+              <Skeleton className="h-16 w-full rounded-lg" />
+              <Skeleton className="h-16 w-full rounded-lg" />
+              <Skeleton className="h-16 w-full rounded-lg" />
             </div>
           ) : tasks.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-400">
-              <ListChecks className="w-8 h-8 mx-auto mb-2 opacity-50" />
-              <p className="text-sm font-semibold text-slate-500">Chưa có việc nào</p>
-            </div>
+            <Card className="border-border p-12 text-center text-muted-foreground">
+              <CardContent className="p-0 space-y-2">
+                <ListChecks className="w-8 h-8 mx-auto text-muted-foreground/60" />
+                <p className="text-sm font-semibold text-foreground">Chưa có việc nào</p>
+                <p className="text-xs text-muted-foreground">Bấm &quot;Tạo việc mới&quot; để thêm lời nhắc công việc.</p>
+              </CardContent>
+            </Card>
           ) : (
             <div className="space-y-2">
               {tasks.map((task) => {
                 const overdue = isOverdue(task);
-                const pr = PRIORITY_LABEL[task.priority] || PRIORITY_LABEL.normal;
                 return (
-                  <div
+                  <Card
                     key={task.id}
-                    className={`bg-white border rounded-2xl p-3.5 flex items-start gap-3 shadow-2xs ${overdue ? 'border-red-200' : 'border-slate-200'
-                      }`}
+                    className={`border-border bg-card shadow-xs transition-colors ${
+                      overdue ? 'border-destructive/40 bg-destructive/5' : ''
+                    }`}
                   >
-                    <button
-                      onClick={() => handleToggleDone(task)}
-                      className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5 cursor-pointer transition ${task.status === 'done' ? 'bg-emerald-500 border-emerald-500' : 'border-slate-300 hover:border-primary-400'
+                    <CardContent className="p-3.5 flex items-start gap-3">
+                      <button
+                        onClick={() => handleToggleDone(task)}
+                        className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 cursor-pointer transition ${
+                          task.status === 'done'
+                            ? 'bg-emerald-500 border-emerald-500 text-white'
+                            : 'border-muted-foreground/40 hover:border-primary'
                         }`}
-                      title={task.status === 'done' ? 'Đánh dấu chưa xong' : 'Đánh dấu đã xong'}
-                    >
-                      {task.status === 'done' && <Check className="w-3 h-3 text-white" />}
-                    </button>
+                        title={task.status === 'done' ? 'Đánh dấu chưa xong' : 'Đánh dấu đã xong'}
+                      >
+                        {task.status === 'done' && <Check className="w-3 h-3" />}
+                      </button>
 
-                    <div className="flex-1 min-w-0">
-                      <p className={`text-sm font-bold ${task.status === 'done' ? 'text-slate-400 line-through' : 'text-slate-800'}`}>
-                        {task.title}
-                      </p>
-                      <div className="flex items-center gap-2 mt-1 flex-wrap">
-                        {task.dueAt && (
-                          <span className={`text-[10px] font-bold flex items-center gap-1 ${overdue ? 'text-red-600' : 'text-slate-400'}`}>
-                            {overdue ? <AlertTriangle className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
-                            {formatDueDate(task.dueAt)} {overdue && '(quá hạn)'}
-                          </span>
-                        )}
-                        <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${pr.className}`}>{pr.label}</span>
-                        {scope === 'all' && task.assignedUser && (
-                          <span className="text-[10px] text-slate-400 font-medium">
-                            👤 {task.assignedUser.displayName || task.assignedUser.username}
-                          </span>
-                        )}
+                      <div className="flex-1 min-w-0">
+                        <p className={`text-xs font-semibold ${
+                          task.status === 'done' ? 'text-muted-foreground line-through' : 'text-foreground'
+                        }`}>
+                          {task.title}
+                        </p>
+                        <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                          {task.dueAt && (
+                            <span className={`text-[10px] font-medium flex items-center gap-1 ${
+                              overdue ? 'text-destructive font-semibold' : 'text-muted-foreground'
+                            }`}>
+                              {overdue ? <AlertTriangle className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                              {formatDueDate(task.dueAt)} {overdue && '(quá hạn)'}
+                            </span>
+                          )}
+                          <Badge
+                            variant={
+                              task.priority === 'high'
+                                ? 'destructive'
+                                : task.priority === 'low'
+                                ? 'secondary'
+                                : 'outline'
+                            }
+                            className="text-[9px] px-1.5 py-0 font-medium"
+                          >
+                            {task.priority === 'high' ? 'Cao' : task.priority === 'low' ? 'Thấp' : 'Bình thường'}
+                          </Badge>
+                          {scope === 'all' && task.assignedUser && (
+                            <span className="text-[10px] text-muted-foreground font-medium">
+                              👤 {task.assignedUser.displayName || task.assignedUser.username}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
 
-                    <button
-                      onClick={() => handleDelete(task.id)}
-                      className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-300 hover:text-red-500 hover:bg-red-50 cursor-pointer transition shrink-0"
-                      title="Xóa"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => handleDelete(task.id)}
+                        className="h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 shrink-0"
+                        title="Xóa"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </CardContent>
+                  </Card>
                 );
               })}
             </div>
