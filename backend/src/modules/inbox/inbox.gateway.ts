@@ -14,7 +14,9 @@ import { ConfigService } from '@nestjs/config';
  * Namespace: /inbox
  * Auth: JWT Bearer token qua `auth.token` (Socket.IO) hoặc Authorization header.
  *       KHÔNG chấp nhận token trong query string (P0: leak qua nginx log / Referer).
- * Room: Mỗi client join vào room `tenant:{tenantId}` sau khi xác thực.
+ * Room: Mỗi client join vào room `tenant:{tenantId}` sau khi xác thực, và
+ *       room `user:{userId}` để nhận thông báo riêng (vd giao việc) không cần
+ *       broadcast toàn tenant rồi lọc phía client.
  *
  * CORS: Whitelist origins từ ALLOWED_ORIGINS env (comma-separated). P0: trước đây
  *       `origin: true` cho phép bất kỳ website nào mở WS tới /inbox → token dump.
@@ -92,6 +94,13 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
       (client as any).tenantId = tenantId;
       client.join(`tenant:${tenantId}`);
 
+      // Join thêm room riêng theo user để nhận thông báo cá nhân (vd giao việc)
+      // mà không phải broadcast toàn tenant rồi để frontend tự lọc.
+      if (decoded.sub) {
+        (client as any).userId = decoded.sub;
+        client.join(`user:${decoded.sub}`);
+      }
+
       this.logger.log(`WS client ${client.id} đã kết nối (tenant=${tenantId})`);
     } catch (err) {
       this.logger.warn(`WS client ${client.id} JWT không hợp lệ, ngắt kết nối.`);
@@ -138,5 +147,22 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
    */
   emitMessageDeleted(tenantId: string, data: Record<string, unknown>): void {
     this.server.to(`tenant:${tenantId}`).emit('message_deleted', data);
+  }
+
+  /**
+   * Phát sự kiện riêng tới 1 user cụ thể (mọi tab/thiết bị đang đăng nhập của
+   * họ) — dùng cho thông báo cá nhân như "bạn vừa được giao 1 hội thoại".
+   */
+  emitToUser(userId: string, event: string, data: Record<string, unknown>): void {
+    this.server.to(`user:${userId}`).emit(event, data);
+  }
+
+  /**
+   * P1 (Giao việc): hội thoại mới không ai đủ điều kiện tự động nhận (offline
+   * hết / đầy tải hết / kênh chưa cấp quyền ai) — cảnh báo cho cả tenant, FE
+   * chỉ hiện cho orgadmin/manager vì chỉ họ mới gán tay được.
+   */
+  emitUnassignedAlert(tenantId: string, data: Record<string, unknown>): void {
+    this.server.to(`tenant:${tenantId}`).emit('unassigned_alert', data);
   }
 }

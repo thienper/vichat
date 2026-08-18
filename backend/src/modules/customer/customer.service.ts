@@ -29,6 +29,24 @@ const tagCodeToLabel: Record<string, string> = {
   vip: 'VIP',
 };
 
+/** Kết quả gộp của CustomerService.getAssignedTasksOverview() — 1 nhóm theo nhân viên. */
+export interface TaskGroup {
+  staffId: string;
+  staffName: string;
+  avatar: string;
+  color: string;
+  viewedCount: number;
+  totalCount: number;
+  tasks: Array<{
+    id: string;
+    customerName: string;
+    accountName: string;
+    assignedAt: string | null;
+    status: 'viewed' | 'unviewed';
+    viewedAt: string | null;
+  }>;
+}
+
 @Injectable()
 export class CustomerService {
   private readonly logger = new Logger(CustomerService.name);
@@ -280,8 +298,8 @@ export class CustomerService {
   /**
    * Lấy chi tiết thông tin 1 khách hàng
    */
-  async getCustomerDetail(tenantId: string, customerId: string) {
-    const cust = await this.prisma.customer.findFirst({
+  async getCustomerDetail(tenantId: string, customerId: string, viewerUserId?: string) {
+    let cust = await this.prisma.customer.findFirst({
       where: { id: customerId, tenantId },
       include: {
         tags: { include: { tag: true } },
@@ -292,6 +310,20 @@ export class CustomerService {
 
     if (!cust) {
       throw new NotFoundException('Không tìm thấy thông tin khách hàng');
+    }
+
+    // "Giao việc": người đang được gán mở khách hàng này lần đầu sau khi được
+    // giao → đánh dấu đã xem. Chỉ set 1 lần (assignmentViewedAt đang null).
+    if (viewerUserId && cust.assignedUserId === viewerUserId && !cust.assignmentViewedAt) {
+      cust = await this.prisma.customer.update({
+        where: { id: cust.id },
+        data: { assignmentViewedAt: new Date() },
+        include: {
+          tags: { include: { tag: true } },
+          notes: { orderBy: { createdAt: 'desc' } },
+          groups: { include: { group: true } },
+        },
+      });
     }
 
     // Tìm cuộc hội thoại chat liên quan
@@ -619,9 +651,21 @@ export class CustomerService {
       }
     }
 
+    // "Giao việc": mỗi lần đổi người phụ trách (kể cả bỏ gán) coi như 1 lượt giao
+    // mới — reset assignmentViewedAt về null để màn theo dõi hiện lại "Chưa xem".
+    // Gán lại cho đúng người đang giữ (no-op) thì không cần reset.
+    const isNewAssignment = assigneeUserId !== existing.assignedUserId;
     const updated = await this.prisma.customer.update({
       where: { id: customerId },
-      data: { assignedUserId: assigneeUserId },
+      data: {
+        assignedUserId: assigneeUserId,
+        ...(isNewAssignment
+          ? {
+              assignedAt: assigneeUserId ? new Date() : null,
+              assignmentViewedAt: null,
+            }
+          : {}),
+      },
       select: { id: true, assignedUserId: true },
     });
 
@@ -630,6 +674,235 @@ export class CustomerService {
     );
 
     return updated;
+  }
+
+  /**
+   * "Giao việc" — tổng quan khách hàng đã giao cho từng nhân viên, nhóm theo
+   * người phụ trách, kèm trạng thái đã xem/chưa xem. Chỉ orgadmin/manager xem
+   * được (staff không cần thấy toàn bộ phân công của người khác).
+   */
+  async getAssignedTasksOverview(tenantId: string, actor: ActorScope) {
+    if (actor.role !== 'orgadmin' && actor.role !== 'manager') {
+      throw new ForbiddenException('Chỉ quản lý mới xem được tổng quan giao việc');
+    }
+
+    const customers = await this.prisma.customer.findMany({
+      where: { tenantId, isDeleted: false, assignedUserId: { not: null } },
+      select: {
+        id: true,
+        name: true,
+        channelId: true,
+        assignedUserId: true,
+        assignedAt: true,
+        assignmentViewedAt: true,
+      },
+      orderBy: { assignedAt: 'desc' },
+    });
+
+    if (customers.length === 0) {
+      return { totalAssigned: 0, unviewedCount: 0, activeStaffCount: 0, groups: [] };
+    }
+
+    const staffIds = Array.from(new Set(customers.map((c) => c.assignedUserId as string)));
+    const channelIds = Array.from(
+      new Set(customers.filter((c) => c.channelId).map((c) => c.channelId as string)),
+    );
+
+    const [staffUsers, channels] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { id: { in: staffIds } },
+        select: { id: true, displayName: true, username: true },
+      }),
+      channelIds.length > 0
+        ? this.prisma.channel.findMany({
+            where: { id: { in: channelIds } },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([] as Array<{ id: string; name: string }>),
+    ]);
+
+    const staffMap = new Map(staffUsers.map((u) => [u.id, u.displayName || u.username]));
+    const channelMap = new Map(channels.map((c) => [c.id, c.name]));
+    const palette = ['bg-blue-500', 'bg-emerald-500', 'bg-violet-500', 'bg-amber-500', 'bg-rose-500', 'bg-cyan-500'];
+
+    const groupsMap = new Map<string, TaskGroup>();
+    let colorIdx = 0;
+    for (const c of customers) {
+      const staffId = c.assignedUserId as string;
+      let group = groupsMap.get(staffId);
+      if (!group) {
+        const staffName = staffMap.get(staffId) || 'Nhân viên';
+        group = {
+          staffId,
+          staffName,
+          avatar: staffName.charAt(0).toUpperCase(),
+          color: palette[colorIdx % palette.length],
+          viewedCount: 0,
+          totalCount: 0,
+          tasks: [],
+        };
+        groupsMap.set(staffId, group);
+        colorIdx += 1;
+      }
+
+      const isViewed = !!c.assignmentViewedAt;
+      group.totalCount += 1;
+      if (isViewed) group.viewedCount += 1;
+      group.tasks.push({
+        id: c.id,
+        customerName: c.name || 'Khách hàng',
+        accountName: c.channelId ? channelMap.get(c.channelId) || 'Không rõ' : 'Không rõ',
+        assignedAt: c.assignedAt ? c.assignedAt.toISOString() : null,
+        status: isViewed ? 'viewed' : 'unviewed',
+        viewedAt: c.assignmentViewedAt ? c.assignmentViewedAt.toISOString() : null,
+      });
+    }
+
+    // Nhóm có nhiều việc CHƯA xem nhất lên đầu — đúng trọng tâm của màn theo dõi.
+    const groups = Array.from(groupsMap.values()).sort(
+      (a, b) => (b.totalCount - b.viewedCount) - (a.totalCount - a.viewedCount),
+    );
+
+    return {
+      totalAssigned: customers.length,
+      unviewedCount: customers.filter((c) => !c.assignmentViewedAt).length,
+      activeStaffCount: groups.length,
+      groups,
+    };
+  }
+
+  /**
+   * P2 (Gộp khách hàng đa kênh) — tìm các khách hàng khác trong tenant có
+   * CÙNG số điện thoại nhưng khác id (khả năng cao là cùng 1 người nhắn qua
+   * nhiều kênh, vd Zalo rồi Facebook). Không tự động gộp — chỉ gợi ý, quản lý
+   * xem xét rồi mới bấm gộp.
+   */
+  async findDuplicateCandidates(tenantId: string, customerId: string) {
+    const customer = await this.prisma.customer.findFirst({
+      where: { id: customerId, tenantId, isDeleted: false },
+      select: { id: true, phone: true },
+    });
+    if (!customer) {
+      throw new NotFoundException('Không tìm thấy khách hàng');
+    }
+    if (!customer.phone || !customer.phone.trim()) {
+      return [];
+    }
+
+    return this.prisma.customer.findMany({
+      where: {
+        tenantId,
+        isDeleted: false,
+        phone: customer.phone,
+        id: { not: customerId },
+      },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        avatarUrl: true,
+        platform: true,
+        channelId: true,
+        createdAt: true,
+      },
+    });
+  }
+
+  /**
+   * P2 (Gộp khách hàng đa kênh) — gộp `secondaryId` vào `primaryId`: chuyển hết
+   * hội thoại/ghi chú/nhãn/nhóm sang khách chính, xóa mềm khách phụ. Chỉ
+   * orgadmin/manager gộp được — thao tác thủ công, không có gì tự động chạy
+   * ngầm gộp dữ liệu khách hàng thật.
+   */
+  async mergeCustomers(
+    tenantId: string,
+    actor: ActorScope,
+    primaryId: string,
+    secondaryId: string,
+  ): Promise<{ id: string }> {
+    if (actor.role !== 'orgadmin' && actor.role !== 'manager') {
+      throw new ForbiddenException('Chỉ Quản lý/Chủ doanh nghiệp mới gộp được khách hàng');
+    }
+    if (primaryId === secondaryId) {
+      throw new ForbiddenException('Không thể gộp 1 khách hàng với chính nó');
+    }
+
+    const [primary, secondary] = await Promise.all([
+      this.prisma.customer.findFirst({ where: { id: primaryId, tenantId, isDeleted: false } }),
+      this.prisma.customer.findFirst({ where: { id: secondaryId, tenantId, isDeleted: false } }),
+    ]);
+    if (!primary || !secondary) {
+      throw new NotFoundException('Không tìm thấy 1 trong 2 khách hàng cần gộp');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      // 1) Hội thoại — không có ràng buộc unique nào liên quan customerId nên
+      // chuyển thẳng, an toàn.
+      await tx.conversation.updateMany({
+        where: { customerId: secondaryId },
+        data: { customerId: primaryId },
+      });
+
+      // 2) Ghi chú — không có ràng buộc unique, chuyển thẳng.
+      await tx.customerNote.updateMany({
+        where: { customerId: secondaryId },
+        data: { customerId: primaryId },
+      });
+
+      // 3) Nhãn — unique(tenantId, customerId, tagId): nhãn nào primary đã có
+      // thì bỏ (xóa bản của secondary), còn lại mới chuyển sang.
+      const [primaryTags, secondaryTags] = await Promise.all([
+        tx.customerTag.findMany({ where: { customerId: primaryId }, select: { tagId: true } }),
+        tx.customerTag.findMany({ where: { customerId: secondaryId } }),
+      ]);
+      const primaryTagIds = new Set(primaryTags.map((t) => t.tagId));
+      const tagIdsToMove = secondaryTags.filter((t) => !primaryTagIds.has(t.tagId)).map((t) => t.id);
+      const tagIdsToDrop = secondaryTags.filter((t) => primaryTagIds.has(t.tagId)).map((t) => t.id);
+      if (tagIdsToMove.length > 0) {
+        await tx.customerTag.updateMany({
+          where: { id: { in: tagIdsToMove } },
+          data: { customerId: primaryId },
+        });
+      }
+      if (tagIdsToDrop.length > 0) {
+        await tx.customerTag.deleteMany({ where: { id: { in: tagIdsToDrop } } });
+      }
+      const mergedTagIds = Array.from(new Set([...(primary.tagIds || []), ...(secondary.tagIds || [])]));
+
+      // 4) Nhóm khách hàng — unique(groupId, customerId): tương tự.
+      const [primaryGroups, secondaryGroups] = await Promise.all([
+        tx.customerGroupMember.findMany({ where: { customerId: primaryId }, select: { groupId: true } }),
+        tx.customerGroupMember.findMany({ where: { customerId: secondaryId } }),
+      ]);
+      const primaryGroupIds = new Set(primaryGroups.map((g) => g.groupId));
+      const groupMembersToMove = secondaryGroups.filter((g) => !primaryGroupIds.has(g.groupId)).map((g) => g.id);
+      const groupMembersToDrop = secondaryGroups.filter((g) => primaryGroupIds.has(g.groupId)).map((g) => g.id);
+      if (groupMembersToMove.length > 0) {
+        await tx.customerGroupMember.updateMany({
+          where: { id: { in: groupMembersToMove } },
+          data: { customerId: primaryId },
+        });
+      }
+      if (groupMembersToDrop.length > 0) {
+        await tx.customerGroupMember.deleteMany({ where: { id: { in: groupMembersToDrop } } });
+      }
+
+      // 5) Cập nhật cache tagIds[] trên primary, xóa mềm secondary.
+      await tx.customer.update({
+        where: { id: primaryId },
+        data: { tagIds: mergedTagIds },
+      });
+      await tx.customer.update({
+        where: { id: secondaryId },
+        data: { isDeleted: true, deletedAt: new Date() },
+      });
+    });
+
+    this.logger.log(
+      `Customer ${secondaryId} merged into ${primaryId} by ${actor.id} (${actor.role})`,
+    );
+
+    return { id: primaryId };
   }
 
   /**

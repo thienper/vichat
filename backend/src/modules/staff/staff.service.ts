@@ -2,16 +2,20 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  forwardRef,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { PrismaService } from '../../infra/prisma.service';
 import { MailerService } from '../../infra/mailer.service';
+import { InboxGateway } from '../inbox/inbox.gateway';
 import { CreateStaffDto } from './dto/create-staff.dto';
 import { UpdateStaffDto } from './dto/update-staff.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
@@ -56,7 +60,59 @@ export class StaffService {
     private readonly prisma: PrismaService,
     private readonly mailerService: MailerService,
     private readonly configService: ConfigService,
+    @Inject(forwardRef(() => InboxGateway))
+    private readonly inboxGateway: InboxGateway,
   ) {}
+
+  /**
+   * P0 (Giao việc): khi 1 nhân viên bị vô hiệu hóa/xóa, mọi hội thoại đang mở
+   * họ đang giữ phải tự động trả về "Chưa gán" — không có Team/backup-agent
+   * nào để chuyển tới nên đây là lựa chọn an toàn nhất (staff/manager khác tự
+   * nhận qua self-claim, hoặc orgadmin gán tay). Chạy trong transaction hiện
+   * có của toggleActive/softDelete để không bao giờ lệch dữ liệu.
+   *
+   * P2 (Khóa hội thoại VIP): hội thoại đang `isLocked` bị loại khỏi danh sách
+   * này — quản lý đã chủ động khóa để tự xử lý riêng, không được tự động bỏ
+   * gán dù người giữ bị vô hiệu hóa.
+   */
+  private async unassignOpenConversations(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    targetUserId: string,
+    actorId: string,
+    reason: string,
+  ): Promise<{ unassignedIds: string[]; lockedIds: string[] }> {
+    const openConversations = await tx.conversation.findMany({
+      where: { tenantId, assignedUserId: targetUserId, isDeleted: false },
+      select: { id: true, isLocked: true },
+    });
+    const unassignedIds = openConversations.filter((c) => !c.isLocked).map((c) => c.id);
+    // P2 (Khóa hội thoại VIP): hội thoại đang khóa KHÔNG bị tự động bỏ gán —
+    // vẫn giữ nguyên assignedUserId trỏ tới người vừa bị vô hiệu hóa. Vì không
+    // ai được thông báo qua kênh nào khác, phải báo riêng cho quản lý ở đây
+    // để họ biết mà xử lý tay, chứ không được im lặng bỏ qua.
+    const lockedIds = openConversations.filter((c) => c.isLocked).map((c) => c.id);
+
+    if (unassignedIds.length > 0) {
+      await tx.conversation.updateMany({
+        where: { id: { in: unassignedIds } },
+        data: { assignedUserId: null },
+      });
+      await tx.assignmentHistory.createMany({
+        data: unassignedIds.map((conversationId) => ({
+          tenantId,
+          conversationId,
+          fromUserId: targetUserId,
+          toUserId: null,
+          action: 'AUTO_UNASSIGN',
+          reason,
+          actorId,
+        })),
+      });
+    }
+
+    return { unassignedIds, lockedIds };
+  }
 
   // ─── Public API ───────────────────────────────────────────────
 
@@ -560,6 +616,9 @@ export class StaffService {
           ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
           ...(dto.avatarUrl !== undefined ? { avatarUrl: dto.avatarUrl } : {}),
           ...(newRoleId !== undefined ? { roleId: newRoleId } : {}),
+          ...(dto.maxConcurrentConversations !== undefined
+            ? { maxConcurrentConversations: dto.maxConcurrentConversations }
+            : {}),
         },
         include: { role: true },
       });
@@ -614,7 +673,7 @@ export class StaffService {
       throw new BadRequestException('Không thể tự khóa tài khoản của chính mình');
     }
 
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const { user: updated, unassignedConversationIds, lockedConversationIds } = await this.prisma.$transaction(async (tx) => {
       const next = !target.isActive;
       const u = await tx.user.update({
         where: { id: target.id },
@@ -634,12 +693,51 @@ export class StaffService {
           meta: { isActive: next },
         },
       });
-      return u;
+
+      // P0 (Giao việc): khi khóa tài khoản, trả các hội thoại đang mở của họ
+      // về "Chưa gán" — kích hoạt lại không cần gán lại tự động (manager tự quyết).
+      let unassignedConversationIds: string[] = [];
+      let lockedConversationIds: string[] = [];
+      if (!next) {
+        const result = await this.unassignOpenConversations(
+          tx,
+          actor.tenantId,
+          target.id,
+          actor.id,
+          'Nhân viên bị vô hiệu hóa tài khoản',
+        );
+        unassignedConversationIds = result.unassignedIds;
+        lockedConversationIds = result.lockedIds;
+      }
+
+      return { user: u, unassignedConversationIds, lockedConversationIds };
     });
 
     this.logger.log(
-      `Staff TOGGLE_ACTIVE by ${actor.id} → user ${updated.id} isActive=${updated.isActive}`,
+      `Staff TOGGLE_ACTIVE by ${actor.id} → user ${updated.id} isActive=${updated.isActive}` +
+        (unassignedConversationIds.length
+          ? `, ${unassignedConversationIds.length} hội thoại tự động bỏ gán`
+          : '') +
+        (lockedConversationIds.length
+          ? `, ${lockedConversationIds.length} hội thoại đang khóa giữ nguyên (đã báo quản lý)`
+          : ''),
     );
+
+    for (const conversationId of unassignedConversationIds) {
+      this.inboxGateway.emitConversationUpdated(actor.tenantId, {
+        id: conversationId,
+        assignedUserId: null,
+      });
+    }
+    // P2 (Khóa hội thoại VIP): hội thoại đang khóa không bị bỏ gán tự động, vẫn
+    // trỏ tới nhân viên vừa bị vô hiệu hóa — báo riêng cho quản lý để xử lý tay.
+    for (const conversationId of lockedConversationIds) {
+      this.inboxGateway.emitUnassignedAlert(actor.tenantId, {
+        conversationId,
+        reason: 'locked_holder_deactivated',
+        deactivatedUserId: target.id,
+      });
+    }
 
     return this.attachWorkloadForOne(actor.tenantId, updated);
   }
@@ -705,7 +803,7 @@ export class StaffService {
       throw new BadRequestException('Không thể tự xóa chính mình');
     }
 
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const { user: updated, unassignedConversationIds, lockedConversationIds } = await this.prisma.$transaction(async (tx) => {
       const u = await tx.user.update({
         where: { id: target.id },
         data: { isActive: false },
@@ -719,10 +817,45 @@ export class StaffService {
           action: 'SOFT_DELETE',
         },
       });
-      return u;
+
+      // P0 (Giao việc): xóa mềm cũng phải trả hội thoại đang mở về "Chưa gán",
+      // cùng lý do với deactivate — không có nơi nào khác để chuyển tới.
+      const { unassignedIds, lockedIds } = await this.unassignOpenConversations(
+        tx,
+        actor.tenantId,
+        target.id,
+        actor.id,
+        'Nhân viên đã bị xóa khỏi hệ thống',
+      );
+
+      return { user: u, unassignedConversationIds: unassignedIds, lockedConversationIds: lockedIds };
     });
 
-    this.logger.log(`Staff SOFT_DELETE by ${actor.id} → user ${updated.id}`);
+    this.logger.log(
+      `Staff SOFT_DELETE by ${actor.id} → user ${updated.id}` +
+        (unassignedConversationIds.length
+          ? `, ${unassignedConversationIds.length} hội thoại tự động bỏ gán`
+          : '') +
+        (lockedConversationIds.length
+          ? `, ${lockedConversationIds.length} hội thoại đang khóa giữ nguyên (đã báo quản lý)`
+          : ''),
+    );
+
+    for (const conversationId of lockedConversationIds) {
+      this.inboxGateway.emitUnassignedAlert(actor.tenantId, {
+        conversationId,
+        reason: 'locked_holder_deactivated',
+        deactivatedUserId: target.id,
+      });
+    }
+
+    for (const conversationId of unassignedConversationIds) {
+      this.inboxGateway.emitConversationUpdated(actor.tenantId, {
+        id: conversationId,
+        assignedUserId: null,
+      });
+    }
+
     return this.attachWorkloadForOne(actor.tenantId, updated);
   }
 
@@ -1197,6 +1330,7 @@ export class StaffService {
       updatedAt: user.updatedAt,
       activatedAt: user.activatedAt ?? null,
       workload,
+      maxConcurrentConversations: user.maxConcurrentConversations ?? null,
     };
   }
 

@@ -31,6 +31,9 @@ import { WatermarkModule } from './modules/watermark/watermark.module';
 import { LandingModule } from './modules/landing/landing.module';
 import { ArticleModule } from './modules/article/article.module';
 import { StaffModule } from './modules/staff/staff.module';
+import { BusinessHoursModule } from './modules/business-hours/business-hours.module';
+import { SlaModule } from './modules/sla/sla.module';
+import { ReminderModule } from './modules/reminder/reminder.module';
 
 import { ScheduleModule } from '@nestjs/schedule';
 import { ScheduledMessageModule } from './modules/scheduled-message/scheduled-message.module';
@@ -52,6 +55,9 @@ import { ScheduledMessageModule } from './modules/scheduled-message/scheduled-me
     InboxModule,
     CustomerModule,
     StaffModule,
+    BusinessHoursModule,
+    SlaModule,
+    ReminderModule,
     AiModule,
     OrderModule,
     ProductModule,

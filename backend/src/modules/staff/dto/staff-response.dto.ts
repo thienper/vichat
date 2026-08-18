@@ -23,6 +23,8 @@ export class StaffResponseDto {
   updatedAt!: Date;
   activatedAt!: Date | null;
   workload!: StaffWorkloadDto;
+  /** P1 (Giao việc): null = không giới hạn số hội thoại auto-assign cùng lúc. */
+  maxConcurrentConversations!: number | null;
 }
 
 export class StaffQuotaDto {

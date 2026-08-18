@@ -31,9 +31,17 @@ import {
   Trash2,
   PanelLeftClose,
   PanelLeftOpen,
+  Clock,
+  Timer,
+  ListChecks,
 } from 'lucide-react';
 import { FrontendInboxService } from '@/services/inbox.service';
 import { getInboxSocket } from '@/lib/socket';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Separator } from '@/components/ui/separator';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 
 interface MenuItem {
   icon: React.ElementType;
@@ -53,6 +61,7 @@ const initialMenuGroups: MenuGroup[] = [
     items: [
       { icon: LayoutDashboard, label: 'Tổng quan', href: '/dashboard' },
       { icon: Inbox, label: 'Hộp thư', href: '/dashboard/inbox' },
+      { icon: ListChecks, label: 'Nhắc việc', href: '/dashboard/reminders' },
       { icon: BarChart3, label: 'Báo cáo', href: '/dashboard/reports' },
     ],
   },
@@ -61,6 +70,8 @@ const initialMenuGroups: MenuGroup[] = [
     items: [
       { icon: Users, label: 'Khách hàng', href: '/dashboard/customers' },
       { icon: ClipboardList, label: 'Giao việc', href: '/dashboard/tasks' },
+      { icon: Clock, label: 'Giờ hành chính', href: '/dashboard/settings/business-hours' },
+      { icon: Timer, label: 'SLA phản hồi', href: '/dashboard/settings/sla' },
       { icon: Link2, label: 'Tài khoản kênh', href: '/dashboard/settings/channels' },
       { icon: Trash2, label: 'Thùng rác', href: '/dashboard/trash' },
     ],
@@ -172,43 +183,52 @@ export default function Sidebar() {
 
   return (
     <aside
-      className={`h-screen bg-[#0F172A] border-r border-slate-800 flex flex-col shrink-0 relative z-50 select-none shadow-xl transition-all duration-300 ease-in-out ${
-        isCollapsed ? 'w-[72px]' : 'w-[270px]'
-      }`}
+      className={cn(
+        'h-screen bg-slate-950 border-r border-slate-800/80 flex flex-col shrink-0 relative z-50 select-none transition-all duration-300 ease-in-out',
+        isCollapsed ? 'w-[72px]' : 'w-[260px]'
+      )}
     >
       {/* Header Logo & Collapse Toggle section */}
-      <div className="h-16 flex items-center justify-between px-3.5 border-b border-slate-800 shrink-0 bg-[#090D16]/40">
+      <div className="h-16 flex items-center justify-between px-3.5 border-b border-slate-800/80 shrink-0 bg-slate-950/80">
         <Link href="/dashboard" className="flex items-center gap-3 no-underline group min-w-0 overflow-hidden">
           <img
             src="/images/logo-vichat-Photoroom.png"
             alt="ViChat Logo"
-            className="w-9 h-9 object-contain shrink-0 rounded-xl shadow-md"
+            className="w-8 h-8 object-contain shrink-0 rounded-lg"
           />
           {!isCollapsed && (
             <div className="flex flex-col min-w-0 transition-opacity duration-200">
-              <span className="text-base font-extrabold text-white tracking-tight truncate leading-tight">
+              <span className="text-sm font-bold text-slate-100 tracking-tight truncate leading-tight">
                 ViChat
               </span>
-              <span className="text-[11px] font-bold text-violet-400 mt-0.5 tracking-wide uppercase truncate">
-                Platform Đa Kênh AI
+              <span className="text-[10px] font-medium text-slate-400 mt-0.5 tracking-wider uppercase truncate">
+                Omnichannel AI
               </span>
             </div>
           )}
         </Link>
 
         {/* Toggle Icon Button */}
-        <button
-          onClick={toggleCollapse}
-          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer shrink-0"
-          title={isCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
-          aria-label={isCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
-        >
-          {isCollapsed ? (
-            <PanelLeftOpen className="w-5 h-5 text-violet-400" />
-          ) : (
-            <PanelLeftClose className="w-5 h-5" />
-          )}
-        </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              onClick={toggleCollapse}
+              variant="ghost"
+              size="icon"
+              aria-label={isCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+              className="h-8 w-8 shrink-0 text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+            >
+              {isCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="right">
+            {isCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+          </TooltipContent>
+        </Tooltip>
       </div>
 
       {/* Navigation — scrollable */}
@@ -217,9 +237,9 @@ export default function Sidebar() {
           <div key={groupIdx} className="space-y-0.5">
             {group.title && (
               isCollapsed ? (
-                <div className="my-2 border-t border-slate-800/80 mx-2" />
+                <Separator className="my-2 mx-2 w-auto bg-slate-800/80" />
               ) : (
-                <div className="px-3 pt-2.5 pb-1 text-[10px] font-extrabold text-slate-400 tracking-wider uppercase">
+                <div className="px-3 pt-2 pb-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
                   {group.title}
                 </div>
               )
@@ -229,49 +249,58 @@ export default function Sidebar() {
               const active = isActive(item.href);
               const isInbox = item.href === '/dashboard/inbox';
               const badgeCount = isInbox ? unreadCount : item.badge;
+              const hasBadge = badgeCount !== undefined && badgeCount > 0;
 
-              return (
+              const link = (
                 <Link
                   key={item.href}
                   href={item.href}
-                  title={isCollapsed ? item.label : undefined}
-                  className={`
-                    flex items-center gap-3 rounded-xl
-                    text-xs font-bold transition-all duration-150 no-underline cursor-pointer mb-0.5 group relative
-                    ${isCollapsed ? 'justify-center p-2.5' : 'px-3.5 py-2.5'}
-                    ${active
-                      ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-600/30 font-extrabold'
-                      : 'text-slate-300 hover:bg-slate-800/80 hover:text-white font-semibold'
-                    }
-                  `}
+                  className={cn(
+                    'flex items-center gap-3 rounded-lg text-xs font-medium transition-colors duration-150 no-underline mb-0.5 group relative',
+                    isCollapsed ? 'justify-center p-2.5' : 'px-3 py-2',
+                    active
+                      ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                      : 'text-slate-300 hover:bg-slate-800/70 hover:text-slate-100'
+                  )}
                 >
                   <Icon
-                    className={`w-[18px] h-[18px] shrink-0 transition-colors ${
-                      active ? 'text-white' : 'text-slate-400 group-hover:text-violet-400'
-                    }`}
-                    strokeWidth={active ? 2.5 : 2}
+                    className={cn(
+                      'w-4 h-4 shrink-0 transition-colors',
+                      active ? 'text-primary-foreground' : 'text-slate-400 group-hover:text-slate-200'
+                    )}
+                    strokeWidth={active ? 2.25 : 1.75}
                   />
                   {!isCollapsed && (
                     <span className="flex-1 truncate leading-snug">{item.label}</span>
                   )}
-                  {badgeCount !== undefined && badgeCount > 0 && (
+                  {hasBadge && (
                     isCollapsed ? (
-                      <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-black bg-rose-500 text-white flex items-center justify-center shadow-xs border border-[#0F172A] animate-pulse">
+                      <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold bg-rose-500 text-white flex items-center justify-center border-2 border-slate-950 shadow-xs">
                         {badgeCount > 99 ? '99+' : badgeCount}
                       </span>
                     ) : (
                       <span
-                        className={`min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-black flex items-center justify-center ${
+                        className={cn(
+                          'ml-auto min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center tracking-tight shadow-xs transition-colors',
                           active
-                            ? 'bg-white text-violet-700 shadow-xs'
-                            : 'bg-rose-500 text-white shadow-xs animate-pulse'
-                        }`}
+                            ? 'bg-white text-primary font-extrabold'
+                            : 'bg-rose-500 text-white'
+                        )}
                       >
-                        {badgeCount}
+                        {badgeCount > 99 ? '99+' : badgeCount}
                       </span>
                     )
                   )}
                 </Link>
+              );
+
+              if (!isCollapsed) return link;
+
+              return (
+                <Tooltip key={item.href}>
+                  <TooltipTrigger asChild>{link}</TooltipTrigger>
+                  <TooltipContent side="right">{item.label}</TooltipContent>
+                </Tooltip>
               );
             })}
           </div>

@@ -3,14 +3,17 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import AuthLeftBanner from '@/components/auth/AuthLeftBanner';
 import { AuthService } from '@/services/auth.service';
-import { Mail, Lock, Eye, EyeOff, ArrowRight, ArrowLeft, ShieldCheck, KeyRound } from 'lucide-react';
+import ThemeToggle from '@/components/theme/ThemeToggle';
+import { Mail, Lock, Eye, EyeOff, KeyRound, Loader2, ArrowLeft } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import toast from 'react-hot-toast';
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
-  const [step, setStep] = useState<1 | 2>(1); // 1: Send OTP, 2: Enter OTP & New Password
+  const [step, setStep] = useState<1 | 2>(1);
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -21,7 +24,6 @@ export default function ForgotPasswordPage() {
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  // Bước 1: Yêu cầu gửi OTP khôi phục
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
@@ -41,14 +43,13 @@ export default function ForgotPasswordPage() {
     }
   };
 
-  // Bước 2: Nhập OTP & Mật khẩu mới
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
 
     if (newPassword !== confirmPassword) {
-      setErrorMsg('Mật khẩu nhập lại không khớp. Vui lòng kiểm tra lại.');
+      setErrorMsg('Mật khẩu nhập lại không khớp.');
       return;
     }
 
@@ -63,9 +64,9 @@ export default function ForgotPasswordPage() {
       toast.success(res.message || 'Đặt lại mật khẩu thành công!');
       setTimeout(() => {
         router.push('/login');
-      }, 1500);
+      }, 1200);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Đặt lại mật khẩu thất bại. Vui lòng kiểm tra mã OTP.');
+      setErrorMsg(err?.message || 'Đặt lại mật khẩu thất bại.');
       toast.error(err?.message || 'Đặt lại mật khẩu thất bại');
     } finally {
       setLoading(false);
@@ -73,180 +74,148 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="min-h-screen w-full flex bg-slate-50 text-slate-900 font-sans antialiased">
-      {/* Left Half Showcase Banner */}
-      <AuthLeftBanner />
+    <div className="min-h-screen bg-slate-100/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans antialiased flex flex-col justify-between selection:bg-blue-600 selection:text-white transition-colors duration-200">
+      <header className="px-6 py-4 max-w-7xl mx-auto w-full flex items-center justify-between">
+        <Link href="/" className="flex items-center gap-2.5 no-underline">
+          <img
+            src="/images/logo-vichat-Photoroom.png"
+            alt="VieChat Logo"
+            className="w-7 h-7 object-contain rounded-lg"
+          />
+          <span className="font-bold text-sm text-slate-900 dark:text-slate-100 tracking-tight">
+            VieChat
+          </span>
+        </Link>
+        <ThemeToggle />
+      </header>
 
-      {/* Right Half Form Area */}
-      <div className="w-full lg:w-1/2 flex items-center justify-center p-6 sm:p-12 lg:p-16 bg-white">
-        <div className="max-w-[420px] w-full space-y-7">
-          {/* Header */}
-          <div className="space-y-2 text-center sm:text-left">
+      <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
+        <div className="max-w-[460px] w-full bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xl p-6 sm:p-8 space-y-6">
+          <div className="space-y-1.5 text-left">
             <Link
               href="/login"
-              className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-slate-800 transition mb-2"
+              className="inline-flex items-center gap-1.5 text-xs font-mono text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition mb-1"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> Quay lại Đăng nhập
+              <ArrowLeft className="w-3.5 h-3.5" /> Quay lại đăng nhập
             </Link>
-            <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight">
-              Quên mật khẩu?
+            <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              Quên mật khẩu
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 font-medium">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {step === 1
-                ? 'Nhập email của bạn để nhận mã OTP khôi phục mật khẩu'
-                : `Vui lòng nhập mã OTP đã được gửi đến email ${email}`}
+                ? 'Nhập email để nhận mã OTP khôi phục mật khẩu'
+                : `Nhập mã OTP đã được gửi tới email ${email}`}
             </p>
           </div>
 
           {errorMsg && (
-            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-bold">
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 text-xs font-medium">
               {errorMsg}
             </div>
           )}
 
           {successMsg && (
-            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
+            <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-medium">
               {successMsg}
             </div>
           )}
 
-          {/* Form Step 1: Nhập Email */}
           {step === 1 ? (
-            <form onSubmit={handleRequestOtp} className="space-y-5">
+            <form onSubmit={handleRequestOtp} className="space-y-4">
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 block">
-                  Email đăng ký tài khoản *
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="nhap@email.com"
-                    className="w-full pl-11 pr-4 py-3.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 outline-none focus:border-violet-600 focus:bg-white focus:ring-4 focus:ring-violet-500/10 transition"
-                  />
-                </div>
+                <Label className="text-xs font-medium">Email đăng ký *</Label>
+                <Input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@company.com"
+                  className="h-10 text-xs rounded-xl border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50"
+                />
               </div>
 
-              <button
+              <Button
                 type="submit"
                 disabled={loading || !email}
-                className="w-full py-4 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-extrabold text-xs uppercase tracking-wider transition cursor-pointer shadow-lg shadow-violet-600/25 flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white font-bold text-xs h-10 shadow-md shadow-blue-600/20 gap-2 mt-2"
               >
-                <span>{loading ? 'Đang gửi OTP...' : 'GỬI MÃ OTP KHÔI PHỤC'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                <span>{loading ? 'Đang gửi mã...' : 'Nhận mã OTP khôi phục'}</span>
+              </Button>
             </form>
           ) : (
-            /* Form Step 2: Nhập OTP & Mật khẩu mới */
-            <form onSubmit={handleResetPassword} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 block">
-                  Mã OTP (6 chữ số) *
-                </label>
-                <div className="relative">
-                  <ShieldCheck className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    required
-                    maxLength={6}
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value)}
-                    placeholder="123456"
-                    className="w-full pl-11 pr-4 py-3.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold tracking-widest text-slate-800 outline-none focus:border-violet-600 focus:bg-white focus:ring-4 focus:ring-violet-500/10 transition"
-                  />
-                </div>
+            <form onSubmit={handleResetPassword} className="space-y-3.5">
+              <div className="space-y-1">
+                <Label className="text-xs font-medium">Mã OTP (6 chữ số) *</Label>
+                <Input
+                  type="text"
+                  required
+                  maxLength={6}
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value)}
+                  placeholder="123456"
+                  className="h-10 text-sm font-bold tracking-widest text-center rounded-xl border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50"
+                />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 block">
-                  Mật khẩu mới *
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    minLength={6}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Tối thiểu 6 ký tự"
-                    className="w-full pl-11 pr-11 py-3.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 outline-none focus:border-violet-600 focus:bg-white focus:ring-4 focus:ring-violet-500/10 transition"
-                  />
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 block">
-                  Xác nhận mật khẩu mới *
-                </label>
-                <div className="relative">
-                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
-                  <input
-                    type={showConfirmPassword ? 'text' : 'password'}
-                    required
-                    minLength={6}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Nhập lại mật khẩu mới"
-                    className="w-full pl-11 pr-11 py-3.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 outline-none focus:border-violet-600 focus:bg-white focus:ring-4 focus:ring-violet-500/10 transition"
-                  />
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  >
-                    {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading || !otp || !newPassword || !confirmPassword}
-                className="w-full py-4 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-extrabold text-xs uppercase tracking-wider transition cursor-pointer shadow-lg shadow-violet-600/25 flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                <span>{loading ? 'Đang cập nhật...' : 'XÁC NHẬN ĐỔI MẬT KHẨU'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-
-              <div className="text-center pt-2">
+              <div className="space-y-1 relative">
+                <Label className="text-xs font-medium">Mật khẩu mới *</Label>
+                <Input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="h-10 text-xs rounded-xl border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50 pr-10"
+                />
                 <button
                   type="button"
-                  onClick={() => setStep(1)}
-                  className="text-xs font-semibold text-slate-500 hover:text-violet-600 hover:underline cursor-pointer"
+                  tabIndex={-1}
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-8 text-slate-400 hover:text-slate-600"
                 >
-                  Gửi lại mã OTP khác
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
+
+              <div className="space-y-1 relative">
+                <Label className="text-xs font-medium">Xác nhận mật khẩu *</Label>
+                <Input
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="h-10 text-xs rounded-xl border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50 pr-10"
+                />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                  className="absolute right-3 top-8 text-slate-400 hover:text-slate-600"
+                >
+                  {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+
+              <Button
+                type="submit"
+                disabled={loading || !otp || !newPassword || !confirmPassword}
+                className="w-full rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white font-bold text-xs h-10 shadow-md shadow-blue-600/20 gap-2 mt-2"
+              >
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                <span>{loading ? 'Đang cập nhật...' : 'Xác nhận đổi mật khẩu'}</span>
+              </Button>
             </form>
           )}
-
-          {/* Footer Link */}
-          <div className="text-center pt-2 border-t border-slate-100">
-            <span className="text-xs text-slate-500 font-medium">
-              Đã nhớ mật khẩu?{' '}
-            </span>
-            <Link
-              href="/login"
-              className="text-xs font-extrabold text-violet-600 hover:underline cursor-pointer"
-            >
-              Đăng nhập ngay
-            </Link>
-          </div>
         </div>
-      </div>
+      </main>
+
+      <footer className="px-6 py-4 max-w-7xl mx-auto w-full text-center text-xs text-slate-400 font-mono">
+        © 2026 VieChat SaaS Platform. All rights reserved.
+      </footer>
     </div>
   );
 }

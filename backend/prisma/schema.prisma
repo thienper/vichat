@@ -43,8 +43,16 @@ model User {
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
 
+  // ── P1 (Giao việc — auto-assignment) ──
+  /// Số hội thoại đang mở tối đa được auto-assign cùng lúc. null = không giới hạn.
+  maxConcurrentConversations Int?
+  /// Lần gần nhất được hệ thống TỰ ĐỘNG gán 1 hội thoại — dùng để xoay vòng
+  /// round-robin công bằng (ai lâu chưa nhận được ưu tiên trước).
+  lastAutoAssignedAt         DateTime?
+
   channelAccess StaffChannelAccess[]
   assignedConversations Conversation[] @relation("AssignedUser")
+  assignedTasks Task[] @relation("TaskAssignee")
 
   @@unique([tenantId, username])
   @@unique([tenantId, email])
@@ -207,6 +215,19 @@ model Conversation {
   isMuted          Boolean           @default(false) // Tắt nhận tin từ riêng cuộc hội thoại này
   isDeleted        Boolean           @default(false) // Xóa mềm cuộc hội thoại
   deletedAt        DateTime?
+  // P2 (Khóa hội thoại VIP): khi khóa, mọi quy trình TỰ ĐỘNG (auto-assignment,
+  // auto-unassign khi nhân viên bị vô hiệu hóa, self-claim) phải bỏ qua hội
+  // thoại này. Chỉ orgadmin/manager khóa/mở khóa được và vẫn thao tác tay bình
+  // thường (gán/chuyển) dù đang khóa — cờ này chỉ chặn các quy trình tự động.
+  isLocked         Boolean           @default(false)
+  lockedBy         String?
+  lockedAt         DateTime?
+  // P2 (SLA tracking): đặt khi assignedUserId chuyển từ null → có giá trị (bắt
+  // đầu 1 chu kỳ chờ phản hồi mới). firstRespondedAt set khi nhân viên gửi tin
+  // outbound đầu tiên của chu kỳ đó. slaEscalatedAt chặn báo lặp lại mỗi lần cron chạy.
+  firstResponseDueAt DateTime?
+  firstRespondedAt   DateTime?
+  slaEscalatedAt     DateTime?
   assignedUserId   String?
   customer         Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
   assignedUser     User?             @relation("AssignedUser", fields: [assignedUserId], references: [id], onDelete: SetNull)
@@ -215,6 +236,7 @@ model Conversation {
   messages         Message[]
   conversationTags ConversationTag[]
   scheduledMessages ScheduledMessage[]
+  assignmentHistory AssignmentHistory[]
 
   // Chặn duplicate Conversation cho cùng 1 thread (chat riêng hoặc nhóm) trên cùng
   // channel — trước đây receiveInboundMessage() dùng pattern findFirst() rồi mới
@@ -223,6 +245,7 @@ model Conversation {
   @@unique([tenantId, channelId, remoteId])
   @@index([tenantId, channelId])
   @@index([tenantId, lastMessageAt])
+  @@index([firstResponseDueAt])
   @@index([tenantId, isDeleted])
   @@index([tenantId, isDeleted, isPinned, lastMessageAt])
   @@index([tenantId, remoteId])
@@ -257,6 +280,26 @@ model Message {
   @@index([conversationId, createdAt])
   @@index([tenantId])
   @@index([tenantId, remoteId])
+}
+
+// ── Assignment History (P0 giao việc) ────────
+// Ghi lại mọi lần đổi Conversation.assignedUserId — gán tay, tự nhận, chuyển
+// việc, hoặc tự động bỏ gán khi nhân viên bị vô hiệu hóa/xóa. Không có bảng
+// này thì đổi assignedUserId chỉ là 1 UPDATE, không tra được ai/khi nào/vì sao.
+model AssignmentHistory {
+  id             String       @id @default(uuid())
+  tenantId       String
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  fromUserId     String?
+  toUserId       String?
+  action         String // ASSIGN, REASSIGN, SELF_CLAIM, UNASSIGN, AUTO_UNASSIGN
+  reason         String?
+  actorId        String
+  createdAt      DateTime     @default(now())
+
+  @@index([tenantId, conversationId, createdAt])
+  @@index([tenantId, toUserId])
 }
 
 // ── Idempotency ───────────────────────────
@@ -297,6 +340,12 @@ model Customer {
   pipelineStage  String                @default("new") // new, contacted, interested, quoted, closed, lost
   estimatedValue Int? // VND
   assignedUserId String?
+  /// Lúc customer được gán cho assignedUserId hiện tại — null khi chưa từng gán/đã bỏ gán.
+  assignedAt     DateTime?
+  /// Lúc assignedUserId hiện tại MỞ trang chi tiết khách hàng này lần đầu sau khi
+  /// được gán — dùng cho màn "Giao việc" (theo dõi đã xem/chưa xem). Reset về null
+  /// mỗi khi gán lại cho người khác.
+  assignmentViewedAt DateTime?
   isFriend       Boolean               @default(false)
   isDeleted      Boolean               @default(false) // Xóa mềm khách hàng
   deletedAt      DateTime?
@@ -309,6 +358,7 @@ model Customer {
   notes          CustomerNote[]
   groups         CustomerGroupMember[]
   conversations  Conversation[]
+  tasks          Task[]
 
   // Chặn duplicate Customer cho cùng 1 người trên cùng platform — cùng lý do với
   // Conversation ở trên (race condition trong receiveInboundMessage()).
@@ -318,6 +368,32 @@ model Customer {
   @@index([tenantId, pipelineStage])
   @@index([tenantId, isDeleted])
   @@index([tagIds], type: Gin)
+}
+
+// ── Task CRM độc lập ("Nhắc việc") ────
+// Khác với Conversation.assignedUserId (phân công hội thoại) — đây là việc cần
+// làm độc lập, không nhất thiết gắn với 1 hội thoại (vd "gọi lại khách sau 3
+// ngày"). Bất kỳ ai cũng tạo được cho chính mình; Manager/OrgAdmin tạo/giao
+// được cho người khác.
+model Task {
+  id                String    @id @default(uuid())
+  tenantId          String
+  title             String
+  description       String?
+  dueAt             DateTime?
+  status            String    @default("todo") // todo, doing, done
+  priority          String    @default("normal") // low, normal, high
+  assignedUserId    String
+  assignedUser      User      @relation("TaskAssignee", fields: [assignedUserId], references: [id])
+  relatedCustomerId String?
+  relatedCustomer   Customer? @relation(fields: [relatedCustomerId], references: [id], onDelete: SetNull)
+  createdBy         String
+  completedAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([tenantId, assignedUserId, status])
+  @@index([tenantId, dueAt])
 }
 
 model CustomerTag {

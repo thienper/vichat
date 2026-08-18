@@ -23,6 +23,8 @@ export interface StaffMember {
     assignedConversations: number;
     assignedCustomers: number;
   };
+  /** P1 (Giao việc): null = không giới hạn số hội thoại auto-assign cùng lúc. */
+  maxConcurrentConversations: number | null;
 }
 
 export interface StaffQuota {
@@ -87,6 +89,8 @@ export interface UpdateStaffDto {
   phone?: string;
   avatarUrl?: string;
   role?: 'manager' | 'staff';
+  /** P1 (Giao việc): số hội thoại đang mở tối đa được tự động gán. null = không giới hạn. */
+  maxConcurrentConversations?: number | null;
 }
 
 /** Một channel trong response từ GET /staff/:id/channel-access. */

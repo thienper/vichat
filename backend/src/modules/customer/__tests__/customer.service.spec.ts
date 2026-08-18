@@ -1,7 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { CustomerService } from '../customer.service';
 import { PrismaService } from '../../../infra/prisma.service';
-import { NotFoundException } from '@nestjs/common';
+import { TagAssignService } from '../../tag/tag-assign.service';
+import { NotFoundException, ForbiddenException } from '@nestjs/common';
 
 describe('CustomerService', () => {
   let service: CustomerService;
@@ -40,7 +41,7 @@ describe('CustomerService', () => {
     _count: { members: 2 },
   };
 
-  const mockPrismaService = {
+  const mockPrismaService: any = {
     customer: {
       count: jest.fn(),
       findMany: jest.fn(),
@@ -53,16 +54,35 @@ describe('CustomerService', () => {
     conversation: {
       findFirst: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn(),
     },
     customerNote: {
       create: jest.fn(),
       deleteMany: jest.fn(),
+      updateMany: jest.fn(),
     },
     customerGroup: {
       findMany: jest.fn(),
       create: jest.fn(),
       deleteMany: jest.fn(),
     },
+    customerTag: {
+      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn(),
+      deleteMany: jest.fn(),
+    },
+    customerGroupMember: {
+      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn(),
+      deleteMany: jest.fn(),
+    },
+    $transaction: jest.fn((arg: any) =>
+      typeof arg === 'function' ? arg(mockPrismaService) : Promise.all(arg),
+    ),
+  };
+
+  const mockTagAssignService = {
+    assignToCustomer: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -70,6 +90,7 @@ describe('CustomerService', () => {
       providers: [
         CustomerService,
         { provide: PrismaService, useValue: mockPrismaService },
+        { provide: TagAssignService, useValue: mockTagAssignService },
       ],
     }).compile();
 
@@ -164,6 +185,111 @@ describe('CustomerService', () => {
       });
 
       expect(group.name).toBe('Khách Đã Báo Giá');
+    });
+  });
+
+  describe('Gộp khách hàng đa kênh (P2)', () => {
+    const orgadmin = { id: 'admin-1', tenantId: 'tenant-1', role: 'orgadmin' as const };
+    const staffActor = { id: 'staff-1', tenantId: 'tenant-1', role: 'staff' as const };
+
+    describe('findDuplicateCandidates', () => {
+      it('khách không có SĐT → trả mảng rỗng, không query gì thêm', async () => {
+        mockPrismaService.customer.findFirst.mockResolvedValue({ id: 'cust-1', phone: null });
+
+        const result = await service.findDuplicateCandidates('tenant-1', 'cust-1');
+
+        expect(result).toEqual([]);
+        expect(mockPrismaService.customer.findMany).not.toHaveBeenCalled();
+      });
+
+      it('có SĐT → tìm khách khác cùng SĐT, khác id, chưa xóa', async () => {
+        mockPrismaService.customer.findFirst.mockResolvedValue({ id: 'cust-1', phone: '0987654321' });
+        mockPrismaService.customer.findMany.mockResolvedValue([{ id: 'cust-2', phone: '0987654321' }]);
+
+        const result = await service.findDuplicateCandidates('tenant-1', 'cust-1');
+
+        expect(result).toHaveLength(1);
+        expect(mockPrismaService.customer.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              tenantId: 'tenant-1',
+              phone: '0987654321',
+              id: { not: 'cust-1' },
+              isDeleted: false,
+            }),
+          }),
+        );
+      });
+    });
+
+    describe('mergeCustomers', () => {
+      it('Staff không có quyền gộp', async () => {
+        await expect(
+          service.mergeCustomers('tenant-1', staffActor, 'cust-1', 'cust-2'),
+        ).rejects.toThrow(ForbiddenException);
+      });
+
+      it('gộp chính nó với chính nó → ForbiddenException', async () => {
+        await expect(
+          service.mergeCustomers('tenant-1', orgadmin, 'cust-1', 'cust-1'),
+        ).rejects.toThrow(ForbiddenException);
+      });
+
+      it('1 trong 2 khách không tồn tại → NotFoundException', async () => {
+        mockPrismaService.customer.findFirst
+          .mockResolvedValueOnce({ id: 'cust-1', tagIds: [] })
+          .mockResolvedValueOnce(null);
+
+        await expect(
+          service.mergeCustomers('tenant-1', orgadmin, 'cust-1', 'cust-2'),
+        ).rejects.toThrow(NotFoundException);
+      });
+
+      it('gộp thành công: chuyển hội thoại/ghi chú, dedupe nhãn trùng, xóa mềm khách phụ', async () => {
+        mockPrismaService.customer.findFirst
+          .mockResolvedValueOnce({ id: 'cust-1', tagIds: [1, 2] }) // primary
+          .mockResolvedValueOnce({ id: 'cust-2', tagIds: [2, 3] }); // secondary
+        mockPrismaService.customerTag.findMany
+          .mockResolvedValueOnce([{ tagId: 2 }]) // primary đang có tag 2
+          .mockResolvedValueOnce([
+            { id: 100, tagId: 2 }, // trùng với primary → phải xóa
+            { id: 101, tagId: 3 }, // mới → phải chuyển
+          ]);
+        mockPrismaService.customerGroupMember.findMany
+          .mockResolvedValueOnce([]) // primary chưa ở nhóm nào
+          .mockResolvedValueOnce([{ id: 200, groupId: 'group-1' }]); // secondary ở group-1 → chuyển
+
+        const result = await service.mergeCustomers('tenant-1', orgadmin, 'cust-1', 'cust-2');
+
+        expect(result).toEqual({ id: 'cust-1' });
+        expect(mockPrismaService.conversation.updateMany).toHaveBeenCalledWith({
+          where: { customerId: 'cust-2' },
+          data: { customerId: 'cust-1' },
+        });
+        expect(mockPrismaService.customerNote.updateMany).toHaveBeenCalledWith({
+          where: { customerId: 'cust-2' },
+          data: { customerId: 'cust-1' },
+        });
+        // Tag trùng (id 100) bị xóa, tag mới (id 101) được chuyển sang primary.
+        expect(mockPrismaService.customerTag.deleteMany).toHaveBeenCalledWith({ where: { id: { in: [100] } } });
+        expect(mockPrismaService.customerTag.updateMany).toHaveBeenCalledWith({
+          where: { id: { in: [101] } },
+          data: { customerId: 'cust-1' },
+        });
+        expect(mockPrismaService.customerGroupMember.updateMany).toHaveBeenCalledWith({
+          where: { id: { in: [200] } },
+          data: { customerId: 'cust-1' },
+        });
+        // tagIds[] cache gộp lại không trùng lặp.
+        expect(mockPrismaService.customer.update).toHaveBeenCalledWith({
+          where: { id: 'cust-1' },
+          data: { tagIds: expect.arrayContaining([1, 2, 3]) },
+        });
+        expect(mockPrismaService.customer.update).toHaveBeenCalledWith({
+          where: { id: 'cust-2' },
+          data: { isDeleted: true, deletedAt: expect.any(Date) },
+        });
+      });
     });
   });
 });
