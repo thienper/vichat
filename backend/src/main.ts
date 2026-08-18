@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
@@ -24,17 +25,24 @@ async function bootstrap() {
   });
 
   // CORS — Whitelist origins từ env để tránh bất kỳ website nào cũng gọi được API.
-  // P0 Security: trước đây dùng `origin: true` (reflect any origin) → bất kỳ trang
-  // web nào cũng có thể CSRF/dump token từ victim. Bây giờ chỉ chấp nhận origins
-  // trong ALLOWED_ORIGINS (comma-separated). Ở dev mặc định cho phép localhost:3000.
-  const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:3000')
+  const defaultOrigins = [
+    'http://localhost:3000',
+    'http://localhost:3001',
+    'https://vichat.click',
+    'https://api.vichat.click',
+  ];
+  if (process.env.FRONTEND_URL) {
+    defaultOrigins.push(process.env.FRONTEND_URL);
+  }
+  const envOrigins = (process.env.ALLOWED_ORIGINS || '')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);
+  const allowedOrigins = Array.from(new Set([...defaultOrigins, ...envOrigins]));
+
   app.enableCors({
     origin: (origin, callback) => {
-      // Cho phép request không có Origin (server-to-server, webhook Meta, curl) hoặc
-      // nằm trong whitelist. Server-to-server đã có auth riêng (verify_token / signed request).
+      // Cho phép request không có Origin (server-to-server, webhook Meta, curl) hoặc nằm trong whitelist.
       if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);
       } else {
