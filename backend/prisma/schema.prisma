@@ -52,6 +52,7 @@ model User {
 
   channelAccess StaffChannelAccess[]
   assignedConversations Conversation[] @relation("AssignedUser")
+  assignedTasks Task[] @relation("TaskAssignee")
 
   @@unique([tenantId, username])
   @@unique([tenantId, email])
@@ -214,6 +215,19 @@ model Conversation {
   isMuted          Boolean           @default(false) // Tắt nhận tin từ riêng cuộc hội thoại này
   isDeleted        Boolean           @default(false) // Xóa mềm cuộc hội thoại
   deletedAt        DateTime?
+  // P2 (Khóa hội thoại VIP): khi khóa, mọi quy trình TỰ ĐỘNG (auto-assignment,
+  // auto-unassign khi nhân viên bị vô hiệu hóa, self-claim) phải bỏ qua hội
+  // thoại này. Chỉ orgadmin/manager khóa/mở khóa được và vẫn thao tác tay bình
+  // thường (gán/chuyển) dù đang khóa — cờ này chỉ chặn các quy trình tự động.
+  isLocked         Boolean           @default(false)
+  lockedBy         String?
+  lockedAt         DateTime?
+  // P2 (SLA tracking): đặt khi assignedUserId chuyển từ null → có giá trị (bắt
+  // đầu 1 chu kỳ chờ phản hồi mới). firstRespondedAt set khi nhân viên gửi tin
+  // outbound đầu tiên của chu kỳ đó. slaEscalatedAt chặn báo lặp lại mỗi lần cron chạy.
+  firstResponseDueAt DateTime?
+  firstRespondedAt   DateTime?
+  slaEscalatedAt     DateTime?
   assignedUserId   String?
   customer         Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
   assignedUser     User?             @relation("AssignedUser", fields: [assignedUserId], references: [id], onDelete: SetNull)
@@ -231,6 +245,7 @@ model Conversation {
   @@unique([tenantId, channelId, remoteId])
   @@index([tenantId, channelId])
   @@index([tenantId, lastMessageAt])
+  @@index([firstResponseDueAt])
   @@index([tenantId, isDeleted])
   @@index([tenantId, isDeleted, isPinned, lastMessageAt])
   @@index([tenantId, remoteId])
@@ -343,6 +358,7 @@ model Customer {
   notes          CustomerNote[]
   groups         CustomerGroupMember[]
   conversations  Conversation[]
+  tasks          Task[]
 
   // Chặn duplicate Customer cho cùng 1 người trên cùng platform — cùng lý do với
   // Conversation ở trên (race condition trong receiveInboundMessage()).
@@ -352,6 +368,32 @@ model Customer {
   @@index([tenantId, pipelineStage])
   @@index([tenantId, isDeleted])
   @@index([tagIds], type: Gin)
+}
+
+// ── Task CRM độc lập ("Nhắc việc") ────
+// Khác với Conversation.assignedUserId (phân công hội thoại) — đây là việc cần
+// làm độc lập, không nhất thiết gắn với 1 hội thoại (vd "gọi lại khách sau 3
+// ngày"). Bất kỳ ai cũng tạo được cho chính mình; Manager/OrgAdmin tạo/giao
+// được cho người khác.
+model Task {
+  id                String    @id @default(uuid())
+  tenantId          String
+  title             String
+  description       String?
+  dueAt             DateTime?
+  status            String    @default("todo") // todo, doing, done
+  priority          String    @default("normal") // low, normal, high
+  assignedUserId    String
+  assignedUser      User      @relation("TaskAssignee", fields: [assignedUserId], references: [id])
+  relatedCustomerId String?
+  relatedCustomer   Customer? @relation(fields: [relatedCustomerId], references: [id], onDelete: SetNull)
+  createdBy         String
+  completedAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([tenantId, assignedUserId, status])
+  @@index([tenantId, dueAt])
 }
 
 model CustomerTag {
