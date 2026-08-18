@@ -194,6 +194,25 @@ export class InboxService {
       fallbackCustomers.filter((cust) => cust.remoteId).map((cust) => [cust.remoteId!, cust]),
     );
 
+    // P2 (Gộp khách hàng đa kênh) — đếm số lần đã gộp VÀO mỗi khách (chưa tách
+    // lại) để FE hiển thị badge "Đã gộp" trên panel hội thoại. 1 query batch
+    // thay vì N+1 theo từng conversation.
+    const customerIdsInPage = [
+      ...new Set(
+        conversations
+          .map((c: any) => c.customer?.id || (c.remoteId ? customerMapByRemote.get(c.remoteId)?.id : null))
+          .filter((id): id is string => !!id),
+      ),
+    ];
+    const mergeCounts = customerIdsInPage.length > 0
+      ? await this.prisma.customerMergeLog.groupBy({
+          by: ['primaryId'],
+          where: { tenantId, primaryId: { in: customerIdsInPage }, undone: false },
+          _count: { _all: true },
+        })
+      : [];
+    const mergeCountMap = new Map(mergeCounts.map((m) => [m.primaryId, m._count._all]));
+
     return conversations.map((c: any) => {
       const cust = c.customer || (c.remoteId ? customerMapByRemote.get(c.remoteId) : null);
       const assignee = c.assignedUser;
@@ -232,6 +251,7 @@ export class InboxService {
               avatarUrl: cust.avatarUrl,
               platform: cust.platform,
               remoteId: cust.remoteId,
+              mergedCount: mergeCountMap.get(cust.id) || 0,
             }
           : undefined,
         // Thông tin người đang phụ trách — để UI hiển thị "đang giữ bởi X"
@@ -833,12 +853,17 @@ export class InboxService {
           );
           const nameChanged = !!customerName && customer.name !== customerName && !isPlaceholder;
           const avatarChanged = !!customerAvatar && customer.avatarUrl !== customerAvatar;
-          if (nameChanged || avatarChanged) {
+          // Backfill SĐT cho khách cũ chưa có (vd tạo trước khi listener biết lấy SĐT từ
+          // getUserInfo) — chỉ điền khi customer đang chưa có, không ghi đè SĐT đã có
+          // (có thể do nhân viên tự nhập tay, ưu tiên hơn dữ liệu tự động).
+          const phoneChanged = !!customerPhone && !customer.phone;
+          if (nameChanged || avatarChanged || phoneChanged) {
             customer = await tx.customer.update({
               where: { id: customer.id },
               data: {
                 ...(nameChanged ? { name: customerName } : {}),
                 avatarUrl: customerAvatar || customer.avatarUrl,
+                ...(phoneChanged ? { phone: customerPhone } : {}),
               },
             });
           }

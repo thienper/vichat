@@ -396,6 +396,39 @@ model Task {
   @@index([tenantId, dueAt])
 }
 
+// ── Customer Merge Log (P2 gộp khách hàng đa kênh) ────────
+// Ghi lại mỗi lần gộp khách hàng để (a) hiển thị lịch sử gộp trong UI khách
+// hàng, và (b) cho phép "Tách ra" — hoàn tác đúng lần gộp đó bằng cách trả
+// lại chính xác những gì đã chuyển sang primary. Vì merge() có thể phải xóa
+// bớt CustomerTag/CustomerGroupMember trùng lặp (secondary đã có sẵn ở
+// primary, vi phạm unique constraint), lưu luôn tagId/groupId bị drop để
+// tạo lại khi tách — không thể suy ra ngược từ dữ liệu hiện tại.
+model CustomerMergeLog {
+  id                   String    @id @default(uuid())
+  tenantId             String
+  primaryId            String
+  primaryName          String?
+  primaryPlatform      String?
+  secondaryId          String
+  secondaryName        String?
+  secondaryPlatform    String?
+  phone                String?
+  movedConversationIds String[]  @default([])
+  movedNoteIds         String[]  @default([])
+  movedTagIds          Int[]     @default([])
+  droppedTagIds        Int[]     @default([])
+  movedGroupMemberIds  Int[]     @default([])
+  droppedGroupIds      String[]  @default([])
+  mergedBy             String
+  mergedAt             DateTime  @default(now())
+  undone               Boolean   @default(false)
+  undoneBy             String?
+  undoneAt             DateTime?
+
+  @@index([tenantId, primaryId])
+  @@index([tenantId, secondaryId])
+}
+
 model CustomerTag {
   id         Int      @id @default(autoincrement())
   tenantId   String
