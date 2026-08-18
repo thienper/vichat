@@ -8,6 +8,16 @@ import {
   AlertCircle, Users, Bell, ArrowRight,
 } from 'lucide-react';
 
+function formatDateTime(iso?: string | null): string {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleString('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    day: '2-digit',
+    month: '2-digit',
+  });
+}
+
 export default function TasksPage() {
   const [data, setData] = useState<{
     totalAssigned: number;
@@ -22,7 +32,25 @@ export default function TasksPage() {
   });
   const [loading, setLoading] = useState(true);
 
+  // Chỉ orgadmin/manager xem được trang này (backend cũng tự chặn staff bằng
+  // ForbiddenException) — kiểm tra trước ở client để không gọi API vô ích và
+  // hiện đúng thông báo thay vì màn trống.
+  const currentRole = (() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const raw = localStorage.getItem('user');
+      return raw ? (JSON.parse(raw)?.role || '').toLowerCase() : '';
+    } catch {
+      return '';
+    }
+  })();
+  const forbidden = currentRole !== '' && currentRole !== 'orgadmin' && currentRole !== 'manager';
+
   useEffect(() => {
+    if (forbidden) {
+      setLoading(false);
+      return;
+    }
     async function loadTasks() {
       setLoading(true);
       try {
@@ -35,7 +63,22 @@ export default function TasksPage() {
       }
     }
     loadTasks();
-  }, []);
+  }, [forbidden]);
+
+  if (forbidden) {
+    return (
+      <>
+        <Topbar title="Giao việc" />
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="text-center text-slate-400 max-w-sm">
+            <ClipboardCheck className="w-10 h-10 mx-auto mb-3 opacity-50" />
+            <p className="text-sm font-bold text-slate-600">Chỉ Quản lý / Chủ doanh nghiệp xem được trang này</p>
+            <p className="text-xs mt-1">Trang này theo dõi khách hàng đã giao cho từng nhân viên trong toàn tenant.</p>
+          </div>
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
@@ -81,6 +124,12 @@ export default function TasksPage() {
         {loading ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-400 font-medium">
             Đang tải dữ liệu giao việc...
+          </div>
+        ) : data.groups.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-400">
+            <Users className="w-8 h-8 mx-auto mb-2 opacity-50" />
+            <p className="text-sm font-semibold text-slate-500">Chưa có khách hàng nào được giao</p>
+            <p className="text-xs mt-1">Gán khách hàng cho nhân viên ở trang Khách hàng để theo dõi tại đây.</p>
           </div>
         ) : (
           <div className="space-y-5">
@@ -138,7 +187,7 @@ export default function TasksPage() {
 
                           {/* Assigned At */}
                           <td className="py-3.5 px-5 text-slate-500 font-mono text-[11px]">
-                            {task.assignedAt}
+                            {formatDateTime(task.assignedAt)}
                           </td>
 
                           {/* Status */}
@@ -146,7 +195,7 @@ export default function TasksPage() {
                             {task.status === 'viewed' ? (
                               <div className="flex items-center gap-1.5 text-emerald-600 font-bold text-xs">
                                 <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                                <span>Đã xem · {task.viewedAt}</span>
+                                <span>Đã xem · {formatDateTime(task.viewedAt)}</span>
                               </div>
                             ) : (
                               <div className="flex items-center gap-1.5 text-amber-600 font-bold text-xs">

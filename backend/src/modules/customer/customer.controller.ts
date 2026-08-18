@@ -120,8 +120,8 @@ export class CustomerController {
    */
   @Get(':id')
   async getCustomerDetail(@Req() req: Request, @Param('id') customerId: string) {
-    const { tenantId } = await this.getAuthInfo(req);
-    return this.customerService.getCustomerDetail(tenantId, customerId);
+    const { tenantId, userId } = await this.getAuthInfo(req);
+    return this.customerService.getCustomerDetail(tenantId, customerId, userId);
   }
 
   /**
