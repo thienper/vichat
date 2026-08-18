@@ -43,6 +43,13 @@ model User {
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
 
+  // ── P1 (Giao việc — auto-assignment) ──
+  /// Số hội thoại đang mở tối đa được auto-assign cùng lúc. null = không giới hạn.
+  maxConcurrentConversations Int?
+  /// Lần gần nhất được hệ thống TỰ ĐỘNG gán 1 hội thoại — dùng để xoay vòng
+  /// round-robin công bằng (ai lâu chưa nhận được ưu tiên trước).
+  lastAutoAssignedAt         DateTime?
+
   channelAccess StaffChannelAccess[]
   assignedConversations Conversation[] @relation("AssignedUser")
 
@@ -215,6 +222,7 @@ model Conversation {
   messages         Message[]
   conversationTags ConversationTag[]
   scheduledMessages ScheduledMessage[]
+  assignmentHistory AssignmentHistory[]
 
   // Chặn duplicate Conversation cho cùng 1 thread (chat riêng hoặc nhóm) trên cùng
   // channel — trước đây receiveInboundMessage() dùng pattern findFirst() rồi mới
@@ -259,6 +267,26 @@ model Message {
   @@index([tenantId, remoteId])
 }
 
+// ── Assignment History (P0 giao việc) ────────
+// Ghi lại mọi lần đổi Conversation.assignedUserId — gán tay, tự nhận, chuyển
+// việc, hoặc tự động bỏ gán khi nhân viên bị vô hiệu hóa/xóa. Không có bảng
+// này thì đổi assignedUserId chỉ là 1 UPDATE, không tra được ai/khi nào/vì sao.
+model AssignmentHistory {
+  id             String       @id @default(uuid())
+  tenantId       String
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  fromUserId     String?
+  toUserId       String?
+  action         String // ASSIGN, REASSIGN, SELF_CLAIM, UNASSIGN, AUTO_UNASSIGN
+  reason         String?
+  actorId        String
+  createdAt      DateTime     @default(now())
+
+  @@index([tenantId, conversationId, createdAt])
+  @@index([tenantId, toUserId])
+}
+
 // ── Idempotency ───────────────────────────
 //
 // Bảng dedup cho inbound webhook events. Meta retry webhook 5 lần nếu không
@@ -297,6 +325,12 @@ model Customer {
   pipelineStage  String                @default("new") // new, contacted, interested, quoted, closed, lost
   estimatedValue Int? // VND
   assignedUserId String?
+  /// Lúc customer được gán cho assignedUserId hiện tại — null khi chưa từng gán/đã bỏ gán.
+  assignedAt     DateTime?
+  /// Lúc assignedUserId hiện tại MỞ trang chi tiết khách hàng này lần đầu sau khi
+  /// được gán — dùng cho màn "Giao việc" (theo dõi đã xem/chưa xem). Reset về null
+  /// mỗi khi gán lại cho người khác.
+  assignmentViewedAt DateTime?
   isFriend       Boolean               @default(false)
   isDeleted      Boolean               @default(false) // Xóa mềm khách hàng
   deletedAt      DateTime?
