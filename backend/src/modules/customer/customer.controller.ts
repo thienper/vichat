@@ -232,6 +232,34 @@ export class CustomerController {
     return this.customerService.mergeCustomers(tenantId, actor, primaryId, secondaryId);
   }
 
+  /**
+   * GET /api/v1/customer/:id/merge-history
+   * P2 (Gộp khách hàng đa kênh) — lịch sử các lần gộp liên quan tới khách này
+   * (dù là bên gộp vào hay bên bị gộp), để hiển thị + cho phép "Tách ra".
+   */
+  @Get(':id/merge-history')
+  async getMergeHistory(@Req() req: Request, @Param('id') customerId: string) {
+    const { tenantId } = await this.getAuthInfo(req);
+    return this.customerService.getMergeHistory(tenantId, customerId);
+  }
+
+  /**
+   * POST /api/v1/customer/merge-logs/:logId/undo
+   * P2 (Gộp khách hàng đa kênh) — "Tách ra": hoàn tác đúng 1 lần gộp cụ thể.
+   * Chỉ orgadmin/manager.
+   */
+  @Post('merge-logs/:logId/undo')
+  @HttpCode(HttpStatus.OK)
+  async undoMerge(@Req() req: Request, @Param('logId') logId: string) {
+    const { tenantId, userId } = await this.getAuthInfo(req);
+    const user = (req as any).user as { role?: string } | undefined;
+    if (!user?.role) {
+      throw new ForbiddenException('Yêu cầu đăng nhập');
+    }
+    const actor = { id: userId, tenantId, role: user.role as 'orgadmin' | 'manager' | 'staff' };
+    return this.customerService.undoMerge(tenantId, actor, logId);
+  }
+
   private async getAccessibleChannelIds(
     req: Request,
     actor?: { id: string; tenantId: string; role: 'orgadmin' | 'manager' | 'staff' },

@@ -45,6 +45,8 @@ export interface Customer {
   notesCount?: number;
   notes?: CustomerNoteItem[];
   groups?: { id: string; name: string }[];
+  /** P2 (Gộp khách hàng đa kênh) — số lần khách khác đã gộp vào khách này. */
+  mergedCount?: number;
 }
 
 export interface GetCustomersResponse {
@@ -53,6 +55,22 @@ export interface GetCustomersResponse {
   page: number;
   limit: number;
   countsByStage: Record<string, number>;
+}
+
+export interface MergeLogItem {
+  id: string;
+  primaryId: string;
+  primaryName: string | null;
+  primaryPlatform: string | null;
+  secondaryId: string;
+  secondaryName: string | null;
+  secondaryPlatform: string | null;
+  phone: string | null;
+  mergedBy: string;
+  mergedAt: string;
+  undone: boolean;
+  undoneBy: string | null;
+  undoneAt: string | null;
 }
 
 export class CustomerService {
@@ -147,6 +165,20 @@ export class CustomerService {
    */
   static async mergeCustomers(primaryId: string, secondaryId: string): Promise<{ id: string }> {
     return ApiService.post(`/customer/${primaryId}/merge`, { secondaryId });
+  }
+
+  /**
+   * Lịch sử gộp liên quan tới 1 khách hàng (cả 2 chiều: đã gộp vào / bị gộp).
+   */
+  static async getMergeHistory(customerId: string): Promise<MergeLogItem[]> {
+    return ApiService.get(`/customer/${customerId}/merge-history`);
+  }
+
+  /**
+   * "Tách ra" — hoàn tác đúng 1 lần gộp cụ thể. Chỉ orgadmin/manager.
+   */
+  static async undoMerge(logId: string): Promise<{ id: string }> {
+    return ApiService.post(`/customer/merge-logs/${logId}/undo`, {});
   }
 
   /**

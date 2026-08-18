@@ -8,6 +8,8 @@ export interface CustomerItem {
   platform?: string | null;
   remoteId?: string | null;
   pipelineStage?: string;
+  /** P2 (Gộp khách hàng đa kênh) — số lần khách khác đã gộp vào khách này. */
+  mergedCount?: number;
 }
 
 export interface AssigneeInfo {

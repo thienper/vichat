@@ -228,6 +228,18 @@ export class CustomerService {
       vip: 'VIP',
     };
 
+    // P2 (Gộp khách hàng đa kênh) — đếm số lần đã gộp VÀO mỗi khách (chưa tách
+    // lại) để FE hiển thị badge "Đã gộp" ngay trên danh sách, không cần mở
+    // chi tiết mới biết khách này là 1 định danh gộp từ nhiều kênh.
+    const mergeCounts = custIds.length > 0
+      ? await this.prisma.customerMergeLog.groupBy({
+          by: ['primaryId'],
+          where: { tenantId, primaryId: { in: custIds }, undone: false },
+          _count: { _all: true },
+        })
+      : [];
+    const mergeCountMap = new Map(mergeCounts.map((m) => [m.primaryId, m._count._all]));
+
     const customers = rawCustomers.map((cust) => {
       const stageConfig = pipelineStageLabels[cust.pipelineStage] || pipelineStageLabels.new;
       const accountName = cust.channelId && channelMap.has(cust.channelId)
@@ -284,6 +296,7 @@ export class CustomerService {
         notesCount: cust.notes.length,
         notes: cust.notes,
         groups: cust.groups.map((g) => ({ id: g.group.id, name: g.group.name })),
+        mergedCount: mergeCountMap.get(cust.id) || 0,
       };
     });
 
@@ -334,6 +347,11 @@ export class CustomerService {
 
     const stageConfig = pipelineStageLabels[cust.pipelineStage] || pipelineStageLabels.new;
 
+    // P2 (Gộp khách hàng đa kênh) — số lần đã gộp VÀO khách này (chưa tách lại).
+    const mergedCount = await this.prisma.customerMergeLog.count({
+      where: { tenantId, primaryId: cust.id, undone: false },
+    });
+
     return {
       ...cust,
       pipelineStageLabel: stageConfig.label,
@@ -341,6 +359,7 @@ export class CustomerService {
       conversationId: conversation?.id || null,
       tags: cust.tags.map((t) => ({ id: t.tag.id, name: t.tag.name, color: t.tag.color })),
       groups: cust.groups.map((g) => ({ id: g.group.id, name: g.group.name })),
+      mergedCount,
     };
   }
 
@@ -838,12 +857,20 @@ export class CustomerService {
     await this.prisma.$transaction(async (tx) => {
       // 1) Hội thoại — không có ràng buộc unique nào liên quan customerId nên
       // chuyển thẳng, an toàn.
+      const movedConversations = await tx.conversation.findMany({
+        where: { customerId: secondaryId },
+        select: { id: true },
+      });
       await tx.conversation.updateMany({
         where: { customerId: secondaryId },
         data: { customerId: primaryId },
       });
 
       // 2) Ghi chú — không có ràng buộc unique, chuyển thẳng.
+      const movedNotes = await tx.customerNote.findMany({
+        where: { customerId: secondaryId },
+        select: { id: true },
+      });
       await tx.customerNote.updateMany({
         where: { customerId: secondaryId },
         data: { customerId: primaryId },
@@ -856,16 +883,16 @@ export class CustomerService {
         tx.customerTag.findMany({ where: { customerId: secondaryId } }),
       ]);
       const primaryTagIds = new Set(primaryTags.map((t) => t.tagId));
-      const tagIdsToMove = secondaryTags.filter((t) => !primaryTagIds.has(t.tagId)).map((t) => t.id);
-      const tagIdsToDrop = secondaryTags.filter((t) => primaryTagIds.has(t.tagId)).map((t) => t.id);
-      if (tagIdsToMove.length > 0) {
+      const tagsToMove = secondaryTags.filter((t) => !primaryTagIds.has(t.tagId));
+      const tagsToDrop = secondaryTags.filter((t) => primaryTagIds.has(t.tagId));
+      if (tagsToMove.length > 0) {
         await tx.customerTag.updateMany({
-          where: { id: { in: tagIdsToMove } },
+          where: { id: { in: tagsToMove.map((t) => t.id) } },
           data: { customerId: primaryId },
         });
       }
-      if (tagIdsToDrop.length > 0) {
-        await tx.customerTag.deleteMany({ where: { id: { in: tagIdsToDrop } } });
+      if (tagsToDrop.length > 0) {
+        await tx.customerTag.deleteMany({ where: { id: { in: tagsToDrop.map((t) => t.id) } } });
       }
       const mergedTagIds = Array.from(new Set([...(primary.tagIds || []), ...(secondary.tagIds || [])]));
 
@@ -875,16 +902,16 @@ export class CustomerService {
         tx.customerGroupMember.findMany({ where: { customerId: secondaryId } }),
       ]);
       const primaryGroupIds = new Set(primaryGroups.map((g) => g.groupId));
-      const groupMembersToMove = secondaryGroups.filter((g) => !primaryGroupIds.has(g.groupId)).map((g) => g.id);
-      const groupMembersToDrop = secondaryGroups.filter((g) => primaryGroupIds.has(g.groupId)).map((g) => g.id);
-      if (groupMembersToMove.length > 0) {
+      const groupsToMove = secondaryGroups.filter((g) => !primaryGroupIds.has(g.groupId));
+      const groupsToDrop = secondaryGroups.filter((g) => primaryGroupIds.has(g.groupId));
+      if (groupsToMove.length > 0) {
         await tx.customerGroupMember.updateMany({
-          where: { id: { in: groupMembersToMove } },
+          where: { id: { in: groupsToMove.map((g) => g.id) } },
           data: { customerId: primaryId },
         });
       }
-      if (groupMembersToDrop.length > 0) {
-        await tx.customerGroupMember.deleteMany({ where: { id: { in: groupMembersToDrop } } });
+      if (groupsToDrop.length > 0) {
+        await tx.customerGroupMember.deleteMany({ where: { id: { in: groupsToDrop.map((g) => g.id) } } });
       }
 
       // 5) Cập nhật cache tagIds[] trên primary, xóa mềm secondary.
@@ -896,6 +923,28 @@ export class CustomerService {
         where: { id: secondaryId },
         data: { isDeleted: true, deletedAt: new Date() },
       });
+
+      // 6) Ghi log — nguồn dữ liệu duy nhất để hiển thị "Lịch sử gộp" và cho
+      // phép "Tách ra" hoàn tác đúng lần gộp này sau đó.
+      await tx.customerMergeLog.create({
+        data: {
+          tenantId,
+          primaryId,
+          primaryName: primary.name,
+          primaryPlatform: primary.platform,
+          secondaryId,
+          secondaryName: secondary.name,
+          secondaryPlatform: secondary.platform,
+          phone: secondary.phone || primary.phone,
+          movedConversationIds: movedConversations.map((c) => c.id),
+          movedNoteIds: movedNotes.map((n) => n.id),
+          movedTagIds: tagsToMove.map((t) => t.id),
+          droppedTagIds: tagsToDrop.map((t) => t.tagId),
+          movedGroupMemberIds: groupsToMove.map((g) => g.id),
+          droppedGroupIds: groupsToDrop.map((g) => g.groupId),
+          mergedBy: actor.id,
+        },
+      });
     });
 
     this.logger.log(
@@ -903,6 +952,125 @@ export class CustomerService {
     );
 
     return { id: primaryId };
+  }
+
+  /**
+   * P2 (Gộp khách hàng đa kênh) — lịch sử gộp liên quan tới 1 khách hàng, dù
+   * khách đó là bên "gộp vào" (primary) hay bên "bị gộp" (secondary) trong
+   * quá khứ. Dùng để hiển thị banner "Lịch sử gộp" + nút "Tách ra".
+   */
+  async getMergeHistory(tenantId: string, customerId: string) {
+    return this.prisma.customerMergeLog.findMany({
+      where: {
+        tenantId,
+        OR: [{ primaryId: customerId }, { secondaryId: customerId }],
+      },
+      orderBy: { mergedAt: 'desc' },
+    });
+  }
+
+  /**
+   * P2 (Gộp khách hàng đa kênh) — "Tách ra": hoàn tác đúng 1 lần gộp cụ thể,
+   * trả lại hội thoại/ghi chú/nhãn/nhóm đã chuyển, khôi phục khách hàng phụ
+   * (secondary) đã bị xóa mềm. Chỉ orgadmin/manager, và chỉ tách được nếu
+   * chưa từng tách trước đó và dữ liệu 2 bên còn nguyên trạng kể từ lúc gộp.
+   */
+  async undoMerge(tenantId: string, actor: ActorScope, logId: string): Promise<{ id: string }> {
+    if (actor.role !== 'orgadmin' && actor.role !== 'manager') {
+      throw new ForbiddenException('Chỉ Quản lý/Chủ doanh nghiệp mới tách gộp được');
+    }
+
+    const log = await this.prisma.customerMergeLog.findFirst({ where: { id: logId, tenantId } });
+    if (!log) {
+      throw new NotFoundException('Không tìm thấy lịch sử gộp này');
+    }
+    if (log.undone) {
+      throw new ForbiddenException('Lần gộp này đã được tách trước đó');
+    }
+
+    const [primary, secondary] = await Promise.all([
+      this.prisma.customer.findFirst({ where: { id: log.primaryId, tenantId } }),
+      this.prisma.customer.findFirst({ where: { id: log.secondaryId, tenantId } }),
+    ]);
+    if (!primary || primary.isDeleted) {
+      throw new ForbiddenException('Khách hàng chính đã bị gộp vào khách khác sau đó, không thể tự tách');
+    }
+    if (!secondary || !secondary.isDeleted) {
+      throw new ForbiddenException('Khách hàng phụ không còn ở trạng thái đã gộp, không thể tách');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      if (log.movedConversationIds.length > 0) {
+        await tx.conversation.updateMany({
+          where: { id: { in: log.movedConversationIds } },
+          data: { customerId: log.secondaryId },
+        });
+      }
+      if (log.movedNoteIds.length > 0) {
+        await tx.customerNote.updateMany({
+          where: { id: { in: log.movedNoteIds } },
+          data: { customerId: log.secondaryId },
+        });
+      }
+      if (log.movedTagIds.length > 0) {
+        await tx.customerTag.updateMany({
+          where: { id: { in: log.movedTagIds } },
+          data: { customerId: log.secondaryId },
+        });
+      }
+      for (const tagId of log.droppedTagIds) {
+        await tx.customerTag.upsert({
+          where: { tenantId_customerId_tagId: { tenantId, customerId: log.secondaryId, tagId } },
+          update: {},
+          create: { tenantId, customerId: log.secondaryId, tagId, source: 'restored', addedBy: actor.id },
+        });
+      }
+      if (log.movedGroupMemberIds.length > 0) {
+        await tx.customerGroupMember.updateMany({
+          where: { id: { in: log.movedGroupMemberIds } },
+          data: { customerId: log.secondaryId },
+        });
+      }
+      for (const groupId of log.droppedGroupIds) {
+        await tx.customerGroupMember.upsert({
+          where: { groupId_customerId: { groupId, customerId: log.secondaryId } },
+          update: {},
+          create: { groupId, customerId: log.secondaryId },
+        });
+      }
+
+      await tx.customer.update({
+        where: { id: log.secondaryId },
+        data: { isDeleted: false, deletedAt: null },
+      });
+
+      // Tính lại cache tagIds[] từ dữ liệu CustomerTag hiện tại thay vì suy
+      // ngược từ snapshot cũ — tránh sai lệch nếu có nhãn khác được thêm/xóa
+      // cho primary sau lúc gộp.
+      const [primaryTagRows, secondaryTagRows] = await Promise.all([
+        tx.customerTag.findMany({ where: { customerId: log.primaryId }, select: { tagId: true } }),
+        tx.customerTag.findMany({ where: { customerId: log.secondaryId }, select: { tagId: true } }),
+      ]);
+      await tx.customer.update({
+        where: { id: log.primaryId },
+        data: { tagIds: Array.from(new Set(primaryTagRows.map((t) => t.tagId))) },
+      });
+      await tx.customer.update({
+        where: { id: log.secondaryId },
+        data: { tagIds: Array.from(new Set(secondaryTagRows.map((t) => t.tagId))) },
+      });
+
+      await tx.customerMergeLog.update({
+        where: { id: log.id },
+        data: { undone: true, undoneBy: actor.id, undoneAt: new Date() },
+      });
+    });
+
+    this.logger.log(
+      `Merge log ${log.id} undone: customer ${log.secondaryId} split back from ${log.primaryId} by ${actor.id} (${actor.role})`,
+    );
+
+    return { id: log.secondaryId };
   }
 
   /**

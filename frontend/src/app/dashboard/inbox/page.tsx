@@ -10,7 +10,7 @@ import {
   Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, ChevronUp, Check, Layers, Sparkles, Loader2,
   Volume2, VolumeX, Users, MoreHorizontal, PanelRightClose, PanelRightOpen, Download, ExternalLink, Globe, X,
   WifiOff, QrCode, Lock, Unlock, AlertTriangle, AlertCircle, Trash2, RotateCcw, Zap, ShoppingCart, Package,
-  Hand, UserCheck, UserMinus, ArrowRightLeft, Clock, Smile, Reply
+  Hand, UserCheck, UserMinus, ArrowRightLeft, Clock, Smile, Reply, Merge
 } from 'lucide-react';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import { QuickReplyService, QuickReply } from '@/services/quick-reply.service';
@@ -2722,6 +2722,17 @@ export default function InboxPage() {
                   <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold mt-1">
                     Nền tảng: {selectedConvData.platform} {selectedConvData.isGroup ? '(Nhóm)' : '(Cá nhân)'}
                   </span>
+                  {/* P2 (Gộp khách hàng đa kênh) — khách này là 1 định danh đã gộp
+                      từ nhiều kênh khác, nhân viên cần biết để không nhầm là 2 khách riêng. */}
+                  {!!selectedConvData.customer?.mergedCount && selectedConvData.customer.mergedCount > 0 && (
+                    <span
+                      className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700 text-[10px] font-bold mt-1.5"
+                      title={`Khách này đã được gộp từ ${selectedConvData.customer.mergedCount} kênh/tài khoản khác`}
+                    >
+                      <Merge className="w-3 h-3" />
+                      Đã gộp {selectedConvData.customer.mergedCount} kênh
+                    </span>
+                  )}
                 </div>
 
                 {/* Tag Assignment Box */}

@@ -9,6 +9,7 @@ import {
   Customer,
   CustomerGroupItem,
   CustomerNoteItem,
+  MergeLogItem,
 } from '@/services/customer.service';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import { useTagCache } from '@/components/tags/useTagCache';
@@ -34,6 +35,8 @@ import {
   Merge,
   AlertTriangle,
   UserX,
+  Undo2,
+  History,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -154,6 +157,8 @@ export default function CustomersPage() {
     platform: string | null;
   }>>([]);
   const [merging, setMerging] = useState<string | null>(null);
+  const [mergeHistory, setMergeHistory] = useState<MergeLogItem[]>([]);
+  const [undoingLogId, setUndoingLogId] = useState<string | null>(null);
 
   // Create Audience Group Modal state
   const [showCreateGroupModal, setShowCreateGroupModal] = useState(false);
@@ -217,15 +222,27 @@ export default function CustomersPage() {
 
   // P2 (Gộp khách hàng đa kênh) — mỗi lần mở chi tiết 1 khách, gợi ý khách khác
   // trùng số điện thoại (nếu có) để Quản lý xem xét gộp.
+  const refreshMergeHistory = useCallback((customerId: string) => {
+    return CustomerService.getMergeHistory(customerId)
+      .then((history) => setMergeHistory(history))
+      .catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     if (!activeDetailCustomer) {
       setDuplicateCandidates([]);
+      setMergeHistory([]);
       return;
     }
     let cancelled = false;
     CustomerService.getDuplicateCandidates(activeDetailCustomer.id)
       .then((candidates) => {
         if (!cancelled) setDuplicateCandidates(candidates);
+      })
+      .catch(() => undefined);
+    CustomerService.getMergeHistory(activeDetailCustomer.id)
+      .then((history) => {
+        if (!cancelled) setMergeHistory(history);
       })
       .catch(() => undefined);
     return () => {
@@ -390,7 +407,7 @@ export default function CustomersPage() {
     if (!activeDetailCustomer) return;
     if (
       !window.confirm(
-        `Gộp "${secondaryLabel}" vào khách hàng đang xem? Toàn bộ hội thoại/ghi chú/nhãn của "${secondaryLabel}" sẽ chuyển sang đây, và "${secondaryLabel}" sẽ bị xóa (mềm). Không thể tự hoàn tác.`,
+        `Gộp "${secondaryLabel}" vào khách hàng đang xem? Toàn bộ hội thoại/ghi chú/nhãn của "${secondaryLabel}" sẽ chuyển sang đây, và "${secondaryLabel}" sẽ bị xóa (mềm). Có thể "Tách ra" lại sau trong mục Lịch sử gộp.`,
       )
     ) {
       return;
@@ -400,11 +417,36 @@ export default function CustomersPage() {
       await CustomerService.mergeCustomers(activeDetailCustomer.id, secondaryId);
       toast.success('Đã gộp khách hàng thành công');
       setDuplicateCandidates((prev) => prev.filter((c) => c.id !== secondaryId));
+      refreshMergeHistory(activeDetailCustomer.id);
       loadCustomers();
     } catch (err: any) {
       toast.error(err?.message || 'Không thể gộp khách hàng');
     } finally {
       setMerging(null);
+    }
+  };
+
+  // P2 (Gộp khách hàng đa kênh) — "Tách ra": hoàn tác đúng 1 lần gộp cụ thể.
+  const handleUndoMerge = async (log: MergeLogItem) => {
+    if (!activeDetailCustomer) return;
+    const secondaryLabel = log.secondaryName || 'khách hàng đã gộp';
+    if (
+      !window.confirm(
+        `Tách "${secondaryLabel}" ra khỏi khách hàng đang xem? Hội thoại/ghi chú/nhãn đã chuyển sang đây lúc gộp sẽ trả lại cho "${secondaryLabel}".`,
+      )
+    ) {
+      return;
+    }
+    setUndoingLogId(log.id);
+    try {
+      await CustomerService.undoMerge(log.id);
+      toast.success('Đã tách khách hàng thành công');
+      refreshMergeHistory(activeDetailCustomer.id);
+      loadCustomers();
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể tách khách hàng');
+    } finally {
+      setUndoingLogId(null);
     }
   };
 
@@ -713,7 +755,19 @@ export default function CustomersPage() {
                               </AvatarFallback>
                             </Avatar>
                             <div className="flex flex-col min-w-0">
-                              <span className="font-semibold text-foreground truncate">{cust.name}</span>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="font-semibold text-foreground truncate">{cust.name}</span>
+                                {/* P2 (Gộp khách hàng đa kênh) — khách này là 1 định danh đã gộp từ nhiều kênh khác */}
+                                {!!cust.mergedCount && cust.mergedCount > 0 && (
+                                  <span
+                                    className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 text-[9px] font-bold shrink-0"
+                                    title={`Đã gộp từ ${cust.mergedCount} khách hàng khác`}
+                                  >
+                                    <Merge className="w-2.5 h-2.5" />
+                                    {cust.mergedCount}
+                                  </span>
+                                )}
+                              </div>
                               <span className="text-[11px] text-muted-foreground font-mono">
                                 {cust.phone || 'Chưa có SĐT'}
                               </span>
@@ -864,7 +918,19 @@ export default function CustomersPage() {
                     <User className="w-5 h-5" />
                   </div>
                   <div>
-                    <DialogTitle>{editName || 'Thông tin chi tiết khách hàng'}</DialogTitle>
+                    <div className="flex items-center gap-2">
+                      <DialogTitle>{editName || 'Thông tin chi tiết khách hàng'}</DialogTitle>
+                      {/* P2 (Gộp khách hàng đa kênh) — khách này là 1 định danh đã gộp từ nhiều kênh khác */}
+                      {!!activeDetailCustomer.mergedCount && activeDetailCustomer.mergedCount > 0 && (
+                        <span
+                          className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 text-[10px] font-bold shrink-0"
+                          title={`Đã gộp từ ${activeDetailCustomer.mergedCount} khách hàng khác`}
+                        >
+                          <Merge className="w-3 h-3" />
+                          Đã gộp {activeDetailCustomer.mergedCount}
+                        </span>
+                      )}
+                    </div>
                     <DialogDescription>Chỉnh sửa thông tin, gán nhiều nhãn & ghi chú cho khách hàng</DialogDescription>
                   </div>
                 </div>
@@ -1031,6 +1097,59 @@ export default function CustomersPage() {
                       })}
                     </div>
                   </Alert>
+                )}
+
+                {/* P2 (Gộp khách hàng đa kênh) — lịch sử gộp liên quan tới khách này, cho phép "Tách ra" hoàn tác */}
+                {mergeHistory.length > 0 && (
+                  <div className="p-3 bg-muted/30 rounded-lg border space-y-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
+                      <History className="w-3.5 h-3.5" />
+                      Lịch sử gộp
+                    </div>
+                    <div className="space-y-1.5">
+                      {mergeHistory.map((log) => {
+                        const isPrimarySide = log.primaryId === activeDetailCustomer.id;
+                        const otherLabel = isPrimarySide
+                          ? (log.secondaryName || log.secondaryId)
+                          : (log.primaryName || log.primaryId);
+                        const otherPlatform = isPrimarySide ? log.secondaryPlatform : log.primaryPlatform;
+                        const description = isPrimarySide
+                          ? `Đã gộp "${otherLabel}" (${otherPlatform || 'không rõ kênh'}) vào khách này`
+                          : `Khách này đã bị gộp vào "${otherLabel}" (${otherPlatform || 'không rõ kênh'})`;
+                        return (
+                          <div
+                            key={log.id}
+                            className={cn(
+                              'flex items-center justify-between gap-2 bg-background rounded-lg border px-2.5 py-1.5 text-xs',
+                              log.undone && 'opacity-60'
+                            )}
+                          >
+                            <div className="min-w-0">
+                              <p className="text-foreground truncate">{description}</p>
+                              <p className="text-[10px] text-muted-foreground font-mono">
+                                {new Date(log.mergedAt).toLocaleString('vi-VN')}
+                                {log.undone && ' · Đã tách'}
+                              </p>
+                            </div>
+                            {!log.undone && canMergeCustomers && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={undoingLogId === log.id}
+                                onClick={() => handleUndoMerge(log)}
+                                className="shrink-0 gap-1"
+                                title="Tách khách hàng này ra"
+                              >
+                                {undoingLogId === log.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Undo2 className="w-3 h-3" />}
+                                Tách ra
+                              </Button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 )}
 
                 {/* Meta Info */}

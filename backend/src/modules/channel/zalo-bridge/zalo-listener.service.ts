@@ -686,8 +686,9 @@ export class ZaloListenerService {
 
             this.logger.log(`Zalo Listener received message (isGroup=${isGroup}): sender=${senderName}, text=${text}, mediaUrl=${mediaUrl}`);
 
-            // Resolve avatar + name người gửi Zalo (ưu tiên DB; fallback getUserInfo lấy cả 2 trong 1 call)
+            // Resolve avatar + name + SĐT người gửi Zalo (ưu tiên DB; fallback getUserInfo lấy cả 3 trong 1 call)
             let customerAvatar: string | undefined;
+            let customerPhone: string | undefined;
             try {
               const existingCustomer = await this.prisma.customer.findFirst({
                 where: { tenantId: channel.tenantId, platform: 'zalo', remoteId: rawSenderUid },
@@ -700,15 +701,19 @@ export class ZaloListenerService {
               if (!senderName && existingCustomer?.name && existingCustomer.name !== 'Khách hàng' && !existingCustomer.name.startsWith('Khách hàng Zalo')) {
                 senderName = existingCustomer.name;
               }
+              // Đã có SĐT trong DB rồi thì khỏi cần gọi getUserInfo lại để lấy SĐT.
+              if (existingCustomer?.phone) {
+                customerPhone = existingCustomer.phone;
+              }
             } catch {
               // ignore DB lookup error
             }
-            // zca-js KHÔNG có avatar/name trong payload message. Phải gọi getUserInfo.
+            // zca-js KHÔNG có avatar/name/SĐT trong payload message. Phải gọi getUserInfo.
             // Response có thể là 1 trong các format:
             //   - { changed_profiles: {[uid]: User}, unchanged_profiles: {...} }
             //   - { [uid]: User }              ← zalo-bridge.service.ts:435 dùng format này
             //   - { profiles: {[uid]: User} }
-            if ((!senderName || !customerAvatar) && api && typeof api.getUserInfo === 'function' && rawSenderUid !== 'zalo_user') {
+            if ((!senderName || !customerAvatar || !customerPhone) && api && typeof api.getUserInfo === 'function' && rawSenderUid !== 'zalo_user') {
               try {
                 const infoRes: any = await Promise.race([
                   api.getUserInfo(rawSenderUid),
@@ -732,6 +737,11 @@ export class ZaloListenerService {
                     customerAvatar = fetchedAvt;
                   }
                 }
+                if (!customerPhone) {
+                  // Rỗng nếu khách không phải bạn bè hoặc Zalo ẩn SĐT theo cài đặt riêng tư của họ.
+                  const fetchedPhone = profile?.phoneNumber || profile?.phone;
+                  if (fetchedPhone) customerPhone = String(fetchedPhone).trim();
+                }
               } catch {
                 // ignore getUserInfo error
               }
@@ -747,6 +757,7 @@ export class ZaloListenerService {
             // Phải lookup customer theo remoteCustomerUid (= msg.threadId || data.idTo cho outbound).
             let outboundCustomerName = '';
             let outboundCustomerAvatar: string | undefined;
+            let outboundCustomerPhone: string | undefined;
             if (msg.isSelf && !isGroup) {
               try {
                 const outboundCust = await this.prisma.customer.findFirst({
@@ -756,13 +767,14 @@ export class ZaloListenerService {
                 if (outboundCust?.avatarUrl && outboundCust.avatarUrl !== channel.avatarUrl) {
                   outboundCustomerAvatar = outboundCust.avatarUrl;
                 }
+                if (outboundCust?.phone) outboundCustomerPhone = outboundCust.phone;
               } catch {
                 // ignore
               }
 
               // Fallback: nếu customer chưa có trong DB (first-time outbound cho stranger), fetch từ getUserInfo
               // dùng remoteCustomerUid (UID của customer) chứ không phải rawSenderUid (UID account owner).
-              if ((!outboundCustomerName || !outboundCustomerAvatar) && api && typeof api.getUserInfo === 'function' && remoteCustomerUid && remoteCustomerUid !== 'zalo_user') {
+              if ((!outboundCustomerName || !outboundCustomerAvatar || !outboundCustomerPhone) && api && typeof api.getUserInfo === 'function' && remoteCustomerUid && remoteCustomerUid !== 'zalo_user') {
                 try {
                   const infoRes: any = await Promise.race([
                     api.getUserInfo(remoteCustomerUid),
@@ -785,6 +797,10 @@ export class ZaloListenerService {
                       outboundCustomerAvatar = fetchedAvt;
                     }
                   }
+                  if (!outboundCustomerPhone) {
+                    const fetchedPhone = profile?.phoneNumber || profile?.phone;
+                    if (fetchedPhone) outboundCustomerPhone = String(fetchedPhone).trim();
+                  }
                 } catch {
                   // ignore getUserInfo error
                 }
@@ -802,6 +818,7 @@ export class ZaloListenerService {
               // Nếu customer chưa có trong DB (first-time outbound), để trống để convTitle dùng fallback UI.
               customerName: msg.isSelf ? outboundCustomerName : senderName,
               customerAvatar: msg.isSelf ? outboundCustomerAvatar : customerAvatar,
+              customerPhone: msg.isSelf ? outboundCustomerPhone : customerPhone,
               content: text,
               mediaUrl,
               contentType,
