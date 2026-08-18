@@ -489,6 +489,53 @@ export class InboxController {
     );
   }
 
+  /**
+   * POST /api/v1/inbox/conversations/:id/lock
+   * P2 (Khóa hội thoại VIP) — chỉ orgadmin/manager.
+   */
+  @Post('conversations/:id/lock')
+  @HttpCode(HttpStatus.OK)
+  async lockConversation(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ) {
+    const tenantId = await this.getTenantId(req);
+    const actor = this.getActor(req);
+    if (!actor) {
+      throw new ForbiddenException('Yêu cầu đăng nhập');
+    }
+    const accessibleChannelIds = await this.getAccessibleChannelIds(req);
+    return this.inboxService.lockConversation(
+      tenantId,
+      conversationId,
+      actor,
+      accessibleChannelIds ?? undefined,
+    );
+  }
+
+  /**
+   * POST /api/v1/inbox/conversations/:id/unlock
+   */
+  @Post('conversations/:id/unlock')
+  @HttpCode(HttpStatus.OK)
+  async unlockConversation(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ) {
+    const tenantId = await this.getTenantId(req);
+    const actor = this.getActor(req);
+    if (!actor) {
+      throw new ForbiddenException('Yêu cầu đăng nhập');
+    }
+    const accessibleChannelIds = await this.getAccessibleChannelIds(req);
+    return this.inboxService.unlockConversation(
+      tenantId,
+      conversationId,
+      actor,
+      accessibleChannelIds ?? undefined,
+    );
+  }
+
   // ── Message Actions ──────────────────────────────────────────
 
   /**

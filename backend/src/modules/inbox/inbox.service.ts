@@ -18,11 +18,17 @@ import { TagAssignService } from '../tag/tag-assign.service';
 import { TagService } from '../tag/tag.service';
 import { NotificationService } from '../notification/notification.service';
 import { AssignmentHistoryResponseDto } from './dto/assignment-history-response.dto';
+import { BusinessHoursService } from '../business-hours/business-hours.service';
+import { SlaService } from '../sla/sla.service';
 
 // P1 (Giao việc): quá ngưỡng này trong khoảng thời gian ngắn → coi là "đá việc",
 // staff phải nhờ Manager/OrgAdmin xử lý thay vì tiếp tục tự chuyển.
 const MAX_CONSECUTIVE_TRANSFERS = 3;
 const MAX_CONSECUTIVE_TRANSFERS_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+// P2 (Ca làm việc/Giờ hành chính): không gửi lại auto-reply ngoài giờ nếu vừa
+// gửi trong khoảng thời gian này — tránh spam khách mỗi tin nhắn họ gửi thêm.
+const BUSINESS_HOURS_AUTO_REPLY_DEBOUNCE_MS = 4 * 60 * 60 * 1000;
 
 @Injectable()
 export class InboxService {
@@ -41,6 +47,9 @@ export class InboxService {
     private readonly tagService: TagService,
     @Inject(forwardRef(() => NotificationService))
     private readonly notificationService: NotificationService,
+    private readonly businessHoursService: BusinessHoursService,
+    @Inject(forwardRef(() => SlaService))
+    private readonly slaService: SlaService,
   ) { }
 
   /**
@@ -212,6 +221,7 @@ export class InboxService {
         isPinned: !!c.isPinned,
         isArchived: !!c.isArchived,
         isMuted: !!c.isMuted,
+        isLocked: !!c.isLocked,
         createdAt: c.createdAt || new Date(),
         updatedAt: c.updatedAt || new Date(),
         customer: cust
@@ -610,6 +620,11 @@ export class InboxService {
           lastMessageAt: new Date(),
           lastMessageText: dto.content || (dto.mediaUrl ? '[Hình ảnh/File]' : ''),
           unreadCount: 0,
+          // P2 (SLA tracking): tin outbound đầu tiên của chu kỳ hiện tại — chỉ set
+          // 1 lần, không ghi đè nếu đã có (đã "đạt SLA" cho chu kỳ này rồi).
+          ...(conversation.assignedUserId && !conversation.firstRespondedAt
+            ? { firstRespondedAt: new Date() }
+            : {}),
         },
       }),
     ]);
@@ -839,6 +854,11 @@ export class InboxService {
         !conversationBeforeTx && !isGroup
           ? await this.pickAutoAssignee(tx, tenantId, channelId, customerId)
           : null;
+      // P2 (SLA tracking): hội thoại mới auto-assign được luôn là chưa ai giữ
+      // → có người giữ, bắt đầu chu kỳ chờ phản hồi ngay từ lúc tạo.
+      const autoAssignFirstResponseDueAt = autoAssignedUserId
+        ? await this.slaService.computeFirstResponseDueAt(tenantId)
+        : null;
 
       // 4. Upsert Conversation (Tách biệt hoàn toàn Chat Nhóm và Chat Riêng)
       let conv = conversationBeforeTx;
@@ -861,6 +881,7 @@ export class InboxService {
               // Chỉ tăng unreadCount cho tin inbound (không tăng cho tin do account tự gửi từ app)
               unreadCount: direction === 'inbound' ? 1 : 0,
               assignedUserId: autoAssignedUserId,
+              firstResponseDueAt: autoAssignFirstResponseDueAt,
             },
           });
           conversationJustCreated = true;
@@ -937,6 +958,12 @@ export class InboxService {
     conversation = txConversation;
 
     this.logger.log(`Received ${direction} message: sender=${customerName}, isGroup=${isGroup}, convId=${conversation.id}`);
+
+    // P2 (Ca làm việc/Giờ hành chính): khách nhắn ngoài giờ → tự động trả lời 1
+    // lần (debounce vài giờ), không phân biệt hội thoại mới hay cũ.
+    if (direction === 'inbound' && channel) {
+      await this.maybeSendBusinessHoursAutoReply(tenantId, channel, conversation);
+    }
 
     // P1: báo cho người vừa được hệ thống tự động giao (tái dùng đúng cơ chế
     // conversation_assigned của P0 — FE đã có badge/banner sẵn, chỉ cần actorId
@@ -1144,6 +1171,10 @@ export class InboxService {
    *      đầy tải, chọn người có `lastAutoAssignedAt` cũ nhất (null = ưu tiên nhất,
    *      tức nhân viên mới/chưa từng được tự động giao việc).
    *   3. Không ai đủ điều kiện → trả null, hội thoại vào hàng chờ Unassigned như cũ.
+   *
+   * P2 (Ca làm việc/Giờ hành chính): nếu tenant đã bật giới hạn giờ và hiện
+   * đang NGOÀI giờ, coi như không ai "đang trực" — trả null ngay, không chạy
+   * continuity/round-robin.
    */
   private async pickAutoAssignee(
     tx: any,
@@ -1151,6 +1182,11 @@ export class InboxService {
     channelId: string,
     customerId?: string,
   ): Promise<string | null> {
+    const businessHours = await this.businessHoursService.getConfig(tenantId);
+    if (!this.businessHoursService.isWithinBusinessHours(businessHours)) {
+      return null;
+    }
+
     if (customerId) {
       const customer = await tx.customer.findFirst({
         where: { id: customerId },
@@ -1196,6 +1232,77 @@ export class InboxService {
     return eligible[0].id;
   }
 
+  /**
+   * P2 (Ca làm việc/Giờ hành chính): khách nhắn ngoài giờ hành chính đã cấu
+   * hình → gửi 1 tin tự động báo ngoài giờ, debounce theo
+   * BUSINESS_HOURS_AUTO_REPLY_DEBOUNCE_MS để không spam mỗi tin nhắn khách gửi
+   * thêm trong lúc đang ngoài giờ.
+   */
+  private async maybeSendBusinessHoursAutoReply(
+    tenantId: string,
+    channel: any,
+    conv: { id: string; remoteId: string },
+  ): Promise<void> {
+    const config = await this.businessHoursService.getConfig(tenantId);
+    if (!config.enabled || this.businessHoursService.isWithinBusinessHours(config)) return;
+
+    const recentAutoReply = await this.prisma.message.findFirst({
+      where: {
+        conversationId: conv.id,
+        direction: 'outbound',
+        createdAt: { gte: new Date(Date.now() - BUSINESS_HOURS_AUTO_REPLY_DEBOUNCE_MS) },
+        metadata: { path: ['isBusinessHoursAutoReply'], equals: true },
+      },
+    });
+    if (recentAutoReply) return;
+
+    const bridge = this.bridgeRegistry.tryGet(channel.platform);
+    if (!bridge) return;
+
+    const sent = await bridge.sendMessage(channel, conv.remoteId, { content: config.autoReplyMessage });
+    if (!sent) return;
+
+    const msg = await this.prisma.message.create({
+      data: {
+        tenantId,
+        conversationId: conv.id,
+        platform: channel.platform,
+        direction: 'outbound',
+        contentType: 'text',
+        content: config.autoReplyMessage,
+        metadata: { isBusinessHoursAutoReply: true },
+        senderName: channel.name,
+        senderAvatar: channel.avatarUrl,
+      },
+    });
+
+    await this.prisma.conversation.update({
+      where: { id: conv.id },
+      data: { lastMessageAt: new Date(), lastMessageText: config.autoReplyMessage },
+    });
+
+    this.inboxGateway.emitNewMessage(tenantId, {
+      id: msg.id,
+      tenantId: msg.tenantId,
+      conversationId: msg.conversationId,
+      platform: msg.platform,
+      direction: msg.direction,
+      contentType: msg.contentType,
+      content: msg.content,
+      mediaUrl: msg.mediaUrl,
+      metadata: msg.metadata,
+      senderName: msg.senderName,
+      senderAvatar: msg.senderAvatar,
+      status: 'delivered',
+      createdAt: msg.createdAt instanceof Date ? msg.createdAt.toISOString() : msg.createdAt,
+    });
+    this.inboxGateway.emitConversationUpdated(tenantId, {
+      id: conv.id,
+      lastMessageAt: new Date().toISOString(),
+      lastMessageText: config.autoReplyMessage,
+    });
+  }
+
   // ─── Assignment (BR-04) ──────────────────────────────────────
 
   /**
@@ -1230,6 +1337,14 @@ export class InboxService {
     if (actor.role === 'staff' && existing.assignedUserId !== actor.id) {
       throw new ForbiddenException(
         'Bạn chỉ có thể chuyển cuộc hội thoại đang được gán cho mình',
+      );
+    }
+
+    // P2 (Khóa hội thoại VIP): staff không được tự chuyển hội thoại đang khóa —
+    // chỉ orgadmin/manager (người khóa/mở khóa được) mới thao tác được lúc này.
+    if (existing.isLocked && actor.role === 'staff') {
+      throw new ForbiddenException(
+        'Hội thoại này đang bị khóa — chỉ Quản lý/Chủ doanh nghiệp mới chuyển được',
       );
     }
 
@@ -1283,10 +1398,23 @@ export class InboxService {
       }
     }
 
+    // P2 (SLA tracking): chuyển từ chưa ai giữ → có người giữ = bắt đầu 1 chu
+    // kỳ chờ phản hồi mới. Không tính khi CHUYỂN giữa 2 người (đã có người
+    // phụ trách từ trước, tổ chức coi như đã "nhận việc" từ lúc đó).
+    const startsNewSlaClock = fromUserId === null && assigneeUserId !== null;
+    const firstResponseDueAt = startsNewSlaClock
+      ? await this.slaService.computeFirstResponseDueAt(tenantId)
+      : undefined;
+
     const updated = await this.prisma.$transaction(async (tx) => {
       const u = await tx.conversation.update({
         where: { id: conversationId },
-        data: { assignedUserId: assigneeUserId },
+        data: {
+          assignedUserId: assigneeUserId,
+          ...(startsNewSlaClock
+            ? { firstResponseDueAt, firstRespondedAt: null, slaEscalatedAt: null }
+            : {}),
+        },
         select: { id: true, assignedUserId: true },
       });
       await tx.assignmentHistory.create({
@@ -1363,11 +1491,16 @@ export class InboxService {
       }
     }
 
-    // Atomic update chỉ khi conversation chưa ai nhận — tránh race 2 staff cùng click.
+    // P2 (SLA tracking): tự nhận luôn là chưa ai giữ → có người giữ, bắt đầu 1
+    // chu kỳ chờ phản hồi mới.
+    const firstResponseDueAt = await this.slaService.computeFirstResponseDueAt(tenantId);
+
+    // Atomic update chỉ khi conversation chưa ai nhận VÀ không bị khóa (P2 —
+    // Khóa hội thoại VIP) — tránh race 2 staff cùng click.
     const result = await this.prisma.$transaction(async (tx) => {
       const updateResult = await tx.conversation.updateMany({
-        where: { id: conversationId, tenantId, assignedUserId: null },
-        data: { assignedUserId: actor.id },
+        where: { id: conversationId, tenantId, assignedUserId: null, isLocked: false },
+        data: { assignedUserId: actor.id, firstResponseDueAt, firstRespondedAt: null, slaEscalatedAt: null },
       });
       if (updateResult.count > 0) {
         await tx.assignmentHistory.create({
@@ -1385,13 +1518,18 @@ export class InboxService {
     });
 
     if (result.count === 0) {
-      // Có thể conversation không tồn tại, đã bị xóa, hoặc đã có người nhận trước.
+      // Có thể conversation không tồn tại, đã bị xóa, đang khóa, hoặc đã có người nhận trước.
       const exists = await this.prisma.conversation.findFirst({
         where: { id: conversationId, tenantId },
-        select: { id: true, assignedUserId: true },
+        select: { id: true, assignedUserId: true, isLocked: true },
       });
       if (!exists) {
         throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+      }
+      if (exists.isLocked) {
+        throw new ForbiddenException(
+          'Hội thoại này đang bị khóa, không thể tự nhận',
+        );
       }
       throw new ConflictException(
         'Hội thoại này đã có người nhận, không thể tự claim',
@@ -1406,6 +1544,80 @@ export class InboxService {
     });
 
     return { id: conversationId, assignedUserId: actor.id };
+  }
+
+  /**
+   * P2 (Khóa hội thoại VIP) — chỉ orgadmin/manager. Khi khóa, các quy trình TỰ
+   * ĐỘNG (auto-assignment, auto-unassign khi nhân viên bị vô hiệu hóa,
+   * self-claim) phải bỏ qua hội thoại này; orgadmin/manager vẫn gán/chuyển tay
+   * bình thường (xem assignConversation).
+   */
+  async lockConversation(
+    tenantId: string,
+    conversationId: string,
+    actor: ActorScope,
+    accessibleChannelIds?: AccessibleChannelIds,
+  ): Promise<{ id: string; isLocked: boolean }> {
+    return this.setConversationLock(tenantId, conversationId, actor, true, accessibleChannelIds);
+  }
+
+  async unlockConversation(
+    tenantId: string,
+    conversationId: string,
+    actor: ActorScope,
+    accessibleChannelIds?: AccessibleChannelIds,
+  ): Promise<{ id: string; isLocked: boolean }> {
+    return this.setConversationLock(tenantId, conversationId, actor, false, accessibleChannelIds);
+  }
+
+  private async setConversationLock(
+    tenantId: string,
+    conversationId: string,
+    actor: ActorScope,
+    isLocked: boolean,
+    accessibleChannelIds?: AccessibleChannelIds,
+  ): Promise<{ id: string; isLocked: boolean }> {
+    if (actor.role !== 'orgadmin' && actor.role !== 'manager') {
+      throw new ForbiddenException('Chỉ Quản lý/Chủ doanh nghiệp mới khóa/mở khóa được hội thoại');
+    }
+
+    const existing = await this.prisma.conversation.findFirst({
+      where: { id: conversationId, tenantId },
+      select: { id: true, channelId: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+    }
+
+    if (accessibleChannelIds !== undefined && accessibleChannelIds !== null) {
+      if (
+        accessibleChannelIds.length === 0 ||
+        !accessibleChannelIds.includes(existing.channelId)
+      ) {
+        throw new ForbiddenException(
+          'Bạn không có quyền thao tác trên cuộc hội thoại thuộc kênh này',
+        );
+      }
+    }
+
+    const updated = await this.prisma.conversation.update({
+      where: { id: conversationId },
+      data: isLocked
+        ? { isLocked: true, lockedBy: actor.id, lockedAt: new Date() }
+        : { isLocked: false, lockedBy: null, lockedAt: null },
+      select: { id: true, isLocked: true },
+    });
+
+    this.logger.log(
+      `Conversation ${conversationId} ${isLocked ? 'locked' : 'unlocked'} by ${actor.id}`,
+    );
+
+    this.inboxGateway.emitConversationUpdated(tenantId, {
+      id: updated.id,
+      isLocked: updated.isLocked,
+    });
+
+    return updated;
   }
 
   /**

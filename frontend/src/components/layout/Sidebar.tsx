@@ -31,6 +31,9 @@ import {
   Trash2,
   PanelLeftClose,
   PanelLeftOpen,
+  Clock,
+  Timer,
+  ListChecks,
 } from 'lucide-react';
 import { FrontendInboxService } from '@/services/inbox.service';
 import { getInboxSocket } from '@/lib/socket';
@@ -53,6 +56,7 @@ const initialMenuGroups: MenuGroup[] = [
     items: [
       { icon: LayoutDashboard, label: 'Tổng quan', href: '/dashboard' },
       { icon: Inbox, label: 'Hộp thư', href: '/dashboard/inbox' },
+      { icon: ListChecks, label: 'Nhắc việc', href: '/dashboard/reminders' },
       { icon: BarChart3, label: 'Báo cáo', href: '/dashboard/reports' },
     ],
   },
@@ -61,6 +65,8 @@ const initialMenuGroups: MenuGroup[] = [
     items: [
       { icon: Users, label: 'Khách hàng', href: '/dashboard/customers' },
       { icon: ClipboardList, label: 'Giao việc', href: '/dashboard/tasks' },
+      { icon: Clock, label: 'Giờ hành chính', href: '/dashboard/settings/business-hours' },
+      { icon: Timer, label: 'SLA phản hồi', href: '/dashboard/settings/sla' },
       { icon: Link2, label: 'Tài khoản kênh', href: '/dashboard/settings/channels' },
       { icon: Trash2, label: 'Thùng rác', href: '/dashboard/trash' },
     ],

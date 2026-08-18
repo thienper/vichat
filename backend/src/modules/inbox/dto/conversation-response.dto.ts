@@ -34,6 +34,8 @@ export class ConversationResponseDto {
   isPinned: boolean;
   isArchived: boolean;
   isMuted: boolean;
+  /** P2 (Khóa hội thoại VIP): khi true, các quy trình tự động phải bỏ qua hội thoại này. */
+  isLocked?: boolean;
   customer?: CustomerDto | null;
   createdAt: Date | string;
   updatedAt: Date | string;

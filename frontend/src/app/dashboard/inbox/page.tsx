@@ -9,7 +9,7 @@ import {
   Search, CheckCheck, Pin, Image as ImageIcon, FileText, Link2,
   Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, ChevronUp, Check, Layers, Sparkles, Loader2,
   Volume2, VolumeX, Users, MoreHorizontal, PanelRightClose, PanelRightOpen, Download, ExternalLink, Globe, X,
-  WifiOff, QrCode, Lock, AlertTriangle, AlertCircle, Trash2, RotateCcw, Zap, ShoppingCart, Package,
+  WifiOff, QrCode, Lock, Unlock, AlertTriangle, AlertCircle, Trash2, RotateCcw, Zap, ShoppingCart, Package,
   Hand, UserCheck, UserMinus, ArrowRightLeft, Clock, Smile, Reply
 } from 'lucide-react';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
@@ -740,7 +740,7 @@ export default function InboxPage() {
       });
     };
 
-    const handleConversationUpdated = (data: { id: string; lastMessageAt?: string; lastMessageText?: string; unreadCount?: number }) => {
+    const handleConversationUpdated = (data: { id: string; lastMessageAt?: string; lastMessageText?: string; unreadCount?: number; isLocked?: boolean }) => {
       // Patch in-memory lập tức
       setConversations((prev) =>
         prev.map((conv) => {
@@ -751,6 +751,8 @@ export default function InboxPage() {
               ...(data.lastMessageAt !== undefined && { lastMessageAt: data.lastMessageAt }),
               // Nếu user đang xem conversation này → giữ unreadCount = 0
               ...(data.unreadCount !== undefined && { unreadCount: data.id === selectedConvId ? 0 : data.unreadCount }),
+              // P2 (Khóa hội thoại VIP): người khác khóa/mở khóa cũng phải thấy realtime.
+              ...(data.isLocked !== undefined && { isLocked: data.isLocked }),
             };
           }
           return conv;
@@ -777,11 +779,17 @@ export default function InboxPage() {
 
     // P1: không ai đủ điều kiện tự động nhận hội thoại mới — chỉ orgadmin/manager
     // cần biết (họ mới gán tay được), staff không cần bị làm phiền bởi cảnh báo này.
-    const handleUnassignedAlert = (_data: { conversationId: string; channelId: string }) => {
+    const handleUnassignedAlert = (data: { conversationId: string; channelId?: string; reason?: string }) => {
       if (currentRole !== 'orgadmin' && currentRole !== 'manager') return;
-      toast('Có hội thoại mới chưa ai đủ điều kiện tự động nhận — vào tab "Chưa ai nhận" để gán tay.', {
-        icon: '⚠️',
-      });
+      // P2: hội thoại đang khóa không bị tự động bỏ gán khi người giữ bị vô hiệu
+      // hóa (xem staff.service.ts) — vẫn cần báo riêng vì không ai được nhắc.
+      const message =
+        data.reason === 'locked_holder_deactivated'
+          ? 'Một hội thoại đang khóa có người giữ vừa bị vô hiệu hóa tài khoản — hội thoại vẫn giữ nguyên, cần bạn xử lý tay.'
+          : data.reason === 'sla_first_response_breached'
+            ? 'Một hội thoại đã quá hạn SLA phản hồi đầu tiên mà chưa ai trả lời khách.'
+            : 'Có hội thoại mới chưa ai đủ điều kiện tự động nhận — vào tab "Chưa ai nhận" để gán tay.';
+      toast(message, { icon: '⚠️', duration: 6000 });
       loadConversations(true);
     };
 
@@ -1096,6 +1104,28 @@ export default function InboxPage() {
       }
     } catch (err: any) {
       toast.error(err?.message || 'Không thể thay đổi cấu hình nhận tin');
+    }
+  };
+
+  // P2 (Khóa hội thoại VIP) — chỉ orgadmin/manager. Khi khóa, hệ thống ngừng tự
+  // động phân công/tự nhận/tự bỏ gán hội thoại này (backend đã chặn ở API rồi,
+  // FE chỉ ẩn/disable nút cho gọn UX).
+  const handleToggleLock = async (convId: string, currentlyLocked: boolean, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    try {
+      const updated = currentlyLocked
+        ? await FrontendInboxService.unlockConversation(convId)
+        : await FrontendInboxService.lockConversation(convId);
+      // Server chỉ trả { id, isLocked } — merge vào object hiện có thay vì thay hẳn.
+      setConversations((prev) => prev.map((c) => (c.id === convId ? { ...c, isLocked: updated.isLocked } : c)));
+      setActionMenuConvId(null);
+      if (updated.isLocked) {
+        toast.success('Đã khóa hội thoại — hệ thống sẽ không tự động phân công/bỏ gán nữa', { icon: '🔒' });
+      } else {
+        toast.success('Đã mở khóa hội thoại', { icon: '🔓' });
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể thay đổi trạng thái khóa');
     }
   };
 
@@ -1700,6 +1730,11 @@ export default function InboxPage() {
                             <VolumeX className="w-3 h-3 text-red-400 shrink-0" />
                           </span>
                         )}
+                        {conv.isLocked && (
+                          <span title="Đã khóa — hệ thống không tự động phân công/bỏ gán">
+                            <Lock className="w-3 h-3 text-amber-500 shrink-0" />
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-slate-400 truncate">{conv.lastMessageText || 'Chưa có tin nhắn'}</p>
 
@@ -1743,8 +1778,8 @@ export default function InboxPage() {
                         </span>
                       </div>
 
-                      {/* Nút "Nhận xử lý" — chỉ hiện ở tab unassigned + Staff/Manager */}
-                      {activeTab === 'unassigned' && canSelfClaim && (
+                      {/* Nút "Nhận xử lý" — chỉ hiện ở tab unassigned + Staff/Manager, ẩn nếu đang khóa (P2) */}
+                      {activeTab === 'unassigned' && canSelfClaim && !conv.isLocked && (
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1763,8 +1798,10 @@ export default function InboxPage() {
                         </button>
                       )}
 
-                      {/* Nút "Chuyển" — chỉ hiện khi conv có người giữ + user có quyền */}
-                      {conv.assignee && canReassign(conv) && (
+                      {/* Nút "Chuyển" — chỉ hiện khi conv có người giữ + user có quyền.
+                          Staff không thấy nút này khi hội thoại đang khóa (P2) — backend
+                          cũng chặn, ẩn nút để tránh bấm vào rồi bị 403. */}
+                      {conv.assignee && canReassign(conv) && !(conv.isLocked && currentRole === 'staff') && (
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1962,6 +1999,27 @@ export default function InboxPage() {
 
             {selectedConvData && (
               <div className="flex items-center gap-1.5 shrink-0">
+                {/* Nút Khóa/Mở khóa hội thoại VIP — chỉ orgadmin/manager */}
+                {(currentRole === 'orgadmin' || currentRole === 'manager') && (
+                  <button
+                    onClick={() => handleToggleLock(selectedConvData.id, !!selectedConvData.isLocked)}
+                    className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${selectedConvData.isLocked
+                      ? 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100 dark:bg-amber-950/50 dark:border-amber-800 dark:text-amber-400'
+                      : 'bg-slate-100 text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
+                      }`}
+                    title={selectedConvData.isLocked ? 'Đang khóa — hệ thống không tự động chuyển/bỏ gán. Bấm để mở khóa' : 'Khóa hội thoại này (chặn tự động phân công/bỏ gán)'}
+                  >
+                    {selectedConvData.isLocked ? (
+                      <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+                    ) : (
+                      <Unlock className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                    )}
+                    <span className="hidden xl:inline">
+                      {selectedConvData.isLocked ? 'Đang khóa' : 'Khóa hội thoại'}
+                    </span>
+                  </button>
+                )}
+
                 {/* Nút Bật/Tắt nhận tin nhắn riêng cho đoạn hội thoại */}
                 <button
                   onClick={() => handleToggleMute(selectedConvData.id)}

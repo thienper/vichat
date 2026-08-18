@@ -43,6 +43,7 @@ describe('StaffService - Auto-unassign khi deactivate/soft-delete (P0 giao việ
   const mockConfigService = { get: jest.fn() };
   const mockInboxGateway = {
     emitConversationUpdated: jest.fn(),
+    emitUnassignedAlert: jest.fn(),
   };
 
   const actor = { id: 'admin-1', tenantId: 'tenant-1', role: 'orgadmin' as const };
@@ -121,6 +122,38 @@ describe('StaffService - Auto-unassign khi deactivate/soft-delete (P0 giao việ
       expect(mockPrismaService.conversation.updateMany).not.toHaveBeenCalled();
       expect(mockPrismaService.assignmentHistory.createMany).not.toHaveBeenCalled();
       expect(mockInboxGateway.emitConversationUpdated).not.toHaveBeenCalled();
+    });
+
+    it('P2: hội thoại đang khóa KHÔNG bị tự động bỏ gán, chỉ báo alert cho quản lý', async () => {
+      mockPrismaService.user.findFirst.mockResolvedValue(targetActiveUser);
+      mockPrismaService.user.update.mockResolvedValue({ ...targetActiveUser, isActive: false });
+      mockPrismaService.conversation.findMany.mockResolvedValue([
+        { id: 'conv-open', isLocked: false },
+        { id: 'conv-vip', isLocked: true },
+      ]);
+
+      await service.toggleActive(actor, 'staff-1');
+
+      // Chỉ hội thoại KHÔNG khóa mới bị bỏ gán.
+      expect(mockPrismaService.conversation.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['conv-open'] } },
+        data: { assignedUserId: null },
+      });
+      expect(mockPrismaService.assignmentHistory.createMany).toHaveBeenCalledWith({
+        data: [expect.objectContaining({ conversationId: 'conv-open', action: 'AUTO_UNASSIGN' })],
+      });
+      expect(mockInboxGateway.emitConversationUpdated).toHaveBeenCalledTimes(1);
+      expect(mockInboxGateway.emitConversationUpdated).toHaveBeenCalledWith('tenant-1', {
+        id: 'conv-open',
+        assignedUserId: null,
+      });
+
+      // Hội thoại khóa: không bỏ gán, chỉ báo alert.
+      expect(mockInboxGateway.emitUnassignedAlert).toHaveBeenCalledWith('tenant-1', {
+        conversationId: 'conv-vip',
+        reason: 'locked_holder_deactivated',
+        deactivatedUserId: 'staff-1',
+      });
     });
 
     it('kích hoạt lại (isActive: false → true) → KHÔNG chạm vào hội thoại', async () => {

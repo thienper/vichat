@@ -45,6 +45,8 @@ export interface ConversationItem {
   isPinned: boolean;
   isArchived: boolean;
   isMuted: boolean;
+  /** P2 (Khóa hội thoại VIP): true = mọi quy trình tự động phải bỏ qua hội thoại này. */
+  isLocked?: boolean;
   assignedUserId?: string | null; // BR-04: nhân viên đang phụ trách
   /** Thông tin đầy đủ người phụ trách — UI dùng để hiện "đang giữ bởi X" + nút chuyển. */
   assignee?: AssigneeInfo | null;
@@ -287,6 +289,18 @@ export class FrontendInboxService {
     createdAt: string;
   }>> {
     return ApiService.get(`/inbox/conversations/${conversationId}/assignment-history`);
+  }
+
+  /**
+   * P2 (Khóa hội thoại VIP) — chỉ orgadmin/manager. Khi khóa, hệ thống
+   * ngừng tự động phân công/tự nhận/tự bỏ gán hội thoại này.
+   */
+  static async lockConversation(conversationId: string): Promise<{ id: string; isLocked: boolean }> {
+    return ApiService.post(`/inbox/conversations/${conversationId}/lock`, {});
+  }
+
+  static async unlockConversation(conversationId: string): Promise<{ id: string; isLocked: boolean }> {
+    return ApiService.post(`/inbox/conversations/${conversationId}/unlock`, {});
   }
 
   // ── Message Actions ──────────────────────────────────────────
