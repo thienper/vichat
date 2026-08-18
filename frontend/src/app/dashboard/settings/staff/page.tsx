@@ -1195,12 +1195,23 @@ function EditStaffModal({
   const [role, setRole] = useState<'manager' | 'staff'>(
     target.role === 'orgadmin' ? 'manager' : target.role,
   );
+  // P1 (Giao việc): giới hạn số hội thoại được TỰ ĐỘNG gán cùng lúc. Rỗng = không giới hạn.
+  const [maxConcurrent, setMaxConcurrent] = useState(
+    target.maxConcurrentConversations != null ? String(target.maxConcurrentConversations) : '',
+  );
   const [submitting, setSubmitting] = useState(false);
 
   const canChangeRole = isOrgAdmin && !isSelf && target.role !== 'orgadmin';
+  // OrgAdmin không nằm trong vòng xoay auto-assign nên không cần cấu hình giới hạn.
+  const showCapacityField = (canChangeRole ? role : target.role) !== 'orgadmin';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedMax = maxConcurrent.trim();
+    if (trimmedMax && (!/^\d+$/.test(trimmedMax) || Number(trimmedMax) < 1)) {
+      toast.error('Giới hạn hội thoại phải là số nguyên dương');
+      return;
+    }
     setSubmitting(true);
     try {
       const dto: UpdateStaffDto = {
@@ -1209,6 +1220,9 @@ function EditStaffModal({
         phone: phone.trim() || null as any,
       };
       if (canChangeRole && role !== target.role) dto.role = role;
+      if (showCapacityField) {
+        dto.maxConcurrentConversations = trimmedMax ? Number(trimmedMax) : null;
+      }
       const updated = await StaffService.update(target.id, dto);
       toast.success('Cập nhật thành công');
       onUpdated(updated);
@@ -1255,6 +1269,23 @@ function EditStaffModal({
               <option value="staff">Nhân viên (staff)</option>
               <option value="manager">Quản lý (manager)</option>
             </select>
+          </Field>
+        )}
+        {showCapacityField && (
+          <Field label="Giới hạn hội thoại tự động giao">
+            <input
+              type="number"
+              min={1}
+              max={1000}
+              inputMode="numeric"
+              value={maxConcurrent}
+              onChange={(e) => setMaxConcurrent(e.target.value)}
+              placeholder="Để trống = không giới hạn"
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 focus:border-primary-500 focus:ring-2 focus:ring-primary-100 text-xs font-medium outline-none"
+            />
+            <p className="text-[10px] text-slate-400 mt-1">
+              Khi tổng số hội thoại đang mở của nhân viên này (gán tay, tự nhận, hoặc tự động) đạt mức này, hệ thống sẽ ngừng TỰ ĐỘNG giao thêm việc mới cho họ. Quản lý vẫn có thể gán tay vượt mức này nếu cần.
+            </p>
           </Field>
         )}
         <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">

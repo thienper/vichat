@@ -1,0 +1,169 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { StaffService } from '../staff.service';
+import { PrismaService } from '../../../infra/prisma.service';
+import { MailerService } from '../../../infra/mailer.service';
+import { ConfigService } from '@nestjs/config';
+import { InboxGateway } from '../../inbox/inbox.gateway';
+
+/**
+ * P0 (Giao việc): khi 1 nhân viên bị vô hiệu hóa (toggleActive) hoặc xóa mềm
+ * (softDelete), mọi hội thoại đang mở họ đang giữ phải tự động trả về
+ * "Chưa gán" (assignedUserId = null) + ghi AssignmentHistory (AUTO_UNASSIGN).
+ * Chỉ test phần hành vi mới này — các nhánh còn lại của StaffService (quota,
+ * CRUD, invite...) đã nằm ngoài phạm vi P0.
+ */
+describe('StaffService - Auto-unassign khi deactivate/soft-delete (P0 giao việc)', () => {
+  let service: StaffService;
+
+  const mockPrismaService: any = {
+    $transaction: jest.fn((arg: any) =>
+      typeof arg === 'function' ? arg(mockPrismaService) : Promise.all(arg),
+    ),
+    user: {
+      findFirst: jest.fn(),
+      update: jest.fn(),
+    },
+    staffAuditLog: {
+      create: jest.fn(),
+    },
+    conversation: {
+      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn(),
+      count: jest.fn().mockResolvedValue(0),
+    },
+    customer: {
+      count: jest.fn().mockResolvedValue(0),
+    },
+    assignmentHistory: {
+      createMany: jest.fn(),
+    },
+  };
+
+  const mockMailerService = {};
+  const mockConfigService = { get: jest.fn() };
+  const mockInboxGateway = {
+    emitConversationUpdated: jest.fn(),
+  };
+
+  const actor = { id: 'admin-1', tenantId: 'tenant-1', role: 'orgadmin' as const };
+  const targetActiveUser = {
+    id: 'staff-1',
+    tenantId: 'tenant-1',
+    isActive: true,
+    role: { name: 'staff' },
+  };
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        StaffService,
+        { provide: PrismaService, useValue: mockPrismaService },
+        { provide: MailerService, useValue: mockMailerService },
+        { provide: ConfigService, useValue: mockConfigService },
+        { provide: InboxGateway, useValue: mockInboxGateway },
+      ],
+    }).compile();
+
+    service = module.get<StaffService>(StaffService);
+    jest.clearAllMocks();
+    mockPrismaService.conversation.findMany.mockResolvedValue([]);
+    mockPrismaService.conversation.count.mockResolvedValue(0);
+    mockPrismaService.customer.count.mockResolvedValue(0);
+  });
+
+  describe('toggleActive', () => {
+    it('vô hiệu hóa user đang giữ 2 hội thoại mở → cả 2 về assignedUserId null + 2 dòng AUTO_UNASSIGN', async () => {
+      mockPrismaService.user.findFirst.mockResolvedValue(targetActiveUser);
+      mockPrismaService.user.update.mockResolvedValue({ ...targetActiveUser, isActive: false });
+      mockPrismaService.conversation.findMany.mockResolvedValue([
+        { id: 'conv-1' },
+        { id: 'conv-2' },
+      ]);
+
+      await service.toggleActive(actor, 'staff-1');
+
+      expect(mockPrismaService.conversation.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['conv-1', 'conv-2'] } },
+        data: { assignedUserId: null },
+      });
+      expect(mockPrismaService.assignmentHistory.createMany).toHaveBeenCalledWith({
+        data: [
+          expect.objectContaining({
+            conversationId: 'conv-1',
+            fromUserId: 'staff-1',
+            toUserId: null,
+            action: 'AUTO_UNASSIGN',
+            actorId: 'admin-1',
+          }),
+          expect.objectContaining({
+            conversationId: 'conv-2',
+            fromUserId: 'staff-1',
+            toUserId: null,
+            action: 'AUTO_UNASSIGN',
+            actorId: 'admin-1',
+          }),
+        ],
+      });
+      expect(mockInboxGateway.emitConversationUpdated).toHaveBeenCalledTimes(2);
+      expect(mockInboxGateway.emitConversationUpdated).toHaveBeenCalledWith('tenant-1', {
+        id: 'conv-1',
+        assignedUserId: null,
+      });
+    });
+
+    it('không có hội thoại nào đang mở → không gọi updateMany/createMany/emit thừa', async () => {
+      mockPrismaService.user.findFirst.mockResolvedValue(targetActiveUser);
+      mockPrismaService.user.update.mockResolvedValue({ ...targetActiveUser, isActive: false });
+      mockPrismaService.conversation.findMany.mockResolvedValue([]);
+
+      await service.toggleActive(actor, 'staff-1');
+
+      expect(mockPrismaService.conversation.updateMany).not.toHaveBeenCalled();
+      expect(mockPrismaService.assignmentHistory.createMany).not.toHaveBeenCalled();
+      expect(mockInboxGateway.emitConversationUpdated).not.toHaveBeenCalled();
+    });
+
+    it('kích hoạt lại (isActive: false → true) → KHÔNG chạm vào hội thoại', async () => {
+      mockPrismaService.user.findFirst.mockResolvedValue({
+        ...targetActiveUser,
+        isActive: false,
+      });
+      mockPrismaService.user.update.mockResolvedValue({ ...targetActiveUser, isActive: true });
+
+      await service.toggleActive(actor, 'staff-1');
+
+      expect(mockPrismaService.conversation.findMany).not.toHaveBeenCalled();
+      expect(mockPrismaService.conversation.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('softDelete', () => {
+    it('xóa mềm user đang giữ 1 hội thoại mở → hội thoại về assignedUserId null + AUTO_UNASSIGN', async () => {
+      mockPrismaService.user.findFirst.mockResolvedValue(targetActiveUser);
+      mockPrismaService.user.update.mockResolvedValue({ ...targetActiveUser, isActive: false });
+      mockPrismaService.conversation.findMany.mockResolvedValue([{ id: 'conv-9' }]);
+
+      await service.softDelete(actor, 'staff-1');
+
+      expect(mockPrismaService.conversation.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['conv-9'] } },
+        data: { assignedUserId: null },
+      });
+      expect(mockPrismaService.assignmentHistory.createMany).toHaveBeenCalledWith({
+        data: [
+          expect.objectContaining({
+            conversationId: 'conv-9',
+            fromUserId: 'staff-1',
+            toUserId: null,
+            action: 'AUTO_UNASSIGN',
+            actorId: 'admin-1',
+          }),
+        ],
+      });
+      expect(mockInboxGateway.emitConversationUpdated).toHaveBeenCalledWith('tenant-1', {
+        id: 'conv-9',
+        assignedUserId: null,
+      });
+    });
+  });
+});

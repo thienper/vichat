@@ -64,6 +64,7 @@ const platformLabel: Record<string, { bg: string; text: string; label: string; c
   fb_official: { bg: 'bg-blue-100', text: 'text-blue-700', label: 'Facebook', color: 'bg-blue-500' },
 };
 
+
 function filterTagsByChannel(
   tagMap: Map<number, TagSummary>,
   channelId?: string | null,
@@ -186,9 +187,16 @@ export default function InboxPage() {
   // Conversations State
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState('all');
+  // Staff mặc định vào tab "Của tôi" — tránh fetch/hiện lẫn lộn cả hội thoại
+  // chưa ai nhận (rối); muốn pick việc mới thì qua tab "Chưa ai nhận" riêng.
+  // OrgAdmin/Manager vẫn mặc định "Tất cả" vì họ cần giám sát toàn bộ.
+  const [activeTab, setActiveTab] = useState(currentRole === 'staff' ? 'mine' : 'all');
   const [searchQuery, setSearchQuery] = useState('');
   const [loadingConvs, setLoadingConvs] = useState(true);
+  // Hội thoại vừa được giao đến mình trong phiên đang mở (người chuyển tay hoặc
+  // P1: hệ thống tự động phân công) — đánh dấu NGAY trên list item (badge cố
+  // định, không tự mất như toast) cho tới khi mở hội thoại đó ra.
+  const [newlyAssignedMap, setNewlyAssignedMap] = useState<Map<string, { reason: string | null; isSystem: boolean }>>(new Map());
 
   // Messages State
   const [messages, setMessages] = useState<MessageItem[]>([]);
@@ -204,6 +212,19 @@ export default function InboxPage() {
   const [openLinks, setOpenLinks] = useState(true);
   const [showAllImages, setShowAllImages] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [convHistory, setConvHistory] = useState<Array<{
+    id: string;
+    action: string;
+    fromUserId: string | null;
+    fromUserName?: string | null;
+    toUserId: string | null;
+    toUserName?: string | null;
+    actorId: string;
+    actorName?: string | null;
+    reason: string | null;
+    createdAt: string;
+  }>>([]);
+  const [openHistoryAccordion, setOpenHistoryAccordion] = useState(true);
 
   // Trash & Soft Delete State
   const [showTrashModal, setShowTrashModal] = useState(false);
@@ -377,9 +398,9 @@ export default function InboxPage() {
 
   // Reassign state — conversation đang được mở modal chuyển cho người khác.
   const [reassignConv, setReassignConv] = useState<ConversationItem | null>(null);
-  const handleReassign = useCallback(async (convId: string, assigneeUserId: string | null) => {
+  const handleReassign = useCallback(async (convId: string, assigneeUserId: string | null, reason?: string) => {
     try {
-      await FrontendInboxService.assignConversation(convId, assigneeUserId);
+      await FrontendInboxService.assignConversation(convId, assigneeUserId, reason);
       if (assigneeUserId === null) {
         toast.success('Đã bỏ gán hội thoại');
       } else {
@@ -566,6 +587,33 @@ export default function InboxPage() {
     }
   }, [selectedConvId, loadMessages, fetchScheduledMessages]);
 
+  // Mở hội thoại ra = đã thấy → gỡ badge "Mới chuyển đến" khỏi list item, và nạp
+  // lịch sử gán việc cho accordion "Lịch sử bàn giao & Ghi chú" ở panel bên phải
+  // (đã thay cho banner sticky trước đây — mọi thông tin giờ nằm trong accordion đó).
+  useEffect(() => {
+    if (selectedConvId) {
+      setNewlyAssignedMap((prev) => {
+        if (!prev.has(selectedConvId)) return prev;
+        const next = new Map(prev);
+        next.delete(selectedConvId);
+        return next;
+      });
+    }
+    if (!selectedConvId) {
+      setConvHistory([]);
+      return;
+    }
+    let cancelled = false;
+    FrontendInboxService.getAssignmentHistory(selectedConvId)
+      .then((history) => {
+        if (!cancelled) setConvHistory(history);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedConvId]);
+
   // Auto scroll xuống tin nhắn dưới cùng khi CHỌN HỘI THOẠI MỚI & TIN NHẮN ĐÃ LOAD XONG LÊN MÀN HÌNH
   const lastScrolledConvIdRef = useRef<string | null>(null);
   useEffect(() => {
@@ -710,6 +758,33 @@ export default function InboxPage() {
       );
     };
 
+    // Khi mình vừa được giao 1 hội thoại mới (bắn riêng qua room user:{userId},
+    // không phải broadcast toàn tenant) → đánh dấu cố định trên list item thay
+    // vì toast (toast hiện rồi mất, dễ bỏ lỡ nếu đang bận xử lý hội thoại khác).
+    // Badge + lý do chỉ biến mất khi nhân viên thật sự mở hội thoại đó ra.
+    // assignedBy === 'SYSTEM' khi P1 auto-assignment tự chọn (không phải người chuyển tay).
+    const handleConversationAssigned = (data: { conversationId: string; assignedBy: string; assignedByRole?: string | null; reason?: string | null }) => {
+      setNewlyAssignedMap((prev) => {
+        const next = new Map(prev);
+        next.set(data.conversationId, {
+          reason: data.reason ?? null,
+          isSystem: data.assignedBy === 'SYSTEM' || data.assignedByRole === 'system',
+        });
+        return next;
+      });
+      loadConversations(true);
+    };
+
+    // P1: không ai đủ điều kiện tự động nhận hội thoại mới — chỉ orgadmin/manager
+    // cần biết (họ mới gán tay được), staff không cần bị làm phiền bởi cảnh báo này.
+    const handleUnassignedAlert = (_data: { conversationId: string; channelId: string }) => {
+      if (currentRole !== 'orgadmin' && currentRole !== 'manager') return;
+      toast('Có hội thoại mới chưa ai đủ điều kiện tự động nhận — vào tab "Chưa ai nhận" để gán tay.', {
+        icon: '⚠️',
+      });
+      loadConversations(true);
+    };
+
     // Khi cron gửi xong tin nhắn hẹn giờ → refresh banner để cập nhật trạng thái (xóa/ẩn mục đã gửi)
     const handleScheduledMessageSent = (data: { conversationId: string }) => {
       if (data.conversationId === selectedConvId) {
@@ -763,6 +838,8 @@ export default function InboxPage() {
 
     socket.on('new_message', handleNewMessage);
     socket.on('conversation_updated', handleConversationUpdated);
+    socket.on('conversation_assigned', handleConversationAssigned);
+    socket.on('unassigned_alert', handleUnassignedAlert);
     socket.on('scheduled_message_sent', handleScheduledMessageSent);
     socket.on('message_updated', handleMessageUpdated);
     socket.on('message_deleted', handleMessageDeleted);
@@ -771,11 +848,13 @@ export default function InboxPage() {
       if (syncTimer) clearTimeout(syncTimer);
       socket.off('new_message', handleNewMessage);
       socket.off('conversation_updated', handleConversationUpdated);
+      socket.off('conversation_assigned', handleConversationAssigned);
+      socket.off('unassigned_alert', handleUnassignedAlert);
       socket.off('scheduled_message_sent', handleScheduledMessageSent);
       socket.off('message_updated', handleMessageUpdated);
       socket.off('message_deleted', handleMessageDeleted);
     };
-  }, [selectedConvId, scrollToBottom, loadConversations, fetchScheduledMessages]);
+  }, [selectedConvId, scrollToBottom, loadConversations, fetchScheduledMessages, currentRole]);
 
   // Close dropdowns on outside click
   useEffect(() => {
@@ -1179,6 +1258,7 @@ export default function InboxPage() {
     // Lưu ý: DTO backend exclude `assignedUserId` khi null, nên giá trị trên frontend là undefined.
     // Dùng `!conv.assignee` (truthy) thay vì so sánh strict với null.
     if (activeTab === 'unassigned' && conv.assignee) return false;
+    if (activeTab === 'mine' && conv.assignee?.id !== currentUser?.id) return false;
 
     // 2. Lọc theo Nhãn (Tags) — match ANY (đúng hành vi UI cũ)
     if (selectedTagIds.length > 0) {
@@ -1190,6 +1270,7 @@ export default function InboxPage() {
   });
 
   const tabs = [
+    { id: 'mine', label: 'Của tôi' },
     { id: 'all', label: 'Tất cả' },
     { id: 'unassigned', label: 'Chưa ai nhận' },
     { id: 'unread', label: 'Chưa đọc' },
@@ -1603,6 +1684,15 @@ export default function InboxPage() {
                         {!conv.assignee && activeTab !== 'unassigned' && (
                           <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-700 text-[9px] font-bold shrink-0">
                             Chưa ai nhận
+                          </span>
+                        )}
+                        {/* Badge cố định khi vừa được giao đến trong phiên này (chuyển tay hoặc
+                            P1: hệ thống tự động phân công) — không tự mất, chỉ biến mất khi mở
+                            hội thoại ra (xem useEffect ở trên). Bấm vào để xem đầy đủ trong khung chat. */}
+                        {newlyAssignedMap.has(conv.id) && (
+                          <span className="px-1.5 py-0.2 rounded bg-primary-100 text-primary-700 text-[9px] font-bold shrink-0 flex items-center gap-0.5">
+                            <ArrowRightLeft className="w-2.5 h-2.5" />
+                            {newlyAssignedMap.get(conv.id)?.isSystem ? 'Tự động giao' : 'Mới chuyển đến'}
                           </span>
                         )}
                         {conv.isMuted && (
@@ -2602,6 +2692,71 @@ export default function InboxPage() {
                   </div>
                 </div>
 
+                {/* Accordion Lịch sử bàn giao & Ghi chú */}
+                {convHistory.length > 0 && (
+                  <div className="p-3.5 border-b border-slate-100 bg-slate-50/50">
+                    <button
+                      onClick={() => setOpenHistoryAccordion(!openHistoryAccordion)}
+                      className="w-full flex items-center justify-between text-xs font-bold text-slate-700 hover:text-slate-900 transition cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2">
+                        <ArrowRightLeft className="w-4 h-4 text-primary-500" />
+                        <span>Lịch sử bàn giao & Ghi chú</span>
+                        <span className="px-1.5 py-0.2 rounded-full bg-primary-100 text-primary-700 text-[10px] font-bold">
+                          {convHistory.length}
+                        </span>
+                      </div>
+                      {openHistoryAccordion ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                    </button>
+
+                    {openHistoryAccordion && (
+                      <div className="mt-2.5 space-y-2 max-h-[220px] overflow-y-auto pr-1">
+                        {convHistory.map((item, idx) => {
+                          const actionLabel =
+                            item.action === 'ASSIGN'
+                              ? 'Gán việc'
+                              : item.action === 'REASSIGN'
+                              ? 'Chuyển việc'
+                              : item.action === 'SELF_CLAIM'
+                              ? 'Tự nhận'
+                              : item.action === 'UNASSIGN'
+                              ? 'Bỏ gán'
+                              : item.action;
+                          return (
+                            <div
+                              key={item.id || idx}
+                              className="p-2.5 rounded-xl bg-white border border-slate-200/80 shadow-2xs space-y-1 text-left"
+                            >
+                              <div className="flex items-center justify-between gap-1 text-[11px]">
+                                <span className="font-bold text-slate-800 truncate">
+                                  {item.fromUserName ? `${item.fromUserName} ➔ ` : ''}
+                                  {item.toUserName || (item.toUserId ? 'Nhân viên' : 'Chưa gán')}
+                                </span>
+                                <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-bold text-[9px] shrink-0">
+                                  {actionLabel}
+                                </span>
+                              </div>
+                              {item.reason && (
+                                <div className="p-1.5 rounded-lg bg-primary-50/70 border border-primary-100 text-[11px] text-slate-700 font-semibold leading-relaxed">
+                                  📝 “{item.reason}”
+                                </div>
+                              )}
+                              <div className="text-[10px] text-slate-400 font-mono">
+                                {new Date(item.createdAt).toLocaleString('vi-VN', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  day: '2-digit',
+                                  month: '2-digit',
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Accordion Zalo-Style Attachments (Ảnh/Video, File, Link) */}
                 <div className="divide-y divide-slate-100">
                   {/* 1. Accordion Ảnh/Video */}
@@ -2891,7 +3046,7 @@ export default function InboxPage() {
           currentUserId={currentUser?.id}
           currentRole={currentRole}
           onClose={() => setReassignConv(null)}
-          onSubmit={(assigneeUserId) => handleReassign(reassignConv.id, assigneeUserId)}
+          onSubmit={(assigneeUserId, reason) => handleReassign(reassignConv.id, assigneeUserId, reason)}
         />
       )}
 
@@ -3067,7 +3222,7 @@ function ReassignModal({
   currentUserId?: string;
   currentRole: string;
   onClose: () => void;
-  onSubmit: (assigneeUserId: string | null) => void;
+  onSubmit: (assigneeUserId: string | null, reason?: string) => void;
 }) {
   const [staffList, setStaffList] = useState<Array<{
     id: string;
@@ -3080,6 +3235,11 @@ function ReassignModal({
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [search, setSearch] = useState('');
+  // Staff bắt buộc ghi lý do khi chủ động chuyển hội thoại của mình cho người khác
+  // (P0 — tránh chuyển vô cớ / đá trách nhiệm). OrgAdmin/Manager không bị ép.
+  const [reason, setReason] = useState('');
+  const requireReason = currentRole === 'staff';
+  const reasonMissing = requireReason && !reason.trim();
 
   // Load danh sách staff + manager trong tenant, lọc theo channel của conversation
   // để chỉ hiển thị người có quyền nhận hội thoại này (deny-by-default channel access).
@@ -3111,18 +3271,20 @@ function ReassignModal({
   });
 
   const handleSelect = async (userId: string) => {
+    if (reasonMissing) return;
     setSubmitting(true);
     try {
-      await onSubmit(userId);
+      await onSubmit(userId, reason.trim() || undefined);
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleUnassign = async () => {
+    if (reasonMissing) return;
     setSubmitting(true);
     try {
-      await onSubmit(null);
+      await onSubmit(null, reason.trim() || undefined);
     } finally {
       setSubmitting(false);
     }
@@ -3172,6 +3334,46 @@ function ReassignModal({
           </div>
         </div>
 
+        {/* Lý do chuyển việc & Ghi chú bàn giao */}
+        <div className="px-5 py-3 border-b border-slate-100 bg-slate-50/50">
+          <div className="flex items-center justify-between mb-1">
+            <label className="text-[11px] font-bold text-slate-700 block">
+              Lý do chuyển / Ghi chú bàn giao {requireReason && <span className="text-red-500">*</span>}
+            </label>
+            <span className="text-[10px] text-slate-400 font-semibold">Chỉ hiển thị nội bộ</span>
+          </div>
+          <textarea
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="VD: Khách cần hỗ trợ kỹ thuật, khách yêu cầu báo giá..."
+            rows={2}
+            maxLength={500}
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:border-primary-500 focus:ring-2 focus:ring-primary-100 text-xs font-medium outline-none transition resize-none bg-white"
+          />
+          {/* Quick chips */}
+          <div className="flex flex-wrap gap-1.5 mt-1.5">
+            {[
+              'Khách hỏi kỹ thuật chuyên sâu',
+              'Khách khiếu nại',
+              'Khách cần gặp quản lý',
+              'Đổi ca trực',
+              'Đã tư vấn, nhờ hỗ trợ chốt đơn',
+            ].map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => setReason((prev) => (prev ? `${prev} - ${chip}` : chip))}
+                className="text-[10px] px-2 py-0.5 rounded-md bg-slate-200/70 hover:bg-primary-100 hover:text-primary-700 text-slate-600 font-medium transition cursor-pointer"
+              >
+                + {chip}
+              </button>
+            ))}
+          </div>
+          {requireReason && (
+            <p className="text-[10px] text-slate-400 mt-1">Bắt buộc nhập đối với nhân viên để người nhận nắm ngữ cảnh.</p>
+          )}
+        </div>
+
         {/* Staff list */}
         <div className="flex-1 overflow-y-auto px-2 py-2 min-h-[200px]">
           {loading ? (
@@ -3198,12 +3400,18 @@ function ReassignModal({
                 <button
                   key={s.id}
                   onClick={() => handleSelect(s.id)}
-                  disabled={submitting || isCurrent}
+                  disabled={submitting || isCurrent || reasonMissing}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition text-left mb-1 ${isCurrent
                     ? 'bg-slate-50 opacity-50 cursor-not-allowed'
                     : 'hover:bg-primary-50 cursor-pointer disabled:opacity-60 disabled:cursor-wait'
                     }`}
-                  title={isCurrent ? 'Người này đang giữ hội thoại' : `Chuyển cho ${s.displayName || s.username}`}
+                  title={
+                    isCurrent
+                      ? 'Người này đang giữ hội thoại'
+                      : reasonMissing
+                        ? 'Vui lòng nhập lý do trước khi chuyển'
+                        : `Chuyển cho ${s.displayName || s.username}`
+                  }
                 >
                   <SafeAvatarImg
                     src={s.avatarUrl}

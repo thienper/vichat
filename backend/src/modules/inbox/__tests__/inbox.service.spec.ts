@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { InboxService } from '../inbox.service';
 import { InboxGateway } from '../inbox.gateway';
 import { PrismaService } from '../../../infra/prisma.service';
@@ -7,6 +8,8 @@ import { MediaSignService } from '../../../infra/media-sign.service';
 import { BridgeRegistry } from '../../channel/contracts/bridge-registry.service';
 import { TagAssignService } from '../../tag/tag-assign.service';
 import { TagService } from '../../tag/tag.service';
+import { NotificationService } from '../../notification/notification.service';
+import { ActorScope } from '../../staff/staff-scope';
 
 describe('InboxService - receiveGroupMessages Logic', () => {
   let service: InboxService;
@@ -28,6 +31,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       update: jest.fn(),
       updateMany: jest.fn(),
       delete: jest.fn(),
+      count: jest.fn().mockResolvedValue(0),
     },
     customer: {
       findFirst: jest.fn(),
@@ -48,6 +52,17 @@ describe('InboxService - receiveGroupMessages Logic', () => {
     webhookEvent: {
       create: jest.fn(),
       findFirst: jest.fn(),
+    },
+    user: {
+      findFirst: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+      update: jest.fn(),
+    },
+    assignmentHistory: {
+      create: jest.fn(),
+      createMany: jest.fn(),
+      findMany: jest.fn(),
+      count: jest.fn().mockResolvedValue(0),
     },
   };
 
@@ -72,11 +87,16 @@ describe('InboxService - receiveGroupMessages Logic', () => {
     emitConversationUpdated: jest.fn(),
     emitMessageUpdated: jest.fn(),
     emitMessageDeleted: jest.fn(),
+    emitToUser: jest.fn(),
+    emitUnassignedAlert: jest.fn(),
   };
   const mockTagAssignService = {
     assignToConversation: jest.fn().mockResolvedValue(undefined),
   };
   const mockTagService = {};
+  const mockNotificationService = {
+    notifyConversationAssigned: jest.fn(),
+  };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -89,6 +109,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         { provide: InboxGateway, useValue: mockInboxGateway },
         { provide: TagAssignService, useValue: mockTagAssignService },
         { provide: TagService, useValue: mockTagService },
+        { provide: NotificationService, useValue: mockNotificationService },
       ],
     }).compile();
 
@@ -298,6 +319,170 @@ describe('InboxService - receiveGroupMessages Logic', () => {
     });
   });
 
+  describe('Auto-assignment cho hội thoại mới (P1 giao việc)', () => {
+    const privateParams = {
+      tenantId: 'tenant-1',
+      channelId: 'channel-1',
+      platform: 'zalo',
+      remoteCustomerUid: 'user-999',
+      customerName: 'Nguyen Van A',
+      content: 'Hello World',
+      isGroup: false,
+    };
+
+    beforeEach(() => {
+      mockPrismaService.channel.findFirst.mockResolvedValue({
+        id: 'channel-1',
+        name: 'Zalo Channel',
+        receiveMessages: true,
+        receiveGroupMessages: true,
+      });
+      mockPrismaService.conversation.findFirst.mockResolvedValue(null);
+      mockPrismaService.message.create.mockResolvedValue({ id: 'msg-1', content: 'Hello World' });
+      // Mặc định: không ai đủ điều kiện (round-robin rỗng) — từng test override khi cần.
+      mockPrismaService.user.findMany.mockResolvedValue([]);
+      mockPrismaService.conversation.count.mockResolvedValue(0);
+    });
+
+    it('continuity: khách quen có chủ cũ còn active + đủ quyền kênh → gán lại cho chủ cũ, không chạy round-robin', async () => {
+      mockPrismaService.customer.findFirst.mockResolvedValue({
+        id: 'cust-1',
+        name: 'Nguyen Van A',
+        avatarUrl: null,
+        assignedUserId: 'staff-2',
+      });
+      mockPrismaService.user.findFirst.mockResolvedValue({
+        maxConcurrentConversations: null,
+        channelAccess: [{ id: 'access-1' }],
+      });
+      mockPrismaService.conversation.create.mockResolvedValue({
+        id: 'conv-new-1',
+        tenantId: 'tenant-1',
+        channelId: 'channel-1',
+        assignedUserId: 'staff-2',
+      });
+
+      await service.receiveInboundMessage(privateParams);
+
+      expect(mockPrismaService.conversation.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ assignedUserId: 'staff-2' }) }),
+      );
+      expect(mockPrismaService.assignmentHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          conversationId: 'conv-new-1',
+          toUserId: 'staff-2',
+          action: 'ASSIGN',
+          actorId: 'SYSTEM',
+        }),
+      });
+      expect(mockPrismaService.user.update).toHaveBeenCalledWith({
+        where: { id: 'staff-2' },
+        data: { lastAutoAssignedAt: expect.any(Date) },
+      });
+      expect(mockNotificationService.notifyConversationAssigned).toHaveBeenCalledWith(
+        'tenant-1',
+        'staff-2',
+        expect.objectContaining({ conversationId: 'conv-new-1', assignedBy: 'SYSTEM' }),
+      );
+      // Continuity thỏa mãn → không cần query round-robin.
+      expect(mockPrismaService.user.findMany).not.toHaveBeenCalled();
+    });
+
+    it('round-robin: không có continuity → chọn candidate có lastAutoAssignedAt cũ nhất (null = ưu tiên nhất)', async () => {
+      mockPrismaService.customer.findFirst.mockResolvedValue({
+        id: 'cust-2',
+        name: 'Nguyen Van A',
+        avatarUrl: null,
+        assignedUserId: null,
+      });
+      mockPrismaService.user.findMany.mockResolvedValue([
+        { id: 'staff-a', maxConcurrentConversations: null, lastAutoAssignedAt: new Date('2026-01-01') },
+        { id: 'staff-b', maxConcurrentConversations: null, lastAutoAssignedAt: null },
+      ]);
+      mockPrismaService.conversation.create.mockResolvedValue({
+        id: 'conv-new-2',
+        assignedUserId: 'staff-b',
+      });
+
+      await service.receiveInboundMessage(privateParams);
+
+      expect(mockPrismaService.conversation.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ assignedUserId: 'staff-b' }) }),
+      );
+    });
+
+    it('capacity: bỏ qua candidate đã đầy tải, chọn candidate còn slot', async () => {
+      mockPrismaService.customer.findFirst.mockResolvedValue({
+        id: 'cust-3',
+        name: 'Nguyen Van A',
+        avatarUrl: null,
+        assignedUserId: null,
+      });
+      mockPrismaService.user.findMany.mockResolvedValue([
+        { id: 'staff-full', maxConcurrentConversations: 1, lastAutoAssignedAt: null },
+        { id: 'staff-open', maxConcurrentConversations: 2, lastAutoAssignedAt: new Date() },
+      ]);
+      // staff-full đã có 1/1 hội thoại mở (đầy tải); staff-open đang có 0/2.
+      mockPrismaService.conversation.count.mockImplementation(({ where }: any) =>
+        Promise.resolve(where.assignedUserId === 'staff-full' ? 1 : 0),
+      );
+      mockPrismaService.conversation.create.mockResolvedValue({
+        id: 'conv-new-3',
+        assignedUserId: 'staff-open',
+      });
+
+      await service.receiveInboundMessage(privateParams);
+
+      expect(mockPrismaService.conversation.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ assignedUserId: 'staff-open' }) }),
+      );
+    });
+
+    it('không ai đủ điều kiện → giữ assignedUserId null + bắn unassigned_alert, không ghi AssignmentHistory', async () => {
+      mockPrismaService.customer.findFirst.mockResolvedValue({
+        id: 'cust-4',
+        name: 'Nguyen Van A',
+        avatarUrl: null,
+        assignedUserId: null,
+      });
+      mockPrismaService.user.findMany.mockResolvedValue([]); // không ai có quyền kênh
+      mockPrismaService.conversation.create.mockResolvedValue({
+        id: 'conv-new-4',
+        assignedUserId: null,
+      });
+
+      await service.receiveInboundMessage(privateParams);
+
+      expect(mockPrismaService.conversation.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ assignedUserId: null }) }),
+      );
+      expect(mockPrismaService.assignmentHistory.create).not.toHaveBeenCalled();
+      expect(mockInboxGateway.emitUnassignedAlert).toHaveBeenCalledWith('tenant-1', {
+        conversationId: 'conv-new-4',
+        channelId: 'channel-1',
+      });
+    });
+
+    it('chat nhóm: KHÔNG auto-assign cho cá nhân, không bắn unassigned_alert', async () => {
+      mockPrismaService.conversation.create.mockResolvedValue({
+        id: 'conv-group-new',
+        isGroup: true,
+        assignedUserId: null,
+      });
+
+      await service.receiveInboundMessage({
+        ...privateParams,
+        isGroup: true,
+        groupId: 'group-1',
+        groupTitle: 'Nhóm test',
+      });
+
+      expect(mockPrismaService.user.findMany).not.toHaveBeenCalled();
+      expect(mockPrismaService.assignmentHistory.create).not.toHaveBeenCalled();
+      expect(mockInboxGateway.emitUnassignedAlert).not.toHaveBeenCalled();
+    });
+  });
+
   describe('sendMessage', () => {
     it('should reset unreadCount to 0 in database and emit conversation_updated when sending message', async () => {
       mockPrismaService.conversation.findFirst.mockResolvedValue({
@@ -416,6 +601,165 @@ describe('InboxService - receiveGroupMessages Logic', () => {
           where: expect.objectContaining({ unreadCount: { gt: 0 } }),
         }),
       );
+    });
+  });
+
+  describe('Assignment (P0 giao việc)', () => {
+    const orgadmin: ActorScope = { id: 'admin-1', tenantId: 'tenant-1', role: 'orgadmin' };
+    const staffActor: ActorScope = { id: 'staff-1', tenantId: 'tenant-1', role: 'staff' };
+
+    // Test khác trong file (vd softDeleteConversation) override $transaction bằng
+    // mockResolvedValue([...]) — jest.clearAllMocks() ở outer beforeEach không xoá
+    // implementation đó, nên phải restore lại dạng callback-form ở đây.
+    beforeEach(() => {
+      mockPrismaService.$transaction.mockImplementation((arg: any) =>
+        typeof arg === 'function' ? arg(mockPrismaService) : Promise.all(arg),
+      );
+    });
+
+    it('assignConversation: OrgAdmin gán mới → tạo AssignmentHistory action ASSIGN và báo cho người được gán', async () => {
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        tenantId: 'tenant-1',
+        channelId: 'chan-1',
+        assignedUserId: null,
+      });
+      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'staff-2', role: { name: 'staff' } });
+      mockPrismaService.conversation.update.mockResolvedValue({ id: 'conv-1', assignedUserId: 'staff-2' });
+
+      const result = await service.assignConversation('tenant-1', 'conv-1', orgadmin, 'staff-2');
+
+      expect(result).toEqual({ id: 'conv-1', assignedUserId: 'staff-2' });
+      expect(mockPrismaService.assignmentHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          tenantId: 'tenant-1',
+          conversationId: 'conv-1',
+          fromUserId: null,
+          toUserId: 'staff-2',
+          action: 'ASSIGN',
+          actorId: 'admin-1',
+        }),
+      });
+      expect(mockNotificationService.notifyConversationAssigned).toHaveBeenCalledWith(
+        'tenant-1',
+        'staff-2',
+        expect.objectContaining({ conversationId: 'conv-1', assignedBy: 'admin-1' }),
+      );
+    });
+
+    it('assignConversation: Staff chuyển việc của mình mà không nhập reason → BadRequestException', async () => {
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        tenantId: 'tenant-1',
+        channelId: 'chan-1',
+        assignedUserId: 'staff-1',
+      });
+
+      await expect(
+        service.assignConversation('tenant-1', 'conv-1', staffActor, 'staff-2'),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockPrismaService.assignmentHistory.create).not.toHaveBeenCalled();
+    });
+
+    it('assignConversation: Staff chuyển việc kèm reason → action REASSIGN, lưu reason', async () => {
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        tenantId: 'tenant-1',
+        channelId: 'chan-1',
+        assignedUserId: 'staff-1',
+      });
+      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'staff-2', role: { name: 'staff' } });
+      mockPrismaService.conversation.update.mockResolvedValue({ id: 'conv-1', assignedUserId: 'staff-2' });
+
+      await service.assignConversation(
+        'tenant-1',
+        'conv-1',
+        staffActor,
+        'staff-2',
+        undefined,
+        '  Ngoài phạm vi xử lý  ',
+      );
+
+      expect(mockPrismaService.assignmentHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          fromUserId: 'staff-1',
+          toUserId: 'staff-2',
+          action: 'REASSIGN',
+          reason: 'Ngoài phạm vi xử lý',
+          actorId: 'staff-1',
+        }),
+      });
+    });
+
+    it('selfClaimConversation: claim thành công → tạo AssignmentHistory action SELF_CLAIM', async () => {
+      mockPrismaService.conversation.updateMany.mockResolvedValue({ count: 1 });
+
+      const result = await service.selfClaimConversation('tenant-1', 'conv-1', staffActor);
+
+      expect(result).toEqual({ id: 'conv-1', assignedUserId: 'staff-1' });
+      expect(mockPrismaService.assignmentHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          conversationId: 'conv-1',
+          fromUserId: null,
+          toUserId: 'staff-1',
+          action: 'SELF_CLAIM',
+          actorId: 'staff-1',
+        }),
+      });
+    });
+
+    it('selfClaimConversation: đã có người nhận trước (count=0) → không ghi history, throw Conflict', async () => {
+      mockPrismaService.conversation.updateMany.mockResolvedValue({ count: 0 });
+      mockPrismaService.conversation.findFirst.mockResolvedValue({ id: 'conv-1', assignedUserId: 'staff-2' });
+
+      await expect(
+        service.selfClaimConversation('tenant-1', 'conv-1', staffActor),
+      ).rejects.toThrow();
+      expect(mockPrismaService.assignmentHistory.create).not.toHaveBeenCalled();
+    });
+
+    it('assignConversation: Staff bị chặn khi hội thoại đã REASSIGN >= 3 lần trong 24h gần nhất', async () => {
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        tenantId: 'tenant-1',
+        channelId: 'chan-1',
+        assignedUserId: 'staff-1',
+      });
+      mockPrismaService.assignmentHistory.count.mockResolvedValue(3);
+
+      await expect(
+        service.assignConversation('tenant-1', 'conv-1', staffActor, 'staff-2', undefined, 'lý do hợp lệ'),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockPrismaService.conversation.update).not.toHaveBeenCalled();
+      expect(mockPrismaService.assignmentHistory.create).not.toHaveBeenCalled();
+    });
+
+    it('assignConversation: OrgAdmin KHÔNG bị chặn bởi giới hạn chuyển việc dù vượt ngưỡng', async () => {
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        tenantId: 'tenant-1',
+        channelId: 'chan-1',
+        assignedUserId: 'staff-1',
+      });
+      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'staff-2', role: { name: 'staff' } });
+      mockPrismaService.assignmentHistory.count.mockResolvedValue(10);
+      mockPrismaService.conversation.update.mockResolvedValue({ id: 'conv-1', assignedUserId: 'staff-2' });
+
+      const result = await service.assignConversation('tenant-1', 'conv-1', orgadmin, 'staff-2');
+
+      expect(result).toEqual({ id: 'conv-1', assignedUserId: 'staff-2' });
+    });
+
+    it('getAssignmentHistory: Staff không được xem lịch sử hội thoại đang gán cho người khác', async () => {
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        channelId: 'chan-1',
+        assignedUserId: 'staff-2',
+      });
+
+      await expect(
+        service.getAssignmentHistory('tenant-1', 'conv-1', staffActor),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 

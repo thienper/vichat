@@ -16,6 +16,13 @@ import {
 } from '../staff/staff-scope';
 import { TagAssignService } from '../tag/tag-assign.service';
 import { TagService } from '../tag/tag.service';
+import { NotificationService } from '../notification/notification.service';
+import { AssignmentHistoryResponseDto } from './dto/assignment-history-response.dto';
+
+// P1 (Giao việc): quá ngưỡng này trong khoảng thời gian ngắn → coi là "đá việc",
+// staff phải nhờ Manager/OrgAdmin xử lý thay vì tiếp tục tự chuyển.
+const MAX_CONSECUTIVE_TRANSFERS = 3;
+const MAX_CONSECUTIVE_TRANSFERS_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class InboxService {
@@ -32,6 +39,8 @@ export class InboxService {
     private readonly tagAssignService: TagAssignService,
     @Inject(forwardRef(() => TagService))
     private readonly tagService: TagService,
+    @Inject(forwardRef(() => NotificationService))
+    private readonly notificationService: NotificationService,
   ) { }
 
   /**
@@ -92,6 +101,10 @@ export class InboxService {
       where.isPinned = true;
     } else if (filterTab === 'group') {
       where.isGroup = true;
+    } else if (filterTab === 'mine') {
+      // Tab "Của tôi" — chỉ hội thoại đang gán cho chính actor, không mix
+      // thêm hội thoại chưa ai nhận (khác với tab "Tất cả" ở staff).
+      where.assignedUserId = actor?.id;
     } else if (filterTab === 'unassigned') {
       // Tab "Chưa ai nhận" — staff/manager tự pick hội thoại chưa có người phụ trách.
       // applyStaffAssignmentScope đã filter theo role:
@@ -761,7 +774,7 @@ export class InboxService {
     const convTitle = isGroup ? (groupTitle || `Nhóm Chat ${groupId}`) : customerName;
     const conversationBeforeTx = conversation;
 
-    const { conversation: savedConversation, message } = await this.prisma.$transaction(async (tx) => {
+    const { conversation: txConversation, message, conversationJustCreated, autoAssignedUserId } = await this.prisma.$transaction(async (tx) => {
       // 3. Upsert Customer (Chỉ tạo Customer nếu là chat riêng 1-on-1)
       let customerId: string | undefined = undefined;
       if (!isGroup) {
@@ -818,6 +831,15 @@ export class InboxService {
         customerId = customer.id;
       }
 
+      // P1 (Giao việc — tự động phân công): chỉ áp dụng cho hội thoại MỚI TẠO
+      // và chat riêng (không auto-assign chat nhóm cho 1 cá nhân — xem B4 trong
+      // tài liệu logic). conversationBeforeTx null nghĩa là hội thoại này chưa
+      // tồn tại trước request này (có thể vẫn thua race, xử lý ở dưới).
+      const autoAssignedUserId =
+        !conversationBeforeTx && !isGroup
+          ? await this.pickAutoAssignee(tx, tenantId, channelId, customerId)
+          : null;
+
       // 4. Upsert Conversation (Tách biệt hoàn toàn Chat Nhóm và Chat Riêng)
       let conv = conversationBeforeTx;
       let conversationJustCreated = false;
@@ -838,6 +860,7 @@ export class InboxService {
               lastMessageText: lastMsgText,
               // Chỉ tăng unreadCount cho tin inbound (không tăng cho tin do account tự gửi từ app)
               unreadCount: direction === 'inbound' ? 1 : 0,
+              assignedUserId: autoAssignedUserId,
             },
           });
           conversationJustCreated = true;
@@ -850,6 +873,27 @@ export class InboxService {
           }
           if (!conv) throw err;
         }
+      }
+
+      // Chỉ ghi audit log + cập nhật lastAutoAssignedAt khi CHÍNH request này thắng
+      // race và thật sự tạo ra conversation (conversationJustCreated) — request thua
+      // race không tự gán lại, tránh double-assign.
+      if (conversationJustCreated && autoAssignedUserId) {
+        await tx.assignmentHistory.create({
+          data: {
+            tenantId,
+            conversationId: conv.id,
+            fromUserId: null,
+            toUserId: autoAssignedUserId,
+            action: 'ASSIGN',
+            reason: null,
+            actorId: 'SYSTEM',
+          },
+        });
+        await tx.user.update({
+          where: { id: autoAssignedUserId },
+          data: { lastAutoAssignedAt: new Date() },
+        });
       }
 
       if (!conversationJustCreated) {
@@ -887,12 +931,31 @@ export class InboxService {
         },
       });
 
-      return { conversation: conv, message: msg };
+      return { conversation: conv, message: msg, conversationJustCreated, autoAssignedUserId };
     });
 
-    conversation = savedConversation;
+    conversation = txConversation;
 
     this.logger.log(`Received ${direction} message: sender=${customerName}, isGroup=${isGroup}, convId=${conversation.id}`);
+
+    // P1: báo cho người vừa được hệ thống tự động giao (tái dùng đúng cơ chế
+    // conversation_assigned của P0 — FE đã có badge/banner sẵn, chỉ cần actorId
+    // đặc biệt 'SYSTEM' để FE hiển thị khác đi thay vì tên người).
+    if (conversationJustCreated && autoAssignedUserId) {
+      this.notificationService.notifyConversationAssigned(tenantId, autoAssignedUserId, {
+        conversationId: conversation.id,
+        assignedBy: 'SYSTEM',
+        assignedByRole: 'system',
+        reason: null,
+      });
+    } else if (conversationJustCreated && !isGroup && !autoAssignedUserId) {
+      // Không ai đủ điều kiện (offline hết / đầy tải hết / kênh chưa cấp quyền ai) →
+      // hội thoại vào hàng chờ Unassigned như cũ, nhưng cảnh báo ngay cho quản lý.
+      this.inboxGateway.emitUnassignedAlert(tenantId, {
+        conversationId: conversation.id,
+        channelId,
+      });
+    }
 
     // Phát sự kiện WebSocket realtime cho tin nhắn đến
     this.inboxGateway.emitNewMessage(tenantId, {
@@ -1044,6 +1107,95 @@ export class InboxService {
     }));
   }
 
+  // ─── Auto-assignment (P1 giao việc) ────────────────────────────
+
+  /**
+   * 1 nhân viên có đủ điều kiện nhận thêm hội thoại trên kênh này không:
+   * active, có quyền trên kênh (StaffChannelAccess), và chưa chạm capacity
+   * (maxConcurrentConversations null = không giới hạn).
+   */
+  private async isEligibleAssignee(
+    tx: any,
+    tenantId: string,
+    channelId: string,
+    userId: string,
+  ): Promise<boolean> {
+    const user = await tx.user.findFirst({
+      where: { id: userId, tenantId, isActive: true },
+      select: {
+        maxConcurrentConversations: true,
+        channelAccess: { where: { channelId }, select: { id: true } },
+      },
+    });
+    if (!user || user.channelAccess.length === 0) return false;
+    if (user.maxConcurrentConversations == null) return true;
+
+    const openCount = await tx.conversation.count({
+      where: { tenantId, assignedUserId: userId, isDeleted: false },
+    });
+    return openCount < user.maxConcurrentConversations;
+  }
+
+  /**
+   * Chọn người nhận cho 1 hội thoại MỚI tạo (chat riêng, chưa từng tồn tại):
+   *   1. Continuity — khách quen có chủ cũ (Customer.assignedUserId) còn đủ điều
+   *      kiện (active + quyền kênh + chưa đầy tải) → gán lại cho họ ngay.
+   *   2. Round-robin — trong tập nhân viên `staff` active có quyền kênh và chưa
+   *      đầy tải, chọn người có `lastAutoAssignedAt` cũ nhất (null = ưu tiên nhất,
+   *      tức nhân viên mới/chưa từng được tự động giao việc).
+   *   3. Không ai đủ điều kiện → trả null, hội thoại vào hàng chờ Unassigned như cũ.
+   */
+  private async pickAutoAssignee(
+    tx: any,
+    tenantId: string,
+    channelId: string,
+    customerId?: string,
+  ): Promise<string | null> {
+    if (customerId) {
+      const customer = await tx.customer.findFirst({
+        where: { id: customerId },
+        select: { assignedUserId: true },
+      });
+      if (
+        customer?.assignedUserId &&
+        (await this.isEligibleAssignee(tx, tenantId, channelId, customer.assignedUserId))
+      ) {
+        return customer.assignedUserId;
+      }
+    }
+
+    const candidates = await tx.user.findMany({
+      where: {
+        tenantId,
+        isActive: true,
+        role: { name: 'staff' },
+        channelAccess: { some: { channelId } },
+      },
+      select: { id: true, maxConcurrentConversations: true, lastAutoAssignedAt: true },
+    });
+    if (candidates.length === 0) return null;
+
+    const eligible: typeof candidates = [];
+    for (const c of candidates) {
+      if (c.maxConcurrentConversations == null) {
+        eligible.push(c);
+        continue;
+      }
+      const openCount = await tx.conversation.count({
+        where: { tenantId, assignedUserId: c.id, isDeleted: false },
+      });
+      if (openCount < c.maxConcurrentConversations) eligible.push(c);
+    }
+    if (eligible.length === 0) return null;
+
+    eligible.sort((a, b) => {
+      const at = a.lastAutoAssignedAt ? new Date(a.lastAutoAssignedAt).getTime() : 0;
+      const bt = b.lastAutoAssignedAt ? new Date(b.lastAutoAssignedAt).getTime() : 0;
+      return at - bt;
+    });
+    return eligible[0].id;
+  }
+
   // ─── Assignment (BR-04) ──────────────────────────────────────
 
   /**
@@ -1061,6 +1213,7 @@ export class InboxService {
     actor: ActorScope,
     assigneeUserId: string | null,
     accessibleChannelIds?: AccessibleChannelIds,
+    reason?: string,
   ): Promise<{ id: string; assignedUserId: string | null }> {
     if (actor.role !== 'orgadmin' && actor.role !== 'manager' && actor.role !== 'staff') {
       throw new ForbiddenException('Bạn không có quyền gán cuộc hội thoại');
@@ -1078,6 +1231,13 @@ export class InboxService {
       throw new ForbiddenException(
         'Bạn chỉ có thể chuyển cuộc hội thoại đang được gán cho mình',
       );
+    }
+
+    // P0 (Giao việc): Staff chủ động chuyển việc phải ghi lý do — tránh chuyển
+    // vô cớ / đá trách nhiệm qua lại. OrgAdmin/Manager gán hàng loạt nên không ép.
+    const trimmedReason = reason?.trim() || null;
+    if (actor.role === 'staff' && !trimmedReason) {
+      throw new BadRequestException('Vui lòng nhập lý do khi chuyển cuộc hội thoại');
     }
 
     // assignee phải thuộc cùng tenant và đang active
@@ -1106,10 +1266,41 @@ export class InboxService {
       }
     }
 
-    const updated = await this.prisma.conversation.update({
-      where: { id: conversationId },
-      data: { assignedUserId: assigneeUserId },
-      select: { id: true, assignedUserId: true },
+    const fromUserId = existing.assignedUserId;
+    const action = assigneeUserId === null ? 'UNASSIGN' : fromUserId ? 'REASSIGN' : 'ASSIGN';
+
+    // P1: chặn đá việc liên tục — staff không được chuyển tiếp quá N lần trong
+    // 1 khoảng thời gian ngắn. OrgAdmin/Manager không bị giới hạn.
+    if (action === 'REASSIGN' && actor.role === 'staff') {
+      const since = new Date(Date.now() - MAX_CONSECUTIVE_TRANSFERS_WINDOW_MS);
+      const recentTransferCount = await this.prisma.assignmentHistory.count({
+        where: { tenantId, conversationId, action: 'REASSIGN', createdAt: { gte: since } },
+      });
+      if (recentTransferCount >= MAX_CONSECUTIVE_TRANSFERS) {
+        throw new ForbiddenException(
+          'Hội thoại này đã được chuyển quá nhiều lần trong thời gian ngắn — nhờ Quản lý/Chủ doanh nghiệp xử lý thay vì tiếp tục chuyển.',
+        );
+      }
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const u = await tx.conversation.update({
+        where: { id: conversationId },
+        data: { assignedUserId: assigneeUserId },
+        select: { id: true, assignedUserId: true },
+      });
+      await tx.assignmentHistory.create({
+        data: {
+          tenantId,
+          conversationId,
+          fromUserId,
+          toUserId: assigneeUserId,
+          action,
+          reason: trimmedReason,
+          actorId: actor.id,
+        },
+      });
+      return u;
     });
 
     this.logger.log(
@@ -1120,6 +1311,17 @@ export class InboxService {
       id: updated.id,
       assignedUserId: updated.assignedUserId,
     });
+
+    // Báo riêng cho người vừa được giao việc (không tự báo cho chính actor),
+    // kèm lý do (nếu có) để họ biết ngay vì sao mà không phải hỏi lại.
+    if (assigneeUserId && assigneeUserId !== actor.id) {
+      this.notificationService.notifyConversationAssigned(tenantId, assigneeUserId, {
+        conversationId: updated.id,
+        assignedBy: actor.id,
+        assignedByRole: actor.role,
+        reason: trimmedReason,
+      });
+    }
 
     return updated;
   }
@@ -1162,9 +1364,24 @@ export class InboxService {
     }
 
     // Atomic update chỉ khi conversation chưa ai nhận — tránh race 2 staff cùng click.
-    const result = await this.prisma.conversation.updateMany({
-      where: { id: conversationId, tenantId, assignedUserId: null },
-      data: { assignedUserId: actor.id },
+    const result = await this.prisma.$transaction(async (tx) => {
+      const updateResult = await tx.conversation.updateMany({
+        where: { id: conversationId, tenantId, assignedUserId: null },
+        data: { assignedUserId: actor.id },
+      });
+      if (updateResult.count > 0) {
+        await tx.assignmentHistory.create({
+          data: {
+            tenantId,
+            conversationId,
+            fromUserId: null,
+            toUserId: actor.id,
+            action: 'SELF_CLAIM',
+            actorId: actor.id,
+          },
+        });
+      }
+      return updateResult;
     });
 
     if (result.count === 0) {
@@ -1189,6 +1406,86 @@ export class InboxService {
     });
 
     return { id: conversationId, assignedUserId: actor.id };
+  }
+
+  /**
+   * Lịch sử gán/chuyển/tự nhận/tự bỏ gán của 1 conversation (mới nhất ở cuối).
+   * Quyền xem dùng chung scope với xem conversation: Staff chỉ xem được lịch sử
+   * của hội thoại đang/đã từng gán cho mình hoặc đang chưa ai nhận.
+   */
+  async getAssignmentHistory(
+    tenantId: string,
+    conversationId: string,
+    actor: ActorScope,
+    accessibleChannelIds?: AccessibleChannelIds,
+  ): Promise<AssignmentHistoryResponseDto[]> {
+    const existing = await this.prisma.conversation.findFirst({
+      where: { id: conversationId, tenantId },
+      select: { id: true, channelId: true, assignedUserId: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+    }
+
+    if (accessibleChannelIds !== undefined && accessibleChannelIds !== null) {
+      if (
+        accessibleChannelIds.length === 0 ||
+        !accessibleChannelIds.includes(existing.channelId)
+      ) {
+        throw new ForbiddenException(
+          'Bạn không có quyền xem cuộc hội thoại thuộc kênh này',
+        );
+      }
+    }
+
+    if (
+      actor.role === 'staff' &&
+      existing.assignedUserId !== null &&
+      existing.assignedUserId !== actor.id
+    ) {
+      throw new ForbiddenException(
+        'Bạn không có quyền xem lịch sử gán việc của cuộc hội thoại này',
+      );
+    }
+
+    const rows = await this.prisma.assignmentHistory.findMany({
+      where: { tenantId, conversationId },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    const userIds = Array.from(
+      new Set(
+        rows
+          .flatMap((r) => [r.fromUserId, r.toUserId, r.actorId])
+          .filter((id): id is string => Boolean(id)),
+      ),
+    );
+
+    const users =
+      userIds.length > 0
+        ? await this.prisma.user.findMany({
+            where: { id: { in: userIds }, tenantId },
+            select: { id: true, displayName: true, username: true },
+          })
+        : [];
+
+    const userMap = new Map<string, string>();
+    for (const u of users) {
+      userMap.set(u.id, u.displayName || u.username);
+    }
+
+    return rows.map((r) => ({
+      id: r.id,
+      action: r.action,
+      fromUserId: r.fromUserId,
+      fromUserName: r.fromUserId ? userMap.get(r.fromUserId) ?? null : null,
+      toUserId: r.toUserId,
+      toUserName: r.toUserId ? userMap.get(r.toUserId) ?? null : null,
+      actorId: r.actorId,
+      actorName: userMap.get(r.actorId) ?? null,
+      reason: r.reason,
+      createdAt: r.createdAt.toISOString(),
+    }));
   }
 
   // ── Message Actions ──────────────────────────────────────────

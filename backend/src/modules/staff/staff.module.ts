@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { PrismaService } from '../../infra/prisma.service';
 import { MailerService } from '../../infra/mailer.service';
@@ -6,6 +6,7 @@ import { StaffController } from './staff.controller';
 import { StaffService } from './staff.service';
 import { StaffRolesGuard } from './staff-roles.guard';
 import { StaffRateLimitGuard } from './staff-rate-limit.guard';
+import { InboxModule } from '../inbox/inbox.module';
 
 /**
  * Module Quản lý & Phân công Nhân viên.
@@ -18,7 +19,7 @@ import { StaffRateLimitGuard } from './staff-rate-limit.guard';
  * - BR-04: StaffRolesGuard + StaffService.assertCanManage*() kiểm soát RBAC.
  */
 @Module({
-  imports: [ConfigModule],
+  imports: [ConfigModule, forwardRef(() => InboxModule)],
   controllers: [StaffController],
   providers: [StaffService, StaffRolesGuard, StaffRateLimitGuard, PrismaService, MailerService],
   exports: [StaffService],

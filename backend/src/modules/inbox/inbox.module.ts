@@ -5,6 +5,7 @@ import { InboxGateway } from './inbox.gateway';
 import { ChannelModule } from '../channel/channel.module';
 import { StaffModule } from '../staff/staff.module';
 import { TagModule } from '../tag/tag.module';
+import { NotificationModule } from '../notification/notification.module';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
 import { MediaSignService } from '../../infra/media-sign.service';
@@ -17,6 +18,7 @@ import { MediaSignService } from '../../infra/media-sign.service';
     forwardRef(() => ChannelModule),
     forwardRef(() => StaffModule),
     forwardRef(() => TagModule),
+    forwardRef(() => NotificationModule),
   ],
   controllers: [InboxController],
   providers: [InboxService, InboxGateway, PrismaService, R2Service, MediaSignService],

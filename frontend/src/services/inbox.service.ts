@@ -244,15 +244,17 @@ export class FrontendInboxService {
 
   /**
    * Gán / bỏ gán conversation cho staff. Truyền null để bỏ gán.
-   * Chỉ OrgAdmin / Manager được phép.
+   * OrgAdmin / Manager gán tuỳ ý; Staff chỉ chuyển được hội thoại đang gán
+   * cho chính mình và bắt buộc truyền `reason`.
    */
   static async assignConversation(
     conversationId: string,
     assigneeUserId: string | null,
+    reason?: string,
   ): Promise<{ id: string; assignedUserId: string | null }> {
     return ApiService.post<{ id: string; assignedUserId: string | null }>(
       `/inbox/conversations/${conversationId}/assign`,
-      { assigneeUserId },
+      { assigneeUserId, reason },
     );
   }
 
@@ -267,6 +269,24 @@ export class FrontendInboxService {
       `/inbox/conversations/${conversationId}/self-claim`,
       {},
     );
+  }
+
+  /**
+   * Lịch sử gán/chuyển/tự nhận/tự bỏ gán của 1 conversation (cũ → mới).
+   */
+  static async getAssignmentHistory(conversationId: string): Promise<Array<{
+    id: string;
+    action: string;
+    fromUserId: string | null;
+    fromUserName?: string | null;
+    toUserId: string | null;
+    toUserName?: string | null;
+    actorId: string;
+    actorName?: string | null;
+    reason: string | null;
+    createdAt: string;
+  }>> {
+    return ApiService.get(`/inbox/conversations/${conversationId}/assignment-history`);
   }
 
   // ── Message Actions ──────────────────────────────────────────

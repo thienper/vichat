@@ -2,16 +2,20 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  forwardRef,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { PrismaService } from '../../infra/prisma.service';
 import { MailerService } from '../../infra/mailer.service';
+import { InboxGateway } from '../inbox/inbox.gateway';
 import { CreateStaffDto } from './dto/create-staff.dto';
 import { UpdateStaffDto } from './dto/update-staff.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
@@ -56,7 +60,48 @@ export class StaffService {
     private readonly prisma: PrismaService,
     private readonly mailerService: MailerService,
     private readonly configService: ConfigService,
+    @Inject(forwardRef(() => InboxGateway))
+    private readonly inboxGateway: InboxGateway,
   ) {}
+
+  /**
+   * P0 (Giao việc): khi 1 nhân viên bị vô hiệu hóa/xóa, mọi hội thoại đang mở
+   * họ đang giữ phải tự động trả về "Chưa gán" — không có Team/backup-agent
+   * nào để chuyển tới nên đây là lựa chọn an toàn nhất (staff/manager khác tự
+   * nhận qua self-claim, hoặc orgadmin gán tay). Chạy trong transaction hiện
+   * có của toggleActive/softDelete để không bao giờ lệch dữ liệu.
+   */
+  private async unassignOpenConversations(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    targetUserId: string,
+    actorId: string,
+    reason: string,
+  ): Promise<string[]> {
+    const openConversations = await tx.conversation.findMany({
+      where: { tenantId, assignedUserId: targetUserId, isDeleted: false },
+      select: { id: true },
+    });
+    const conversationIds = openConversations.map((c) => c.id);
+    if (conversationIds.length === 0) return [];
+
+    await tx.conversation.updateMany({
+      where: { id: { in: conversationIds } },
+      data: { assignedUserId: null },
+    });
+    await tx.assignmentHistory.createMany({
+      data: conversationIds.map((conversationId) => ({
+        tenantId,
+        conversationId,
+        fromUserId: targetUserId,
+        toUserId: null,
+        action: 'AUTO_UNASSIGN',
+        reason,
+        actorId,
+      })),
+    });
+    return conversationIds;
+  }
 
   // ─── Public API ───────────────────────────────────────────────
 
@@ -560,6 +605,9 @@ export class StaffService {
           ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
           ...(dto.avatarUrl !== undefined ? { avatarUrl: dto.avatarUrl } : {}),
           ...(newRoleId !== undefined ? { roleId: newRoleId } : {}),
+          ...(dto.maxConcurrentConversations !== undefined
+            ? { maxConcurrentConversations: dto.maxConcurrentConversations }
+            : {}),
         },
         include: { role: true },
       });
@@ -614,7 +662,7 @@ export class StaffService {
       throw new BadRequestException('Không thể tự khóa tài khoản của chính mình');
     }
 
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const { user: updated, unassignedConversationIds } = await this.prisma.$transaction(async (tx) => {
       const next = !target.isActive;
       const u = await tx.user.update({
         where: { id: target.id },
@@ -634,12 +682,36 @@ export class StaffService {
           meta: { isActive: next },
         },
       });
-      return u;
+
+      // P0 (Giao việc): khi khóa tài khoản, trả các hội thoại đang mở của họ
+      // về "Chưa gán" — kích hoạt lại không cần gán lại tự động (manager tự quyết).
+      let unassignedConversationIds: string[] = [];
+      if (!next) {
+        unassignedConversationIds = await this.unassignOpenConversations(
+          tx,
+          actor.tenantId,
+          target.id,
+          actor.id,
+          'Nhân viên bị vô hiệu hóa tài khoản',
+        );
+      }
+
+      return { user: u, unassignedConversationIds };
     });
 
     this.logger.log(
-      `Staff TOGGLE_ACTIVE by ${actor.id} → user ${updated.id} isActive=${updated.isActive}`,
+      `Staff TOGGLE_ACTIVE by ${actor.id} → user ${updated.id} isActive=${updated.isActive}` +
+        (unassignedConversationIds.length
+          ? `, ${unassignedConversationIds.length} hội thoại tự động bỏ gán`
+          : ''),
     );
+
+    for (const conversationId of unassignedConversationIds) {
+      this.inboxGateway.emitConversationUpdated(actor.tenantId, {
+        id: conversationId,
+        assignedUserId: null,
+      });
+    }
 
     return this.attachWorkloadForOne(actor.tenantId, updated);
   }
@@ -705,7 +777,7 @@ export class StaffService {
       throw new BadRequestException('Không thể tự xóa chính mình');
     }
 
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const { user: updated, unassignedConversationIds } = await this.prisma.$transaction(async (tx) => {
       const u = await tx.user.update({
         where: { id: target.id },
         data: { isActive: false },
@@ -719,10 +791,34 @@ export class StaffService {
           action: 'SOFT_DELETE',
         },
       });
-      return u;
+
+      // P0 (Giao việc): xóa mềm cũng phải trả hội thoại đang mở về "Chưa gán",
+      // cùng lý do với deactivate — không có nơi nào khác để chuyển tới.
+      const unassignedConversationIds = await this.unassignOpenConversations(
+        tx,
+        actor.tenantId,
+        target.id,
+        actor.id,
+        'Nhân viên đã bị xóa khỏi hệ thống',
+      );
+
+      return { user: u, unassignedConversationIds };
     });
 
-    this.logger.log(`Staff SOFT_DELETE by ${actor.id} → user ${updated.id}`);
+    this.logger.log(
+      `Staff SOFT_DELETE by ${actor.id} → user ${updated.id}` +
+        (unassignedConversationIds.length
+          ? `, ${unassignedConversationIds.length} hội thoại tự động bỏ gán`
+          : ''),
+    );
+
+    for (const conversationId of unassignedConversationIds) {
+      this.inboxGateway.emitConversationUpdated(actor.tenantId, {
+        id: conversationId,
+        assignedUserId: null,
+      });
+    }
+
     return this.attachWorkloadForOne(actor.tenantId, updated);
   }
 
@@ -1197,6 +1293,7 @@ export class StaffService {
       updatedAt: user.updatedAt,
       activatedAt: user.activatedAt ?? null,
       workload,
+      maxConcurrentConversations: user.maxConcurrentConversations ?? null,
     };
   }
 

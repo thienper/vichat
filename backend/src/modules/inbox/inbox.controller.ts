@@ -412,9 +412,10 @@ export class InboxController {
 
   /**
    * POST /api/v1/inbox/conversations/:id/assign
-   * Body: { assigneeUserId: string | null }
+   * Body: { assigneeUserId: string | null, reason?: string }
    * OrgAdmin / Manager: gán tuỳ ý cho 1 user trong tenant.
-   * Staff: chỉ được reassign conversation đang được gán cho mình (chuyển cho người khác).
+   * Staff: chỉ được reassign conversation đang được gán cho mình (chuyển cho người khác),
+   *        và bắt buộc phải truyền `reason`.
    * Truyền null để bỏ gán (OrgAdmin/Manager only).
    */
   @Post('conversations/:id/assign')
@@ -423,6 +424,7 @@ export class InboxController {
     @Req() req: Request,
     @Param('id') conversationId: string,
     @Body('assigneeUserId') assigneeUserId: string | null,
+    @Body('reason') reason?: string,
   ) {
     const tenantId = await this.getTenantId(req);
     const actor = this.getActor(req);
@@ -435,6 +437,30 @@ export class InboxController {
       conversationId,
       actor,
       assigneeUserId ?? null,
+      accessibleChannelIds ?? undefined,
+      reason,
+    );
+  }
+
+  /**
+   * GET /api/v1/inbox/conversations/:id/assignment-history
+   * Lịch sử gán/chuyển/tự nhận/tự bỏ gán của 1 cuộc hội thoại (cũ → mới).
+   */
+  @Get('conversations/:id/assignment-history')
+  async getAssignmentHistory(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ) {
+    const tenantId = await this.getTenantId(req);
+    const actor = this.getActor(req);
+    if (!actor) {
+      throw new ForbiddenException('Yêu cầu đăng nhập');
+    }
+    const accessibleChannelIds = await this.getAccessibleChannelIds(req);
+    return this.inboxService.getAssignmentHistory(
+      tenantId,
+      conversationId,
+      actor,
       accessibleChannelIds ?? undefined,
     );
   }
