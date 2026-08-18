@@ -1,21 +1,22 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../infra/prisma.service';
-import { ZaloBridgeService } from './zalo-bridge/zalo-bridge.service';
-import { TelegramBridgeService } from './telegram-bridge/telegram-bridge.service';
+import { BridgeRegistry } from './contracts/bridge-registry.service';
+import {
+  isFriendsListCapable,
+  isQrLoginCapable,
+  isTestConnectionCapable,
+} from './contracts/channel-bridge.interface';
 import { InitQrSessionResponseDto, QrSessionStatusResponseDto } from './dto/qr-session.dto';
 import { ChannelResponseDto } from './dto/channel-response.dto';
 import { ToggleAiDto } from './dto/toggle-ai.dto';
 import { ToggleReceiveDto } from './dto/toggle-receive.dto';
 import { ToggleReceiveGroupDto } from './dto/toggle-receive-group.dto';
-import { ChannelListenerService } from './channel-listener.service';
 
 @Injectable()
 export class ChannelService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly zaloBridgeService: ZaloBridgeService,
-    private readonly telegramBridgeService: TelegramBridgeService,
-    private readonly channelListenerService: ChannelListenerService,
+    private readonly bridgeRegistry: BridgeRegistry,
   ) {}
 
   /**
@@ -52,13 +53,12 @@ export class ChannelService {
     });
 
     return channels.map((c) => {
-      // Kiểm tra nhanh qua active listener (in-memory, O(1), không tạo connection mới)
-      let isConnected = c.isConnected;
-      if (c.platform === 'telegram' && c.encryptedToken) {
-        isConnected = this.channelListenerService.isClientActive(c.id) || c.isConnected;
-      } else if (c.platform === 'zalo' && c.encryptedCookie) {
-        isConnected = !!this.channelListenerService.getActiveZaloApi(c.id) || c.isConnected;
-      }
+      // Kiểm tra nhanh qua active listener (in-memory, O(1), không tạo connection mới).
+      // isActive() luôn false cho platform không có persistent listener (vd Facebook)
+      // → tự động fallback về c.isConnected (DB flag), giữ nguyên hành vi cũ.
+      const isConnected = (c.encryptedToken || c.encryptedCookie)
+        ? (this.bridgeRegistry.tryGet(c.platform)?.isActive(c.id) ?? false) || c.isConnected
+        : c.isConnected;
 
       return {
         id: c.id,
@@ -82,28 +82,36 @@ export class ChannelService {
    * Khởi tạo phiên kết nối QR Zalo
    */
   async createZaloQrSession(tenantId: string): Promise<InitQrSessionResponseDto> {
-    return this.zaloBridgeService.startQrSession(tenantId);
+    const bridge = this.bridgeRegistry.get('zalo');
+    if (!isQrLoginCapable(bridge)) throw new NotFoundException('Zalo không hỗ trợ đăng nhập QR');
+    return bridge.startQrSession(tenantId);
   }
 
   /**
    * Lấy trạng thái phiên kết nối QR Zalo
    */
   getZaloQrStatus(sessionId: string): QrSessionStatusResponseDto {
-    return this.zaloBridgeService.getSessionStatus(sessionId);
+    const bridge = this.bridgeRegistry.get('zalo');
+    if (!isQrLoginCapable(bridge)) throw new NotFoundException('Zalo không hỗ trợ đăng nhập QR');
+    return bridge.getSessionStatus(sessionId);
   }
 
   /**
    * Khởi tạo phiên kết nối QR Telegram
    */
   async createTelegramQrSession(tenantId: string): Promise<InitQrSessionResponseDto> {
-    return this.telegramBridgeService.startQrSession(tenantId);
+    const bridge = this.bridgeRegistry.get('telegram');
+    if (!isQrLoginCapable(bridge)) throw new NotFoundException('Telegram không hỗ trợ đăng nhập QR');
+    return bridge.startQrSession(tenantId);
   }
 
   /**
    * Lấy trạng thái phiên kết nối QR Telegram
    */
   getTelegramQrStatus(sessionId: string): QrSessionStatusResponseDto {
-    return this.telegramBridgeService.getSessionStatus(sessionId);
+    const bridge = this.bridgeRegistry.get('telegram');
+    if (!isQrLoginCapable(bridge)) throw new NotFoundException('Telegram không hỗ trợ đăng nhập QR');
+    return bridge.getSessionStatus(sessionId);
   }
 
   /**
@@ -118,7 +126,9 @@ export class ChannelService {
       throw new NotFoundException('Không tìm thấy tài khoản Zalo hoặc chưa đăng nhập');
     }
 
-    return this.zaloBridgeService.getFriends(channel.encryptedCookie);
+    const bridge = this.bridgeRegistry.get('zalo');
+    if (!isFriendsListCapable(bridge)) throw new NotFoundException('Zalo không hỗ trợ lấy danh sách bạn bè');
+    return bridge.getFriends(channel);
   }
 
   /**
@@ -133,7 +143,9 @@ export class ChannelService {
       throw new NotFoundException('Không tìm thấy tài khoản Telegram hoặc chưa đăng nhập');
     }
 
-    return this.telegramBridgeService.testConnection(channel.id);
+    const bridge = this.bridgeRegistry.get('telegram');
+    if (!isTestConnectionCapable(bridge)) throw new NotFoundException('Telegram không hỗ trợ test connection');
+    return bridge.testConnection(channel.id);
   }
 
   /**
@@ -230,14 +242,8 @@ export class ChannelService {
       throw new NotFoundException('Không tìm thấy kênh chat');
     }
 
-    let isValid = true;
-
-    if (channel.platform === 'zalo' && channel.encryptedCookie) {
-      isValid = await this.zaloBridgeService.validateSession(channel.encryptedCookie, channelId);
-    } else if (channel.platform === 'telegram' && channel.encryptedToken) {
-      isValid = this.channelListenerService.isClientActive(channelId)
-        || await this.telegramBridgeService.validateSession(channel.encryptedToken, channelId);
-    }
+    const bridge = this.bridgeRegistry.tryGet(channel.platform);
+    const isValid = bridge ? await bridge.validateSession(channel) : true;
 
     const updated = await this.prisma.channel.update({
       where: { id: channelId },
@@ -282,11 +288,7 @@ export class ChannelService {
 
     if (mode === 'disconnect') {
       // Option 1: Ngắt kết nối kênh nhưng GIỮ LẠI cuộc hội thoại
-      if (channel.platform === 'zalo') {
-        this.channelListenerService.stopZaloListener(channelId);
-      } else if (channel.platform === 'telegram') {
-        await this.channelListenerService.stopTelegramListener(channelId);
-      }
+      await this.bridgeRegistry.tryGet(channel.platform)?.disconnect(channelId);
 
       await this.prisma.channel.update({
         where: { id: channelId },
@@ -340,11 +342,7 @@ export class ChannelService {
     }
 
     // Option 3: Purge ALL — Xóa SẠCH cả kênh VÀ toàn bộ dữ liệu liên quan
-    if (channel.platform === 'zalo') {
-      this.channelListenerService.stopZaloListener(channelId);
-    } else if (channel.platform === 'telegram') {
-      await this.channelListenerService.stopTelegramListener(channelId);
-    }
+    await this.bridgeRegistry.tryGet(channel.platform)?.disconnect(channelId);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.staffChannelAccess.deleteMany({ where: { channelId } });

@@ -5,9 +5,8 @@ import { MediaSignService } from '../../infra/media-sign.service';
 import { ConversationResponseDto } from './dto/conversation-response.dto';
 import { MessageResponseDto } from './dto/message-response.dto';
 import { SendMessageDto } from './dto/send-message.dto';
-import { ZaloBridgeService } from '../channel/zalo-bridge/zalo-bridge.service';
-import { TelegramBridgeService } from '../channel/telegram-bridge/telegram-bridge.service';
-import { FbBridgeService } from '../channel/fb-bridge/fb-bridge.service';
+import { BridgeRegistry } from '../channel/contracts/bridge-registry.service';
+import { isUndoCapable } from '../channel/contracts/channel-bridge.interface';
 import { InboxGateway } from './inbox.gateway';
 import {
   ActorScope,
@@ -26,12 +25,8 @@ export class InboxService {
     private readonly prisma: PrismaService,
     private readonly r2Service: R2Service,
     private readonly mediaSign: MediaSignService,
-    @Inject(forwardRef(() => ZaloBridgeService))
-    private readonly zaloBridgeService: ZaloBridgeService,
-    @Inject(forwardRef(() => TelegramBridgeService))
-    private readonly telegramBridgeService: TelegramBridgeService,
-    @Inject(forwardRef(() => FbBridgeService))
-    private readonly fbBridgeService: FbBridgeService,
+    @Inject(forwardRef(() => BridgeRegistry))
+    private readonly bridgeRegistry: BridgeRegistry,
     private readonly inboxGateway: InboxGateway,
     @Inject(forwardRef(() => TagAssignService))
     private readonly tagAssignService: TagAssignService,
@@ -431,10 +426,15 @@ export class InboxService {
 
     let customerAvatar: string | null = conversation.customer?.avatarUrl || null;
     if (!customerAvatar && conversation.remoteId) {
+      // conversation.remoteId lưu dạng "user_<uid>"/"group_<id>" (xem receiveInboundMessage),
+      // trong khi customer.remoteId lưu UID trần — phải bỏ prefix trước khi so khớp,
+      // nếu không query luôn trả null (bug cũ: kết quả bị fetch nhưng không dùng tới).
+      const bareRemoteId = conversation.remoteId.replace(/^(user_|group_)/, '');
       const cust = await this.prisma.customer.findFirst({
-        where: { tenantId, remoteId: conversation.remoteId },
+        where: { tenantId, remoteId: bareRemoteId },
         select: { avatarUrl: true },
       });
+      customerAvatar = cust?.avatarUrl || null;
     }
 
     const messageWhere: any = { conversationId };
@@ -544,33 +544,21 @@ export class InboxService {
     // Bridge tự xác định ThreadType (Group vs User) dựa vào prefix, sau đó strip nội bộ.
     const bridgeRecipientId = conversation.remoteId;
 
-    // Gửi tin nhắn thực tế qua API của Zalo, Telegram hoặc Facebook
+    // Gửi tin nhắn thực tế qua ChannelBridge tương ứng platform (Zalo/Telegram/Facebook/...)
     let sentSuccess = false;
-    if (channel.platform === 'zalo' && channel.encryptedCookie) {
-      sentSuccess = await this.zaloBridgeService.sendMessage(
-        channel.encryptedCookie,
-        bridgeRecipientId,
-        dto.content,
-        dto.mediaUrl,
-        channel.id,
-      );
-    } else if (channel.platform === 'telegram' && channel.encryptedToken) {
-      sentSuccess = await this.telegramBridgeService.sendMessage(
-        channel.encryptedToken,
-        bridgeRecipientId,
-        dto.content,
-        dto.mediaUrl,
-        channel.id,
-      );
-    } else if (
-      (channel.platform === 'fb_official' || channel.platform === 'facebook') &&
-      channel.encryptedToken
-    ) {
-      sentSuccess = await this.fbBridgeService.sendMessage(
-        channel.encryptedToken,
-        bridgeRecipientId.replace(/^(group_|user_)/, ''),
-        dto.content,
-        dto.mediaUrl,
+    const bridge = this.bridgeRegistry.tryGet(channel.platform);
+    if (bridge) {
+      sentSuccess = await bridge.sendMessage(channel, bridgeRecipientId, {
+        content: dto.content,
+        mediaUrl: dto.mediaUrl,
+      });
+    }
+    if (!sentSuccess) {
+      // Message model chưa có cột status để lưu trạng thái gửi thất bại (cần thêm nếu
+      // muốn hiển thị lỗi lên UI) — log ở đây để lỗi gửi tin không bị âm thầm nuốt mất.
+      this.logger.warn(
+        `Gửi tin nhắn thất bại trên platform (channel=${channel.id}, platform=${channel.platform}, ` +
+        `conversation=${conversation.id}) — vẫn lưu vào DB để giữ lịch sử chat, nhưng khách CHƯA nhận được tin này.`,
       );
     }
 
@@ -585,31 +573,33 @@ export class InboxService {
       }
     }
 
-    // Tạo bản ghi tin nhắn mới trong DB
-    const message = await this.prisma.message.create({
-      data: {
-        tenantId,
-        conversationId: conversation.id,
-        platform: channel.platform,
-        direction: 'outbound',
-        contentType,
-        content: dto.content || null,
-        mediaUrl: dto.mediaUrl || null,
-        metadata: dto.metadata ?? undefined,
-        senderName: channel.name,
-        senderAvatar: channel.avatarUrl,
-      },
-    });
-
-    // Cập nhật cuộc hội thoại và reset unreadCount = 0 (vì user đang tương tác gửi tin nhắn)
-    await this.prisma.conversation.update({
-      where: { id: conversation.id },
-      data: {
-        lastMessageAt: new Date(),
-        lastMessageText: dto.content || (dto.mediaUrl ? '[Hình ảnh/File]' : ''),
-        unreadCount: 0,
-      },
-    });
+    // Tạo message + cập nhật conversation trong 1 transaction — tránh trường hợp 1 trong 2
+    // bước lỗi giữa chừng khiến Message và Conversation.lastMessageText/lastMessageAt lệch nhau.
+    const [message] = await this.prisma.$transaction([
+      this.prisma.message.create({
+        data: {
+          tenantId,
+          conversationId: conversation.id,
+          platform: channel.platform,
+          direction: 'outbound',
+          contentType,
+          content: dto.content || null,
+          mediaUrl: dto.mediaUrl || null,
+          metadata: dto.metadata ?? undefined,
+          senderName: channel.name,
+          senderAvatar: channel.avatarUrl,
+        },
+      }),
+      // Cập nhật cuộc hội thoại và reset unreadCount = 0 (vì user đang tương tác gửi tin nhắn)
+      this.prisma.conversation.update({
+        where: { id: conversation.id },
+        data: {
+          lastMessageAt: new Date(),
+          lastMessageText: dto.content || (dto.mediaUrl ? '[Hình ảnh/File]' : ''),
+          unreadCount: 0,
+        },
+      }),
+    ]);
 
     const messageResponse: MessageResponseDto = {
       id: message.id,
@@ -753,104 +743,154 @@ export class InboxService {
       return null;
     }
 
-    // 3. Upsert Customer (Chỉ tạo Customer nếu là chat riêng 1-on-1)
-    let customerId: string | undefined = undefined;
-    if (!isGroup) {
-      let customer = await this.prisma.customer.findFirst({
-        where: { tenantId, platform, remoteId: remoteCustomerUid },
-      });
-
-      if (!customer) {
-        customer = await this.prisma.customer.create({
-          data: {
-            tenantId,
-            channelId,
-            platform,
-            remoteId: remoteCustomerUid,
-            name: customerName || 'Khách hàng',
-            phone: customerPhone || null,
-            avatarUrl: customerAvatar || null,
-          },
-        });
-      } else {
-        // Cập nhật nếu tên đổi, hoặc có avatar mới (backfill avatar cho khách cũ thiếu ảnh).
-        // Lưu ý: KHÔNG ghi đè tên thật bằng placeholder fallback ("Khách Zalo <UID>" / "Khách Telegram <ID>" / "Khách hàng")
-        // khi upstream listener không fetch được tên thật (getUserInfo timeout, stranger không phải bạn bè, v.v.)
-        const isPlaceholder = !!customerName && (
-          customerName === 'Khách hàng' ||
-          /^Khách (Zalo|Telegram|Facebook)\s/.test(customerName)
-        );
-        const nameChanged = !!customerName && customer.name !== customerName && !isPlaceholder;
-        const avatarChanged = !!customerAvatar && customer.avatarUrl !== customerAvatar;
-        if (nameChanged || avatarChanged) {
-          customer = await this.prisma.customer.update({
-            where: { id: customer.id },
-            data: {
-              ...(nameChanged ? { name: customerName } : {}),
-              avatarUrl: customerAvatar || customer.avatarUrl,
-            },
-          });
-        }
-      }
-      customerId = customer.id;
-    }
-
-    // 4. Upsert Conversation (Tách biệt hoàn toàn Chat Nhóm và Chat Riêng)
+    // 3-5. Upsert Customer, Upsert Conversation, Create Message — gộp trong 1 transaction.
+    // Trước đây 3 bước ghi tuần tự (không transaction, check-then-create) → 2 nguy cơ:
+    //   a) Lỗi giữa chừng: Conversation bị update lastMessageText/unreadCount mà không có
+    //      Message tương ứng (mất atomicity).
+    //   b) Race condition: 2 tin nhắn đến gần như đồng thời cho cùng 1 khách/hội thoại MỚI
+    //      → cả 2 request cùng thấy "chưa tồn tại" (findFirst) → cùng create() → DUPLICATE
+    //      Customer/Conversation rows cho cùng 1 remoteId.
+    // Fix (b) cần @@unique(tenantId, platform, remoteId) trên Customer và
+    // @@unique(tenantId, channelId, remoteId) trên Conversation (xem migration
+    // 20260818000000_add_customer_conversation_unique_constraints) — request thua cuộc
+    // trong race sẽ bị DB throw P2002 khi create(), bắt lỗi đó rồi fetch lại row của
+    // request thắng thay vì tạo trùng. Không dùng upsert() thuần vì logic update có điều
+    // kiện (không ghi đè tên thật bằng placeholder — xem comment bên dưới) mà upsert()
+    // không biểu diễn được.
     const lastMsgText = content || (mediaUrl ? '[Hình ảnh/File]' : '');
     const convTitle = isGroup ? (groupTitle || `Nhóm Chat ${groupId}`) : customerName;
+    const conversationBeforeTx = conversation;
 
-    if (!conversation) {
-      conversation = await this.prisma.conversation.create({
+    const { conversation: savedConversation, message } = await this.prisma.$transaction(async (tx) => {
+      // 3. Upsert Customer (Chỉ tạo Customer nếu là chat riêng 1-on-1)
+      let customerId: string | undefined = undefined;
+      if (!isGroup) {
+        let customer = await tx.customer.findFirst({
+          where: { tenantId, platform, remoteId: remoteCustomerUid },
+        });
+        let customerJustCreated = false;
+
+        if (!customer) {
+          try {
+            customer = await tx.customer.create({
+              data: {
+                tenantId,
+                channelId,
+                platform,
+                remoteId: remoteCustomerUid,
+                name: customerName || 'Khách hàng',
+                phone: customerPhone || null,
+                avatarUrl: customerAvatar || null,
+              },
+            });
+            customerJustCreated = true;
+          } catch (err: any) {
+            if (err?.code === 'P2002') {
+              // Race: request khác vừa tạo customer này trước — lấy lại row đó thay vì lỗi.
+              customer = await tx.customer.findFirst({
+                where: { tenantId, platform, remoteId: remoteCustomerUid },
+              });
+            }
+            if (!customer) throw err;
+          }
+        }
+
+        if (!customerJustCreated) {
+          // Cập nhật nếu tên đổi, hoặc có avatar mới (backfill avatar cho khách cũ thiếu ảnh).
+          // Lưu ý: KHÔNG ghi đè tên thật bằng placeholder fallback ("Khách Zalo <UID>" / "Khách Telegram <ID>" / "Khách hàng")
+          // khi upstream listener không fetch được tên thật (getUserInfo timeout, stranger không phải bạn bè, v.v.)
+          const isPlaceholder = !!customerName && (
+            customerName === 'Khách hàng' ||
+            /^Khách (Zalo|Telegram|Facebook)\s/.test(customerName)
+          );
+          const nameChanged = !!customerName && customer.name !== customerName && !isPlaceholder;
+          const avatarChanged = !!customerAvatar && customer.avatarUrl !== customerAvatar;
+          if (nameChanged || avatarChanged) {
+            customer = await tx.customer.update({
+              where: { id: customer.id },
+              data: {
+                ...(nameChanged ? { name: customerName } : {}),
+                avatarUrl: customerAvatar || customer.avatarUrl,
+              },
+            });
+          }
+        }
+        customerId = customer.id;
+      }
+
+      // 4. Upsert Conversation (Tách biệt hoàn toàn Chat Nhóm và Chat Riêng)
+      let conv = conversationBeforeTx;
+      let conversationJustCreated = false;
+      if (!conv) {
+        try {
+          conv = await tx.conversation.create({
+            data: {
+              tenantId,
+              channelId,
+              customerId,
+              platform,
+              remoteId: conversationRemoteId,
+              title: convTitle,
+              // Chat nhóm: lưu avatar nhóm. Chat riêng: null (dùng Customer.avatarUrl ở tầng render)
+              avatarUrl: isGroup ? (groupAvatar || null) : null,
+              isGroup,
+              lastMessageAt: new Date(),
+              lastMessageText: lastMsgText,
+              // Chỉ tăng unreadCount cho tin inbound (không tăng cho tin do account tự gửi từ app)
+              unreadCount: direction === 'inbound' ? 1 : 0,
+            },
+          });
+          conversationJustCreated = true;
+        } catch (err: any) {
+          if (err?.code === 'P2002') {
+            // Race: request khác vừa tạo conversation này trước — lấy lại row đó thay vì lỗi.
+            conv = await tx.conversation.findFirst({
+              where: { tenantId, channelId, remoteId: conversationRemoteId },
+            });
+          }
+          if (!conv) throw err;
+        }
+      }
+
+      if (!conversationJustCreated) {
+        conv = await tx.conversation.update({
+          where: { id: conv.id },
+          data: {
+            lastMessageAt: new Date(),
+            lastMessageText: lastMsgText,
+            // Chỉ tăng unreadCount cho tin inbound (không tăng cho tin do account tự gửi từ app)
+            ...(direction === 'inbound' ? { unreadCount: { increment: 1 } } : {}),
+            // Chat nhóm: cập nhật tên/avatar nhóm nếu có giá trị mới (đề phòng đổi tên/đổi ảnh)
+            ...(isGroup
+              ? {
+                ...(groupTitle ? { title: groupTitle } : {}),
+                ...(groupAvatar ? { avatarUrl: groupAvatar } : {}),
+              }
+              : {}),
+          },
+        });
+      }
+
+      // 5. Create Message
+      const msg = await tx.message.create({
         data: {
           tenantId,
-          channelId,
-          customerId,
+          conversationId: conv.id,
           platform,
-          remoteId: conversationRemoteId,
-          title: convTitle,
-          // Chat nhóm: lưu avatar nhóm. Chat riêng: null (dùng Customer.avatarUrl ở tầng render)
-          avatarUrl: isGroup ? (groupAvatar || null) : null,
-          isGroup,
-          lastMessageAt: new Date(),
-          lastMessageText: lastMsgText,
-          // Chỉ tăng unreadCount cho tin inbound (không tăng cho tin do account tự gửi từ app)
-          unreadCount: direction === 'inbound' ? 1 : 0,
+          direction,
+          contentType,
+          content: content || null,
+          mediaUrl: mediaUrl || null,
+          metadata: metadata ? (metadata as any) : undefined,
+          senderName: customerName,
+          senderAvatar: customerAvatar,
         },
       });
-    } else {
-      conversation = await this.prisma.conversation.update({
-        where: { id: conversation.id },
-        data: {
-          lastMessageAt: new Date(),
-          lastMessageText: lastMsgText,
-          // Chỉ tăng unreadCount cho tin inbound (không tăng cho tin do account tự gửi từ app)
-          ...(direction === 'inbound' ? { unreadCount: { increment: 1 } } : {}),
-          // Chat nhóm: cập nhật tên/avatar nhóm nếu có giá trị mới (đề phòng đổi tên/đổi ảnh)
-          ...(isGroup
-            ? {
-              ...(groupTitle ? { title: groupTitle } : {}),
-              ...(groupAvatar ? { avatarUrl: groupAvatar } : {}),
-            }
-            : {}),
-        },
-      });
-    }
 
-    // 5. Create Message
-    const message = await this.prisma.message.create({
-      data: {
-        tenantId,
-        conversationId: conversation.id,
-        platform,
-        direction,
-        contentType,
-        content: content || null,
-        mediaUrl: mediaUrl || null,
-        metadata: metadata ? (metadata as any) : undefined,
-        senderName: customerName,
-        senderAvatar: customerAvatar,
-      },
+      return { conversation: conv, message: msg };
     });
+
+    conversation = savedConversation;
 
     this.logger.log(`Received ${direction} message: sender=${customerName}, isGroup=${isGroup}, convId=${conversation.id}`);
 
@@ -1237,29 +1277,22 @@ export class InboxService {
 
     const channel = await this.prisma.channel.findFirst({
       where: { id: msg.conversation.channelId },
-      select: { id: true, platform: true, encryptedCookie: true, encryptedToken: true },
     });
     if (!channel) return;
 
-    if (channel.platform === 'zalo' && channel.encryptedCookie) {
+    // Chỉ platform implement UndoCapable (hiện tại: Zalo) mới hỗ trợ unsend thật trên platform.
+    // Telegram & Facebook: thu hồi trên VieChat DB only (API không hỗ trợ unsend tin nhắn bot).
+    const bridge = this.bridgeRegistry.tryGet(channel.platform);
+    if (bridge && isUndoCapable(bridge)) {
       try {
-        const api = this.zaloBridgeService.getActiveApi(channel.id);
-        if (api && typeof api.undo === 'function') {
-          const isGroup = msg.conversation.remoteId.startsWith('group_');
-          const threadId = msg.conversation.remoteId.replace(/^group_|^user_/, '');
-          const threadType = isGroup ? 1 : 0;
-          await api.undo(
-            { msgId: msg.remoteId, cliMsgId: msg.remoteId },
-            threadId,
-            threadType,
-          );
-          this.logger.log(`[Zalo] Thu hồi thành công tin nhắn remoteId=${msg.remoteId}`);
+        const success = await bridge.revokeMessage(channel, msg.remoteId, msg.conversation.remoteId);
+        if (success) {
+          this.logger.log(`[${channel.platform}] Thu hồi thành công tin nhắn remoteId=${msg.remoteId}`);
         }
       } catch (err: unknown) {
-        this.logger.warn(`[Zalo] Thu hồi thất bại: ${err instanceof Error ? err.message : err}`);
+        this.logger.warn(`[${channel.platform}] Thu hồi thất bại: ${err instanceof Error ? err.message : err}`);
       }
     }
-    // Telegram & Facebook: thu hồi trên VieChat DB only (API không hỗ trợ unsend tin nhắn bot)
   }
 
   /**

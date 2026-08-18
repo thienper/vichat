@@ -216,6 +216,11 @@ model Conversation {
   conversationTags ConversationTag[]
   scheduledMessages ScheduledMessage[]
 
+  // Chặn duplicate Conversation cho cùng 1 thread (chat riêng hoặc nhóm) trên cùng
+  // channel — trước đây receiveInboundMessage() dùng pattern findFirst() rồi mới
+  // create() nếu chưa có, là race condition: 2 tin nhắn đến gần như đồng thời cho
+  // cùng 1 thread mới có thể cùng thấy "chưa tồn tại" và cùng tạo mới.
+  @@unique([tenantId, channelId, remoteId])
   @@index([tenantId, channelId])
   @@index([tenantId, lastMessageAt])
   @@index([tenantId, isDeleted])
@@ -305,6 +310,9 @@ model Customer {
   groups         CustomerGroupMember[]
   conversations  Conversation[]
 
+  // Chặn duplicate Customer cho cùng 1 người trên cùng platform — cùng lý do với
+  // Conversation ở trên (race condition trong receiveInboundMessage()).
+  @@unique([tenantId, platform, remoteId])
   @@index([tenantId])
   @@index([tenantId, remoteId])
   @@index([tenantId, pipelineStage])
