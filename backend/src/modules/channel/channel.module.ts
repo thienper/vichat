@@ -1,40 +1,65 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { ChannelController } from './channel.controller';
 import { ChannelService } from './channel.service';
-import { ChannelListenerService } from './channel-listener.service';
-import { ZaloBridgeService } from './zalo-bridge/zalo-bridge.service';
-import { TelegramBridgeService } from './telegram-bridge/telegram-bridge.service';
-import { FbBridgeService } from './fb-bridge/fb-bridge.service';
-import { FbBridgeController } from './fb-bridge/fb-bridge.controller';
+import { ChannelBootstrapService } from './channel-bootstrap.service';
+import { BridgeRegistry } from './contracts/bridge-registry.service';
+import { ChannelBridge } from './contracts/channel-bridge.interface';
+import { ZaloBridgeModule } from './zalo-bridge/zalo-bridge.module';
+import { ZaloChannelBridge } from './zalo-bridge/zalo-channel.bridge';
+import { TelegramBridgeModule } from './telegram-bridge/telegram-bridge.module';
+import { TelegramChannelBridge } from './telegram-bridge/telegram-channel.bridge';
+import { FbBridgeModule } from './fb-bridge/fb-bridge.module';
+import { FbChannelBridge } from './fb-bridge/fb-channel.bridge';
 import { PrismaService } from '../../infra/prisma.service';
-import { R2Service } from '../../infra/r2.service';
 import { MediaSignService } from '../../infra/media-sign.service';
 import { InboxModule } from '../inbox/inbox.module';
 import { StaffModule } from '../staff/staff.module';
 
 /**
- * Quản lý kênh chat (Zalo, Telegram, Facebook)
+ * Danh sách platform được kích hoạt trên hệ thống — nguồn duy nhất quyết định
+ * platform nào có module (và do đó có ChannelBridge) được nạp vào registry.
+ * Bật/tắt 1 platform = sửa biến môi trường này, KHÔNG cần sửa code domain.
+ */
+const ENABLED_CHANNEL_PLATFORMS = (
+  process.env.ENABLED_CHANNEL_PLATFORMS ?? 'zalo,telegram,facebook'
+)
+  .split(',')
+  .map((p) => p.trim().toLowerCase())
+  .filter(Boolean);
+
+/**
+ * Quản lý kênh chat (Zalo, Telegram, Facebook).
+ * Mỗi platform là 1 Dynamic Module riêng (ZaloBridgeModule/TelegramBridgeModule/FbBridgeModule),
+ * đăng ký adapter ChannelBridge của mình vào BridgeRegistry (Strategy). Domain
+ * (ChannelService/InboxService) chỉ gọi qua BridgeRegistry, không phụ thuộc platform cụ thể.
  */
 @Module({
-  imports: [forwardRef(() => InboxModule), StaffModule],
-  controllers: [ChannelController, FbBridgeController],
+  imports: [
+    ...(ENABLED_CHANNEL_PLATFORMS.includes('zalo') ? [ZaloBridgeModule] : []),
+    ...(ENABLED_CHANNEL_PLATFORMS.includes('telegram') ? [TelegramBridgeModule] : []),
+    ...(ENABLED_CHANNEL_PLATFORMS.includes('facebook') ? [FbBridgeModule] : []),
+    forwardRef(() => InboxModule),
+    StaffModule,
+  ],
+  controllers: [ChannelController],
   providers: [
     ChannelService,
-    ChannelListenerService,
-    ZaloBridgeService,
-    TelegramBridgeService,
-    FbBridgeService,
+    ChannelBootstrapService,
     PrismaService,
-    R2Service,
     MediaSignService,
+    {
+      provide: BridgeRegistry,
+      useFactory: (zalo?: ZaloChannelBridge, telegram?: TelegramChannelBridge, facebook?: FbChannelBridge) => {
+        const candidates: (ChannelBridge | undefined)[] = [zalo, telegram, facebook];
+        return new BridgeRegistry(candidates.filter((b): b is ChannelBridge => !!b));
+      },
+      inject: [
+        { token: ZaloChannelBridge, optional: true },
+        { token: TelegramChannelBridge, optional: true },
+        { token: FbChannelBridge, optional: true },
+      ],
+    },
   ],
-  exports: [
-    ChannelService,
-    ChannelListenerService,
-    ZaloBridgeService,
-    TelegramBridgeService,
-    FbBridgeService,
-    MediaSignService,
-  ],
+  exports: [ChannelService, BridgeRegistry, MediaSignService],
 })
 export class ChannelModule {}

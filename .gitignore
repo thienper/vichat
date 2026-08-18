@@ -79,3 +79,5 @@ coverage/
 
 # Claude Code / AI tooling (settings, skills — local only, never commit)
 .claude/
+#antigarvity skill
+.agents/

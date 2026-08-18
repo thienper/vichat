@@ -7,7 +7,7 @@ import { PrismaService } from '../../../infra/prisma.service';
 import { R2Service } from '../../../infra/r2.service';
 import { MediaSignService } from '../../../infra/media-sign.service';
 import { QrSessionStatus, InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-session.dto';
-import { ChannelListenerService } from '../channel-listener.service';
+import { TelegramListenerService } from './telegram-listener.service';
 
 interface TelegramSession {
   sessionId: string;
@@ -32,8 +32,8 @@ export class TelegramBridgeService {
     private readonly prisma: PrismaService,
     private readonly r2Service: R2Service,
     private readonly mediaSign: MediaSignService,
-    @Inject(forwardRef(() => ChannelListenerService))
-    private readonly channelListenerService: ChannelListenerService,
+    @Inject(forwardRef(() => TelegramListenerService))
+    private readonly telegramListenerService: TelegramListenerService,
   ) {}
 
   /**
@@ -148,7 +148,7 @@ export class TelegramBridgeService {
 
       // Ưu tiên kiểm tra active listener client (không tạo connection mới)
       if (channelId) {
-        const activeClient = this.channelListenerService.getActiveClient(channelId);
+        const activeClient = this.telegramListenerService.getActiveClient(channelId);
         if (activeClient) {
           return true; // Client đang connected và lắng nghe → session hợp lệ
         }
@@ -189,7 +189,7 @@ export class TelegramBridgeService {
       let isReusedClient = false;
 
       if (channelId) {
-        client = this.channelListenerService.getActiveClient(channelId);
+        client = this.telegramListenerService.getActiveClient(channelId);
         if (client) {
           isReusedClient = true;
           this.logger.log(`Tái sử dụng active listener client để gửi tin nhắn Telegram (channel=${channelId})`);
@@ -262,7 +262,7 @@ export class TelegramBridgeService {
       });
 
       if (channel) {
-        client = this.channelListenerService.getActiveClient(channel.id);
+        client = this.telegramListenerService.getActiveClient(channel.id);
         if (client) {
           isReusedClient = true;
           this.logger.log(`Tái sử dụng active listener client cho Telegram testConnection (channel=${channel.id})`);
@@ -272,8 +272,8 @@ export class TelegramBridgeService {
       // 2. Nếu chưa có client active -> kết nối lại listener cho channel nếu channel đang connected
       if (!client && channel && channel.isConnected && channel.encryptedToken) {
         this.logger.log(`Khởi chạy lại Telegram listener cho channel ${channel.id} trước khi test...`);
-        await this.channelListenerService.listenTelegramChannel(channel);
-        client = this.channelListenerService.getActiveClient(channel.id);
+        await this.telegramListenerService.listenTelegramChannel(channel);
+        client = this.telegramListenerService.getActiveClient(channel.id);
         if (client) isReusedClient = true;
       }
 
@@ -370,7 +370,7 @@ export class TelegramBridgeService {
       );
 
       // Tự động bật bộ lắng nghe tin nhắn cho kênh vừa kết nối thành công
-      this.channelListenerService.listenTelegramChannel(channel).catch((err) => {
+      this.telegramListenerService.listenTelegramChannel(channel).catch((err) => {
         this.logger.error(`Lỗi khi khởi chạy listener cho kênh Telegram ${name}:`, err);
       });
     } catch (err) {
@@ -400,8 +400,8 @@ export class TelegramBridgeService {
         this.logger.warn(`[TG-AVATAR][login] Tài khoản "${channelName}" chưa đặt ảnh đại diện (me.photo rỗng).`);
         return;
       }
-      // Dùng helper chung đa lớp dự phòng (downloadProfilePhoto + strippedThumb) của ChannelListenerService.
-      const buffer = await this.channelListenerService.downloadTelegramAvatar(client, me);
+      // Dùng helper chung đa lớp dự phòng (downloadProfilePhoto + strippedThumb) của TelegramListenerService.
+      const buffer = await this.telegramListenerService.downloadTelegramAvatar(client, me);
       if (buffer) {
         const key = `telegram/channel_avatar_${channelId}.jpg`;
         const unsignedUrl = await this.r2Service.uploadFile(key, buffer, 'image/jpeg');

@@ -1,9 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ChannelService } from '../channel.service';
 import { PrismaService } from '../../../infra/prisma.service';
-import { ZaloBridgeService } from '../zalo-bridge/zalo-bridge.service';
-import { TelegramBridgeService } from '../telegram-bridge/telegram-bridge.service';
-import { ChannelListenerService } from '../channel-listener.service';
+import { BridgeRegistry } from '../contracts/bridge-registry.service';
 import { NotFoundException } from '@nestjs/common';
 
 describe('ChannelService', () => {
@@ -37,23 +35,10 @@ describe('ChannelService', () => {
     },
   };
 
-  const mockZaloBridgeService = {
-    startQrSession: jest.fn(),
-    getSessionStatus: jest.fn(),
-    getFriends: jest.fn(),
-    validateSession: jest.fn(),
-  };
-
-  const mockTelegramBridgeService = {
-    startQrSession: jest.fn(),
-    getSessionStatus: jest.fn(),
-    testConnection: jest.fn(),
-    validateSession: jest.fn(),
-  };
-
-  const mockChannelListenerService = {
-    ensureListenerForChannel: jest.fn(),
-    stopListenerForChannel: jest.fn(),
+  const mockBridgeRegistry = {
+    get: jest.fn(),
+    tryGet: jest.fn().mockReturnValue(null),
+    getAll: jest.fn().mockReturnValue([]),
   };
 
   beforeEach(async () => {
@@ -61,9 +46,7 @@ describe('ChannelService', () => {
       providers: [
         ChannelService,
         { provide: PrismaService, useValue: mockPrismaService },
-        { provide: ZaloBridgeService, useValue: mockZaloBridgeService },
-        { provide: TelegramBridgeService, useValue: mockTelegramBridgeService },
-        { provide: ChannelListenerService, useValue: mockChannelListenerService },
+        { provide: BridgeRegistry, useValue: mockBridgeRegistry },
       ],
     }).compile();
 

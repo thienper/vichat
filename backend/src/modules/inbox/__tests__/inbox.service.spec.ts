@@ -4,9 +4,7 @@ import { InboxGateway } from '../inbox.gateway';
 import { PrismaService } from '../../../infra/prisma.service';
 import { R2Service } from '../../../infra/r2.service';
 import { MediaSignService } from '../../../infra/media-sign.service';
-import { ZaloBridgeService } from '../../channel/zalo-bridge/zalo-bridge.service';
-import { TelegramBridgeService } from '../../channel/telegram-bridge/telegram-bridge.service';
-import { FbBridgeService } from '../../channel/fb-bridge/fb-bridge.service';
+import { BridgeRegistry } from '../../channel/contracts/bridge-registry.service';
 import { TagAssignService } from '../../tag/tag-assign.service';
 import { TagService } from '../../tag/tag.service';
 
@@ -14,7 +12,12 @@ describe('InboxService - receiveGroupMessages Logic', () => {
   let service: InboxService;
 
   const mockPrismaService = {
-    $transaction: jest.fn(),
+    // Hỗ trợ cả 2 dạng $transaction: array-form ([p1, p2]) dùng Promise.all,
+    // và callback-form (async (tx) => {...}) dùng chính mockPrismaService làm tx.
+    $transaction: jest.fn((arg: any) => {
+      if (typeof arg === 'function') return arg(mockPrismaService);
+      return Promise.all(arg);
+    }),
     channel: {
       findFirst: jest.fn(),
     },
@@ -55,15 +58,14 @@ describe('InboxService - receiveGroupMessages Logic', () => {
     signUrl: jest.fn().mockImplementation((url: string) => `${url}?sig=mock`),
     verify: jest.fn().mockReturnValue(true),
   };
-  const mockZaloBridgeService = {
-    sendMessage: jest.fn().mockResolvedValue(true),
-    getActiveApi: jest.fn().mockReturnValue(null),
-  };
-  const mockTelegramBridgeService = {
+  const mockChannelBridge = {
+    platform: 'zalo',
     sendMessage: jest.fn().mockResolvedValue(true),
   };
-  const mockFbBridgeService = {
-    sendMessage: jest.fn().mockResolvedValue(true),
+  const mockBridgeRegistry = {
+    tryGet: jest.fn().mockReturnValue(mockChannelBridge),
+    get: jest.fn().mockReturnValue(mockChannelBridge),
+    getAll: jest.fn().mockReturnValue([mockChannelBridge]),
   };
   const mockInboxGateway = {
     emitNewMessage: jest.fn(),
@@ -83,9 +85,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         { provide: PrismaService, useValue: mockPrismaService },
         { provide: R2Service, useValue: mockR2Service },
         { provide: MediaSignService, useValue: mockMediaSignService },
-        { provide: ZaloBridgeService, useValue: mockZaloBridgeService },
-        { provide: TelegramBridgeService, useValue: mockTelegramBridgeService },
-        { provide: FbBridgeService, useValue: mockFbBridgeService },
+        { provide: BridgeRegistry, useValue: mockBridgeRegistry },
         { provide: InboxGateway, useValue: mockInboxGateway },
         { provide: TagAssignService, useValue: mockTagAssignService },
         { provide: TagService, useValue: mockTagService },

@@ -3,7 +3,7 @@ import { Zalo, LoginQRCallbackEventType, ThreadType } from 'zca-js';
 import { v4 as uuidv4 } from 'uuid';
 import { PrismaService } from '../../../infra/prisma.service';
 import { QrSessionStatus, InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-session.dto';
-import { ChannelListenerService } from '../channel-listener.service';
+import { ZaloListenerService } from './zalo-listener.service';
 
 interface ZaloSession {
   sessionId: string;
@@ -79,15 +79,15 @@ export class ZaloBridgeService {
 
   constructor(
     private readonly prisma: PrismaService,
-    @Inject(forwardRef(() => ChannelListenerService))
-    private readonly channelListenerService: ChannelListenerService,
+    @Inject(forwardRef(() => ZaloListenerService))
+    private readonly zaloListenerService: ZaloListenerService,
   ) {}
 
   /**
    * Lấy active Zalo API instance cho channelId (dùng cho revoke/undo)
    */
   getActiveApi(channelId: string): any | null {
-    return this.channelListenerService.getActiveZaloApi(channelId);
+    return this.zaloListenerService.getActiveZaloApi(channelId);
   }
 
   /**
@@ -177,7 +177,7 @@ export class ZaloBridgeService {
 
       // Ưu tiên kiểm tra active listener API (không tạo login session mới)
       if (channelId) {
-        const activeApi = this.channelListenerService.getActiveZaloApi(channelId);
+        const activeApi = this.zaloListenerService.getActiveZaloApi(channelId);
         if (activeApi) {
           return true; // Listener đang hoạt động → session hợp lệ
         }
@@ -224,7 +224,7 @@ export class ZaloBridgeService {
       // Ưu tiên tái sử dụng active Zalo API từ listener
       let api: any = null;
       if (channelId) {
-        api = this.channelListenerService.getActiveZaloApi(channelId);
+        api = this.zaloListenerService.getActiveZaloApi(channelId);
         if (api) {
           this.logger.log(`Tái sử dụng active Zalo API để gửi tin nhắn (channel=${channelId})`);
         }
@@ -300,14 +300,14 @@ export class ZaloBridgeService {
           ].filter(Boolean);
 
           if (channelId && idsToRegister.length > 0) {
-            idsToRegister.forEach((id) => this.channelListenerService.registerSentZaloMsg(id));
+            idsToRegister.forEach((id) => this.zaloListenerService.registerSentZaloMsg(id));
             this.logger.log(`[Zalo-ECHO-GUARD] Registered ${idsToRegister.length} IDs for echo suppression (attachment): ${JSON.stringify(idsToRegister)}`);
           } else {
             this.logger.warn(`[Zalo-ECHO-GUARD] No msgId found in attachment sendRes: ${JSON.stringify(sendRes)}`);
           }
           // Mark content/mediaUrl để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
           if (channelId) {
-            this.channelListenerService.markViechatSent(channelId, cleanThreadId, content, mediaUrl);
+            this.zaloListenerService.markViechatSent(channelId, cleanThreadId, content, mediaUrl);
           }
         } else if (content && typeof api.sendMessage === 'function') {
           const sendRes = await api.sendMessage({ msg: content }, cleanThreadId, threadType);
@@ -322,14 +322,14 @@ export class ZaloBridgeService {
           ].filter(Boolean);
 
           if (channelId && idsToRegister.length > 0) {
-            idsToRegister.forEach((id) => this.channelListenerService.registerSentZaloMsg(id));
+            idsToRegister.forEach((id) => this.zaloListenerService.registerSentZaloMsg(id));
             this.logger.log(`[Zalo-ECHO-GUARD] Registered ${idsToRegister.length} IDs for echo suppression (text): ${JSON.stringify(idsToRegister)}`);
           } else {
             this.logger.warn(`[Zalo-ECHO-GUARD] No msgId found in text sendRes: ${JSON.stringify(sendRes)}`);
           }
           // Mark content để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
           if (channelId && content) {
-            this.channelListenerService.markViechatSent(channelId, cleanThreadId, content);
+            this.zaloListenerService.markViechatSent(channelId, cleanThreadId, content);
           }
         }
         return true;
@@ -524,7 +524,7 @@ export class ZaloBridgeService {
       this.logger.log(`Zalo channel connected with REAL info: ${name} (UID: ${uid}), Avatar: ${avatarUrl}`);
 
       // Tự động bật bộ lắng nghe tin nhắn cho kênh vừa kết nối thành công
-      this.channelListenerService.listenZaloChannel(channel).catch((err) => {
+      this.zaloListenerService.listenZaloChannel(channel).catch((err) => {
         this.logger.error(`Lỗi khi khởi chạy listener cho kênh Zalo ${name}:`, err);
       });
     } catch (err) {

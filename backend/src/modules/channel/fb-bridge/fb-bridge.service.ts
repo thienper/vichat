@@ -27,6 +27,50 @@ export class FbBridgeService {
   }
 
   /**
+   * Backfill avatar Facebook qua Graph API profile_pic (token của channel).
+   * Di dời nguyên văn từ ChannelListenerService (Stage B) — logic không đổi.
+   */
+  async backfillAvatars(): Promise<void> {
+    const customers = await this.prisma.customer.findMany({
+      where: { platform: { in: ['facebook', 'fb_official'] }, avatarUrl: null, remoteId: { not: null } },
+      take: 100,
+    });
+    if (!customers.length) return;
+
+    const channelTokenCache = new Map<string, string | null>();
+    let updated = 0;
+    for (const c of customers) {
+      if (!c.remoteId || !c.channelId) continue;
+      if (!channelTokenCache.has(c.channelId)) {
+        const ch = await this.prisma.channel.findUnique({ where: { id: c.channelId } });
+        channelTokenCache.set(c.channelId, (ch?.encryptedToken as string | null) || null);
+      }
+      const token = channelTokenCache.get(c.channelId);
+      if (!token) continue;
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 2500);
+        const res = await fetch(
+          `https://graph.facebook.com/v20.0/${c.remoteId}?fields=profile_pic&access_token=${token}`,
+          { signal: controller.signal },
+        );
+        clearTimeout(timeout);
+        if (res.ok) {
+          const data: any = await res.json();
+          if (data.profile_pic) {
+            await this.prisma.customer.update({ where: { id: c.id }, data: { avatarUrl: data.profile_pic } });
+            updated++;
+          }
+        }
+      } catch {
+        // bỏ qua
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    this.logger.log(`Facebook avatar backfill: ${updated}/${customers.length} khách được cập nhật.`);
+  }
+
+  /**
    * Tạo Facebook OAuth URL kết nối bằng Facebook.
    * Trước khi tạo URL, tự động revoke quyền App trên tất cả Page đã kết nối
    * của tenant → Facebook buộc phải hiện lại TOÀN BỘ flow chọn Page + cấp quyền

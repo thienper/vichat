@@ -1,0 +1,57 @@
+import { Injectable } from '@nestjs/common';
+import { Channel } from '@prisma/client';
+import { FbBridgeService } from './fb-bridge.service';
+import { AvatarBackfillCapable, ChannelBridge, OAuthCapable, OutboundMessagePayload } from '../contracts/channel-bridge.interface';
+
+/**
+ * Adapter Facebook cho ChannelBridge — bọc FbBridgeService hiện có.
+ * Facebook là webhook-push (không có persistent listener như Zalo/Telegram):
+ *  - connect/disconnect là no-op (không có in-memory client cần start/stop).
+ *  - isActive luôn trả false → ChannelService.getChannels tự fallback về c.isConnected (DB flag),
+ *    giữ đúng hành vi hiện tại (trước đây FB không được check qua listener).
+ *  - validateSession luôn trả true → giữ đúng hành vi hiện tại của checkChannelStatus
+ *    (trước đây chỉ Zalo/Telegram được validate, FB mặc định isValid=true).
+ *  - Inbound webhook KHÔNG đi qua registry — FbBridgeController gọi thẳng
+ *    FbBridgeService.handleIncomingWebhook() vì đã tự xác định platform qua URL.
+ */
+@Injectable()
+export class FbChannelBridge implements ChannelBridge, OAuthCapable, AvatarBackfillCapable {
+  readonly platform = 'fb_official';
+  readonly aliases = ['facebook'];
+
+  constructor(private readonly fbBridgeService: FbBridgeService) {}
+
+  connect(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  disconnect(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  isActive(): boolean {
+    return false;
+  }
+
+  backfillAvatars(): Promise<void> {
+    return this.fbBridgeService.backfillAvatars();
+  }
+
+  validateSession(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+
+  sendMessage(channel: Channel, threadId: string, payload: OutboundMessagePayload): Promise<boolean> {
+    if (!channel.encryptedToken) return Promise.resolve(false);
+    const recipientPsid = threadId.replace(/^(group_|user_)/, '');
+    return this.fbBridgeService.sendMessage(channel.encryptedToken, recipientPsid, payload.content, payload.mediaUrl);
+  }
+
+  getAuthUrl(tenantId: string, displayName?: string, purpose?: string, note?: string): Promise<string> {
+    return this.fbBridgeService.getAuthUrl(tenantId, displayName, purpose, note);
+  }
+
+  handleOAuthCallback(code: string, stateStr: string): Promise<unknown> {
+    return this.fbBridgeService.handleOAuthCallback(code, stateStr);
+  }
+}
