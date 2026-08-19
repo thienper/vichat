@@ -1,4 +1,4 @@
--- Migration: Add WebhookEvent table and ensure Channel.receiveMessages exists
+-- Migration: Add WebhookEvent table and ensure Channel.receiveMessages & Conversation.tagIds exist
 -- Synchronizes schema.prisma with the migrations directory
 
 -- CreateTable
@@ -20,3 +20,7 @@ CREATE INDEX IF NOT EXISTS "WebhookEvent_receivedAt_idx" ON "WebhookEvent"("rece
 
 -- Ensure Channel.receiveMessages exists
 ALTER TABLE "Channel" ADD COLUMN IF NOT EXISTS "receiveMessages" BOOLEAN NOT NULL DEFAULT true;
+
+-- Ensure Conversation.tagIds exists
+ALTER TABLE "Conversation" ADD COLUMN IF NOT EXISTS "tagIds" INTEGER[] NOT NULL DEFAULT ARRAY[]::INTEGER[];
+CREATE INDEX IF NOT EXISTS "Conversation_tagIds_idx" ON "Conversation" USING GIN ("tagIds");
