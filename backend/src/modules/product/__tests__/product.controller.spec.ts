@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ProductController } from '../product.controller';
 import { ProductService } from '../product.service';
 import { PrismaService } from '../../../infra/prisma.service';
+import { EmbeddingService } from '../../ai/engine/providers/embedding.service';
 
 describe('ProductController', () => {
   let controller: ProductController;
@@ -19,12 +20,19 @@ describe('ProductController', () => {
     },
   };
 
+  const mockEmbeddingService = {
+    generateEmbedding: jest.fn().mockResolvedValue([0.1, 0.2, 0.3]),
+    cosineSimilarity: jest.fn().mockReturnValue(0.95),
+    buildProductTextRepresentation: jest.fn().mockReturnValue('Product text'),
+  };
+
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [ProductController],
       providers: [
         ProductService,
         { provide: PrismaService, useValue: mockPrismaService },
+        { provide: EmbeddingService, useValue: mockEmbeddingService },
       ],
     }).compile();
 

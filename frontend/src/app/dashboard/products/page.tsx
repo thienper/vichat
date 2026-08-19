@@ -77,6 +77,22 @@ export default function ProductsPage() {
   const [formNewImageUrl, setFormNewImageUrl] = useState('');
   const [imageTabMode, setImageTabMode] = useState<'upload' | 'url'>('upload');
   const [submitting, setSubmitting] = useState(false);
+  const [isSyncingVectors, setIsSyncingVectors] = useState(false);
+
+  const handleSyncVectors = async () => {
+    setIsSyncingVectors(true);
+    const toastId = toast.loading('Đang tính toán vector ngữ nghĩa AI cho toàn bộ kho sản phẩm...');
+    try {
+      const res = await ProductService.syncEmbeddings();
+      toast.success(`Đã đồng bộ AI Vector thành công: ${res.success}/${res.total} sản phẩm!`, { id: toastId });
+      const data = await ProductService.getProducts();
+      setProducts(data);
+    } catch (err: any) {
+      toast.error(err?.message || 'Lỗi đồng bộ vector AI', { id: toastId });
+    } finally {
+      setIsSyncingVectors(false);
+    }
+  };
 
   useEffect(() => {
     async function loadData() {
@@ -177,6 +193,26 @@ export default function ProductsPage() {
   const handleCopyProduct = (p: Product) => {
     navigator.clipboard.writeText(`/sp ${p.code}`);
     toast.success(`Đã sao chép lệnh gửi nhanh: /sp ${p.code}`);
+  };
+
+  // Duplicate Product
+  const handleDuplicateProduct = (p: Product) => {
+    setEditingProduct(null);
+    setFormOwnerAccount(p.ownerAccount || 'Công ty');
+    setFormCode(p.code + '_COPY');
+    setFormName(p.name + ' (Bản sao)');
+    setFormIsFeatured(p.isFeatured);
+    setFormIsSelling(p.isSelling);
+    setFormSellingPrice(p.price);
+    setFormOriginalPrice(p.originalPrice || 0);
+    setFormCategoryGroup(p.categoryGroup || '');
+    setFormUnlockFeatures(p.unlockFeatures || []);
+    setFormCustomAttributes(p.customAttributes || []);
+    setFormImageFiles([]);
+    setFormImageUrls(p.imageUrls && p.imageUrls.length > 0 ? p.imageUrls : p.imageUrl ? [p.imageUrl] : []);
+    setFormNewImageUrl('');
+    setImageTabMode('upload');
+    setIsModalOpen(true);
   };
 
   // Form Submit Handler (Create & Edit)
@@ -295,6 +331,22 @@ export default function ProductsPage() {
                 className="text-xs font-medium gap-1.5 h-9"
               >
                 <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Nhập CSV
+              </Button>
+
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleSyncVectors}
+                disabled={isSyncingVectors}
+                className="text-xs font-medium gap-1.5 h-9 text-purple-600 border-purple-200 hover:bg-purple-50 dark:hover:bg-purple-950/30"
+                title="Tính toán vector ngữ nghĩa AI để tìm kiếm thông minh"
+              >
+                {isSyncingVectors ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-purple-600" />
+                ) : (
+                  <Sparkles className="w-4 h-4 text-purple-600 fill-purple-200" />
+                )}
+                <span>Đồng bộ AI Vector</span>
               </Button>
 
               <Badge variant="outline" className="text-xs font-medium ml-1">
@@ -433,10 +485,19 @@ export default function ProductsPage() {
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-normal">
                           {p.sharingScope === 'private' ? 'Riêng TK' : 'Cả công ty'}
                         </Badge>
+                        {p.isEmbedded ? (
+                          <Badge variant="secondary" className="text-[9px] px-1.5 py-0 font-medium bg-purple-50 dark:bg-purple-950/40 text-purple-600 border border-purple-200">
+                            ✨ AI Ready
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-[9px] px-1.5 py-0 font-normal text-muted-foreground">
+                            Chưa đồng bộ AI
+                          </Badge>
+                        )}
                       </div>
                     </div>
 
@@ -453,17 +514,16 @@ export default function ProductsPage() {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => handleCopyProduct(p)}
+                        onClick={() => handleDuplicateProduct(p)}
                         className="h-7 text-[11px] font-medium gap-1 px-1"
-                        title="Copy lệnh /sp mã"
                       >
-                        <Copy className="w-3 h-3" /> Copy
+                        <Copy className="w-3 h-3" /> Nhân bản
                       </Button>
                       <Button
-                        variant="destructive"
+                        variant="outline"
                         size="sm"
                         onClick={() => handleDeleteProduct(p.id)}
-                        className="h-7 text-[11px] font-medium gap-1 px-1"
+                        className="h-7 text-[11px] font-medium gap-1 px-1 text-destructive hover:bg-destructive/10"
                       >
                         <Trash2 className="w-3 h-3" /> Xoá
                       </Button>
@@ -474,22 +534,33 @@ export default function ProductsPage() {
             </div>
           ) : (
             /* Table View */
-            <Card className="border-border bg-card overflow-hidden shadow-xs">
+            <Card className="border-border bg-card shadow-xs overflow-hidden">
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
-                    <TableRow className="border-b border-border bg-muted/40">
-                      <TableHead className="text-xs font-semibold uppercase tracking-wider px-5 py-3.5">MÃ SP</TableHead>
-                      <TableHead className="text-xs font-semibold uppercase tracking-wider px-5 py-3.5">TÊN SẢN PHẨM</TableHead>
-                      <TableHead className="text-xs font-semibold uppercase tracking-wider px-5 py-3.5">GIÁ BÁN</TableHead>
-                      <TableHead className="text-xs font-semibold uppercase tracking-wider px-5 py-3.5">TÀI KHOẢN SỞ HỮU</TableHead>
-                      <TableHead className="text-xs font-semibold uppercase tracking-wider px-5 py-3.5">PHẠM VI</TableHead>
-                      <TableHead className="text-xs font-semibold uppercase tracking-wider px-5 py-3.5 text-right pr-6">THAO TÁC</TableHead>
+                    <TableRow className="bg-muted/40 hover:bg-muted/40">
+                      <TableHead className="w-[80px] pl-6 font-semibold text-xs">Ảnh</TableHead>
+                      <TableHead className="font-semibold text-xs">Mã SP</TableHead>
+                      <TableHead className="font-semibold text-xs">Tên sản phẩm</TableHead>
+                      <TableHead className="font-semibold text-xs">Giá bán</TableHead>
+                      <TableHead className="font-semibold text-xs">Tài khoản</TableHead>
+                      <TableHead className="font-semibold text-xs">Phạm vi</TableHead>
+                      <TableHead className="font-semibold text-xs">AI Search</TableHead>
+                      <TableHead className="text-right pr-6 font-semibold text-xs">Thao tác</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {filteredProducts.map((p) => (
-                      <TableRow key={p.id} className="hover:bg-muted/40">
+                      <TableRow key={p.id} className="hover:bg-muted/30">
+                        <TableCell className="pl-6 py-3">
+                          <div className="w-10 h-10 rounded-md bg-muted overflow-hidden">
+                            <img
+                              src={p.imageUrl || 'https://images.unsplash.com/photo-1558002038-1055907df827?w=100&auto=format&fit=crop&q=60'}
+                              alt={p.name}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        </TableCell>
                         <TableCell className="px-5 py-3.5 font-mono font-semibold text-xs text-primary">{p.code}</TableCell>
                         <TableCell className="px-5 py-3.5 font-medium text-xs text-foreground">{p.name}</TableCell>
                         <TableCell className="px-5 py-3.5 font-bold text-xs text-emerald-600 dark:text-emerald-400">
@@ -500,6 +571,17 @@ export default function ProductsPage() {
                           <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-normal">
                             {p.sharingScope === 'private' ? 'Riêng TK' : 'Cả công ty'}
                           </Badge>
+                        </TableCell>
+                        <TableCell className="px-5 py-3.5">
+                          {p.isEmbedded ? (
+                            <Badge variant="secondary" className="text-[9px] px-1.5 py-0 font-medium bg-purple-50 dark:bg-purple-950/40 text-purple-600 border border-purple-200">
+                              ✨ AI Ready
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-[9px] px-1.5 py-0 font-normal text-muted-foreground">
+                              Chưa đồng bộ
+                            </Badge>
+                          )}
                         </TableCell>
                         <TableCell className="px-5 py-3.5 text-right pr-6">
                           <div className="flex items-center justify-end gap-1.5">

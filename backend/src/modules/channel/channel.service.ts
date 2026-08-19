@@ -393,7 +393,7 @@ export class ChannelService {
     }
 
     const newAiEnabled = dto?.aiEnabled !== undefined ? dto.aiEnabled : !channel.aiEnabled;
-    const newAiLevel = dto?.aiLevel !== undefined ? dto.aiLevel : (newAiEnabled ? 'L1' : 'Tắt');
+    const newAiLevel = dto?.aiLevel !== undefined ? dto.aiLevel : (newAiEnabled ? (channel.aiLevel === 'Tắt' ? null : channel.aiLevel) : 'Tắt');
 
     const updated = await this.prisma.channel.update({
       where: { id: channelId },

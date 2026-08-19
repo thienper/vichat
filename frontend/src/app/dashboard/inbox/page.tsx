@@ -10,7 +10,7 @@ import {
   Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, ChevronUp, Check, Layers, Sparkles, Loader2,
   Volume2, VolumeX, Users, MoreHorizontal, PanelRightClose, PanelRightOpen, Download, ExternalLink, Globe, X,
   WifiOff, QrCode, Lock, Unlock, AlertTriangle, AlertCircle, Trash2, RotateCcw, Zap, ShoppingCart, Package,
-  Hand, UserCheck, UserMinus, ArrowRightLeft, Clock, Smile, Reply, Merge
+  Hand, UserCheck, UserMinus, ArrowRightLeft, Clock, Smile, Reply, Merge, Bot
 } from 'lucide-react';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import { QuickReplyService, QuickReply } from '@/services/quick-reply.service';
@@ -144,7 +144,7 @@ function processQuickReplyVariables(
 export default function InboxPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const paramConvId = searchParams?.get('convId') || null;
+  const paramConvId = searchParams?.get('convId') || searchParams?.get('conversationId') || searchParams?.get('id') || null;
   const paramCustomerId = searchParams?.get('customerId') || null;
   const paramRemoteId = searchParams?.get('remoteId') || null;
 
@@ -204,6 +204,14 @@ export default function InboxPage() {
   const [messageInput, setMessageInput] = useState('');
   const [sending, setSending] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [aiSuggestion, setAiSuggestion] = useState<{
+    conversationId: string;
+    suggestion: string;
+    productCards?: any[];
+    isHandover?: boolean;
+    provider?: string;
+    model?: string;
+  } | null>(null);
 
   // UI Sidebar & Accordion State
   const [showRightSidebar, setShowRightSidebar] = useState(true);
@@ -378,6 +386,32 @@ export default function InboxPage() {
       toast.success(`Đã gửi thông tin sản phẩm "${prod.name}"!`, { id: toastId });
     } catch (err: any) {
       toast.error(err?.message || 'Không thể gửi sản phẩm', { id: toastId });
+    }
+  };
+
+  const [loadingAiSuggestion, setLoadingAiSuggestion] = useState(false);
+
+  const handleRequestAiSuggestion = async () => {
+    if (!selectedConvId) {
+      toast.error('Vui lòng chọn một cuộc hội thoại');
+      return;
+    }
+    setMoreToolsOpen(false);
+    setLoadingAiSuggestion(true);
+    const toastId = toast.loading('Trợ lý AI đang phân tích và soạn câu trả lời...');
+    try {
+      const res = await FrontendInboxService.generateAiSuggestion(selectedConvId);
+      if (res && res.suggestion) {
+        setAiSuggestion(res);
+        toast.success(`Đã nhận gợi ý từ AI (${res.model || res.provider || 'AI'})!`, { id: toastId });
+      } else {
+        toast.error('AI không thể tạo câu trả lời cho ngữ cảnh này', { id: toastId });
+      }
+    } catch (err: any) {
+      console.error('AI suggest error:', err);
+      toast.error('Lỗi khi gọi AI: ' + (err?.message || 'Không thể tạo gợi ý lúc này'), { id: toastId });
+    } finally {
+      setLoadingAiSuggestion(false);
     }
   };
 
@@ -572,6 +606,21 @@ export default function InboxPage() {
     loadConversations(false);
   }, [loadConversations]);
 
+  // Tự động mở đúng hội thoại khi URL có query params (convId / customerId / remoteId)
+  useEffect(() => {
+    if (conversations.length > 0 && (paramConvId || paramCustomerId || paramRemoteId)) {
+      const matched = conversations.find(
+        (c) =>
+          (paramConvId && (c.id === paramConvId || c.customerId === paramConvId)) ||
+          (paramCustomerId && (c.customerId === paramCustomerId || c.customer?.id === paramCustomerId)) ||
+          (paramRemoteId && c.remoteId === paramRemoteId),
+      );
+      if (matched && matched.id !== selectedConvId) {
+        handleSelectConv(matched.id);
+      }
+    }
+  }, [paramConvId, paramCustomerId, paramRemoteId, conversations, selectedConvId, handleSelectConv]);
+
 
 
   useEffect(() => {
@@ -591,6 +640,7 @@ export default function InboxPage() {
   // lịch sử gán việc cho accordion "Lịch sử bàn giao & Ghi chú" ở panel bên phải
   // (đã thay cho banner sticky trước đây — mọi thông tin giờ nằm trong accordion đó).
   useEffect(() => {
+    setAiSuggestion(null);
     if (selectedConvId) {
       setNewlyAssignedMap((prev) => {
         if (!prev.has(selectedConvId)) return prev;
@@ -844,6 +894,12 @@ export default function InboxPage() {
       }
     };
 
+    const handleAiSuggestion = (data: any) => {
+      if (data && data.conversationId === selectedConvId) {
+        setAiSuggestion(data);
+      }
+    };
+
     socket.on('new_message', handleNewMessage);
     socket.on('conversation_updated', handleConversationUpdated);
     socket.on('conversation_assigned', handleConversationAssigned);
@@ -851,6 +907,7 @@ export default function InboxPage() {
     socket.on('scheduled_message_sent', handleScheduledMessageSent);
     socket.on('message_updated', handleMessageUpdated);
     socket.on('message_deleted', handleMessageDeleted);
+    socket.on('ai_suggestion', handleAiSuggestion);
 
     return () => {
       if (syncTimer) clearTimeout(syncTimer);
@@ -861,6 +918,7 @@ export default function InboxPage() {
       socket.off('scheduled_message_sent', handleScheduledMessageSent);
       socket.off('message_updated', handleMessageUpdated);
       socket.off('message_deleted', handleMessageDeleted);
+      socket.off('ai_suggestion', handleAiSuggestion);
     };
   }, [selectedConvId, scrollToBottom, loadConversations, fetchScheduledMessages, currentRole]);
 
@@ -1126,6 +1184,24 @@ export default function InboxPage() {
       }
     } catch (err: any) {
       toast.error(err?.message || 'Không thể thay đổi trạng thái khóa');
+    }
+  };
+
+  // Bật / Tắt riêng Trợ lý AI cho cuộc hội thoại này (ghi đè cài đặt Kênh)
+  const handleToggleAi = async (convId: string, currentActive: boolean, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    try {
+      const nextActive = !currentActive;
+      const updated = await FrontendInboxService.toggleConversationAi(convId, nextActive);
+      setConversations((prev) => prev.map((c) => (c.id === convId ? { ...c, aiEnabled: updated.aiEnabled } : c)));
+      setActionMenuConvId(null);
+      if (nextActive) {
+        toast.success('Đã BẬT Trợ lý AI tự động cho cuộc trò chuyện này', { icon: '🤖' });
+      } else {
+        toast.success('Đã TẮT Trợ lý AI cho cuộc trò chuyện này', { icon: '⏸️' });
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể thay đổi trạng thái AI');
     }
   };
 
@@ -1999,6 +2075,34 @@ export default function InboxPage() {
 
             {selectedConvData && (
               <div className="flex items-center gap-1.5 shrink-0">
+                {/* Nút Bật/Tắt Trợ lý AI tự động cho riêng cuộc hội thoại này */}
+                {(() => {
+                  const isConvAiActive = selectedConvData.aiEnabled !== null && selectedConvData.aiEnabled !== undefined
+                    ? selectedConvData.aiEnabled
+                    : (selectedConvChannel?.aiEnabled ?? false);
+
+                  return (
+                    <button
+                      onClick={() => handleToggleAi(selectedConvData.id, isConvAiActive)}
+                      className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${
+                        isConvAiActive
+                          ? 'bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100 shadow-2xs dark:bg-purple-950/50 dark:border-purple-800 dark:text-purple-300'
+                          : 'bg-slate-100 text-slate-500 border-slate-200 hover:text-slate-900 hover:bg-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400'
+                      }`}
+                      title={
+                        isConvAiActive
+                          ? 'Trợ lý AI đang BẬT tự động cho cuộc trò chuyện này. Bấm để TẮT'
+                          : 'Trợ lý AI đang TẮT cho cuộc trò chuyện này. Bấm để BẬT'
+                      }
+                    >
+                      <Bot className={`w-4 h-4 shrink-0 ${isConvAiActive ? 'text-purple-600 dark:text-purple-400 animate-pulse' : 'text-slate-400'}`} />
+                      <span className="hidden xl:inline">
+                        {isConvAiActive ? 'AI Tự động: BẬT' : 'AI Tự động: TẮT'}
+                      </span>
+                    </button>
+                  );
+                })()}
+
                 {/* Nút Khóa/Mở khóa hội thoại VIP — chỉ orgadmin/manager */}
                 {(currentRole === 'orgadmin' || currentRole === 'manager') && (
                   <button
@@ -2337,6 +2441,14 @@ export default function InboxPage() {
                                   {msg.content}
                                 </div>
                               )}
+
+                              {/* AI Generated Badge */}
+                              {msg.isAiGenerated && (
+                                <div className="flex items-center gap-1 text-[10px] font-bold text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/40 px-2 py-0.5 rounded-md border border-purple-200/60 w-fit mt-1">
+                                  <Sparkles className="w-3 h-3 text-amber-500 fill-amber-400" />
+                                  <span>Trợ lý AI</span>
+                                </div>
+                              )}
                             </>
                           )}
                         </>
@@ -2394,6 +2506,133 @@ export default function InboxPage() {
 
           {/* Message Input Box */}
           <div className="px-5 py-3 bg-white border-t border-slate-200 relative">
+            {/* AI Suggestion Banner (L1 One-Click Review & Send) */}
+            {aiSuggestion && aiSuggestion.conversationId === selectedConvId && (
+              <div className="mb-2.5 p-3 rounded-2xl bg-gradient-to-r from-blue-50/90 via-indigo-50/80 to-purple-50/90 border border-blue-200/90 shadow-sm animate-in fade-in slide-in-from-bottom-2 duration-150 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900">
+                    <Sparkles className="w-4 h-4 text-amber-500 fill-amber-400 animate-pulse" />
+                    <span>Gợi ý trả lời từ AI {aiSuggestion.provider ? `(${aiSuggestion.provider.toUpperCase()})` : ''}</span>
+                    {aiSuggestion.isHandover && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold border border-amber-300 flex items-center gap-1">
+                        <AlertTriangle className="w-3 h-3" /> Cần người thật hỗ trợ
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => setAiSuggestion(null)}
+                    className="text-slate-400 hover:text-slate-600 transition cursor-pointer p-0.5"
+                    title="Bỏ qua gợi ý"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="text-xs text-slate-800 leading-relaxed font-medium bg-white/80 p-2.5 rounded-xl border border-indigo-100/80">
+                  {aiSuggestion.suggestion}
+                </div>
+
+                {/* Attached Product Cards preview if any */}
+                {aiSuggestion.productCards && aiSuggestion.productCards.length > 0 && (
+                  <div className="flex items-center gap-2 overflow-x-auto py-1">
+                    {aiSuggestion.productCards.map((prod: any) => (
+                      <div key={prod.id || prod.code} className="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs shrink-0 shadow-2xs">
+                        {prod.imageUrl && (
+                          <img src={prod.imageUrl} alt={prod.name} className="w-6 h-6 rounded object-cover" />
+                        )}
+                        <span className="font-bold text-slate-800 truncate max-w-[140px]">{prod.name}</span>
+                        <span className="font-bold text-primary-600 text-[11px]">{prod.price > 0 ? `${prod.price.toLocaleString('vi-VN')}đ` : 'Liên hệ'}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMessageInput(aiSuggestion.suggestion);
+                      setAiSuggestion(null);
+                      setTimeout(() => messageInputRef.current?.focus(), 0);
+                    }}
+                    className="px-3 py-1.5 rounded-xl border border-indigo-200 bg-white text-indigo-700 text-xs font-bold hover:bg-indigo-50 transition cursor-pointer shadow-2xs"
+                  >
+                    ✏️ Chèn vào ô soạn
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!selectedConvId) return;
+                      try {
+                        const sug = aiSuggestion.suggestion;
+                        const cards = aiSuggestion.productCards;
+                        setAiSuggestion(null);
+
+                        // 1. Gửi tin nhắn trả lời đàm thoại của AI
+                        await FrontendInboxService.sendMessage(
+                          selectedConvId,
+                          sug,
+                          undefined,
+                          'text',
+                          undefined,
+                          true,
+                        );
+
+                        // 2. Nếu có gợi ý sản phẩm, tự động gửi ảnh thật + thông tin chi tiết
+                        if (cards && cards.length > 0) {
+                          for (const prod of cards.slice(0, 2)) {
+                            const formattedPrice = prod.price > 0 ? `${prod.price.toLocaleString('vi-VN')}đ` : 'Liên hệ';
+                            const formattedOriginalPrice =
+                              prod.originalPrice && prod.originalPrice > 0
+                                ? `${prod.originalPrice.toLocaleString('vi-VN')}đ`
+                                : null;
+
+                            let productText = `📦 [Mã SP: ${prod.code}] ${prod.name}\n💰 Giá bán: ${formattedPrice}`;
+                            if (formattedOriginalPrice) {
+                              productText += ` (Giá gốc: ${formattedOriginalPrice})`;
+                            }
+
+                            if (prod.unlockFeatures && prod.unlockFeatures.length > 0) {
+                              productText += `\n🔑 Mở khoá / Đặc điểm: ${prod.unlockFeatures.join(', ')}`;
+                            }
+
+                            if (prod.customAttributes && prod.customAttributes.length > 0) {
+                              prod.customAttributes.forEach((attr: any) => {
+                                if (attr.name && attr.value) {
+                                  productText += `\n• ${attr.name}: ${attr.value}`;
+                                }
+                              });
+                            }
+
+                            const mainImage =
+                              prod.imageUrls && prod.imageUrls.length > 0
+                                ? prod.imageUrls[0]
+                                : prod.imageUrl;
+
+                            await FrontendInboxService.sendMessage(
+                              selectedConvId,
+                              productText,
+                              mainImage || undefined,
+                              mainImage ? 'image' : 'text',
+                              undefined,
+                              true,
+                            );
+                          }
+                        }
+
+                        toast.success('Đã duyệt và gửi câu trả lời AI thành công!');
+                      } catch (err: any) {
+                        toast.error('Lỗi gửi tin nhắn: ' + (err?.message || err));
+                      }
+                    }}
+                    className="px-4 py-1.5 rounded-xl bg-purple-600 text-white text-xs font-bold hover:bg-purple-700 transition cursor-pointer shadow-sm shadow-purple-500/20 flex items-center gap-1.5 active:scale-95"
+                  >
+                    <CheckCheck className="w-4 h-4" /> Gửi ngay (1-chạm)
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Reply-to Banner */}
             {replyToMessage && (
               <div className="flex items-center gap-2 bg-primary-50 dark:bg-primary-950/30 border border-primary-200 dark:border-primary-800 rounded-xl px-3 py-2 mb-2 animate-in fade-in slide-in-from-bottom-1 duration-100">
@@ -2553,37 +2792,15 @@ export default function InboxPage() {
 
                       <button
                         type="button"
-                        onClick={() => {
-                          toast.success('Đang mở mẫu báo giá...');
-                          setMoreToolsOpen(false);
-                        }}
-                        className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
+                        onClick={handleRequestAiSuggestion}
+                        disabled={loadingAiSuggestion}
+                        className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-purple-50 dark:hover:bg-purple-950/40 text-purple-700 dark:text-purple-300 transition cursor-pointer flex items-center gap-2 text-xs font-semibold"
                       >
-                        <FileText className="w-3.5 h-3.5 text-violet-500 shrink-0" />
-                        <span className="truncate">Gửi thông tin báo giá</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          toast.success('Chuyển tới tạo đơn hàng nhanh...');
-                          setMoreToolsOpen(false);
-                        }}
-                        className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
-                      >
-                        <ShoppingCart className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                        <span className="truncate">Tạo đơn hàng nhanh</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          toast.success('AI đang tạo câu gợi ý trả lời...');
-                          setMoreToolsOpen(false);
-                        }}
-                        className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                        {loadingAiSuggestion ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-purple-600 shrink-0" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5 text-purple-600 fill-purple-200 shrink-0" />
+                        )}
                         <span className="truncate">Gợi ý trả lời bằng AI</span>
                       </button>
                     </div>
