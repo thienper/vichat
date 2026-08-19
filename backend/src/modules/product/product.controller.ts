@@ -68,4 +68,10 @@ export class ProductController {
   ) {
     return this.productService.remove(tenantId, id);
   }
+
+  /** Đồng bộ vector embedding cho toàn bộ sản phẩm của tenant */
+  @Post('sync-embeddings')
+  syncEmbeddings(@CurrentUser('tenantId') tenantId: string) {
+    return this.productService.syncEmbeddings(tenantId);
+  }
 }

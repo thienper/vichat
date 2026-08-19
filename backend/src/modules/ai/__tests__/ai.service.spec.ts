@@ -6,6 +6,7 @@ import { GeminiProvider } from '../engine/providers/gemini.provider';
 import { OpenAIProvider } from '../engine/providers/openai.provider';
 import { ClaudeProvider } from '../engine/providers/claude.provider';
 import { ProductSearchTool } from '../engine/tools/product-search.tool';
+import { EmbeddingService } from '../engine/providers/embedding.service';
 import { encryptApiKey, decryptApiKey, maskApiKey } from '../utils/ai-crypto.util';
 
 describe('AiService', () => {
@@ -22,12 +23,16 @@ describe('AiService', () => {
     },
     aiPersona: {
       findMany: jest.fn(),
+      findUnique: jest.fn(),
       findFirst: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      upsert: jest.fn(),
+      delete: jest.fn(),
     },
     aiScenario: {
       findMany: jest.fn(),
+      findUnique: jest.fn(),
       findFirst: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
@@ -36,6 +41,7 @@ describe('AiService', () => {
     aiAuditLog: {
       findMany: jest.fn(),
       create: jest.fn(),
+      count: jest.fn(),
     },
     product: {
       findMany: jest.fn(),
@@ -63,6 +69,12 @@ describe('AiService', () => {
     generate: jest.fn(),
   };
 
+  const mockEmbeddingService = {
+    generateEmbedding: jest.fn().mockResolvedValue([0.1, 0.2, 0.3]),
+    cosineSimilarity: jest.fn().mockReturnValue(0.95),
+    buildProductTextRepresentation: jest.fn().mockReturnValue('Product text'),
+  };
+
   beforeEach(async () => {
     jest.clearAllMocks();
 
@@ -72,6 +84,7 @@ describe('AiService', () => {
         AiEngineService,
         ProductSearchTool,
         { provide: PrismaService, useValue: mockPrismaService },
+        { provide: EmbeddingService, useValue: mockEmbeddingService },
         { provide: GeminiProvider, useValue: mockGeminiProvider },
         { provide: OpenAIProvider, useValue: mockOpenAiProvider },
         { provide: ClaudeProvider, useValue: mockClaudeProvider },

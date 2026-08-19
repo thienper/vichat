@@ -21,6 +21,7 @@ export interface Product {
   categoryGroup?: string;
   unlockFeatures?: string[];
   customAttributes?: ProductAttribute[];
+  isEmbedded?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -40,5 +41,9 @@ export class ProductService {
 
   static async deleteProduct(id: string): Promise<void> {
     await ApiService.delete(`/product/${id}`);
+  }
+
+  static async syncEmbeddings(): Promise<{ total: number; success: number; failed: number }> {
+    return await ApiService.post<{ total: number; success: number; failed: number }>('/product/sync-embeddings', {});
   }
 }

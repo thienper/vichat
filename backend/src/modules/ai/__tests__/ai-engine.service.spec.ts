@@ -4,6 +4,7 @@ import { ProductSearchTool } from '../engine/tools/product-search.tool';
 import { GeminiProvider } from '../engine/providers/gemini.provider';
 import { OpenAIProvider } from '../engine/providers/openai.provider';
 import { ClaudeProvider } from '../engine/providers/claude.provider';
+import { EmbeddingService } from '../engine/providers/embedding.service';
 import { PrismaService } from '../../../infra/prisma.service';
 import { encryptApiKey } from '../utils/ai-crypto.util';
 
@@ -55,6 +56,14 @@ describe('AiEngineService', () => {
         AiEngineService,
         ProductSearchTool,
         { provide: PrismaService, useValue: mockPrismaService },
+        {
+          provide: EmbeddingService,
+          useValue: {
+            generateEmbedding: jest.fn().mockResolvedValue([0.1, 0.2, 0.3]),
+            cosineSimilarity: jest.fn().mockReturnValue(0.92),
+            buildProductTextRepresentation: jest.fn().mockReturnValue('Product text representation'),
+          },
+        },
         { provide: GeminiProvider, useValue: mockGeminiProvider },
         { provide: OpenAIProvider, useValue: mockOpenAiProvider },
         { provide: ClaudeProvider, useValue: mockClaudeProvider },

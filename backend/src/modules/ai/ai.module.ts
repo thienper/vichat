@@ -8,6 +8,8 @@ import { OpenAIProvider } from './engine/providers/openai.provider';
 import { ClaudeProvider } from './engine/providers/claude.provider';
 import { PrismaService } from '../../infra/prisma.service';
 
+import { EmbeddingService } from './engine/providers/embedding.service';
+
 /**
  * AI Assistant Engine Module (Auto-reply, Persona, Product Grounding, Scenarios)
  */
@@ -17,11 +19,12 @@ import { PrismaService } from '../../infra/prisma.service';
     AiService,
     AiEngineService,
     ProductSearchTool,
+    EmbeddingService,
     GeminiProvider,
     OpenAIProvider,
     ClaudeProvider,
     PrismaService,
   ],
-  exports: [AiService, AiEngineService, ProductSearchTool],
+  exports: [AiService, AiEngineService, ProductSearchTool, EmbeddingService],
 })
 export class AiModule {}

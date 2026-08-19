@@ -642,12 +642,15 @@ model Product {
   categoryGroup    String? // Danh mục sản phẩm (ví dụ: Khóa thông minh)
   unlockFeatures   String[] @default([]) // Mẫu mở khóa (Vân tay, Mật mã...)
   customAttributes Json? // Thuộc tính tùy chỉnh [{ name: string, value: string }]
+  embedding        Float[]  @default([])
+  isEmbedded       Boolean  @default(false)
   createdBy        String? // userId tạo
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
   @@unique([tenantId, code])
   @@index([tenantId])
+  @@index([tenantId, isSelling, isFeatured])
 }
 
 // ── Scheduled Message ────────────────
