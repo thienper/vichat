@@ -195,6 +195,26 @@ export default function ProductsPage() {
     toast.success(`Đã sao chép lệnh gửi nhanh: /sp ${p.code}`);
   };
 
+  // Duplicate Product
+  const handleDuplicateProduct = (p: Product) => {
+    setEditingProduct(null);
+    setFormOwnerAccount(p.ownerAccount || 'Công ty');
+    setFormCode(p.code + '_COPY');
+    setFormName(p.name + ' (Bản sao)');
+    setFormIsFeatured(p.isFeatured);
+    setFormIsSelling(p.isSelling);
+    setFormSellingPrice(p.price);
+    setFormOriginalPrice(p.originalPrice || 0);
+    setFormCategoryGroup(p.categoryGroup || '');
+    setFormUnlockFeatures(p.unlockFeatures || []);
+    setFormCustomAttributes(p.customAttributes || []);
+    setFormImageFiles([]);
+    setFormImageUrls(p.imageUrls && p.imageUrls.length > 0 ? p.imageUrls : p.imageUrl ? [p.imageUrl] : []);
+    setFormNewImageUrl('');
+    setImageTabMode('upload');
+    setIsModalOpen(true);
+  };
+
   // Form Submit Handler (Create & Edit)
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

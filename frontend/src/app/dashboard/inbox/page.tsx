@@ -207,8 +207,8 @@ export default function InboxPage() {
   const [aiSuggestion, setAiSuggestion] = useState<{
     conversationId: string;
     suggestion: string;
-    productCards: any[];
-    isHandover: boolean;
+    productCards?: any[];
+    isHandover?: boolean;
     provider?: string;
     model?: string;
   } | null>(null);
