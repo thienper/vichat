@@ -11,6 +11,7 @@ import { TagService } from '../../tag/tag.service';
 import { NotificationService } from '../../notification/notification.service';
 import { BusinessHoursService } from '../../business-hours/business-hours.service';
 import { SlaService } from '../../sla/sla.service';
+import { AiEngineService } from '../../ai/engine/ai-engine.service';
 import { ActorScope } from '../../staff/staff-scope';
 
 describe('InboxService - receiveGroupMessages Logic', () => {
@@ -25,6 +26,12 @@ describe('InboxService - receiveGroupMessages Logic', () => {
     }),
     channel: {
       findFirst: jest.fn(),
+    },
+    aiConfig: {
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
+    aiAuditLog: {
+      create: jest.fn().mockResolvedValue({}),
     },
     conversation: {
       findFirst: jest.fn(),
@@ -110,6 +117,9 @@ describe('InboxService - receiveGroupMessages Logic', () => {
   const mockSlaService = {
     computeFirstResponseDueAt: jest.fn().mockResolvedValue(null),
   };
+  const mockAiEngineService = {
+    generateReply: jest.fn().mockResolvedValue(null),
+  };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -125,6 +135,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         { provide: NotificationService, useValue: mockNotificationService },
         { provide: BusinessHoursService, useValue: mockBusinessHoursService },
         { provide: SlaService, useValue: mockSlaService },
+        { provide: AiEngineService, useValue: mockAiEngineService },
       ],
     }).compile();
 
@@ -1162,6 +1173,41 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         conversationId: 'conv-2',
         content: 'Forwarded content',
         mediaUrl: undefined,
+      });
+    });
+
+    it('toggleConversationAi should toggle AI enabled state and emit update', async () => {
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        tenantId: 'tenant-1',
+        aiEnabled: false,
+        customer: null,
+      });
+      mockPrismaService.conversation.update.mockResolvedValue({
+        id: 'conv-1',
+        tenantId: 'tenant-1',
+        channelId: 'ch-1',
+        platform: 'zalo',
+        remoteId: 'remote-1',
+        aiEnabled: true,
+        tags: [],
+        tagIds: [],
+        unreadCount: 0,
+        isPinned: false,
+        isArchived: false,
+        isMuted: false,
+        isLocked: false,
+        customer: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+
+      const res = await service.toggleConversationAi('tenant-1', 'conv-1', true);
+      expect(res.id).toBe('conv-1');
+      expect(res.aiEnabled).toBe(true);
+      expect(mockInboxGateway.emitConversationUpdated).toHaveBeenCalledWith('tenant-1', {
+        id: 'conv-1',
+        aiEnabled: true,
       });
     });
   });

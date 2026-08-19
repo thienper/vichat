@@ -8,6 +8,7 @@ import { TagModule } from '../tag/tag.module';
 import { NotificationModule } from '../notification/notification.module';
 import { BusinessHoursModule } from '../business-hours/business-hours.module';
 import { SlaModule } from '../sla/sla.module';
+import { AiModule } from '../ai/ai.module';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
 import { MediaSignService } from '../../infra/media-sign.service';
@@ -23,6 +24,7 @@ import { MediaSignService } from '../../infra/media-sign.service';
     forwardRef(() => NotificationModule),
     BusinessHoursModule,
     forwardRef(() => SlaModule),
+    forwardRef(() => AiModule),
   ],
   controllers: [InboxController],
   providers: [InboxService, InboxGateway, PrismaService, R2Service, MediaSignService],

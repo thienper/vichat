@@ -165,4 +165,11 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
   emitUnassignedAlert(tenantId: string, data: Record<string, unknown>): void {
     this.server.to(`tenant:${tenantId}`).emit('unassigned_alert', data);
   }
+
+  /**
+   * Phát sự kiện gợi ý câu trả lời AI (L1) hoặc thông báo AI Handover
+   */
+  emitAiSuggestion(tenantId: string, data: Record<string, unknown>): void {
+    this.server.to(`tenant:${tenantId}`).emit('ai_suggestion', data);
+  }
 }

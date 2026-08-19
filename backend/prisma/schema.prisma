@@ -127,6 +127,10 @@ model Tenant {
   updatedAt   DateTime        @updatedAt
   users       User[]
   settings    TenantSetting[]
+  aiConfig    AiConfig?
+  aiPersonas  AiPersona[]
+  aiScenarios AiScenario[]
+  aiAuditLogs AiAuditLog[]
 }
 
 model Package {
@@ -215,6 +219,7 @@ model Conversation {
   isMuted          Boolean           @default(false) // Tắt nhận tin từ riêng cuộc hội thoại này
   isDeleted        Boolean           @default(false) // Xóa mềm cuộc hội thoại
   deletedAt        DateTime?
+  aiEnabled        Boolean?          // Bật/tắt riêng AI cho cuộc hội thoại này (null = kế thừa Channel)
   // P2 (Khóa hội thoại VIP): khi khóa, mọi quy trình TỰ ĐỘNG (auto-assignment,
   // auto-unassign khi nhân viên bị vô hiệu hóa, self-claim) phải bỏ qua hội
   // thoại này. Chỉ orgadmin/manager khóa/mở khóa được và vẫn thao tác tay bình
@@ -665,3 +670,113 @@ model ScheduledMessage {
   @@index([tenantId, conversationId])
   @@index([status, scheduledAt])
 }
+
+// ── AI Assistant Module ──────────────────────
+
+model AiConfig {
+  id                     String   @id @default(uuid())
+  tenantId               String   @unique
+  tenant                 Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  
+  // Master switch
+  masterEnabled          Boolean  @default(false)
+  
+  // Provider & Credentials
+  provider               String   @default("gemini") // gemini, openai, claude
+  encryptedApiKey        String?  // AES-256-GCM encrypted
+  model                  String   @default("gemini-2.0-flash")
+  
+  // Behaviors & HITL
+  contextMessageCount    Int      @default(30)
+  autoReplyLevel         String   @default("L1") // L1: Suggest/Draft, L2: Auto-send
+  typingDelayMinSeconds  Int      @default(2)
+  typingDelayMaxSeconds  Int      @default(5)
+  handoverOnComplaint    Boolean  @default(true) // Tự chuyển người thật khi khách phàn nàn
+  
+  // Product Catalog Grounding
+  productSearchEnabled   Boolean  @default(true)
+  maxProductResults      Int      @default(3)
+  prioritizeFeatured     Boolean  @default(true)
+  allowedCategories      String[] @default([]) // Empty = tất cả danh mục
+  
+  // Exclusions
+  excludedPipelineStages String[] @default(["closed", "lost"])
+  excludedTags           Int[]    @default([]) // Tag IDs
+  
+  // Auto KB Curate
+  autoKbEnabled          Boolean  @default(false)
+  cronHour               String   @default("23:00")
+  costCapPerDay          Float    @default(0.5)
+  minMessagesPerConv     Int      @default(10)
+  lookbackHours          Int      @default(24)
+
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
+model AiPersona {
+  id           String   @id @default(uuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  scope        String   @default("shared") // "shared", "base", "channel"
+  channelId    String?  // Gắn riêng với 1 channel nếu scope="channel"
+  name         String
+  rolePrompt   String   @db.Text
+  tonePrompt   String   @db.Text
+  policyPrompt String   @db.Text
+  rawMarkdown  String?  @db.Text
+  version      Int      @default(1)
+  isActive     Boolean  @default(true)
+  createdBy    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([tenantId, scope, channelId])
+  @@index([tenantId])
+}
+
+model AiScenario {
+  id          String   @id @default(uuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name        String
+  matchType   String   @default("keyword") // "keyword" | "semantic"
+  keywords    String[] @default([])
+  answer      String   @db.Text
+  channelId   String?  // null = all channels
+  priority    Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([tenantId, isActive, priority])
+}
+
+model AiAuditLog {
+  id                String   @id @default(uuid())
+  tenantId          String
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  conversationId    String
+  customerId        String?
+  channelId         String?
+  provider          String
+  model             String
+  level             String   // L1, L2
+  promptTokens      Int      @default(0)
+  completionTokens  Int      @default(0)
+  totalCostUsd      Float    @default(0)
+  latencyMs         Int      @default(0)
+  toolCalls         Json?    // Chi tiết câu lệnh query SP và tham số
+  matchedScenarioId String?
+  generatedReply    String   @db.Text
+  status            String   @default("sent") // "suggested", "sent", "rejected", "edited", "failed"
+  errorMessage      String?
+  createdAt         DateTime @default(now())
+
+  @@index([tenantId, conversationId, createdAt])
+  @@index([tenantId, createdAt])
+}
+

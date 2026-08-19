@@ -20,6 +20,7 @@ import { NotificationService } from '../notification/notification.service';
 import { AssignmentHistoryResponseDto } from './dto/assignment-history-response.dto';
 import { BusinessHoursService } from '../business-hours/business-hours.service';
 import { SlaService } from '../sla/sla.service';
+import { AiEngineService } from '../ai/engine/ai-engine.service';
 
 // P1 (Giao việc): quá ngưỡng này trong khoảng thời gian ngắn → coi là "đá việc",
 // staff phải nhờ Manager/OrgAdmin xử lý thay vì tiếp tục tự chuyển.
@@ -50,6 +51,8 @@ export class InboxService {
     private readonly businessHoursService: BusinessHoursService,
     @Inject(forwardRef(() => SlaService))
     private readonly slaService: SlaService,
+    @Inject(forwardRef(() => AiEngineService))
+    private readonly aiEngineService: AiEngineService,
   ) { }
 
   /**
@@ -241,6 +244,7 @@ export class InboxService {
         isArchived: !!c.isArchived,
         isMuted: !!c.isMuted,
         isLocked: !!c.isLocked,
+        aiEnabled: c.aiEnabled,
         createdAt: c.createdAt || new Date(),
         updatedAt: c.updatedAt || new Date(),
         customer: cust
@@ -629,6 +633,8 @@ export class InboxService {
           content: dto.content || null,
           mediaUrl: dto.mediaUrl || null,
           metadata: dto.metadata ?? undefined,
+          isAiGenerated: dto.isAiGenerated ?? false,
+          aiPersonaVersion: dto.aiPersonaVersion ?? null,
           senderName: channel.name,
           senderAvatar: channel.avatarUrl,
         },
@@ -809,7 +815,7 @@ export class InboxService {
     const convTitle = isGroup ? (groupTitle || `Nhóm Chat ${groupId}`) : customerName;
     const conversationBeforeTx = conversation;
 
-    const { conversation: txConversation, message, conversationJustCreated, autoAssignedUserId } = await this.prisma.$transaction(async (tx) => {
+    const { conversation: txConversation, message, conversationJustCreated, autoAssignedUserId, isDuplicateOutbound } = await this.prisma.$transaction(async (tx) => {
       // 3. Upsert Customer (Chỉ tạo Customer nếu là chat riêng 1-on-1)
       let customerId: string | undefined = undefined;
       if (!isGroup) {
@@ -961,7 +967,30 @@ export class InboxService {
         });
       }
 
-      // 5. Create Message
+      // 5. Create Message (Kèm dedup cho outbound echo từ Zalo/Telegram/Facebook)
+      if (direction === 'outbound') {
+        const recentCutoff = new Date(Date.now() - 15000);
+        const existingOutbound = await tx.message.findFirst({
+          where: {
+            conversationId: conv.id,
+            direction: 'outbound',
+            createdAt: { gte: recentCutoff },
+            content: content || null,
+            mediaUrl: mediaUrl || null,
+          },
+        });
+
+        if (existingOutbound) {
+          return {
+            conversation: conv,
+            message: existingOutbound,
+            conversationJustCreated,
+            autoAssignedUserId,
+            isDuplicateOutbound: true,
+          };
+        }
+      }
+
       const msg = await tx.message.create({
         data: {
           tenantId,
@@ -977,10 +1006,17 @@ export class InboxService {
         },
       });
 
-      return { conversation: conv, message: msg, conversationJustCreated, autoAssignedUserId };
+      return { conversation: conv, message: msg, conversationJustCreated, autoAssignedUserId, isDuplicateOutbound: false };
     });
 
     conversation = txConversation;
+
+    if (isDuplicateOutbound) {
+      this.logger.log(
+        `[Outbound Dedup] Bỏ qua tin nhắn outbound echo từ ${platform} (id=${message.id}, conv=${conversation.id})`,
+      );
+      return { conversation, message };
+    }
 
     this.logger.log(`Received ${direction} message: sender=${customerName}, isGroup=${isGroup}, convId=${conversation.id}`);
 
@@ -1033,6 +1069,13 @@ export class InboxService {
       lastMessageText: conversation.lastMessageText,
       unreadCount: conversation.unreadCount,
     });
+
+    // P3: Tự động kích hoạt Trợ lý AI (L1 Gợi ý / L2 Tự động trả lời)
+    if (direction === 'inbound' && !isGroup && content) {
+      this.triggerAiAssistant(tenantId, channel, conversation, content).catch((err) => {
+        this.logger.error(`AI Assistant trigger error for conv ${conversation.id}: ${err.message}`);
+      });
+    }
 
     return { conversation, message };
   }
@@ -1950,5 +1993,242 @@ export class InboxService {
     }
 
     return { success: sentCount > 0, sentCount };
+  }
+
+  /**
+   * Bật/Tắt riêng Trợ lý AI cho cuộc hội thoại này (ghi đè cài đặt Kênh)
+   */
+  async toggleConversationAi(
+    tenantId: string,
+    conversationId: string,
+    aiEnabled?: boolean | null,
+    actor?: ActorScope,
+    accessibleChannelIds?: AccessibleChannelIds,
+  ): Promise<ConversationResponseDto> {
+    let where: any = { id: conversationId, tenantId };
+    if (actor) {
+      where = applyStaffAssignmentScope(where, actor);
+    }
+    if (accessibleChannelIds !== undefined && accessibleChannelIds !== null) {
+      where = applyChannelScope(where, accessibleChannelIds);
+    }
+
+    const conv = await this.prisma.conversation.findFirst({
+      where,
+      include: {
+        customer: { select: { id: true, name: true, phone: true, avatarUrl: true, platform: true, remoteId: true } },
+      },
+    });
+
+    if (!conv) {
+      throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+    }
+
+    const newAiEnabled = aiEnabled !== undefined ? aiEnabled : !(conv.aiEnabled ?? false);
+
+    const updated = await this.prisma.conversation.update({
+      where: { id: conversationId },
+      data: { aiEnabled: newAiEnabled },
+      include: {
+        customer: { select: { id: true, name: true, phone: true, avatarUrl: true, platform: true, remoteId: true } },
+      },
+    });
+
+    this.inboxGateway.emitConversationUpdated(tenantId, {
+      id: conversationId,
+      aiEnabled: updated.aiEnabled,
+    });
+
+    return {
+      id: updated.id,
+      tenantId: updated.tenantId,
+      channelId: updated.channelId,
+      customerId: updated.customerId,
+      platform: updated.platform,
+      remoteId: updated.remoteId,
+      title: updated.title,
+      avatarUrl: updated.avatarUrl,
+      isGroup: updated.isGroup,
+      tagIds: updated.tagIds,
+      lastMessageAt: updated.lastMessageAt,
+      lastMessageText: updated.lastMessageText,
+      unreadCount: updated.unreadCount,
+      isPinned: updated.isPinned,
+      isArchived: updated.isArchived,
+      isMuted: updated.isMuted,
+      isLocked: updated.isLocked,
+      aiEnabled: updated.aiEnabled,
+      customer: updated.customer,
+      createdAt: updated.createdAt,
+      updatedAt: updated.updatedAt,
+    };
+  }
+
+  /**
+   * P3: Kích hoạt Trợ lý AI (L1 Gợi ý / L2 Tự động gửi) cho tin nhắn mới đến
+   */
+  private async triggerAiAssistant(
+    tenantId: string,
+    channel: any,
+    conversation: any,
+    incomingContent?: string,
+  ): Promise<void> {
+    if (!incomingContent || !incomingContent.trim()) return;
+
+    // 1. Kiểm tra Master Gate AI của Tenant
+    const aiConfig = await this.prisma.aiConfig.findUnique({ where: { tenantId } });
+    if (!aiConfig) {
+      this.logger.warn(`AI Assistant skipped: Chưa có cấu hình AI cho tenant ${tenantId}`);
+      return;
+    }
+    if (!aiConfig.masterEnabled) {
+      this.logger.log(`AI Assistant skipped: Công tắc tổng Master Gate AI đang TẮT (tenant=${tenantId})`);
+      return;
+    }
+
+    // 2. Kiểm tra Quyền ưu tiên AI giữa Conversation và Channel:
+    // conversation.aiEnabled: true -> BẬT riêng; false -> TẮT riêng; null -> kế thừa channel.aiEnabled
+    const isAiActive = conversation.aiEnabled !== null && conversation.aiEnabled !== undefined
+      ? conversation.aiEnabled
+      : (channel?.aiEnabled ?? false);
+
+    if (!isAiActive) {
+      this.logger.log(`AI Assistant skipped: AI đang tắt cho cuộc hội thoại này (convId=${conversation.id}, convAi=${conversation.aiEnabled}, channelAi=${channel?.aiEnabled})`);
+      return;
+    }
+
+    // 3. Kiểm tra loại trừ: Hội thoại bị Mute hoặc bị Khóa VIP
+    if (conversation.isMuted || conversation.isLocked) {
+      this.logger.log(`AI Assistant skipped: Cuộc hội thoại bị Mute hoặc bị Khóa VIP (convId=${conversation.id})`);
+      return;
+    }
+
+    // 4. Kiểm tra loại trừ theo Pipeline Stage & Tag của khách hàng
+    if (conversation.customerId) {
+      const customer = await this.prisma.customer.findUnique({
+        where: { id: conversation.customerId },
+      });
+      if (customer) {
+        if (aiConfig.excludedPipelineStages?.includes(customer.pipelineStage)) {
+          this.logger.log(`AI Assistant skipped: Customer pipeline stage "${customer.pipelineStage}" nằm trong danh sách loại trừ.`);
+          return;
+        }
+        if (aiConfig.excludedTags && aiConfig.excludedTags.length > 0 && customer.tagIds) {
+          const hasExcludedTag = aiConfig.excludedTags.some((t: number) => customer.tagIds.includes(t));
+          if (hasExcludedTag) {
+            this.logger.log(`AI Assistant skipped: Customer có gắn nhãn nằm trong danh sách loại trừ.`);
+            return;
+          }
+        }
+      }
+    }
+
+    const aiLevel = (channel?.aiLevel && channel.aiLevel !== 'Tắt' && channel.aiLevel !== 'inherit')
+      ? channel.aiLevel
+      : (aiConfig.autoReplyLevel || 'L1');
+
+    const aiResult = await this.aiEngineService.generateReply({
+      tenantId,
+      conversationId: conversation.id,
+      incomingMessage: incomingContent,
+      channelId: channel?.id,
+      customerId: conversation.customerId,
+    });
+
+    if (!aiResult || !aiResult.reply) return;
+
+    // Ghi Audit Log vào CSDL
+    await this.prisma.aiAuditLog.create({
+      data: {
+        tenantId,
+        conversationId: conversation.id,
+        customerId: conversation.customerId,
+        channelId: channel?.id,
+        provider: aiResult.provider,
+        model: aiResult.model,
+        level: aiLevel,
+        promptTokens: aiResult.promptTokens,
+        completionTokens: aiResult.completionTokens,
+        totalCostUsd: aiResult.totalCostUsd,
+        latencyMs: aiResult.latencyMs,
+        toolCalls: aiResult.toolCallsExecuted as any,
+        matchedScenarioId: aiResult.matchedScenarioId,
+        generatedReply: aiResult.reply,
+        status: aiLevel === 'L2' && !aiResult.isHandoverTriggered ? 'sent' : 'suggested',
+      },
+    });
+
+    if (aiLevel === 'L2' && !aiResult.isHandoverTriggered) {
+      // Giả lập độ trễ gõ phím tự nhiên của người thật (2-5 giây)
+      const minMs = (aiConfig.typingDelayMinSeconds || 2) * 1000;
+      const maxMs = (aiConfig.typingDelayMaxSeconds || 5) * 1000;
+      const delayMs = Math.floor(Math.random() * (maxMs - minMs + 1)) + minMs;
+
+      setTimeout(async () => {
+        try {
+          // 1. Gửi tin nhắn phản hồi / tư vấn đàm thoại của AI
+          await this.sendMessage(tenantId, {
+            conversationId: conversation.id,
+            content: aiResult.reply,
+            isAiGenerated: true,
+          });
+
+          // 2. Nếu AI có gợi ý sản phẩm cụ thể từ kho, tự động gửi ảnh + thông tin sản phẩm chuẩn (chuẩn giao diện & gửi ra Zalo/FB)
+          if (aiResult.productCards && aiResult.productCards.length > 0) {
+            const prodsToSend = aiResult.productCards.slice(0, 2);
+            for (const prod of prodsToSend) {
+              const formattedPrice = prod.price > 0 ? `${prod.price.toLocaleString('vi-VN')}đ` : 'Liên hệ';
+              const formattedOriginalPrice =
+                prod.originalPrice && prod.originalPrice > 0
+                  ? `${prod.originalPrice.toLocaleString('vi-VN')}đ`
+                  : null;
+
+              let productText = `📦 [Mã SP: ${prod.code}] ${prod.name}\n💰 Giá bán: ${formattedPrice}`;
+              if (formattedOriginalPrice) {
+                productText += ` (Giá gốc: ${formattedOriginalPrice})`;
+              }
+
+              if (prod.unlockFeatures && prod.unlockFeatures.length > 0) {
+                productText += `\n🔑 Mở khoá / Đặc điểm: ${prod.unlockFeatures.join(', ')}`;
+              }
+
+              if (prod.customAttributes && prod.customAttributes.length > 0) {
+                prod.customAttributes.forEach((attr) => {
+                  if (attr.name && attr.value) {
+                    productText += `\n• ${attr.name}: ${attr.value}`;
+                  }
+                });
+              }
+
+              const mainImage =
+                prod.imageUrls && prod.imageUrls.length > 0
+                  ? prod.imageUrls[0]
+                  : prod.imageUrl;
+
+              // Gửi tin nhắn sản phẩm kèm ảnh thật ra Zalo/Telegram/FB và hiển thị đẹp trên Web
+              await this.sendMessage(tenantId, {
+                conversationId: conversation.id,
+                content: productText,
+                mediaUrl: mainImage || undefined,
+                contentType: mainImage ? 'image' : 'text',
+                isAiGenerated: true,
+              });
+            }
+          }
+        } catch (sendErr: any) {
+          this.logger.error(`Failed to auto-send AI reply: ${sendErr.message}`);
+        }
+      }, delayMs);
+    } else {
+      // L1: Bắn gợi ý câu trả lời qua WebSocket để nhân viên duyệt nhanh 1-chạm
+      this.inboxGateway.emitAiSuggestion(tenantId, {
+        conversationId: conversation.id,
+        suggestion: aiResult.reply,
+        productCards: aiResult.productCards || [],
+        isHandover: aiResult.isHandoverTriggered,
+        provider: aiResult.provider,
+        model: aiResult.model,
+      });
+    }
   }
 }

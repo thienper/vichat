@@ -27,6 +27,7 @@ import { InboxService } from './inbox.service';
 import { SendMessageDto } from './dto/send-message.dto';
 import { ConversationResponseDto } from './dto/conversation-response.dto';
 import { MessageResponseDto } from './dto/message-response.dto';
+import { ToggleConversationAiDto } from './dto/toggle-conversation-ai.dto';
 import { R2Service } from '../../infra/r2.service';
 import { MediaSignService } from '../../infra/media-sign.service';
 import { Public } from '../../shared/decorators/public.decorator';
@@ -160,6 +161,28 @@ export class InboxController {
   ): Promise<ConversationResponseDto> {
     const tenantId = await this.getTenantId(req);
     return this.inboxService.toggleMute(tenantId, conversationId);
+  }
+
+  /**
+   * PATCH/PUT /api/v1/inbox/conversations/:id/toggle-ai
+   * Bật / Tắt riêng Trợ lý AI cho cuộc hội thoại này
+   */
+  @Patch('conversations/:id/toggle-ai')
+  @Put('conversations/:id/toggle-ai')
+  async toggleAi(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+    @Body() dto: ToggleConversationAiDto,
+  ): Promise<ConversationResponseDto> {
+    const tenantId = await this.getTenantId(req);
+    const accessibleChannelIds = await this.getAccessibleChannelIds(req);
+    return this.inboxService.toggleConversationAi(
+      tenantId,
+      conversationId,
+      dto?.aiEnabled,
+      this.getActor(req) ?? undefined,
+      accessibleChannelIds ?? undefined,
+    );
   }
 
   /**

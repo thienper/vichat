@@ -20,5 +20,12 @@ export class SendMessageDto {
   @IsObject()
   @IsOptional()
   metadata?: Record<string, any>;
+
+  @IsOptional()
+  isAiGenerated?: boolean;
+
+  @IsString()
+  @IsOptional()
+  aiPersonaVersion?: string;
 }
 

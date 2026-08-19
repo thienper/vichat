@@ -47,6 +47,8 @@ export interface ConversationItem {
   isPinned: boolean;
   isArchived: boolean;
   isMuted: boolean;
+  /** Bật/tắt riêng Trợ lý AI cho cuộc hội thoại này (null = kế thừa Channel) */
+  aiEnabled?: boolean | null;
   /** P2 (Khóa hội thoại VIP): true = mọi quy trình tự động phải bỏ qua hội thoại này. */
   isLocked?: boolean;
   assignedUserId?: string | null; // BR-04: nhân viên đang phụ trách
@@ -183,6 +185,7 @@ export class FrontendInboxService {
     mediaUrl?: string,
     contentType?: string,
     metadata?: Record<string, any>,
+    isAiGenerated?: boolean,
   ): Promise<MessageItem> {
     return ApiService.post<MessageItem>('/inbox/messages/send', {
       conversationId,
@@ -190,6 +193,7 @@ export class FrontendInboxService {
       mediaUrl,
       contentType,
       metadata,
+      isAiGenerated,
     });
   }
 
@@ -303,6 +307,18 @@ export class FrontendInboxService {
 
   static async unlockConversation(conversationId: string): Promise<{ id: string; isLocked: boolean }> {
     return ApiService.post(`/inbox/conversations/${conversationId}/unlock`, {});
+  }
+
+  /**
+   * Bật / Tắt riêng Trợ lý AI cho cuộc hội thoại này
+   */
+  static async toggleConversationAi(
+    conversationId: string,
+    aiEnabled?: boolean | null,
+  ): Promise<ConversationItem> {
+    return ApiService.patch<ConversationItem>(`/inbox/conversations/${conversationId}/toggle-ai`, {
+      aiEnabled,
+    });
   }
 
   // ── Message Actions ──────────────────────────────────────────
