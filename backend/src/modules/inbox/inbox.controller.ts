@@ -637,4 +637,17 @@ export class InboxController {
     if (!body.targetConversationIds?.length) throw new BadRequestException('Thiếu danh sách cuộc hội thoại đích');
     return this.inboxService.forwardMessage(tenantId, body.messageId, body.targetConversationIds);
   }
+
+  /**
+   * POST /api/v1/inbox/conversations/:id/ai-suggest
+   * Yêu cầu AI gợi ý câu trả lời theo ngữ cảnh cuộc trò chuyện (L1 Co-pilot On-Demand)
+   */
+  @Post('conversations/:id/ai-suggest')
+  async generateAiSuggestion(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ) {
+    const tenantId = await this.getTenantId(req);
+    return this.inboxService.generateAiSuggestion(tenantId, conversationId);
+  }
 }

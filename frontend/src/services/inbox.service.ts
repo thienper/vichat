@@ -321,6 +321,20 @@ export class FrontendInboxService {
     });
   }
 
+  /**
+   * Yêu cầu AI gợi ý câu trả lời theo ngữ cảnh cuộc hội thoại (L1 Co-pilot)
+   */
+  static async generateAiSuggestion(conversationId: string): Promise<{
+    conversationId: string;
+    suggestion: string;
+    productCards?: any[];
+    isHandover?: boolean;
+    provider?: string;
+    model?: string;
+  }> {
+    return ApiService.post(`/inbox/conversations/${conversationId}/ai-suggest`, {});
+  }
+
   // ── Message Actions ──────────────────────────────────────────
 
   /** Toggle ghim tin nhắn */

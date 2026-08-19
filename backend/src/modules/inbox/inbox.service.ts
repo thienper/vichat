@@ -2231,4 +2231,76 @@ export class InboxService {
       });
     }
   }
+
+  /**
+   * Yêu cầu AI soạn sẵn câu gợi ý trả lời theo ngữ cảnh cuộc trò chuyện (L1 Co-pilot On-Demand)
+   */
+  async generateAiSuggestion(tenantId: string, conversationId: string) {
+    const conversation = await this.prisma.conversation.findFirst({
+      where: { id: conversationId, tenantId },
+    });
+
+    if (!conversation) {
+      throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+    }
+
+    // Lấy tin nhắn gần nhất của khách hàng (inbound)
+    const latestInboundMsg = await this.prisma.message.findFirst({
+      where: {
+        conversationId,
+        tenantId,
+        direction: 'inbound',
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const incomingContent = latestInboundMsg?.content || 'Xin chào shop, tư vấn giúp tôi các mẫu sản phẩm phù hợp';
+
+    const aiResult = await this.aiEngineService.generateReply({
+      tenantId,
+      conversationId: conversation.id,
+      incomingMessage: incomingContent,
+      channelId: conversation.channelId,
+      customerId: conversation.customerId || undefined,
+    });
+
+    if (!aiResult || !aiResult.reply) {
+      throw new BadRequestException('Trợ lý AI chưa thể tạo câu trả lời lúc này.');
+    }
+
+    // Ghi Audit Log
+    await this.prisma.aiAuditLog.create({
+      data: {
+        tenantId,
+        conversationId: conversation.id,
+        customerId: conversation.customerId,
+        channelId: conversation.channelId,
+        provider: aiResult.provider,
+        model: aiResult.model,
+        level: 'L1',
+        promptTokens: aiResult.promptTokens,
+        completionTokens: aiResult.completionTokens,
+        totalCostUsd: aiResult.totalCostUsd,
+        latencyMs: aiResult.latencyMs,
+        toolCalls: aiResult.toolCallsExecuted as any,
+        matchedScenarioId: aiResult.matchedScenarioId,
+        generatedReply: aiResult.reply,
+        status: 'suggested',
+      },
+    });
+
+    const suggestionData = {
+      conversationId: conversation.id,
+      suggestion: aiResult.reply,
+      productCards: aiResult.productCards || [],
+      isHandover: aiResult.isHandoverTriggered,
+      provider: aiResult.provider,
+      model: aiResult.model,
+    };
+
+    // Bắn realtime qua WebSocket cho các nhân viên khác cùng xem
+    this.inboxGateway.emitAiSuggestion(tenantId, suggestionData);
+
+    return suggestionData;
+  }
 }
