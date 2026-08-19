@@ -5,14 +5,14 @@ import Topbar from '@/components/layout/Topbar';
 import { useRouter } from 'next/navigation';
 import {
   Pencil, Users, MessageSquare, Mail, BellRing, UserPlus, Clock,
-  AlertTriangle, TrendingUp, ArrowRight, Bot, Send, RefreshCw,
+  AlertTriangle, BarChart2, ArrowRight, Bot, Send, RefreshCw,
   Inbox, Kanban, Zap, BarChart3, Settings, UserCog, CreditCard, MessageCircle,
   Wifi, CheckCircle2, CalendarClock, Phone,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ReportService, OverviewKpiData } from '@/services/report.service';
 
@@ -28,36 +28,6 @@ const quickAccessItems = [
   { Icon: CreditCard, label: 'Gói của tôi', href: '/dashboard/settings/payment' },
 ];
 
-/**
- * Tạo đường cong Bezier mượt mà cho biểu đồ SVG
- */
-function getSvgPath(points: { x: number; y: number }[], isArea = false, baselineY = 220) {
-  if (points.length === 0) return '';
-  if (points.length === 1) return `M ${points[0].x},${points[0].y}`;
-
-  let d = `M ${points[0].x},${points[0].y}`;
-  for (let i = 0; i < points.length - 1; i++) {
-    const p0 = points[i === 0 ? 0 : i - 1];
-    const p1 = points[i];
-    const p2 = points[i + 1];
-    const p3 = points[i + 2] || p2;
-
-    const cp1x = p1.x + (p2.x - p0.x) / 5;
-    const cp1y = p1.y + (p2.y - p0.y) / 5;
-    const cp2x = p2.x - (p3.x - p1.x) / 5;
-    const cp2y = p2.y - (p3.y - p1.y) / 5;
-
-    d += ` C ${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
-  }
-
-  if (isArea) {
-    const last = points[points.length - 1];
-    const first = points[0];
-    d += ` L ${last.x},${baselineY} L ${first.x},${baselineY} Z`;
-  }
-  return d;
-}
-
 export default function DashboardPage() {
   const router = useRouter();
   const [data, setData] = useState<OverviewKpiData | null>(null);
@@ -65,7 +35,7 @@ export default function DashboardPage() {
   const [chartLoading, setChartLoading] = useState(false);
   const [chartRange, setChartRange] = useState<number>(7);
   const [unrepliedTab, setUnrepliedTab] = useState<'unreplied' | 'new'>('unreplied');
-  const [hoveredPointIndex, setHoveredPointIndex] = useState<number | null>(null);
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
   const currentUser = (() => {
     if (typeof window === 'undefined') return null;
@@ -104,34 +74,8 @@ export default function DashboardPage() {
   const maxChart = useMemo(() => {
     if (!chartData || chartData.length === 0) return 10;
     const maxVal = Math.max(...chartData.map((d) => Math.max(d.inbound, d.outbound)));
-    return maxVal > 0 ? maxVal * 1.25 : 10;
+    return maxVal > 0 ? Math.ceil(maxVal * 1.15) : 10;
   }, [chartData]);
-
-  // Tọa độ tính toán cho SVG Area Chart
-  const svgPoints = useMemo(() => {
-    if (chartData.length === 0) return { inbound: [], outbound: [] };
-    const svgWidth = 680;
-    const startX = 35;
-    const endX = svgWidth - 35;
-    const usableWidth = endX - startX;
-    const topY = 25;
-    const baselineY = 210;
-    const usableHeight = baselineY - topY;
-
-    const inbound = chartData.map((d, i) => {
-      const x = chartData.length === 1 ? svgWidth / 2 : startX + i * (usableWidth / (chartData.length - 1));
-      const y = baselineY - (d.inbound / maxChart) * usableHeight;
-      return { x, y };
-    });
-
-    const outbound = chartData.map((d, i) => {
-      const x = chartData.length === 1 ? svgWidth / 2 : startX + i * (usableWidth / (chartData.length - 1));
-      const y = baselineY - (d.outbound / maxChart) * usableHeight;
-      return { x, y };
-    });
-
-    return { inbound, outbound };
-  }, [chartData, maxChart]);
 
   const kpiData = useMemo(() => {
     if (!data) return [];
@@ -283,36 +227,36 @@ export default function DashboardPage() {
           </Card>
         )}
 
-        {/* Main Section: Modern Curved Area Chart & Pipeline */}
+        {/* Main Section: Modern Double Bar Chart & Pipeline */}
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6">
           
-          {/* Interactive Chart */}
+          {/* Double Bar Chart */}
           <Card className="border-border bg-card shadow-xs">
             <CardHeader className="pb-3 flex flex-row items-center justify-between flex-wrap gap-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                  <TrendingUp className="w-4 h-4" />
+                  <BarChart2 className="w-4 h-4" />
                 </div>
                 <div>
                   <CardTitle className="text-sm font-bold flex items-center gap-2 text-foreground">
-                    Biểu đồ tăng trưởng tin nhắn
+                    Biểu đồ cột tin nhắn đa kênh
                   </CardTitle>
                   <p className="text-[11px] text-muted-foreground">
-                    {chartRange === 1 ? 'Thống kê chi tiết hôm nay (24 giờ)' : `Thống kê xu hướng trong ${chartRange} ngày qua`}
+                    {chartRange === 1 ? 'Thống kê theo khung giờ hôm nay' : `Thống kê chi tiết ${chartRange} ngày gần nhất`}
                   </p>
                 </div>
               </div>
 
-              {/* Time Range Filter Buttons */}
-              <div className="flex items-center gap-2">
-                {hoveredPointIndex !== null && chartData[hoveredPointIndex] && (
-                  <div className="hidden sm:flex text-xs font-medium text-foreground bg-muted/70 px-3 py-1 rounded-md border border-border items-center gap-3 animate-in fade-in duration-150">
-                    <span className="font-bold">{chartData[hoveredPointIndex].date}</span>
+              {/* Time Range Filter Buttons & Hover Tooltip */}
+              <div className="flex items-center gap-3">
+                {hoveredIndex !== null && chartData[hoveredIndex] && (
+                  <div className="hidden sm:flex text-xs font-medium text-foreground bg-muted/80 px-3 py-1 rounded-md border border-border items-center gap-3 animate-in fade-in duration-150">
+                    <span className="font-bold">{chartData[hoveredIndex].date}</span>
                     <span className="text-primary font-semibold">
-                      Nhận: {chartData[hoveredPointIndex].inbound}
+                      Nhận: {chartData[hoveredIndex].inbound}
                     </span>
                     <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                      Gửi: {chartData[hoveredPointIndex].outbound}
+                      Gửi: {chartData[hoveredIndex].outbound}
                     </span>
                   </div>
                 )}
@@ -342,13 +286,14 @@ export default function DashboardPage() {
 
             <CardContent className="space-y-4">
               {loading || chartLoading ? (
-                <Skeleton className="h-[240px] w-full rounded-xl" />
+                <Skeleton className="h-[230px] w-full rounded-xl" />
               ) : (
-                <div className="relative flex gap-2 h-[240px]">
+                <div className="relative flex gap-3 h-[230px]">
+                  
                   {/* Y-axis Labels */}
-                  <div className="flex flex-col justify-between text-[10px] text-muted-foreground font-medium pr-2 min-w-[32px] text-right pb-6 pt-2">
+                  <div className="flex flex-col justify-between text-[10px] text-muted-foreground font-medium min-w-[28px] text-right pb-7 pt-1">
                     {[
-                      Math.round(maxChart),
+                      maxChart,
                       Math.round(maxChart * 0.75),
                       Math.round(maxChart * 0.5),
                       Math.round(maxChart * 0.25),
@@ -358,157 +303,80 @@ export default function DashboardPage() {
                     ))}
                   </div>
 
-                  {/* SVG Chart Area */}
+                  {/* Bar Chart Container */}
                   <div className="flex-1 flex flex-col relative">
-                    <svg
-                      viewBox="0 0 680 250"
-                      className="w-full flex-1 overflow-visible cursor-crosshair select-none"
-                      onMouseLeave={() => setHoveredPointIndex(null)}
-                    >
-                      <defs>
-                        {/* Gradient Purple for Inbound */}
-                        <linearGradient id="inboundGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity="0.35" />
-                          <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity="0.0" />
-                        </linearGradient>
-                        {/* Gradient Emerald for Outbound */}
-                        <linearGradient id="outboundGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#10b981" stopOpacity="0.3" />
-                          <stop offset="100%" stopColor="#10b981" stopOpacity="0.0" />
-                        </linearGradient>
-                      </defs>
-
-                      {/* Grid Lines */}
-                      {[25, 71, 117, 163, 210].map((y) => (
-                        <line
-                          key={y}
-                          x1="35"
-                          y1={y}
-                          x2="645"
-                          y2={y}
-                          stroke="currentColor"
-                          className="text-muted/30"
-                          strokeWidth="1"
-                          strokeDasharray="4,4"
-                        />
+                    
+                    {/* Background Grid Lines */}
+                    <div className="absolute inset-0 pb-7 flex flex-col justify-between pointer-events-none">
+                      {[0, 1, 2, 3, 4].map((i) => (
+                        <div key={i} className="w-full border-b border-muted/40 border-dashed" />
                       ))}
+                    </div>
 
-                      {/* Area Fills */}
-                      {svgPoints.inbound.length > 1 && (
-                        <path
-                          d={getSvgPath(svgPoints.inbound, true, 210)}
-                          fill="url(#inboundGrad)"
-                          className="transition-all duration-300"
-                        />
-                      )}
-                      {svgPoints.outbound.length > 1 && (
-                        <path
-                          d={getSvgPath(svgPoints.outbound, true, 210)}
-                          fill="url(#outboundGrad)"
-                          className="transition-all duration-300"
-                        />
-                      )}
-
-                      {/* Active Hover Vertical Guide Line */}
-                      {hoveredPointIndex !== null && svgPoints.inbound[hoveredPointIndex] && (
-                        <line
-                          x1={svgPoints.inbound[hoveredPointIndex].x}
-                          y1="15"
-                          x2={svgPoints.inbound[hoveredPointIndex].x}
-                          y2="210"
-                          stroke="currentColor"
-                          className="text-primary/60 dark:text-primary/80"
-                          strokeWidth="1.5"
-                          strokeDasharray="3,3"
-                        />
-                      )}
-
-                      {/* Curved Lines */}
-                      {svgPoints.inbound.length > 1 && (
-                        <path
-                          d={getSvgPath(svgPoints.inbound, false)}
-                          fill="none"
-                          stroke="hsl(var(--primary))"
-                          strokeWidth="3"
-                          strokeLinecap="round"
-                          className="transition-all duration-300 filter drop-shadow-xs"
-                        />
-                      )}
-                      {svgPoints.outbound.length > 1 && (
-                        <path
-                          d={getSvgPath(svgPoints.outbound, false)}
-                          fill="none"
-                          stroke="#10b981"
-                          strokeWidth="2.5"
-                          strokeLinecap="round"
-                          className="transition-all duration-300"
-                        />
-                      )}
-
-                      {/* Points */}
-                      {svgPoints.inbound.map((pIn, i) => {
-                        const pOut = svgPoints.outbound[i];
-                        const isHovered = hoveredPointIndex === i;
-
-                        return (
-                          <g key={i}>
-                            {/* Inbound Circle */}
-                            <circle
-                              cx={pIn.x}
-                              cy={pIn.y}
-                              r={isHovered ? '6.5' : chartData.length > 15 ? '2.5' : '4'}
-                              className="fill-primary stroke-white dark:stroke-slate-900 stroke-2 transition-all duration-150"
-                            />
-                            {/* Outbound Circle */}
-                            {pOut && (
-                              <circle
-                                cx={pOut.x}
-                                cy={pOut.y}
-                                r={isHovered ? '6.5' : chartData.length > 15 ? '2.5' : '4'}
-                                className="fill-emerald-500 stroke-white dark:stroke-slate-900 stroke-2 transition-all duration-150"
-                              />
-                            )}
-                          </g>
-                        );
-                      })}
-
-                      {/* Hit Zones for Hover */}
-                      {chartData.map((_, i) => {
-                        const stepWidth = 640 / Math.max(1, chartData.length);
-                        const p = svgPoints.inbound[i];
-                        if (!p) return null;
-                        const x = p.x - stepWidth / 2;
-
-                        return (
-                          <rect
-                            key={`hit-${i}`}
-                            x={Math.max(0, x)}
-                            y="0"
-                            width={stepWidth}
-                            height="240"
-                            fill="transparent"
-                            className="cursor-pointer"
-                            onMouseEnter={() => setHoveredPointIndex(i)}
-                          />
-                        );
-                      })}
-                    </svg>
-
-                    {/* X-axis date labels */}
-                    <div className="flex justify-between text-[10px] text-muted-foreground font-medium pt-1 px-4">
+                    {/* Bars Grid */}
+                    <div className="flex-1 flex items-end justify-between gap-1.5 sm:gap-3 z-10 pb-2 pt-1 px-1">
                       {chartData.map((d, i) => {
-                        // Rút gọn label nếu dữ liệu dài (ví dụ 30 ngày)
-                        const showLabel = chartData.length <= 10 || i % Math.ceil(chartData.length / 7) === 0 || i === chartData.length - 1;
+                        const isHovered = hoveredIndex === i;
+                        const inPercent = maxChart > 0 ? (d.inbound / maxChart) * 100 : 0;
+                        const outPercent = maxChart > 0 ? (d.outbound / maxChart) * 100 : 0;
+
                         return (
-                          <span
+                          <div
                             key={i}
-                            className={`transition-colors cursor-pointer text-center ${
-                              hoveredPointIndex === i ? 'text-primary font-bold scale-110' : ''
-                            } ${!showLabel ? 'opacity-0 md:opacity-100' : ''}`}
-                            onMouseEnter={() => setHoveredPointIndex(i)}
+                            className={`flex-1 flex flex-col items-center h-full justify-end group relative transition-all rounded-lg p-1 cursor-pointer ${
+                              isHovered ? 'bg-muted/60' : 'hover:bg-muted/30'
+                            }`}
+                            onMouseEnter={() => setHoveredIndex(i)}
+                            onMouseLeave={() => setHoveredIndex(null)}
                           >
-                            {d.date}
-                          </span>
+                            {/* Hover Tooltip Popup for Mobile/Direct Hover */}
+                            {isHovered && (
+                              <div className="absolute -top-10 left-1/2 -translate-x-1/2 bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 text-[10px] font-semibold py-1 px-2 rounded shadow-md pointer-events-none whitespace-nowrap z-30">
+                                <span>{d.date}: </span>
+                                <span className="text-violet-300 dark:text-violet-700">{d.inbound} nhận</span>
+                                <span> · </span>
+                                <span className="text-emerald-300 dark:text-emerald-700">{d.outbound} gửi</span>
+                              </div>
+                            )}
+
+                            {/* Two Column Bars Pair */}
+                            <div className="w-full flex items-end justify-center gap-1 h-full pb-1">
+                              {/* Inbound Bar (Purple) */}
+                              <div className="w-full max-w-[14px] flex flex-col items-center h-full justify-end">
+                                <div
+                                  className={`w-full rounded-t-sm transition-all duration-300 bg-primary ${
+                                    isHovered ? 'brightness-110 shadow-xs' : 'opacity-90'
+                                  }`}
+                                  style={{
+                                    height: inPercent > 0 ? `${Math.max(inPercent, 4)}%` : '3px',
+                                    opacity: inPercent > 0 ? 1 : 0.25,
+                                  }}
+                                />
+                              </div>
+
+                              {/* Outbound Bar (Emerald Green) */}
+                              <div className="w-full max-w-[14px] flex flex-col items-center h-full justify-end">
+                                <div
+                                  className={`w-full rounded-t-sm transition-all duration-300 bg-emerald-500 ${
+                                    isHovered ? 'brightness-110 shadow-xs' : 'opacity-90'
+                                  }`}
+                                  style={{
+                                    height: outPercent > 0 ? `${Math.max(outPercent, 4)}%` : '3px',
+                                    opacity: outPercent > 0 ? 1 : 0.25,
+                                  }}
+                                />
+                              </div>
+                            </div>
+
+                            {/* X-axis Date/Time Label */}
+                            <span
+                              className={`text-[10px] tracking-tight mt-1 truncate transition-colors ${
+                                isHovered ? 'text-primary font-bold scale-105' : 'text-muted-foreground font-medium'
+                              }`}
+                            >
+                              {d.date}
+                            </span>
+                          </div>
                         );
                       })}
                     </div>
@@ -519,10 +387,10 @@ export default function DashboardPage() {
               {/* Chart Legend */}
               <div className="flex justify-center gap-8 pt-3 border-t border-border">
                 <span className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                  <span className="w-3 h-3 rounded-full bg-primary" /> Tin nhận (Inbound)
+                  <span className="w-3 h-3 rounded-xs bg-primary" /> Tin nhận (Inbound)
                 </span>
                 <span className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                  <span className="w-3 h-3 rounded-full bg-emerald-500" /> Tin gửi (Outbound)
+                  <span className="w-3 h-3 rounded-xs bg-emerald-500" /> Tin gửi (Outbound)
                 </span>
               </div>
             </CardContent>
@@ -605,36 +473,40 @@ export default function DashboardPage() {
                     <p className="text-[11px]">Tất cả khách hàng đã được phản hồi đầy đủ.</p>
                   </div>
                 ) : (
-                  unrepliedCustomers.map((c, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center gap-3 p-3 rounded-lg bg-muted/30 border border-border/60 hover:bg-muted/60 transition"
-                    >
-                      <Avatar className="h-8 w-8">
-                        <AvatarFallback className="bg-primary/10 text-primary text-xs font-bold">
-                          {c.avatar}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-xs text-foreground truncate">{c.name}</span>
-                          <Badge variant="destructive" className="px-1.5 py-0 text-[10px] font-medium">
-                            {c.duration}
-                          </Badge>
-                        </div>
-                        <span className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
-                          <Users className="w-3 h-3 text-muted-foreground" /> {c.channel} · {c.time}
-                        </span>
-                      </div>
-                      <Button
-                        size="sm"
-                        onClick={() => router.push('/dashboard/inbox')}
-                        className="h-8 px-3 text-xs font-medium gap-1.5 shrink-0 cursor-pointer"
+                  unrepliedCustomers.map((c, idx) => {
+                    const avatarSrc = c.avatarUrl ? (c.avatarUrl.startsWith('http') ? c.avatarUrl : `https://${c.avatarUrl}`) : null;
+                    return (
+                      <div
+                        key={idx}
+                        className="flex items-center gap-3 p-3 rounded-lg bg-muted/30 border border-border/60 hover:bg-muted/60 transition"
                       >
-                        <MessageCircle className="w-3.5 h-3.5" /> Chat
-                      </Button>
-                    </div>
-                  ))
+                        <Avatar className="h-9 w-9 shrink-0">
+                          {avatarSrc && <AvatarImage src={avatarSrc} alt={c.name} />}
+                          <AvatarFallback className="bg-primary/15 text-primary text-xs font-bold">
+                            {c.initial || c.name?.charAt(0)?.toUpperCase() || 'K'}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-xs text-foreground truncate">{c.name}</span>
+                            <Badge variant="destructive" className="px-1.5 py-0 text-[10px] font-medium">
+                              {c.duration}
+                            </Badge>
+                          </div>
+                          <span className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
+                            <Users className="w-3 h-3 text-muted-foreground" /> {c.channel} · {c.time}
+                          </span>
+                        </div>
+                        <Button
+                          size="sm"
+                          onClick={() => router.push('/dashboard/inbox')}
+                          className="h-8 px-3 text-xs font-medium gap-1.5 shrink-0 cursor-pointer"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" /> Chat
+                        </Button>
+                      </div>
+                    );
+                  })
                 )
               ) : (
                 /* Tab 2: New Customers Created Today */
@@ -645,41 +517,45 @@ export default function DashboardPage() {
                     <p className="text-[11px]">Khách hàng mới phát sinh hội thoại lần đầu trong ngày sẽ xuất hiện tại đây.</p>
                   </div>
                 ) : (
-                  newCustomers.map((c, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center gap-3 p-3 rounded-lg bg-muted/30 border border-border/60 hover:bg-muted/60 transition"
-                    >
-                      <Avatar className="h-8 w-8">
-                        <AvatarFallback className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-xs font-bold">
-                          {c.avatar}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-xs text-foreground truncate">{c.name}</span>
-                          <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-medium uppercase border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                            {c.platform}
-                          </Badge>
-                          {c.phone && (
-                            <span className="text-[11px] font-mono text-muted-foreground flex items-center gap-0.5">
-                              <Phone className="w-2.5 h-2.5" /> {c.phone}
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
-                          <Users className="w-3 h-3 text-muted-foreground" /> Kênh: {c.channel} · Tạo lúc: {c.time}
-                        </span>
-                      </div>
-                      <Button
-                        size="sm"
-                        onClick={() => router.push(c.conversationId ? '/dashboard/inbox' : '/dashboard/customers')}
-                        className="h-8 px-3 text-xs font-medium gap-1.5 shrink-0 cursor-pointer"
+                  newCustomers.map((c, idx) => {
+                    const avatarSrc = c.avatarUrl ? (c.avatarUrl.startsWith('http') ? c.avatarUrl : `https://${c.avatarUrl}`) : null;
+                    return (
+                      <div
+                        key={idx}
+                        className="flex items-center gap-3 p-3 rounded-lg bg-muted/30 border border-border/60 hover:bg-muted/60 transition"
                       >
-                        <MessageCircle className="w-3.5 h-3.5" /> Chat
-                      </Button>
-                    </div>
-                  ))
+                        <Avatar className="h-9 w-9 shrink-0">
+                          {avatarSrc && <AvatarImage src={avatarSrc} alt={c.name} />}
+                          <AvatarFallback className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-xs font-bold">
+                            {c.initial || c.name?.charAt(0)?.toUpperCase() || 'K'}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-xs text-foreground truncate">{c.name}</span>
+                            <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-semibold uppercase border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                              {c.platform}
+                            </Badge>
+                            {c.phone && (
+                              <span className="text-[11px] font-mono text-muted-foreground flex items-center gap-0.5">
+                                <Phone className="w-2.5 h-2.5" /> {c.phone}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
+                            <Users className="w-3 h-3 text-muted-foreground" /> Kênh: {c.channel} · Tạo lúc: {c.time}
+                          </span>
+                        </div>
+                        <Button
+                          size="sm"
+                          onClick={() => router.push(c.conversationId ? '/dashboard/inbox' : '/dashboard/customers')}
+                          className="h-8 px-3 text-xs font-medium gap-1.5 shrink-0 cursor-pointer"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" /> Chat
+                        </Button>
+                      </div>
+                    );
+                  })
                 )
               )}
             </CardContent>

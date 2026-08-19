@@ -34,7 +34,8 @@ export interface OverviewKpiDto {
     channel: string;
     duration: string;
     time: string;
-    avatar: string;
+    avatarUrl?: string | null;
+    initial: string;
   }>;
   newCustomers: Array<{
     id: string;
@@ -44,7 +45,8 @@ export interface OverviewKpiDto {
     channel: string;
     platform: string;
     time: string;
-    avatar: string;
+    avatarUrl?: string | null;
+    initial: string;
     pipelineStage: string;
   }>;
   automationSummary: {
@@ -269,7 +271,7 @@ export class ReportService {
     let chartData: Array<{ date: string; inbound: number; outbound: number }> = [];
 
     if (rangeDays === 1) {
-      // 24h / Hôm nay: Nhóm theo các khung giờ (00h, 04h, 08h, 12h, 16h, 20h, 23h)
+      // 24h / Hôm nay: Nhóm theo các khung giờ (00h, 03h, 06h, 09h, 12h, 15h, 18h, 21h)
       const hoursMap = new Map<string, { inbound: number; outbound: number }>();
       const slots = ['00:00', '03:00', '06:00', '09:00', '12:00', '15:00', '18:00', '21:00'];
       for (const slot of slots) {
@@ -348,7 +350,7 @@ export class ReportService {
       const timeFormatted = `${String(lastMsgDate.getHours()).padStart(2, '0')}:${String(lastMsgDate.getMinutes()).padStart(2, '0')} ${String(lastMsgDate.getDate()).padStart(2, '0')}/${String(lastMsgDate.getMonth() + 1).padStart(2, '0')}`;
 
       const name = conv.customer?.name || conv.title || 'Khách hàng';
-      const avatar = name.charAt(0).toUpperCase();
+      const initial = name.trim().charAt(0).toUpperCase() || 'K';
 
       return {
         id: conv.customerId || conv.id,
@@ -357,7 +359,8 @@ export class ReportService {
         channel: channelMap.get(conv.channelId) || conv.platform,
         duration,
         time: timeFormatted,
-        avatar,
+        avatarUrl: conv.customer?.avatarUrl || null,
+        initial,
       };
     });
 
@@ -366,7 +369,7 @@ export class ReportService {
       const createdDate = new Date(cust.createdAt);
       const timeFormatted = `${String(createdDate.getHours()).padStart(2, '0')}:${String(createdDate.getMinutes()).padStart(2, '0')} ${String(createdDate.getDate()).padStart(2, '0')}/${String(createdDate.getMonth() + 1).padStart(2, '0')}`;
       const name = cust.name || 'Khách mới';
-      const avatar = name.charAt(0).toUpperCase();
+      const initial = name.trim().charAt(0).toUpperCase() || 'K';
 
       return {
         id: cust.id,
@@ -376,7 +379,8 @@ export class ReportService {
         channel: channelMap.get(cust.channelId || '') || cust.platform || 'Trực tiếp',
         platform: cust.platform || 'zalo',
         time: timeFormatted,
-        avatar: cust.avatarUrl || avatar,
+        avatarUrl: cust.avatarUrl || null,
+        initial,
         pipelineStage: cust.pipelineStage || 'new',
       };
     });

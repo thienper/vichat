@@ -33,7 +33,8 @@ export interface OverviewKpiData {
     channel: string;
     duration: string;
     time: string;
-    avatar: string;
+    avatarUrl?: string | null;
+    initial: string;
   }>;
   newCustomers: Array<{
     id: string;
@@ -43,7 +44,8 @@ export interface OverviewKpiData {
     channel: string;
     platform: string;
     time: string;
-    avatar: string;
+    avatarUrl?: string | null;
+    initial: string;
     pipelineStage: string;
   }>;
   automationSummary: {
