@@ -499,7 +499,15 @@ export default function DashboardPage() {
                         </div>
                         <Button
                           size="sm"
-                          onClick={() => router.push('/dashboard/inbox')}
+                          onClick={() => {
+                            if (c.conversationId) {
+                              router.push(`/dashboard/inbox?convId=${c.conversationId}`);
+                            } else if (c.id) {
+                              router.push(`/dashboard/inbox?customerId=${c.id}`);
+                            } else {
+                              router.push('/dashboard/inbox');
+                            }
+                          }}
                           className="h-8 px-3 text-xs font-medium gap-1.5 shrink-0 cursor-pointer"
                         >
                           <MessageCircle className="w-3.5 h-3.5" /> Chat
@@ -548,7 +556,15 @@ export default function DashboardPage() {
                         </div>
                         <Button
                           size="sm"
-                          onClick={() => router.push(c.conversationId ? '/dashboard/inbox' : '/dashboard/customers')}
+                          onClick={() => {
+                            if (c.conversationId) {
+                              router.push(`/dashboard/inbox?convId=${c.conversationId}`);
+                            } else if (c.id) {
+                              router.push(`/dashboard/inbox?customerId=${c.id}`);
+                            } else {
+                              router.push('/dashboard/inbox');
+                            }
+                          }}
                           className="h-8 px-3 text-xs font-medium gap-1.5 shrink-0 cursor-pointer"
                         >
                           <MessageCircle className="w-3.5 h-3.5" /> Chat

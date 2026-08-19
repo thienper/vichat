@@ -144,7 +144,7 @@ function processQuickReplyVariables(
 export default function InboxPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const paramConvId = searchParams?.get('convId') || null;
+  const paramConvId = searchParams?.get('convId') || searchParams?.get('conversationId') || searchParams?.get('id') || null;
   const paramCustomerId = searchParams?.get('customerId') || null;
   const paramRemoteId = searchParams?.get('remoteId') || null;
 
@@ -605,6 +605,21 @@ export default function InboxPage() {
   useEffect(() => {
     loadConversations(false);
   }, [loadConversations]);
+
+  // Tự động mở đúng hội thoại khi URL có query params (convId / customerId / remoteId)
+  useEffect(() => {
+    if (conversations.length > 0 && (paramConvId || paramCustomerId || paramRemoteId)) {
+      const matched = conversations.find(
+        (c) =>
+          (paramConvId && (c.id === paramConvId || c.customerId === paramConvId)) ||
+          (paramCustomerId && (c.customerId === paramCustomerId || c.customer?.id === paramCustomerId)) ||
+          (paramRemoteId && c.remoteId === paramRemoteId),
+      );
+      if (matched && matched.id !== selectedConvId) {
+        handleSelectConv(matched.id);
+      }
+    }
+  }, [paramConvId, paramCustomerId, paramRemoteId, conversations, selectedConvId, handleSelectConv]);
 
 
 

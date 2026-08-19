@@ -208,6 +208,7 @@ export class ReportService {
           createdAt: true,
           conversations: {
             where: { isDeleted: false },
+            orderBy: { updatedAt: 'desc' },
             take: 1,
             select: { id: true },
           },
