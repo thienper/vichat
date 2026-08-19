@@ -1,10 +1,10 @@
 -- Tag module production schema (Phase 0+1)
--- Adds Tag, TagGroup, ConversationTag, CustomerTag, TagRuleTag tables
+-- Adds Tag, TagGroup, ConversationTag, CustomerTag, TagRuleTag, TagRule tables
 -- + TagGroup.createdBy/updatedAt columns
 -- + Customer.tagIds denormalized cache column with GIN index
 
 -- ── TagGroup ─────────────────────────────────────────────────
-CREATE TABLE "TagGroup" (
+CREATE TABLE IF NOT EXISTS "TagGroup" (
   "id" SERIAL PRIMARY KEY,
   "tenantId" TEXT NOT NULL,
   "name" TEXT NOT NULL,
@@ -15,10 +15,13 @@ CREATE TABLE "TagGroup" (
   "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX "TagGroup_tenantId_idx" ON "TagGroup"("tenantId");
-CREATE UNIQUE INDEX "TagGroup_tenantId_name_key" ON "TagGroup"("tenantId", "name");
+CREATE INDEX IF NOT EXISTS "TagGroup_tenantId_idx" ON "TagGroup"("tenantId");
+CREATE UNIQUE INDEX IF NOT EXISTS "TagGroup_tenantId_name_key" ON "TagGroup"("tenantId", "name");
 
--- ── Tag ──────────────────────────────────────────────────────
+-- ── Tag & CustomerTag (clean recreate) ───────────────────────
+DROP TABLE IF EXISTS "CustomerTag" CASCADE;
+DROP TABLE IF EXISTS "Tag" CASCADE;
+
 CREATE TABLE "Tag" (
   "id" SERIAL PRIMARY KEY,
   "tenantId" TEXT NOT NULL,
@@ -35,16 +38,16 @@ CREATE TABLE "Tag" (
   "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE UNIQUE INDEX "Tag_tenantId_slug_key" ON "Tag"("tenantId", "slug");
-CREATE UNIQUE INDEX "Tag_tenantId_name_key" ON "Tag"("tenantId", "name");
-CREATE INDEX "Tag_tenantId_idx" ON "Tag"("tenantId");
-CREATE INDEX "Tag_tenantId_archivedAt_idx" ON "Tag"("tenantId", "archivedAt");
-CREATE INDEX "Tag_tenantId_groupId_idx" ON "Tag"("tenantId", "groupId");
+CREATE UNIQUE INDEX IF NOT EXISTS "Tag_tenantId_slug_key" ON "Tag"("tenantId", "slug");
+CREATE UNIQUE INDEX IF NOT EXISTS "Tag_tenantId_name_key" ON "Tag"("tenantId", "name");
+CREATE INDEX IF NOT EXISTS "Tag_tenantId_idx" ON "Tag"("tenantId");
+CREATE INDEX IF NOT EXISTS "Tag_tenantId_archivedAt_idx" ON "Tag"("tenantId", "archivedAt");
+CREATE INDEX IF NOT EXISTS "Tag_tenantId_groupId_idx" ON "Tag"("tenantId", "groupId");
 
 -- ── ConversationTag (join) ───────────────────────────────────
 -- Cột `assignedBy`/`assignedAt` map theo schema.prisma (không phải `appliedBy`/`createdAt`).
 -- FK → Conversation để cascade xóa theo cuộc hội thoại.
-CREATE TABLE "ConversationTag" (
+CREATE TABLE IF NOT EXISTS "ConversationTag" (
   "id" SERIAL PRIMARY KEY,
   "tenantId" TEXT NOT NULL,
   "conversationId" TEXT NOT NULL REFERENCES "Conversation"("id") ON DELETE CASCADE,
@@ -56,14 +59,14 @@ CREATE TABLE "ConversationTag" (
     UNIQUE ("tenantId", "conversationId", "tagId")
 );
 
-CREATE INDEX "ConversationTag_tenantId_idx" ON "ConversationTag"("tenantId");
-CREATE INDEX "ConversationTag_conversationId_idx" ON "ConversationTag"("conversationId");
-CREATE INDEX "ConversationTag_tagId_idx" ON "ConversationTag"("tagId");
+CREATE INDEX IF NOT EXISTS "ConversationTag_tenantId_idx" ON "ConversationTag"("tenantId");
+CREATE INDEX IF NOT EXISTS "ConversationTag_conversationId_idx" ON "ConversationTag"("conversationId");
+CREATE INDEX IF NOT EXISTS "ConversationTag_tagId_idx" ON "ConversationTag"("tagId");
 
 -- ── CustomerTag (join) ───────────────────────────────────────
 -- Cột `addedBy` map theo TagAssignService; schema bổ sung `tenantId`/`source`/`createdAt`
 -- để khớp với code và phục vụ audit.
-CREATE TABLE "CustomerTag" (
+CREATE TABLE IF NOT EXISTS "CustomerTag" (
   "id" SERIAL PRIMARY KEY,
   "tenantId" TEXT NOT NULL,
   "customerId" TEXT NOT NULL REFERENCES "Customer"("id") ON DELETE CASCADE,
@@ -75,12 +78,28 @@ CREATE TABLE "CustomerTag" (
     UNIQUE ("tenantId", "customerId", "tagId")
 );
 
-CREATE INDEX "CustomerTag_tenantId_idx" ON "CustomerTag"("tenantId");
-CREATE INDEX "CustomerTag_customerId_idx" ON "CustomerTag"("customerId");
-CREATE INDEX "CustomerTag_tagId_idx" ON "CustomerTag"("tagId");
+CREATE INDEX IF NOT EXISTS "CustomerTag_tenantId_idx" ON "CustomerTag"("tenantId");
+CREATE INDEX IF NOT EXISTS "CustomerTag_customerId_idx" ON "CustomerTag"("customerId");
+CREATE INDEX IF NOT EXISTS "CustomerTag_tagId_idx" ON "CustomerTag"("tagId");
 
--- ── TagRuleTag (join, forward-declared for Phase 3) ─────────
-CREATE TABLE "TagRuleTag" (
+-- ── TagRule & TagRuleTag ─────────────────────────────────────
+CREATE TABLE IF NOT EXISTS "TagRule" (
+  "id" SERIAL PRIMARY KEY,
+  "tenantId" TEXT NOT NULL,
+  "name" TEXT NOT NULL,
+  "enabled" BOOLEAN NOT NULL DEFAULT true,
+  "matchType" TEXT NOT NULL DEFAULT 'any',
+  "conditions" JSONB NOT NULL,
+  "applyOnce" BOOLEAN NOT NULL DEFAULT true,
+  "priority" INTEGER NOT NULL DEFAULT 0,
+  "createdBy" TEXT,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS "TagRule_tenantId_enabled_idx" ON "TagRule"("tenantId", "enabled");
+
+CREATE TABLE IF NOT EXISTS "TagRuleTag" (
   "id" SERIAL PRIMARY KEY,
   "tenantId" TEXT NOT NULL,
   "ruleId" INTEGER NOT NULL,
@@ -90,10 +109,10 @@ CREATE TABLE "TagRuleTag" (
     UNIQUE ("tenantId", "ruleId", "tagId")
 );
 
-CREATE INDEX "TagRuleTag_tenantId_idx" ON "TagRuleTag"("tenantId");
-CREATE INDEX "TagRuleTag_ruleId_idx" ON "TagRuleTag"("ruleId");
+CREATE INDEX IF NOT EXISTS "TagRuleTag_tenantId_idx" ON "TagRuleTag"("tenantId");
+CREATE INDEX IF NOT EXISTS "TagRuleTag_ruleId_idx" ON "TagRuleTag"("ruleId");
 
 -- ── Customer.tagIds denormalized cache column ────────────────
-ALTER TABLE "Customer" ADD COLUMN "tagIds" INTEGER[] NOT NULL DEFAULT ARRAY[]::INTEGER[];
+ALTER TABLE "Customer" ADD COLUMN IF NOT EXISTS "tagIds" INTEGER[] NOT NULL DEFAULT ARRAY[]::INTEGER[];
 
-CREATE INDEX "Customer_tagIds_gin_idx" ON "Customer" USING GIN ("tagIds");
+CREATE INDEX IF NOT EXISTS "Customer_tagIds_gin_idx" ON "Customer" USING GIN ("tagIds");

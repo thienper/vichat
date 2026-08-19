@@ -63,7 +63,7 @@ describe('ProductController', () => {
       ];
       mockPrismaService.product.findMany.mockResolvedValue(mockList);
 
-      const result = await controller.findAll('tenant-1', 'user-1');
+      const result = await controller.findAll('tenant-1');
 
       expect(result).toHaveLength(1);
       expect(result[0].code).toBe('SP001');
