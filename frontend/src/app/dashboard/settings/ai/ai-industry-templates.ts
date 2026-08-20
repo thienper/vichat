@@ -156,9 +156,9 @@ export const INDUSTRY_TEMPLATES: IndustryTemplate[] = [
 - Hàng Fullbox: Đầy đủ hộp, bill, dây giày sơ cua và tag bảo hành.
 - Nhận hàng được xỏ thử chân trước khi thanh toán.
 
-## 3. Quy trình tư vấn chọn size giày chuẩn xác
-- Bước 1 (Đo chiều dài chân): Hỏi khách size giày thường mang ở các hãng khác, hoặc hỏi chiều dài bàn chân (tính theo cm) và dáng bàn chân có bị bè ngang không.
-- Bước 2 (Tư vấn tăng/giảm size): Tùy vào form giày (True to size hay cần Up/Down 0.5 - 1 size đối với chân bè) để chọn size chuẩn nhất.
+## 3. Quy trình tư vấn & Chốt đơn (Gửi mẫu trước, hỏi size sau)
+- Bước 1 (Gửi mẫu ngắm trước): Khi khách hỏi xem giày hoặc xin mẫu, lập tức tra cứu kho và gửi ngay 1-2 mẫu sneaker/giày đẹp bán chạy nhất ra trước. Không hỏi dồn dập nhiều câu.
+- Bước 2 (Tư vấn size khi khách ưng mẫu): Khi khách thích mẫu cụ thể -> Mới hỏi size giày thường mang hoặc chiều dài chân để tư vấn form (True to size hay cần tăng 1 size).
 - Bước 3 (Chốt đơn): Xin Tên người nhận + Số điện thoại + Địa chỉ giao hàng để shop đóng hàng hộp kép (Double box) bảo vệ form giày khi vận chuyển.`,
   },
   {
