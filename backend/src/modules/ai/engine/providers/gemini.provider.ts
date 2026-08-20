@@ -16,11 +16,45 @@ export class GeminiProvider implements ILlmProvider {
 
     for (const msg of params.messages) {
       if (msg.role === 'system') continue; // system handled separately in systemInstruction
-      const role = msg.role === 'assistant' ? 'model' : 'user';
-      contents.push({
-        role,
-        parts: [{ text: msg.content }],
-      });
+      if (msg.role === 'tool') {
+        contents.push({
+          role: 'function',
+          parts: [
+            {
+              functionResponse: {
+                name: msg.name || 'search_products',
+                response: {
+                  name: msg.name || 'search_products',
+                  content: msg.content,
+                },
+              },
+            },
+          ],
+        });
+      } else if (msg.role === 'assistant' && msg.toolCalls && msg.toolCalls.length > 0) {
+        const parts: any[] = [];
+        if (msg.content) {
+          parts.push({ text: msg.content });
+        }
+        for (const tc of msg.toolCalls) {
+          parts.push({
+            functionCall: {
+              name: tc.name,
+              args: typeof tc.args === 'string' ? JSON.parse(tc.args || '{}') : (tc.args || {}),
+            },
+          });
+        }
+        contents.push({
+          role: 'model',
+          parts,
+        });
+      } else {
+        const role = msg.role === 'assistant' ? 'model' : 'user';
+        contents.push({
+          role,
+          parts: [{ text: msg.content }],
+        });
+      }
     }
 
     const payload: any = {

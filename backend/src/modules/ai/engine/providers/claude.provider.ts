@@ -20,10 +20,27 @@ export class ClaudeProvider implements ILlmProvider {
           content: [
             {
               type: 'tool_result',
-              tool_use_id: msg.toolCallId,
+              tool_use_id: msg.toolCallId || 'call_tool_1',
               content: msg.content,
             },
           ],
+        });
+      } else if (msg.role === 'assistant' && msg.toolCalls && msg.toolCalls.length > 0) {
+        const contents: any[] = [];
+        if (msg.content) {
+          contents.push({ type: 'text', text: msg.content });
+        }
+        for (const tc of msg.toolCalls) {
+          contents.push({
+            type: 'tool_use',
+            id: tc.id || 'call_tool_1',
+            name: tc.name,
+            input: typeof tc.args === 'string' ? JSON.parse(tc.args || '{}') : (tc.args || {}),
+          });
+        }
+        messages.push({
+          role: 'assistant',
+          content: contents,
         });
       } else {
         messages.push({

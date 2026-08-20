@@ -258,16 +258,22 @@ export class AiEngineService {
           );
           matchedProducts = searchRes.products;
 
+          const toolCallId = toolCall.id || `call_${toolCall.name}_${Date.now()}`;
           // Push tool interaction into messages and call LLM again to synthesize natural response
           const messagesWithTool: ChatMessage[] = [
             ...historyMessages,
             {
               role: 'assistant',
-              content: `[Đang tra cứu kho: ${toolCall.name}]`,
+              content: '',
+              toolCalls: [{
+                id: toolCallId,
+                name: toolCall.name,
+                args: toolCall.args,
+              }],
             },
             {
               role: 'tool',
-              toolCallId: toolCall.id || 'tool-1',
+              toolCallId: toolCallId,
               name: toolCall.name,
               content: searchRes.summaryForLLM,
             },

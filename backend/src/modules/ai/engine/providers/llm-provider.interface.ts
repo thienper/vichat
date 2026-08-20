@@ -3,6 +3,7 @@ export interface ChatMessage {
   content: string;
   toolCallId?: string;
   name?: string;
+  toolCalls?: ToolCall[];
 }
 
 export interface ToolCall {
