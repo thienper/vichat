@@ -78,6 +78,15 @@ const PLAN_LABELS: Record<string, string> = {
   enterprise: 'Gói Enterprise',
 };
 
+const DEFAULT_PRO_PACKAGE: PackageInfo = {
+  id: 2,
+  name: 'pro',
+  priceMonthly: 2000,
+  maxZaloAccounts: 5,
+  maxStaff: -1,
+  featureFlags: { ai: true, aiMessagesLimit: 5000, antiban: 'advanced', broadcast: true, crm: true },
+};
+
 export default function PaymentSettingsPage(): React.ReactElement {
   const searchParams = useSearchParams();
   const [subscription, setSubscription] = useState<CurrentSubscription | null>(null);
@@ -240,15 +249,31 @@ export default function PaymentSettingsPage(): React.ReactElement {
 
   // ── Derived ──
   const planStatusBadge = PLAN_STATUS_BADGE[subscription?.status || 'free'];
-  const proPkg = packages.find((p) => p.name === 'pro');
-  const isOnPro =
-    subscription?.planName === 'pro' &&
-    (subscription.status === 'active' || subscription.status === 'trial');
+  const proPkg = packages.find((p) => p.name?.toLowerCase() === 'pro') || DEFAULT_PRO_PACKAGE;
+
+  const isTrial = subscription?.status === 'trial';
+  const isActivePro = subscription?.planName === 'pro' && subscription?.status === 'active';
+  const isExpired = subscription?.status === 'expired';
+  const isFree = subscription?.status === 'free' || !subscription?.status;
 
   const daysRemaining = subscription?.daysRemaining ?? 0;
   // Tính số tháng tối đa có thể gia hạn mà không vượt quá trần 90 ngày
   const maxAllowedMonths = Math.max(0, Math.floor((90 - daysRemaining) / 30));
   const isCapReached = daysRemaining >= 90;
+
+  const planTitle = isTrial
+    ? 'Gói Dùng Thử PRO'
+    : isActivePro
+    ? 'Gói PRO Doanh Nghiệp'
+    : PLAN_LABELS[subscription?.planName || 'free'] || subscription?.planName || 'Gói Miễn Phí';
+
+  const planDesc = isTrial
+    ? 'Đang trải nghiệm đầy đủ tính năng PRO miễn phí'
+    : isActivePro
+    ? (subscription?.description || 'Tối ưu cho đội bán hàng & CSKH đa kênh')
+    : isExpired
+    ? 'Gói cước đã hết hạn sử dụng — vui lòng mua gói mới'
+    : (subscription?.description || 'Trải nghiệm cá nhân');
 
   if (loading) {
     return (
@@ -332,18 +357,20 @@ export default function PaymentSettingsPage(): React.ReactElement {
               <CardHeader className="pb-4 border-b border-border/60 bg-muted/20 flex flex-row items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                    {subscription?.planName === 'pro' ? (
+                    {isActivePro ? (
                       <Crown className="w-5 h-5 text-amber-500" />
+                    ) : isTrial ? (
+                      <Sparkles className="w-5 h-5 text-sky-500" />
                     ) : (
                       <Sparkles className="w-5 h-5 text-primary" />
                     )}
                   </div>
                   <div>
                     <CardTitle className="text-lg sm:text-xl font-extrabold text-foreground">
-                      {PLAN_LABELS[subscription?.planName || 'free'] || subscription?.planName}
+                      {planTitle}
                     </CardTitle>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      {subscription?.description || 'Trải nghiệm cá nhân'}
+                      {planDesc}
                     </p>
                   </div>
                 </div>
@@ -354,7 +381,7 @@ export default function PaymentSettingsPage(): React.ReactElement {
                 )}
               </CardHeader>
 
-              {/* Card Body: Metric Stat Pills (Tách biệt sạch đẹp, KHÔNG DÙNG 2 đường gạch ngang) */}
+              {/* Card Body: Metric Stat Pills */}
               <CardContent className="p-6 space-y-6">
                 
                 {/* 3 Metric Stat Boxes */}
@@ -363,7 +390,7 @@ export default function PaymentSettingsPage(): React.ReactElement {
                   <div className="p-3.5 rounded-2xl bg-muted/40 border border-border/60 flex flex-col gap-1">
                     <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
                       <Calendar className="w-3.5 h-3.5 text-primary" />
-                      {subscription?.status === 'trial' ? 'Hết hạn dùng thử' : 'Thời hạn gói'}
+                      {isTrial ? 'Hết hạn dùng thử' : 'Thời hạn gói'}
                     </span>
                     <span className="text-xs sm:text-sm font-bold text-foreground font-mono">
                       {subscription?.expiresAt || 'Không thời hạn'}
@@ -373,43 +400,59 @@ export default function PaymentSettingsPage(): React.ReactElement {
                   {/* Stat 2: Ngày còn lại */}
                   <div className="p-3.5 rounded-2xl bg-muted/40 border border-border/60 flex flex-col gap-1">
                     <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5 text-amber-500" /> Còn lại
+                      <Clock className="w-3.5 h-3.5 text-amber-500" />
+                      {isTrial ? 'Dùng thử còn' : 'Còn lại'}
                     </span>
                     <span className={`text-xs sm:text-sm font-bold font-mono ${
-                      (subscription?.daysRemaining ?? 0) <= 7 ? 'text-red-500' :
-                      (subscription?.daysRemaining ?? 0) <= 30 ? 'text-amber-600 dark:text-amber-400' :
+                      daysRemaining <= 7 ? 'text-red-500' :
+                      daysRemaining <= 30 ? 'text-amber-600 dark:text-amber-400' :
                       'text-foreground'
                     }`}>
-                      {subscription?.daysRemaining !== undefined && subscription.daysRemaining > 0
-                        ? `${subscription.daysRemaining} ngày`
-                        : '0 ngày'}
+                      {daysRemaining > 0 ? `${daysRemaining} ngày` : '0 ngày'}
                     </span>
                   </div>
 
                   {/* Stat 3: Giá cước */}
                   <div className="p-3.5 rounded-2xl bg-muted/40 border border-border/60 flex flex-col gap-1">
                     <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
-                      <CreditCard className="w-3.5 h-3.5 text-emerald-500" /> Phí hàng tháng
+                      <CreditCard className="w-3.5 h-3.5 text-emerald-500" />
+                      {isTrial ? 'Phí dùng thử' : 'Phí hàng tháng'}
                     </span>
                     <span className="text-xs sm:text-sm font-extrabold text-primary font-mono">
-                      {(subscription?.monthlyPrice || 0).toLocaleString('vi-VN')}đ
+                      {isTrial ? '0đ (Miễn phí)' : `${(subscription?.monthlyPrice || (isActivePro ? proPkg.priceMonthly : 0)).toLocaleString('vi-VN')}đ`}
                     </span>
                   </div>
                 </div>
 
+                {/* Trial Early Upgrade Notice */}
+                {isTrial && (
+                  <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/30 text-xs flex items-start gap-2.5 text-sky-800 dark:text-sky-200">
+                    <Sparkles className="w-4 h-4 shrink-0 text-sky-500 mt-0.5" />
+                    <div className="space-y-0.5 leading-relaxed">
+                      <p className="font-bold text-sky-950 dark:text-sky-100">
+                        Mua gói ngay hôm nay — Không lo mất ngày dùng thử!
+                      </p>
+                      <p className="text-[11px] text-sky-800 dark:text-sky-300">
+                        Toàn bộ <strong>{daysRemaining} ngày dùng thử còn lại</strong> sẽ được giữ nguyên và cộng dồn trực tiếp vào thời hạn gói mới khi bạn thanh toán.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 {/* Expiry warning */}
-                {subscription?.daysRemaining !== undefined && subscription.daysRemaining <= 7 && subscription.daysRemaining > 0 && (
+                {!isTrial && daysRemaining <= 7 && daysRemaining > 0 && (
                   <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs flex items-center gap-2.5 text-amber-700 dark:text-amber-300">
                     <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
                     <span>Gói dịch vụ sắp hết hạn! Gia hạn ngay để không bị gián đoạn tài khoản kênh.</span>
                   </div>
                 )}
 
-                {/* Khối chọn thời gian gia hạn (Component Box tách biệt hoàn toàn) */}
+                {/* Khối chọn thời gian gia hạn / nâng cấp */}
                 <div className="p-4 rounded-2xl bg-muted/30 border border-border/70 space-y-3">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-foreground flex items-center gap-1.5">
-                      <Zap className="w-3.5 h-3.5 text-primary" /> Chọn thời gian gia hạn:
+                      <Zap className="w-3.5 h-3.5 text-primary" />
+                      {isTrial ? 'Chọn thời gian nâng cấp gói PRO:' : isActivePro ? 'Chọn thời gian gia hạn:' : 'Chọn thời gian mua gói PRO:'}
                     </span>
                     <span className="text-[11px] text-muted-foreground font-medium bg-muted/60 px-2 py-0.5 rounded-lg">
                       Trần tối đa 90 ngày
@@ -418,12 +461,12 @@ export default function PaymentSettingsPage(): React.ReactElement {
                   
                   {isCapReached ? (
                     <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-500/20 text-xs text-sky-700 dark:text-sky-300">
-                      Gói của bạn hiện còn <strong>{daysRemaining} ngày</strong> (đã đạt mức gia hạn tối đa 90 ngày). Bạn có thể gia hạn tiếp khi thời hạn còn dưới 60 ngày.
+                      Gói của bạn hiện còn <strong>{daysRemaining} ngày</strong> (đã đạt mức tối đa 90 ngày). Bạn có thể gia hạn tiếp khi thời hạn còn dưới 60 ngày.
                     </div>
                   ) : (
                     <div className="grid grid-cols-3 gap-2.5">
                       {[1, 2, 3].map((m) => {
-                        const price = proPkg ? proPkg.priceMonthly * m : 2000 * m;
+                        const price = proPkg.priceMonthly * m;
                         const isSelected = selectedMonths === m;
                         const isDisabled = m > maxAllowedMonths && maxAllowedMonths > 0;
 
@@ -467,10 +510,24 @@ export default function PaymentSettingsPage(): React.ReactElement {
 
             {/* Card Footer: Action buttons */}
             <div className="p-6 pt-0 flex items-center gap-3 flex-wrap">
-              {isOnPro && (
+              {/* Nút hành động cho tài khoản DÙNG THỬ */}
+              {isTrial && (
                 <Button
-                  onClick={() => proPkg && handleCreateOrder(proPkg.id, selectedMonths, 'renew')}
-                  disabled={orderLoading || !proPkg || isCapReached}
+                  onClick={() => handleCreateOrder(proPkg.id, selectedMonths, 'upgrade')}
+                  disabled={orderLoading || isCapReached}
+                  size="sm"
+                  className="text-xs font-bold gap-2 bg-gradient-to-r from-primary via-indigo-600 to-primary hover:opacity-95 text-white rounded-xl h-10 px-5 shadow-sm transition-all active:scale-95"
+                >
+                  {orderLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-300" />}
+                  Nâng cấp PRO ngay ({selectedMonths} tháng — {(proPkg.priceMonthly * selectedMonths).toLocaleString('vi-VN')}đ)
+                </Button>
+              )}
+
+              {/* Nút hành động cho tài khoản ACTIVE PRO */}
+              {isActivePro && (
+                <Button
+                  onClick={() => handleCreateOrder(proPkg.id, selectedMonths, 'renew')}
+                  disabled={orderLoading || isCapReached}
                   size="sm"
                   className={`text-xs font-bold gap-1.5 rounded-xl h-10 px-5 shadow-xs ${
                     isCapReached
@@ -481,10 +538,12 @@ export default function PaymentSettingsPage(): React.ReactElement {
                   {orderLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
                   {isCapReached
                     ? 'Đã đạt trần 90 ngày'
-                    : `Gia hạn ${selectedMonths} tháng (${(proPkg ? proPkg.priceMonthly * selectedMonths : 2000 * selectedMonths).toLocaleString('vi-VN')}đ)`}
+                    : `Gia hạn ${selectedMonths} tháng (${(proPkg.priceMonthly * selectedMonths).toLocaleString('vi-VN')}đ)`}
                 </Button>
               )}
-              {!isOnPro && proPkg && (
+
+              {/* Nút hành động cho tài khoản GÓI FREE / HẾT HẠN */}
+              {!isTrial && !isActivePro && (
                 <Button
                   onClick={() => handleCreateOrder(proPkg.id, selectedMonths, 'upgrade')}
                   disabled={orderLoading}
@@ -492,9 +551,10 @@ export default function PaymentSettingsPage(): React.ReactElement {
                   className="text-xs font-bold gap-1.5 bg-gradient-to-r from-primary to-indigo-600 hover:from-primary/90 hover:to-indigo-600/90 text-white rounded-xl h-10 px-5 shadow-xs"
                 >
                   {orderLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                  Nâng cấp PRO ({selectedMonths} tháng - {(proPkg.priceMonthly * selectedMonths).toLocaleString('vi-VN')}đ)
+                  {isExpired ? 'Kích hoạt lại gói PRO' : 'Nâng cấp PRO'} ({selectedMonths} tháng — {(proPkg.priceMonthly * selectedMonths).toLocaleString('vi-VN')}đ)
                 </Button>
               )}
+
               <Button
                 onClick={loadData}
                 variant="outline"
@@ -506,7 +566,7 @@ export default function PaymentSettingsPage(): React.ReactElement {
             </div>
           </Card>
 
-          {/* Card 2: Quyền lợi & Hỗ trợ (Tách biệt gọn gàng) */}
+          {/* Card 2: Quyền lợi & Hỗ trợ */}
           <Card className="lg:col-span-5 border border-border/80 bg-card rounded-3xl shadow-xs overflow-hidden flex flex-col justify-between">
             <div>
               <CardHeader className="pb-4 border-b border-border/60 bg-muted/20">
@@ -533,7 +593,7 @@ export default function PaymentSettingsPage(): React.ReactElement {
                   </div>
                   <span>Hỗ trợ kỹ thuật 24/7 qua Hotline &amp; Zalo</span>
                 </div>
-                {isOnPro && (
+                {(isActivePro || isTrial) && (
                   <>
                     <div className="p-3 rounded-2xl bg-primary/5 border border-primary/20 flex items-center gap-2.5 text-foreground font-semibold">
                       <div className="w-5 h-5 rounded-full bg-primary/15 text-primary flex items-center justify-center shrink-0">
@@ -559,26 +619,33 @@ export default function PaymentSettingsPage(): React.ReactElement {
           </Card>
         </div>
 
-        {/* ================= KHỐI 3: BANNER NÂNG CẤP DÀNH CHO FREE/TRIAL ================= */}
-        {!isOnPro && proPkg && (
-          <Card className="border-2 border-primary/30 bg-gradient-to-r from-primary/10 via-indigo-500/5 to-transparent rounded-3xl shadow-xs overflow-hidden">
+        {/* ================= KHỐI 3: BANNER NÂNG CẤP DÀNH CHO FREE / TRIAL / EXPIRED ================= */}
+        {!isActivePro && (
+          <Card className="border-2 border-primary/30 bg-gradient-to-r from-primary/15 via-indigo-500/10 to-primary/5 rounded-3xl shadow-sm overflow-hidden">
             <CardContent className="p-6">
               <div className="flex items-center justify-between flex-wrap gap-4">
-                <div className="space-y-1">
-                  <h3 className="text-base font-extrabold text-foreground flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-primary" /> Nâng cấp lên PRO Doanh Nghiệp
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    Chỉ <strong className="text-primary font-bold">{(proPkg.priceMonthly * selectedMonths).toLocaleString('vi-VN')}đ</strong> cho {selectedMonths} tháng — 5 kênh kết nối, 5.000 tin AI, Anti-ban cao cấp
+                <div className="space-y-1.5 max-w-xl">
+                  <div className="flex items-center gap-2">
+                    <Badge className="bg-primary/20 text-primary border-primary/30 text-[10px] uppercase font-bold tracking-wider">
+                      {isTrial ? 'Đang dùng thử' : 'Gói Khuyên Dùng'}
+                    </Badge>
+                    <h3 className="text-base font-extrabold text-foreground flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-amber-500" /> Nâng cấp lên PRO Doanh Nghiệp
+                    </h3>
+                  </div>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    {isTrial
+                      ? `Không cần đợi hết 14 ngày dùng thử. Mua gói PRO ngay hôm nay để nhận trọn vẹn ${daysRemaining} ngày dùng thử cộng dồn thêm ${selectedMonths} tháng bản quyền!`
+                      : `Chỉ ${(proPkg.priceMonthly * selectedMonths).toLocaleString('vi-VN')}đ cho ${selectedMonths} tháng — 5 kênh kết nối, 5.000 tin nhắn AI Persona/tháng, bảo vệ Anti-ban 24/7.`}
                   </p>
                 </div>
                 <Button
                   onClick={() => handleCreateOrder(proPkg.id, selectedMonths, 'upgrade')}
-                  disabled={orderLoading}
-                  className="text-xs font-bold gap-1.5 bg-gradient-to-r from-primary to-indigo-600 hover:from-primary/90 hover:to-indigo-600/90 text-white rounded-2xl px-6 h-11 shadow-sm"
+                  disabled={orderLoading || isCapReached}
+                  className="text-xs font-bold gap-2 bg-gradient-to-r from-primary to-indigo-600 hover:from-primary/90 hover:to-indigo-600/90 text-white rounded-2xl px-6 h-11 shadow-sm"
                 >
                   {orderLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CreditCard className="w-3.5 h-3.5" />}
-                  Thanh toán ngay ({selectedMonths} tháng)
+                  Thanh toán ngay ({selectedMonths} tháng — {(proPkg.priceMonthly * selectedMonths).toLocaleString('vi-VN')}đ)
                 </Button>
               </div>
             </CardContent>

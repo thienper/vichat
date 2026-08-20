@@ -4,6 +4,7 @@ import {
   BadRequestException,
   NotFoundException,
   ConflictException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
@@ -13,13 +14,68 @@ import { SepayWebhookDto } from './dto/sepay-webhook.dto';
 import { randomBytes } from 'crypto';
 
 @Injectable()
-export class PaymentService {
+export class PaymentService implements OnModuleInit {
   private readonly logger = new Logger(PaymentService.name);
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    try {
+      await this.ensureDefaultPackages();
+    } catch (err) {
+      this.logger.warn(`Failed to auto-seed packages on startup: ${err}`);
+    }
+  }
+
+  /**
+   * Đảm bảo 3 gói dịch vụ chuẩn (free, pro, enterprise) luôn tồn tại trong DB.
+   */
+  async ensureDefaultPackages(): Promise<void> {
+    const PACKAGES = [
+      {
+        id: 1,
+        name: 'free',
+        priceMonthly: 0,
+        maxZaloAccounts: 1,
+        maxStaff: 1,
+        featureFlags: { ai: true, aiMessagesLimit: 100, antiban: 'basic', broadcast: false },
+      },
+      {
+        id: 2,
+        name: 'pro',
+        priceMonthly: 2000,
+        maxZaloAccounts: 5,
+        maxStaff: -1,
+        featureFlags: { ai: true, aiMessagesLimit: 5000, antiban: 'advanced', broadcast: true, crm: true },
+      },
+      {
+        id: 3,
+        name: 'enterprise',
+        priceMonthly: 0,
+        maxZaloAccounts: -1,
+        maxStaff: -1,
+        featureFlags: { ai: true, aiMessagesLimit: -1, antiban: 'advanced', broadcast: true, crm: true, custom: true },
+      },
+    ] as const;
+
+    for (const pkg of PACKAGES) {
+      await this.prisma.package.upsert({
+        where: { id: pkg.id },
+        update: {
+          name: pkg.name,
+          priceMonthly: pkg.priceMonthly,
+          maxZaloAccounts: pkg.maxZaloAccounts,
+          maxStaff: pkg.maxStaff,
+          featureFlags: pkg.featureFlags,
+        },
+        create: pkg,
+      });
+    }
+    this.logger.log('Default subscription packages verified.');
+  }
 
   // ── Public: Danh sách gói ────────────────────────
   async getPackages(): Promise<{ id: number; name: string; priceMonthly: number; maxZaloAccounts: number; maxStaff: number; featureFlags: unknown }[]> {
@@ -74,8 +130,14 @@ export class PaymentService {
     }
 
     // 3. Kiểm tra giới hạn gia hạn cứng: Tổng thời hạn sau gia hạn KHÔNG ĐƯỢC VƯỢT QUÁ 90 NGÀY (3 tháng)
+    // Nếu đang trong thời gian dùng thử (Trial), cộng dồn số ngày dùng thử còn lại
     const now = new Date();
-    const currentEnd = tenant.paidUntil && tenant.paidUntil > now ? tenant.paidUntil : now;
+    const currentEnd =
+      tenant.paidUntil && tenant.paidUntil > now
+        ? tenant.paidUntil
+        : tenant.trialEndsAt && tenant.trialEndsAt > now && !tenant.hasUsedTrial
+        ? tenant.trialEndsAt
+        : now;
 
     // Tính ngày kết thúc dự kiến sau khi cộng thêm số tháng
     const projectedEndDate = new Date(currentEnd);
@@ -446,9 +508,12 @@ export class PaymentService {
       const tenant = await tx.tenant.findUnique({
         where: { id: order.tenantId },
       });
-      const currentEnd = tenant?.paidUntil && tenant.paidUntil > now
-        ? tenant.paidUntil
-        : now;
+      const currentEnd =
+        tenant?.paidUntil && tenant.paidUntil > now
+          ? tenant.paidUntil
+          : tenant?.trialEndsAt && tenant.trialEndsAt > now && !tenant?.hasUsedTrial
+          ? tenant.trialEndsAt
+          : now;
       const targetEnd = new Date(currentEnd);
       targetEnd.setMonth(targetEnd.getMonth() + months);
 
