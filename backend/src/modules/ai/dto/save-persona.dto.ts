@@ -13,14 +13,17 @@ export class SavePersonaDto {
   @IsNotEmpty()
   name: string;
 
+  @IsOptional()
   @IsString()
-  rolePrompt: string;
+  rolePrompt?: string;
 
+  @IsOptional()
   @IsString()
-  tonePrompt: string;
+  tonePrompt?: string;
 
+  @IsOptional()
   @IsString()
-  policyPrompt: string;
+  policyPrompt?: string;
 
   @IsOptional()
   @IsString()

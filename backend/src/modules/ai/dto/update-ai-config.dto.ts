@@ -16,8 +16,8 @@ export class UpdateAiConfigDto {
 
   @IsOptional()
   @IsString()
-  @IsIn(['gemini', 'openai', 'claude'])
-  provider?: 'gemini' | 'openai' | 'claude';
+  @IsIn(['gemini', 'openai', 'claude', 'deepseek'])
+  provider?: 'gemini' | 'openai' | 'claude' | 'deepseek';
 
   @IsOptional()
   @IsString()
@@ -98,6 +98,30 @@ export class UpdateAiConfigDto {
   @IsOptional()
   @IsNumber()
   minMessagesPerConv?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  @Max(30)
+  messageDebounceSeconds?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(5)
+  @Max(300)
+  aiCooldownSeconds?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  @Max(500)
+  aiMaxPerHourPerChannel?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(10)
+  @Max(5000)
+  aiMaxPerDayPerTenant?: number;
 
   @IsOptional()
   @IsNumber()

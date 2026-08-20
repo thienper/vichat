@@ -44,6 +44,10 @@ export class ConversationResponseDto {
   aiEnabled?: boolean | null;
   /** P2 (Khóa hội thoại VIP): khi true, các quy trình tự động phải bỏ qua hội thoại này. */
   isLocked?: boolean;
+  /** Đánh dấu cuộc hội thoại đã hoàn tất hỗ trợ / đã chốt đơn */
+  isResolved?: boolean;
+  resolvedAt?: Date | string | null;
+  resolvedBy?: string | null;
   customer?: CustomerDto | null;
   createdAt: Date | string;
   updatedAt: Date | string;

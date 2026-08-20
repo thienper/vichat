@@ -38,7 +38,6 @@ function AuthFormInner() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
-  const [devOtp, setDevOtp] = useState('');
 
   useEffect(() => {
     if (AuthService.isAuthenticated()) {
@@ -67,7 +66,6 @@ function AuthFormInner() {
     e.preventDefault();
     setErrorMsg('');
     setInfoMsg('');
-    setDevOtp('');
     setLoading(true);
 
     try {
@@ -80,7 +78,6 @@ function AuthFormInner() {
       });
       setMode('otp');
       setInfoMsg(res.message || `Mã OTP đã được gửi tới ${email}`);
-      if (res.devOtp) setDevOtp(res.devOtp);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Gửi mã OTP thất bại. Vui lòng thử lại.');
     } finally {
@@ -106,7 +103,6 @@ function AuthFormInner() {
 
   const resendOtp = async () => {
     setErrorMsg('');
-    setDevOtp('');
     setLoading(true);
     try {
       const res = await AuthService.sendRegisterOtp({
@@ -117,7 +113,6 @@ function AuthFormInner() {
         phone,
       });
       setInfoMsg(res.message || `Mã OTP mới đã được gửi tới ${email}`);
-      if (res.devOtp) setDevOtp(res.devOtp);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Gửi lại OTP thất bại.');
     } finally {
@@ -283,13 +278,6 @@ function AuthFormInner() {
           <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/20 text-sky-600 dark:text-sky-400 text-xs font-medium flex items-center gap-2 animate-in fade-in">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{infoMsg}</span>
-          </div>
-        )}
-
-        {/* Dev OTP helper banner */}
-        {devOtp && (
-          <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-mono">
-            Mã OTP thử nghiệm (Dev): <strong>{devOtp}</strong>
           </div>
         )}
 

@@ -28,7 +28,7 @@ export class SandboxChatDto {
 
   @IsOptional()
   @IsString()
-  overrideProvider?: 'gemini' | 'openai' | 'claude';
+  overrideProvider?: 'gemini' | 'openai' | 'claude' | 'deepseek';
 
   @IsOptional()
   @IsString()

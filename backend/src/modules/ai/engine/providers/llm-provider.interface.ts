@@ -3,6 +3,7 @@ export interface ChatMessage {
   content: string;
   toolCallId?: string;
   name?: string;
+  toolCalls?: ToolCall[];
 }
 
 export interface ToolCall {
@@ -31,7 +32,7 @@ export interface LLMGenerateResult {
 }
 
 export interface ILlmProvider {
-  name: 'gemini' | 'openai' | 'claude';
+  name: 'gemini' | 'openai' | 'claude' | 'deepseek';
   generate(params: LLMGenerateParams): Promise<LLMGenerateResult>;
   testApiKey(apiKey: string, model?: string): Promise<{ success: boolean; latencyMs: number; error?: string }>;
 }

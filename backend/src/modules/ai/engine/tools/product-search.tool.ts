@@ -51,31 +51,31 @@ export class ProductSearchTool {
       description:
         'Tìm kiếm sản phẩm thực tế trong kho của cửa hàng theo nhu cầu khách hàng (loại cửa, khoảng giá, công năng mở khóa, tên model). Luôn gọi công cụ này khi khách hàng hỏi về giá, mẫu mã, hoặc tìm kiếm sản phẩm.',
       parameters: {
-        type: 'OBJECT',
+        type: 'object',
         properties: {
           keyword: {
-            type: 'STRING',
+            type: 'string',
             description: 'Từ khóa hoặc nhu cầu tìm kiếm (tên sản phẩm, mã hiệu, phong cách, mục đích sử dụng)',
           },
           categoryGroup: {
-            type: 'STRING',
+            type: 'string',
             description: 'Danh mục sản phẩm (ví dụ: Khóa cửa nhôm, Giày thể thao, Đồ gia dụng...)',
           },
           minPrice: {
-            type: 'NUMBER',
+            type: 'number',
             description: 'Mức giá tối thiểu (VND)',
           },
           maxPrice: {
-            type: 'NUMBER',
+            type: 'number',
             description: 'Mức giá tối đa (VND)',
           },
           unlockFeatures: {
-            type: 'ARRAY',
-            items: { type: 'STRING' },
+            type: 'array',
+            items: { type: 'string' },
             description: 'Các tính năng / đặc điểm yêu cầu',
           },
           onlyFeatured: {
-            type: 'BOOLEAN',
+            type: 'boolean',
             description: 'Chỉ tìm sản phẩm nổi bật / bán chạy',
           },
         },
@@ -124,21 +124,32 @@ export class ProductSearchTool {
     const take = Math.min(params.limit || maxResults, 10);
 
     // 2. Lấy danh sách ứng viên đạt các tiêu chí SQL cứng
-    const rawList = await this.prisma.product.findMany({
+    let rawList = await this.prisma.product.findMany({
       where,
       orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
       take: 30, // Lấy 30 ứng viên để so khớp semantic
     });
 
+    // Nếu lọc cứng theo categoryGroup bị 0 kết quả (do lệch ngôn ngữ Anh/Việt), fallback bỏ categoryGroup cứng
+    if (rawList.length === 0 && categoryGroup) {
+      const fallbackWhere = { ...where };
+      delete fallbackWhere.categoryGroup;
+      rawList = await this.prisma.product.findMany({
+        where: fallbackWhere,
+        orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
+        take: 30,
+      });
+    }
+
     if (rawList.length === 0) {
       return {
-        summaryForLLM: 'Không tìm thấy sản phẩm nào khớp với tiêu chí tìm kiếm trong kho.',
+        summaryForLLM: 'Không tìm thấy sản phẩm nào trong kho khớp với tiêu chí tìm kiếm.',
         products: [],
         totalFound: 0,
       };
     }
 
-    // 3. Vector Semantic Ranking nếu có từ khóa / câu hỏi của khách
+    // 3. Vector Semantic & Multi-Token Keyword Ranking
     let rankedProducts: Array<any & { similarityScore?: number }> = rawList;
 
     if (keyword && keyword.trim()) {
@@ -149,17 +160,15 @@ export class ProductSearchTool {
       try {
         queryVector = await this.embeddingService.generateEmbedding(tenantId, q);
       } catch (embErr: any) {
-        this.logger.warn(`Không thể tạo query embedding, fallback về từ khóa thông thường: ${embErr?.message}`);
+        // Fallback về text scoring
       }
 
       if (queryVector && queryVector.length > 0) {
-        // Có Query Vector: Tính Cosine Similarity với từng sản phẩm
         rankedProducts = rawList.map((prod) => {
           let score = 0;
           if (prod.embedding && Array.isArray(prod.embedding) && prod.embedding.length > 0) {
             score = this.embeddingService.cosineSimilarity(queryVector!, prod.embedding);
           } else {
-            // Nếu sản phẩm chưa có vector, tính điểm từ khóa text cơ bản
             const qLower = q.toLowerCase();
             const nameMatch = prod.name.toLowerCase().includes(qLower) ? 0.7 : 0;
             const codeMatch = prod.code.toLowerCase().includes(qLower) ? 0.9 : 0;
@@ -168,26 +177,33 @@ export class ProductSearchTool {
           }
           return { ...prod, similarityScore: score };
         });
-
-        // Sắp xếp: Ưu tiên nổi bật (isFeatured) và độ tương đồng ngữ nghĩa cao nhất
-        rankedProducts.sort((a, b) => {
-          if (a.isFeatured !== b.isFeatured) return a.isFeatured ? -1 : 1;
-          return (b.similarityScore || 0) - (a.similarityScore || 0);
-        });
       } else {
-        // Fallback: Tìm kiếm theo từ khóa SQL / regex text
+        // Multi-token text matching
         const qLower = q.toLowerCase();
-        rankedProducts = rawList.filter((p) => {
-          const nameMatch = p.name.toLowerCase().includes(qLower);
-          const codeMatch = p.code.toLowerCase().includes(qLower);
-          const catMatch = p.categoryGroup?.toLowerCase().includes(qLower);
-          return nameMatch || codeMatch || catMatch;
+        const qTokens = qLower.split(/\s+/).filter(Boolean);
+        rankedProducts = rawList.map((p) => {
+          const nameLower = (p.name || '').toLowerCase();
+          const codeLower = (p.code || '').toLowerCase();
+          const catLower = (p.categoryGroup || '').toLowerCase();
+          let score = 0;
+          if (nameLower.includes(qLower)) score += 1.0;
+          if (codeLower.includes(qLower)) score += 1.2;
+          if (catLower.includes(qLower)) score += 0.8;
+          for (const token of qTokens) {
+            if (nameLower.includes(token)) score += 0.4;
+            if (catLower.includes(token)) score += 0.3;
+          }
+          return { ...p, similarityScore: score };
         });
-
-        if (rankedProducts.length === 0) {
-          rankedProducts = rawList; // Fallback giữ danh sách nếu không khớp từ khóa cứng
-        }
       }
+
+      // Sắp xếp: Ưu tiên độ tương đồng, sau đó là nổi bật (isFeatured)
+      rankedProducts.sort((a, b) => {
+        const scoreDiff = (b.similarityScore || 0) - (a.similarityScore || 0);
+        if (Math.abs(scoreDiff) > 0.05) return scoreDiff;
+        if (a.isFeatured !== b.isFeatured) return a.isFeatured ? -1 : 1;
+        return 0;
+      });
     }
 
     // 4. Lọc thêm tính năng unlockFeatures nếu có yêu cầu

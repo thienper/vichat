@@ -2,8 +2,8 @@ import { IsString, IsNotEmpty, IsIn, IsOptional } from 'class-validator';
 
 export class TestApiKeyDto {
   @IsString()
-  @IsIn(['gemini', 'openai', 'claude'])
-  provider: 'gemini' | 'openai' | 'claude';
+  @IsIn(['gemini', 'openai', 'claude', 'deepseek'])
+  provider: 'gemini' | 'openai' | 'claude' | 'deepseek';
 
   @IsOptional()
   @IsString()

@@ -20,8 +20,21 @@ export class OpenAIProvider implements ILlmProvider {
       if (msg.role === 'tool') {
         messages.push({
           role: 'tool',
-          tool_call_id: msg.toolCallId,
+          tool_call_id: msg.toolCallId || 'call_tool_1',
           content: msg.content,
+        });
+      } else if (msg.role === 'assistant' && msg.toolCalls && msg.toolCalls.length > 0) {
+        messages.push({
+          role: 'assistant',
+          content: msg.content || null,
+          tool_calls: msg.toolCalls.map((tc) => ({
+            id: tc.id || 'call_tool_1',
+            type: 'function',
+            function: {
+              name: tc.name,
+              arguments: typeof tc.args === 'string' ? tc.args : JSON.stringify(tc.args || {}),
+            },
+          })),
         });
       } else {
         messages.push({

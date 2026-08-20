@@ -16,6 +16,7 @@ import { encryptApiKey, decryptApiKey, maskApiKey } from './utils/ai-crypto.util
 import { GeminiProvider } from './engine/providers/gemini.provider';
 import { OpenAIProvider } from './engine/providers/openai.provider';
 import { ClaudeProvider } from './engine/providers/claude.provider';
+import { DeepSeekProvider } from './engine/providers/deepseek.provider';
 
 @Injectable()
 export class AiService {
@@ -27,6 +28,7 @@ export class AiService {
     private readonly geminiProvider: GeminiProvider,
     private readonly openAiProvider: OpenAIProvider,
     private readonly claudeProvider: ClaudeProvider,
+    private readonly deepseekProvider: DeepSeekProvider,
   ) {}
 
   /**
@@ -128,6 +130,10 @@ export class AiService {
         costCapPerDay: dto.costCapPerDay ?? 0.5,
         minMessagesPerConv: dto.minMessagesPerConv ?? 10,
         lookbackHours: dto.lookbackHours ?? 24,
+        messageDebounceSeconds: dto.messageDebounceSeconds ?? 5,
+        aiCooldownSeconds: dto.aiCooldownSeconds ?? 30,
+        aiMaxPerHourPerChannel: dto.aiMaxPerHourPerChannel ?? 30,
+        aiMaxPerDayPerTenant: dto.aiMaxPerDayPerTenant ?? 200,
       },
       update: {
         ...(dto.masterEnabled !== undefined && { masterEnabled: dto.masterEnabled }),
@@ -150,6 +156,10 @@ export class AiService {
         ...(dto.costCapPerDay !== undefined && { costCapPerDay: dto.costCapPerDay }),
         ...(dto.minMessagesPerConv !== undefined && { minMessagesPerConv: dto.minMessagesPerConv }),
         ...(dto.lookbackHours !== undefined && { lookbackHours: dto.lookbackHours }),
+        ...(dto.messageDebounceSeconds !== undefined && { messageDebounceSeconds: dto.messageDebounceSeconds }),
+        ...(dto.aiCooldownSeconds !== undefined && { aiCooldownSeconds: dto.aiCooldownSeconds }),
+        ...(dto.aiMaxPerHourPerChannel !== undefined && { aiMaxPerHourPerChannel: dto.aiMaxPerHourPerChannel }),
+        ...(dto.aiMaxPerDayPerTenant !== undefined && { aiMaxPerDayPerTenant: dto.aiMaxPerDayPerTenant }),
       },
     });
 
@@ -188,6 +198,8 @@ export class AiService {
       result = await this.openAiProvider.testApiKey(keyToTest, dto.model || 'gpt-4o-mini');
     } else if (dto.provider === 'claude') {
       result = await this.claudeProvider.testApiKey(keyToTest, dto.model || 'claude-3-5-haiku-20241022');
+    } else if (dto.provider === 'deepseek') {
+      result = await this.deepseekProvider.testApiKey(keyToTest, dto.model || 'deepseek-chat');
     } else {
       result = await this.geminiProvider.testApiKey(keyToTest, dto.model || 'gemini-2.5-flash');
     }
@@ -253,10 +265,10 @@ export class AiService {
         where: { id: existing.id },
         data: {
           name: dto.name,
-          rolePrompt: dto.rolePrompt,
-          tonePrompt: dto.tonePrompt,
-          policyPrompt: dto.policyPrompt,
-          rawMarkdown: dto.rawMarkdown,
+          rolePrompt: dto.rolePrompt ?? existing.rolePrompt ?? '',
+          tonePrompt: dto.tonePrompt ?? existing.tonePrompt ?? '',
+          policyPrompt: dto.policyPrompt ?? existing.policyPrompt ?? '',
+          rawMarkdown: dto.rawMarkdown !== undefined ? dto.rawMarkdown : existing.rawMarkdown,
           isActive: dto.isActive ?? true,
           version: existing.version + 1,
         },
@@ -270,10 +282,10 @@ export class AiService {
         scope: dto.scope,
         channelId: dto.channelId || null,
         name: dto.name,
-        rolePrompt: dto.rolePrompt,
-        tonePrompt: dto.tonePrompt,
-        policyPrompt: dto.policyPrompt,
-        rawMarkdown: dto.rawMarkdown,
+        rolePrompt: dto.rolePrompt ?? '',
+        tonePrompt: dto.tonePrompt ?? '',
+        policyPrompt: dto.policyPrompt ?? '',
+        rawMarkdown: dto.rawMarkdown ?? '',
         isActive: dto.isActive ?? true,
         createdBy: userId,
       },

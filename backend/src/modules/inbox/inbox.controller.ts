@@ -559,6 +559,43 @@ export class InboxController {
     );
   }
 
+  /**
+   * PATCH /api/v1/inbox/conversations/:id/resolve
+   * POST /api/v1/inbox/conversations/:id/resolve
+   * Đánh dấu cuộc hội thoại đã hoàn tất hỗ trợ (Resolved) hoặc Mở lại (Re-open)
+   */
+  @Patch('conversations/:id/resolve')
+  @HttpCode(HttpStatus.OK)
+  async toggleResolveConversation(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+    @Body('isResolved') isResolved?: boolean,
+  ) {
+    const tenantId = await this.getTenantId(req);
+    const actor = this.getActor(req);
+    if (!actor) {
+      throw new ForbiddenException('Yêu cầu đăng nhập');
+    }
+    const accessibleChannelIds = await this.getAccessibleChannelIds(req);
+    return this.inboxService.toggleResolveConversation(
+      tenantId,
+      conversationId,
+      isResolved,
+      actor,
+      accessibleChannelIds ?? undefined,
+    );
+  }
+
+  @Post('conversations/:id/resolve')
+  @HttpCode(HttpStatus.OK)
+  async toggleResolveConversationPost(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+    @Body('isResolved') isResolved?: boolean,
+  ) {
+    return this.toggleResolveConversation(req, conversationId, isResolved);
+  }
+
   // ── Message Actions ──────────────────────────────────────────
 
   /**

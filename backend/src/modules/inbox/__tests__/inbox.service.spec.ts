@@ -12,6 +12,7 @@ import { NotificationService } from '../../notification/notification.service';
 import { BusinessHoursService } from '../../business-hours/business-hours.service';
 import { SlaService } from '../../sla/sla.service';
 import { AiEngineService } from '../../ai/engine/ai-engine.service';
+import { AiRateLimiterService } from '../../ai/engine/ai-rate-limiter.service';
 import { ActorScope } from '../../staff/staff-scope';
 
 describe('InboxService - receiveGroupMessages Logic', () => {
@@ -120,6 +121,10 @@ describe('InboxService - receiveGroupMessages Logic', () => {
   const mockAiEngineService = {
     generateReply: jest.fn().mockResolvedValue(null),
   };
+  const mockAiRateLimiterService = {
+    canReply: jest.fn().mockReturnValue({ allowed: true }),
+    recordReply: jest.fn(),
+  };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -136,6 +141,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         { provide: BusinessHoursService, useValue: mockBusinessHoursService },
         { provide: SlaService, useValue: mockSlaService },
         { provide: AiEngineService, useValue: mockAiEngineService },
+        { provide: AiRateLimiterService, useValue: mockAiRateLimiterService },
       ],
     }).compile();
 
@@ -1208,6 +1214,36 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       expect(mockInboxGateway.emitConversationUpdated).toHaveBeenCalledWith('tenant-1', {
         id: 'conv-1',
         aiEnabled: true,
+      });
+    });
+
+    it('should toggle conversation resolution state (Resolved / Re-open)', async () => {
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        tenantId: 'tenant-1',
+        isResolved: false,
+      });
+      mockPrismaService.conversation.update.mockResolvedValue({
+        id: 'conv-1',
+        isResolved: true,
+        resolvedAt: new Date(),
+        resolvedBy: 'user-1',
+      });
+
+      const res = await service.toggleResolveConversation(
+        'tenant-1',
+        'conv-1',
+        true,
+        { id: 'user-1', role: 'staff' },
+      );
+
+      expect(res.id).toBe('conv-1');
+      expect(res.isResolved).toBe(true);
+      expect(mockInboxGateway.emitConversationUpdated).toHaveBeenCalledWith('tenant-1', {
+        id: 'conv-1',
+        isResolved: true,
+        resolvedAt: expect.any(Date),
+        resolvedBy: 'user-1',
       });
     });
   });

@@ -10,8 +10,31 @@ import {
   Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, ChevronUp, Check, Layers, Sparkles, Loader2,
   Volume2, VolumeX, Users, MoreHorizontal, PanelRightClose, PanelRightOpen, Download, ExternalLink, Globe, X,
   WifiOff, QrCode, Lock, Unlock, AlertTriangle, AlertCircle, Trash2, RotateCcw, Zap, ShoppingCart, Package,
-  Hand, UserCheck, UserMinus, ArrowRightLeft, Clock, Smile, Reply, Merge, Bot
+  Hand, UserCheck, UserMinus, ArrowRightLeft, Clock, Smile, Reply, Merge, Bot, User, Plus, Save, CheckCircle2
 } from 'lucide-react';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuLabel,
+} from '@/components/ui/dropdown-menu';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { CustomerService, Customer, CustomerNoteItem } from '@/services/customer.service';
+import { CustomerDetailModal } from '@/components/customers/CustomerDetailModal';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import { QuickReplyService, QuickReply } from '@/services/quick-reply.service';
 import { ProductService, Product } from '@/services/product.service';
@@ -260,6 +283,10 @@ export default function InboxPage() {
   const [forwardModalOpen, setForwardModalOpen] = useState(false);
   const [forwardingMessage, setForwardingMessage] = useState<MessageItem | null>(null);
   const [replyToMessage, setReplyToMessage] = useState<MessageItem | null>(null);
+
+  // Quick Customer Detail & Notes Modal State (cho chat đơn 1:1)
+  const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
+  const [activeCustomer, setActiveCustomer] = useState<Customer | null>(null);
 
   // Pagination State (20 tin nhắn gần nhất + load more khi scroll lên đỉnh)
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
@@ -1320,6 +1347,60 @@ export default function InboxPage() {
     }
   };
 
+  // Mở modal cập nhật thông tin khách hàng nhanh (chỉ dành cho chat đơn 1:1)
+  const handleOpenCustomerModal = async () => {
+    if (!selectedConvData || selectedConvData.isGroup) return;
+
+    const targetCustId = selectedConvData.customerId || selectedConvData.customer?.id;
+    if (targetCustId) {
+      try {
+        const cust = await CustomerService.getCustomerDetail(targetCustId);
+        setActiveCustomer(cust);
+        setIsCustomerModalOpen(true);
+        return;
+      } catch (err) {
+        console.warn('Không thể nạp chi tiết khách hàng, dùng fallback dữ liệu hội thoại:', err);
+      }
+    }
+
+    setActiveCustomer({
+      id: targetCustId || '',
+      name: selectedConvData.customer?.name || selectedConvData.title || '',
+      phone: selectedConvData.customer?.phone || '',
+      source: selectedConvData.platform,
+      tags: [],
+      tagIds: selectedConvData.tagIds || [],
+      pipelineStage: 'new',
+      pipelineStageLabel: 'Mới',
+      pipelineStageColor: '#3B82F6',
+      accountName: selectedConvChannel?.name || '',
+      createdAt: selectedConvData.createdAt,
+      notes: [],
+    });
+    setIsCustomerModalOpen(true);
+  };
+
+  // Đánh dấu hoàn tất hỗ trợ / Mở lại cuộc hội thoại
+  const handleToggleResolve = async (conversationId: string, isResolved: boolean) => {
+    try {
+      const res = await FrontendInboxService.toggleResolve(conversationId, isResolved);
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === conversationId
+            ? { ...c, isResolved: res.isResolved, resolvedAt: res.resolvedAt, resolvedBy: res.resolvedBy }
+            : c,
+        ),
+      );
+      toast.success(
+        res.isResolved
+          ? 'Đã đánh dấu Hoàn tất hỗ trợ (Follow-up tự động sẽ bỏ qua hội thoại này)'
+          : 'Đã mở lại cuộc hội thoại',
+      );
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể thay đổi trạng thái hội thoại');
+    }
+  };
+
   // Phân loại đính kèm theo kiểu Zalo (Ảnh/Video, File, Link)
   const imageMessages = (Array.isArray(messages) ? messages : []).filter((m) => {
     if (!m.mediaUrl) return false;
@@ -1831,6 +1912,11 @@ export default function InboxPage() {
                         <span className={`${pf.bg} ${pf.text} text-[9px] font-semibold px-1.5 py-0.5 rounded`}>
                           {pf.label}
                         </span>
+                        {conv.isResolved && (
+                          <span className="bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 text-[9px] font-semibold px-1.5 py-0.5 rounded flex items-center gap-0.5" title="Đã hoàn tất hỗ trợ">
+                            <Check className="w-2.5 h-2.5" /> Đã xử lý
+                          </span>
+                        )}
                         {(conv.tagIds || []).map((tagId) => {
                           const tagObj = tagMap.get(tagId);
                           return tagObj ? (
@@ -2057,13 +2143,28 @@ export default function InboxPage() {
                       {selectedConvData.customer?.name || selectedConvData.title || (selectedConvData.isGroup ? 'Nhóm Chat' : 'Khách hàng')}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 mt-0.5">
+                  <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                     <span className="px-2 py-0.5 rounded-full bg-primary-50 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400 text-[10px] font-bold uppercase tracking-wider">
                       {selectedConvData.platform}
                     </span>
                     {selectedConvData.isGroup && (
                       <span className="px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-[10px] font-bold flex items-center gap-1">
-                        <Users className="w-3 h-3" /> Nhóm Chat
+                        <Users className="w-3 h-3" /> Nhóm
+                      </span>
+                    )}
+                    {selectedConvData.isResolved && (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold flex items-center gap-1">
+                        <Check className="w-3 h-3" /> Đã xử lý
+                      </span>
+                    )}
+                    {selectedConvData.isLocked && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 text-[10px] font-bold flex items-center gap-1" title="Hội thoại đang Khóa VIP">
+                        <Lock className="w-3 h-3" /> Khóa VIP
+                      </span>
+                    )}
+                    {selectedConvData.isMuted && (
+                      <span className="px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-400 text-[10px] font-bold flex items-center gap-1" title="Đang tắt nhận tin">
+                        <VolumeX className="w-3 h-3" /> Tắt chuông
                       </span>
                     )}
                   </div>
@@ -2075,87 +2176,152 @@ export default function InboxPage() {
 
             {selectedConvData && (
               <div className="flex items-center gap-1.5 shrink-0">
-                {/* Nút Bật/Tắt Trợ lý AI tự động cho riêng cuộc hội thoại này */}
+                {/* Nút Cập nhật thông tin Khách hàng — chỉ cho chat đơn 1:1, không áp dụng cho nhóm */}
+                {!selectedConvData.isGroup && (
+                  <button
+                    onClick={handleOpenCustomerModal}
+                    className="h-8 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 dark:bg-primary/20 dark:border-primary/40 dark:text-primary-foreground transition cursor-pointer shadow-2xs"
+                    title="Cập nhật nhanh thông tin khách hàng (Tên, SĐT, Nhãn, Ghi chú)"
+                  >
+                    <User className="w-3.5 h-3.5 text-primary shrink-0" />
+                    <span className="hidden 2xl:inline">Sửa thông tin KH</span>
+                  </button>
+                )}
+
+                {/* Nút Hoàn tất hỗ trợ (Resolved) / Mở lại (Re-open) */}
+                <button
+                  onClick={() => handleToggleResolve(selectedConvData.id, !selectedConvData.isResolved)}
+                  className={`h-8 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer shadow-2xs ${
+                    selectedConvData.isResolved
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-300'
+                      : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
+                  }`}
+                  title={
+                    selectedConvData.isResolved
+                      ? 'Cuộc hội thoại đã HOÀN TẤT HỖ TRỢ (Follow-up tự động sẽ bỏ qua). Bấm để MỞ LẠI'
+                      : 'Đánh dấu ĐÃ HOÀN TẤT HỖ TRỢ / ĐÃ XỬ LÝ XONG (để hệ thống Follow-up tự động không gửi tin làm phiền khách)'
+                  }
+                >
+                  {selectedConvData.isResolved ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  ) : (
+                    <Check className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  )}
+                  <span className="hidden 2xl:inline">
+                    {selectedConvData.isResolved ? 'Đã hoàn tất' : 'Hoàn tất'}
+                  </span>
+                </button>
+
+                {/* Dropdown Menu Tùy chọn hội thoại (Gom gọn AI, Khóa VIP, Mute, Xóa) */}
                 {(() => {
                   const isConvAiActive = selectedConvData.aiEnabled !== null && selectedConvData.aiEnabled !== undefined
                     ? selectedConvData.aiEnabled
                     : (selectedConvChannel?.aiEnabled ?? false);
 
                   return (
-                    <button
-                      onClick={() => handleToggleAi(selectedConvData.id, isConvAiActive)}
-                      className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${
-                        isConvAiActive
-                          ? 'bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100 shadow-2xs dark:bg-purple-950/50 dark:border-purple-800 dark:text-purple-300'
-                          : 'bg-slate-100 text-slate-500 border-slate-200 hover:text-slate-900 hover:bg-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400'
-                      }`}
-                      title={
-                        isConvAiActive
-                          ? 'Trợ lý AI đang BẬT tự động cho cuộc trò chuyện này. Bấm để TẮT'
-                          : 'Trợ lý AI đang TẮT cho cuộc trò chuyện này. Bấm để BẬT'
-                      }
-                    >
-                      <Bot className={`w-4 h-4 shrink-0 ${isConvAiActive ? 'text-purple-600 dark:text-purple-400 animate-pulse' : 'text-slate-400'}`} />
-                      <span className="hidden xl:inline">
-                        {isConvAiActive ? 'AI Tự động: BẬT' : 'AI Tự động: TẮT'}
-                      </span>
-                    </button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          className="h-8 w-8 rounded-lg flex items-center justify-center border border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 transition cursor-pointer shadow-2xs"
+                          title="Cài đặt & Tùy chọn hội thoại"
+                        >
+                          <MoreHorizontal className="w-4 h-4" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-56 p-1.5 space-y-0.5">
+                        <DropdownMenuLabel className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider px-2 py-1">
+                          Tùy chọn hội thoại
+                        </DropdownMenuLabel>
+
+                        {/* Bật/Tắt Trợ lý AI */}
+                        <DropdownMenuItem
+                          onClick={() => handleToggleAi(selectedConvData.id, isConvAiActive)}
+                          className="flex items-center justify-between px-2 py-1.5 text-xs rounded-md cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <div className="flex items-center gap-2">
+                            <Bot className={`w-4 h-4 ${isConvAiActive ? 'text-purple-600 dark:text-purple-400' : 'text-slate-400'}`} />
+                            <span className="font-medium">Trợ lý AI tự động</span>
+                          </div>
+                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                            isConvAiActive
+                              ? 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300'
+                              : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                          }`}>
+                            {isConvAiActive ? 'BẬT' : 'TẮT'}
+                          </span>
+                        </DropdownMenuItem>
+
+                        {/* Khóa/Mở khóa hội thoại VIP (Chỉ OrgAdmin & Manager) */}
+                        {(currentRole === 'orgadmin' || currentRole === 'manager') && (
+                          <DropdownMenuItem
+                            onClick={() => handleToggleLock(selectedConvData.id, !!selectedConvData.isLocked)}
+                            className="flex items-center justify-between px-2 py-1.5 text-xs rounded-md cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            <div className="flex items-center gap-2">
+                              {selectedConvData.isLocked ? (
+                                <Lock className="w-4 h-4 text-amber-600" />
+                              ) : (
+                                <Unlock className="w-4 h-4 text-slate-400" />
+                              )}
+                              <span className="font-medium">Khóa hội thoại VIP</span>
+                            </div>
+                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                              selectedConvData.isLocked
+                                ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
+                                : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                            }`}>
+                              {selectedConvData.isLocked ? 'ĐANG KHÓA' : 'MỞ'}
+                            </span>
+                          </DropdownMenuItem>
+                        )}
+
+                        {/* Bật/Tắt nhận tin nhắn (Mute) */}
+                        <DropdownMenuItem
+                          onClick={() => handleToggleMute(selectedConvData.id)}
+                          className="flex items-center justify-between px-2 py-1.5 text-xs rounded-md cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <div className="flex items-center gap-2">
+                            {selectedConvData.isMuted ? (
+                              <VolumeX className="w-4 h-4 text-red-500" />
+                            ) : (
+                              <Volume2 className="w-4 h-4 text-slate-400" />
+                            )}
+                            <span className="font-medium">Nhận thông báo</span>
+                          </div>
+                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                            selectedConvData.isMuted
+                              ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'
+                              : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                          }`}>
+                            {selectedConvData.isMuted ? 'TẮT' : 'BẬT'}
+                          </span>
+                        </DropdownMenuItem>
+
+                        <DropdownMenuSeparator />
+
+                        {/* Xóa cuộc hội thoại */}
+                        <DropdownMenuItem
+                          onClick={() => handleSoftDeleteConv(selectedConvData.id)}
+                          className="flex items-center gap-2 px-2 py-1.5 text-xs text-red-600 dark:text-red-400 rounded-md cursor-pointer hover:bg-red-50 dark:hover:bg-red-950/50 font-semibold"
+                        >
+                          <Trash2 className="w-4 h-4 text-red-500" />
+                          <span>Chuyển vào thùng rác</span>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   );
                 })()}
-
-                {/* Nút Khóa/Mở khóa hội thoại VIP — chỉ orgadmin/manager */}
-                {(currentRole === 'orgadmin' || currentRole === 'manager') && (
-                  <button
-                    onClick={() => handleToggleLock(selectedConvData.id, !!selectedConvData.isLocked)}
-                    className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${selectedConvData.isLocked
-                      ? 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100 dark:bg-amber-950/50 dark:border-amber-800 dark:text-amber-400'
-                      : 'bg-slate-100 text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
-                      }`}
-                    title={selectedConvData.isLocked ? 'Đang khóa — hệ thống không tự động chuyển/bỏ gán. Bấm để mở khóa' : 'Khóa hội thoại này (chặn tự động phân công/bỏ gán)'}
-                  >
-                    {selectedConvData.isLocked ? (
-                      <Lock className="w-4 h-4 text-amber-600 shrink-0" />
-                    ) : (
-                      <Unlock className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-                    )}
-                    <span className="hidden xl:inline">
-                      {selectedConvData.isLocked ? 'Đang khóa' : 'Khóa hội thoại'}
-                    </span>
-                  </button>
-                )}
-
-                {/* Nút Bật/Tắt nhận tin nhắn riêng cho đoạn hội thoại */}
-                <button
-                  onClick={() => handleToggleMute(selectedConvData.id)}
-                  className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${selectedConvData.isMuted
-                    ? 'bg-red-50 text-red-600 border-red-200 hover:bg-red-100 dark:bg-red-950/50 dark:border-red-800 dark:text-red-400'
-                    : 'bg-slate-100 text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
-                    }`}
-                  title={selectedConvData.isMuted ? 'Đang TẮT nhận tin — Bấm để BẬT lại' : 'Đang BẬT nhận tin — Bấm để TẮT'}
-                >
-                  {selectedConvData.isMuted ? (
-                    <VolumeX className="w-4 h-4 text-red-500 shrink-0" />
-                  ) : (
-                    <Volume2 className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-                  )}
-                  <span className="hidden xl:inline">
-                    {selectedConvData.isMuted ? 'Tắt nhận tin' : 'Bật nhận tin'}
-                  </span>
-                </button>
 
                 {/* Nút Đóng / Mở Khung thông tin hội thoại */}
                 <button
                   onClick={() => setShowRightSidebar(!showRightSidebar)}
-                  className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${showRightSidebar
+                  className={`h-8 w-8 rounded-lg flex items-center justify-center border transition cursor-pointer shadow-2xs ${showRightSidebar
                     ? 'bg-violet-50 text-violet-700 border-violet-200 hover:bg-violet-100 dark:bg-violet-950/60 dark:border-violet-800 dark:text-violet-300'
-                    : 'bg-slate-100 text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
+                    : 'bg-white text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-100 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-700'
                     }`}
-                  title={showRightSidebar ? 'Thu gọn khung thông tin hội thoại' : 'Mở rộng khung thông tin hội thoại'}
+                  title={showRightSidebar ? 'Thu gọn khung thông tin khách hàng' : 'Mở rộng khung thông tin khách hàng'}
                 >
                   {showRightSidebar ? <PanelRightClose className="w-4 h-4 shrink-0" /> : <PanelRightOpen className="w-4 h-4 shrink-0" />}
-                  <span className="hidden xl:inline">
-                    {showRightSidebar ? 'Ẩn thông tin' : 'Thông tin'}
-                  </span>
                 </button>
               </div>
             )}
@@ -2933,8 +3099,17 @@ export default function InboxPage() {
                       {selectedConvData.isGroup ? <Users className="w-8 h-8" /> : (selectedConvData.customer?.name || selectedConvData.title || 'K').charAt(0).toUpperCase()}
                     </div>
                   )}
-                  <h3 className="font-bold text-sm text-slate-800 mt-2.5 text-center">
-                    {selectedConvData.customer?.name || selectedConvData.title || (selectedConvData.isGroup ? 'Nhóm Chat' : 'Khách hàng')}
+                  <h3 className="font-bold text-sm text-slate-800 mt-2.5 text-center flex items-center justify-center gap-1.5">
+                    <span className="truncate">{selectedConvData.customer?.name || selectedConvData.title || (selectedConvData.isGroup ? 'Nhóm Chat' : 'Khách hàng')}</span>
+                    {!selectedConvData.isGroup && (
+                      <button
+                        onClick={handleOpenCustomerModal}
+                        className="text-slate-400 hover:text-primary-600 transition cursor-pointer p-0.5"
+                        title="Chỉnh sửa thông tin khách hàng"
+                      >
+                        <User className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </h3>
                   <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold mt-1">
                     Nền tảng: {selectedConvData.platform} {selectedConvData.isGroup ? '(Nhóm)' : '(Cá nhân)'}
@@ -3490,6 +3665,42 @@ export default function InboxPage() {
         message={forwardingMessage}
         conversations={conversations}
         currentConversationId={selectedConvId || undefined}
+      />
+
+      {/* Reusable Customer Detail & Notes Modal (cho chat đơn 1:1) */}
+      <CustomerDetailModal
+        isOpen={isCustomerModalOpen}
+        onClose={() => setIsCustomerModalOpen(false)}
+        customer={activeCustomer}
+        channelId={selectedConvData?.channelId}
+        channelName={selectedConvChannel?.name}
+        platform={selectedConvData?.platform}
+        canMerge={currentRole === 'orgadmin' || currentRole === 'manager'}
+        onSuccess={async (updatedCust, tagIds) => {
+          if (!selectedConvData) return;
+          // Đồng bộ nhãn cho hội thoại
+          await TagService.assignToConversation(selectedConvData.id, { tagIds });
+
+          // Cập nhật state conversations
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id === selectedConvData.id
+                ? {
+                    ...c,
+                    title: updatedCust.name || c.title,
+                    tagIds,
+                    customer: {
+                      ...(c.customer as any),
+                      name: updatedCust.name,
+                      phone: updatedCust.phone,
+                      tagIds,
+                      notes: updatedCust.notes,
+                    },
+                  }
+                : c,
+            ),
+          );
+        }}
       />
     </>
   );
