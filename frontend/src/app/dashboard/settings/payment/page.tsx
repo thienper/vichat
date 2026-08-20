@@ -264,16 +264,16 @@ export default function PaymentSettingsPage(): React.ReactElement {
   const planTitle = isTrial
     ? 'Gói Dùng Thử PRO'
     : isActivePro
-    ? 'Gói PRO Doanh Nghiệp'
-    : PLAN_LABELS[subscription?.planName || 'free'] || subscription?.planName || 'Gói Miễn Phí';
+      ? 'Gói PRO Doanh Nghiệp'
+      : PLAN_LABELS[subscription?.planName || 'free'] || subscription?.planName || 'Gói Miễn Phí';
 
   const planDesc = isTrial
     ? 'Đang trải nghiệm đầy đủ tính năng PRO miễn phí'
     : isActivePro
-    ? (subscription?.description || 'Tối ưu cho đội bán hàng & CSKH đa kênh')
-    : isExpired
-    ? 'Gói cước đã hết hạn sử dụng — vui lòng mua gói mới'
-    : (subscription?.description || 'Trải nghiệm cá nhân');
+      ? (subscription?.description || 'Tối ưu cho đội bán hàng & CSKH đa kênh')
+      : isExpired
+        ? 'Gói cước đã hết hạn sử dụng — vui lòng mua gói mới'
+        : (subscription?.description || 'Trải nghiệm cá nhân');
 
   if (loading) {
     return (
@@ -294,7 +294,7 @@ export default function PaymentSettingsPage(): React.ReactElement {
     <>
       <Topbar title="Gói của tôi" />
       <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
-        
+
         {/* ================= KHỐI 1: CẢNH BÁO ĐƠN PENDING (NẾU CÓ) ================= */}
         {activePendingOrder && (
           <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-amber-500/5 border-2 border-amber-500/30 shadow-sm flex items-center justify-between flex-wrap gap-4 animate-in fade-in slide-in-from-top-2 duration-300">
@@ -349,7 +349,7 @@ export default function PaymentSettingsPage(): React.ReactElement {
 
         {/* ================= KHỐI 2: THÔNG TIN GÓI & QUYỀN LỢI ================= */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          
+
           {/* Card 1: Gói hiện tại */}
           <Card className="lg:col-span-7 border border-border/80 bg-card rounded-3xl shadow-xs overflow-hidden flex flex-col justify-between">
             <div>
@@ -383,7 +383,7 @@ export default function PaymentSettingsPage(): React.ReactElement {
 
               {/* Card Body: Metric Stat Pills */}
               <CardContent className="p-6 space-y-6">
-                
+
                 {/* 3 Metric Stat Boxes */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {/* Stat 1: Thời hạn */}
@@ -403,11 +403,10 @@ export default function PaymentSettingsPage(): React.ReactElement {
                       <Clock className="w-3.5 h-3.5 text-amber-500" />
                       {isTrial ? 'Dùng thử còn' : 'Còn lại'}
                     </span>
-                    <span className={`text-xs sm:text-sm font-bold font-mono ${
-                      daysRemaining <= 7 ? 'text-red-500' :
-                      daysRemaining <= 30 ? 'text-amber-600 dark:text-amber-400' :
-                      'text-foreground'
-                    }`}>
+                    <span className={`text-xs sm:text-sm font-bold font-mono ${daysRemaining <= 7 ? 'text-red-500' :
+                        daysRemaining <= 30 ? 'text-amber-600 dark:text-amber-400' :
+                          'text-foreground'
+                      }`}>
                       {daysRemaining > 0 ? `${daysRemaining} ngày` : '0 ngày'}
                     </span>
                   </div>
@@ -458,7 +457,7 @@ export default function PaymentSettingsPage(): React.ReactElement {
                       Trần tối đa 90 ngày
                     </span>
                   </div>
-                  
+
                   {isCapReached ? (
                     <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-500/20 text-xs text-sky-700 dark:text-sky-300">
                       Gói của bạn hiện còn <strong>{daysRemaining} ngày</strong> (đã đạt mức tối đa 90 ngày). Bạn có thể gia hạn tiếp khi thời hạn còn dưới 60 ngày.
@@ -476,13 +475,12 @@ export default function PaymentSettingsPage(): React.ReactElement {
                             type="button"
                             disabled={isDisabled}
                             onClick={() => setSelectedMonths(m)}
-                            className={`relative p-3 rounded-2xl border text-center transition-all duration-200 cursor-pointer flex flex-col justify-center items-center gap-1 ${
-                              isDisabled
+                            className={`relative p-3 rounded-2xl border text-center transition-all duration-200 cursor-pointer flex flex-col justify-center items-center gap-1 ${isDisabled
                                 ? 'opacity-40 cursor-not-allowed border-border bg-muted/20 text-muted-foreground'
                                 : isSelected
-                                ? 'border-primary bg-primary/10 text-primary shadow-xs ring-1 ring-primary'
-                                : 'border-border/80 bg-card hover:bg-muted/60 text-foreground'
-                            }`}
+                                  ? 'border-primary bg-primary/10 text-primary shadow-xs ring-1 ring-primary'
+                                  : 'border-border/80 bg-card hover:bg-muted/60 text-foreground'
+                              }`}
                           >
                             {m === 3 && !isDisabled && (
                               <span className="absolute -top-2.5 bg-primary text-white text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full shadow-xs">
@@ -529,11 +527,10 @@ export default function PaymentSettingsPage(): React.ReactElement {
                   onClick={() => handleCreateOrder(proPkg.id, selectedMonths, 'renew')}
                   disabled={orderLoading || isCapReached}
                   size="sm"
-                  className={`text-xs font-bold gap-1.5 rounded-xl h-10 px-5 shadow-xs ${
-                    isCapReached
+                  className={`text-xs font-bold gap-1.5 rounded-xl h-10 px-5 shadow-xs ${isCapReached
                       ? 'bg-muted text-muted-foreground cursor-not-allowed'
                       : 'bg-gradient-to-r from-primary to-indigo-600 hover:from-primary/90 hover:to-indigo-600/90 text-white'
-                  }`}
+                    }`}
                 >
                   {orderLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
                   {isCapReached

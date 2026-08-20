@@ -121,10 +121,10 @@ function AuthFormInner() {
   };
 
   return (
-    <div className="max-w-[1020px] w-full bg-card/95 backdrop-blur-2xl rounded-3xl border border-border/80 shadow-2xl shadow-primary/10 overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[580px] transition-all duration-300">
+    <div className="max-w-[480px] lg:max-w-[1020px] w-full bg-card/95 backdrop-blur-2xl rounded-3xl border border-border/80 shadow-2xl shadow-primary/10 overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-auto lg:min-h-[580px] transition-all duration-300">
       
-      {/* ================= LEFT SIDE: Live AI & Omnichannel Showcase ================= */}
-      <div className="lg:col-span-5 relative p-8 sm:p-10 flex flex-col justify-between overflow-hidden bg-gradient-to-br from-primary/15 via-sky-500/10 to-indigo-600/15 border-b lg:border-b-0 lg:border-r border-border">
+      {/* ================= LEFT SIDE: Live AI & Omnichannel Showcase (Hidden on Mobile, Visible on Desktop) ================= */}
+      <div className="hidden lg:flex lg:col-span-5 relative p-8 sm:p-10 flex-col justify-between overflow-hidden bg-gradient-to-br from-primary/15 via-sky-500/10 to-indigo-600/15 border-r border-border">
         {/* Background Ambient Glows */}
         <div className="absolute -top-16 -left-16 w-48 h-48 bg-primary/20 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute -bottom-16 -right-16 w-48 h-48 bg-sky-500/20 rounded-full blur-3xl pointer-events-none" />
@@ -213,7 +213,7 @@ function AuthFormInner() {
       </div>
 
       {/* ================= RIGHT SIDE: Auth Form ================= */}
-      <div className="lg:col-span-7 p-8 sm:p-10 flex flex-col justify-between space-y-6 bg-card">
+      <div className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-between space-y-6 bg-card w-full">
         <div>
           {/* Header Title */}
           <div className="space-y-1.5 text-left">

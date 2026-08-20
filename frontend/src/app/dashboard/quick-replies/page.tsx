@@ -1,31 +1,25 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Topbar from '@/components/layout/Topbar';
 import toast from 'react-hot-toast';
 import {
-  QuickReplyService, QuickReply, CategoryTemplates, IndustryTemplate,
+  QuickReplyService,
+  QuickReply,
+  IndustryTemplate,
 } from '@/services/quick-reply.service';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import {
   Briefcase, ChevronDown, ChevronUp, Plus, Edit3, Trash2, Check,
   Globe, ShoppingBag, Shirt, Coffee, Home, Sparkles, Key, GraduationCap,
-  Loader2, AlertCircle, X,
+  Loader2, X, Copy, Search, MessageSquareQuote, Bot, Users, User,
 } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import {
   Table,
   TableHeader,
@@ -34,21 +28,33 @@ import {
   TableHead,
   TableCell,
 } from '@/components/ui/table';
-import { Skeleton } from '@/components/ui/skeleton';
 
-// ─── Platform badge colors ─────────────────────────────────────────────────────
-const platformColor: Record<string, string> = {
-  zalo: 'bg-blue-500',
-  facebook: 'bg-indigo-600',
-  telegram: 'bg-sky-500',
-  youtube: 'bg-red-500',
-};
-
-const platformLabel: Record<string, string> = {
-  zalo: 'Z',
-  facebook: 'F',
-  telegram: 'TG',
-  youtube: 'YT',
+// ─── Platform badge styling ───────────────────────────────────────────────────
+const platformConfig: Record<string, { bg: string; text: string; label: string; badgeClass: string }> = {
+  zalo: {
+    bg: 'bg-blue-500',
+    text: 'text-blue-500',
+    label: 'Zalo',
+    badgeClass: 'border-blue-500/30 text-blue-600 dark:text-blue-400 bg-blue-500/10',
+  },
+  facebook: {
+    bg: 'bg-indigo-600',
+    text: 'text-indigo-600',
+    label: 'Facebook',
+    badgeClass: 'border-indigo-500/30 text-indigo-600 dark:text-indigo-400 bg-indigo-500/10',
+  },
+  telegram: {
+    bg: 'bg-sky-500',
+    text: 'text-sky-500',
+    label: 'Telegram',
+    badgeClass: 'border-sky-500/30 text-sky-600 dark:text-sky-400 bg-sky-500/10',
+  },
+  youtube: {
+    bg: 'bg-red-500',
+    text: 'text-red-500',
+    label: 'YouTube',
+    badgeClass: 'border-red-500/30 text-red-600 dark:text-red-400 bg-red-500/10',
+  },
 };
 
 // ─── Icon map ─────────────────────────────────────────────────────────────────
@@ -63,17 +69,55 @@ const categoryIconMap: Record<string, React.ReactNode> = {
   education: <GraduationCap className="w-4 h-4 text-cyan-500" />,
 };
 
-export default function QuickRepliesPage() {
+// ─── Variables list & descriptions ─────────────────────────────────────────────
+const AVAILABLE_VARIABLES = [
+  { tag: '{ten}', label: 'Tên khách hàng', sample: 'Nguyễn Văn A' },
+  { tag: '{phone}', label: 'Số điện thoại', sample: '0987 654 321' },
+  { tag: '{nv}', label: 'Tên tư vấn viên', sample: 'VieChat AI' },
+  { tag: '{ngay}', label: 'Ngày hiện tại', sample: new Date().toLocaleDateString('vi-VN') },
+  { tag: '{gio}', label: 'Giờ hiện tại', sample: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) },
+];
+
+/** Render content with highlighted variable pills */
+function renderHighlightedContent(text: string) {
+  if (!text) return null;
+  const parts = text.split(/(\{[a-zA-Z0-9_-]+\})/g);
+  return (
+    <>
+      {parts.map((part, idx) => {
+        if (part.startsWith('{') && part.endsWith('}')) {
+          return (
+            <span
+              key={idx}
+              className="inline-flex items-center px-1.5 py-0.2 mx-0.5 rounded text-[10px] font-mono font-semibold bg-primary/15 text-primary border border-primary/25"
+            >
+              {part}
+            </span>
+          );
+        }
+        return <span key={idx}>{part}</span>;
+      })}
+    </>
+  );
+}
+
+export default function QuickRepliesPage(): React.ReactElement {
   const [quickReplies, setQuickReplies] = useState<QuickReply[]>([]);
   const [channels, setChannels] = useState<ChannelItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isLibraryExpanded, setIsLibraryExpanded] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Search & Filter
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterScope, setFilterScope] = useState<'all' | 'shop' | 'personal'>('all');
 
   // Categories & Templates
   const categories = QuickReplyService.getIndustryCategories();
   const [selectedCatId, setSelectedCatId] = useState<string>('common');
+  const [librarySearchQuery, setLibrarySearchQuery] = useState('');
 
   // Form States
   const [shortcut, setShortcut] = useState('');
@@ -84,6 +128,7 @@ export default function QuickRepliesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const libraryRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
 
   const loadQuickReplies = useCallback(async () => {
     setLoading(true);
@@ -121,16 +166,33 @@ export default function QuickRepliesPage() {
     setContent((prev) => prev + varStr);
   };
 
+  // Copy shortcut to clipboard
+  const handleCopyShortcut = (item: QuickReply) => {
+    navigator.clipboard.writeText(item.shortcut);
+    setCopiedId(item.id);
+    toast.success(`Đã sao chép phím tắt "${item.shortcut}"`);
+    setTimeout(() => setCopiedId(null), 1800);
+  };
+
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!shortcut.trim() || !title.trim() || !content.trim()) return;
+    let formattedShortcut = shortcut.trim();
+    if (!formattedShortcut.startsWith('/')) {
+      formattedShortcut = '/' + formattedShortcut;
+    }
+
+    if (!formattedShortcut || !title.trim() || !content.trim()) {
+      toast.error('Vui lòng điền đầy đủ các trường bắt buộc.');
+      return;
+    }
+
     setSubmitting(true);
 
     try {
       if (editingId) {
         // === CẬP NHẬT ===
         await QuickReplyService.updateQuickReply(editingId, {
-          shortcut: shortcut.trim(),
+          shortcut: formattedShortcut,
           title: title.trim(),
           content: content.trim(),
           scope,
@@ -140,7 +202,7 @@ export default function QuickRepliesPage() {
       } else {
         // === TẠO MỚI ===
         await QuickReplyService.createQuickReply({
-          shortcut: shortcut.trim(),
+          shortcut: formattedShortcut,
           title: title.trim(),
           content: content.trim(),
           scope,
@@ -165,7 +227,7 @@ export default function QuickRepliesPage() {
     setContent(item.content);
     setScope(item.scope === 'personal' ? 'personal' : 'shop');
     setSelectedChannels(item.channelIds ?? []);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const handleDeleteItem = async (id: string) => {
@@ -255,127 +317,224 @@ export default function QuickRepliesPage() {
 
   const selectedCategoryObj = categories.find((c) => c.id === selectedCatId) || categories[0];
 
+  // Lọc template trong thư viện nếu có từ khóa
+  const filteredCategoryTemplates = useMemo(() => {
+    if (!librarySearchQuery.trim()) return selectedCategoryObj.templates;
+    const query = librarySearchQuery.toLowerCase();
+    return selectedCategoryObj.templates.filter(
+      (t) =>
+        t.title.toLowerCase().includes(query) ||
+        t.shortcut.toLowerCase().includes(query) ||
+        t.content.toLowerCase().includes(query),
+    );
+  }, [selectedCategoryObj, librarySearchQuery]);
+
+  // Lọc danh sách trả lời nhanh
+  const filteredQuickReplies = useMemo(() => {
+    return quickReplies.filter((item) => {
+      const matchesScope =
+        filterScope === 'all' ? true : item.scope === filterScope;
+      const query = searchQuery.trim().toLowerCase();
+      const matchesQuery =
+        !query ||
+        item.shortcut.toLowerCase().includes(query) ||
+        item.title.toLowerCase().includes(query) ||
+        item.content.toLowerCase().includes(query);
+      return matchesScope && matchesQuery;
+    });
+  }, [quickReplies, filterScope, searchQuery]);
+
+  // Render live preview message text with sample variable data
+  const livePreviewText = useMemo(() => {
+    if (!content) return 'Nội dung tin nhắn mẫu sẽ hiển thị trực quan tại đây...';
+    let text = content;
+    AVAILABLE_VARIABLES.forEach((v) => {
+      text = text.replaceAll(v.tag, v.sample);
+    });
+    return text;
+  }, [content]);
+
   return (
     <>
       <Topbar title="Trả lời nhanh" />
 
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
-        {/* ================= TOP EXPANDABLE TEMPLATE LIBRARY BANNER ================= */}
-        <Card ref={libraryRef} className="border-border bg-card shadow-xs overflow-hidden">
-          {/* Header bar */}
-          <div className="px-5 py-3.5 flex items-center justify-between border-b border-border bg-card">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 select-none bg-background text-foreground transition-colors duration-200">
+        
+        {/* ================= 1. EXPANDABLE INDUSTRY TEMPLATE LIBRARY ================= */}
+        <div
+          ref={libraryRef}
+          className={`rounded-2xl border border-border bg-card shadow-xs transition-all duration-300 overflow-hidden ${
+            isLibraryExpanded ? 'ring-2 ring-primary/30 border-primary/40' : ''
+          }`}
+        >
+          {/* Header Bar */}
+          <div
+            className={`px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/20 ${
+              isLibraryExpanded ? 'border-b border-border' : ''
+            }`}
+          >
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-muted text-muted-foreground flex items-center justify-center font-bold">
+              <div className="w-8 h-8 rounded-lg bg-primary/15 text-primary flex items-center justify-center font-bold shadow-xs">
                 <Briefcase className="w-4 h-4" />
               </div>
-              <span className="font-semibold text-xs text-foreground">
-                Thư viện mẫu theo ngành nghề —{' '}
-                <span className="text-muted-foreground font-normal">
-                  chọn ngành, bấm + Thêm để đưa mẫu vào danh sách
+              <div>
+                <span className="font-bold text-xs sm:text-sm text-foreground flex items-center gap-2">
+                  Thư viện mẫu câu theo ngành nghề
+                  <Badge variant="secondary" className="text-[10px] bg-primary/10 text-primary border border-primary/20">
+                    Gợi ý sẵn
+                  </Badge>
                 </span>
-              </span>
+                <span className="text-[11px] text-muted-foreground block">
+                  Chọn ngành kinh doanh, bấm <strong className="text-foreground">+ Thêm</strong> hoặc <strong className="text-foreground">Thêm cả nhóm</strong> để đưa mẫu vào danh sách
+                </span>
+              </div>
             </div>
 
             <Button
               variant="outline"
               size="sm"
               onClick={() => setIsLibraryExpanded(!isLibraryExpanded)}
-              className="text-xs font-semibold gap-1.5 h-8"
+              className="text-xs font-semibold gap-1.5 h-8 rounded-lg border-border hover:bg-muted shrink-0 cursor-pointer"
             >
               {isLibraryExpanded ? (
                 <>
-                  <ChevronUp className="w-3.5 h-3.5" />
+                  <ChevronUp className="w-3.5 h-3.5 text-primary" />
                   <span>Thu gọn</span>
                 </>
               ) : (
                 <>
-                  <ChevronDown className="w-3.5 h-3.5" />
-                  <span>Mở thư viện</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-primary" />
+                  <span>Mở thư viện mẫu ({categories.reduce((acc, c) => acc + c.templates.length, 0)} mẫu)</span>
                 </>
               )}
             </Button>
           </div>
 
-          {/* Expanded Library Body */}
+          {/* Expanded Library Content */}
           {isLibraryExpanded && (
-            <CardContent className="p-5">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                {/* Left Category List */}
+            <div className="p-4 sm:p-5 space-y-4">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                
+                {/* Left Category Selection Pills */}
                 <div className="lg:col-span-3 space-y-1 bg-muted/40 p-2 rounded-xl border border-border">
+                  <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider px-2 py-1 block">
+                    Danh mục ngành
+                  </span>
                   {categories.map((cat) => {
                     const isSelected = selectedCatId === cat.id;
+                    const addedCount = cat.templates.filter((tpl) =>
+                      quickReplies.some((qr) => qr.shortcut === tpl.shortcut),
+                    ).length;
+
                     return (
                       <button
                         key={cat.id}
                         onClick={() => setSelectedCatId(cat.id)}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition text-left cursor-pointer ${
+                        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                           isSelected
                             ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
                             : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                         }`}
                       >
-                        {categoryIconMap[cat.id] || <Globe className="w-4 h-4" />}
-                        <span className="flex-1 truncate">{cat.name}</span>
+                        <div className="flex items-center gap-2 truncate">
+                          {categoryIconMap[cat.id] || <Globe className="w-3.5 h-3.5" />}
+                          <span className="truncate">{cat.name}</span>
+                        </div>
+                        <span
+                          className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                            isSelected
+                              ? 'bg-primary-foreground/20 text-primary-foreground'
+                              : 'bg-muted-foreground/10 text-muted-foreground'
+                          }`}
+                        >
+                          {addedCount}/{cat.templates.length}
+                        </span>
                       </button>
                     );
                   })}
                 </div>
 
-                {/* Right Category Templates Grid */}
-                <div className="lg:col-span-9 space-y-4">
-                  {/* Category Header & Add Group Button */}
-                  <div className="flex items-center justify-between border-b border-border pb-3">
+                {/* Right Template Cards Grid */}
+                <div className="lg:col-span-9 space-y-3.5">
+                  {/* Category Header Bar */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-border">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-foreground">
-                        {selectedCategoryObj.name}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        · {selectedCategoryObj.templates.length} mẫu gợi ý
-                      </span>
+                      <div className="w-6 h-6 rounded-md bg-primary/10 flex items-center justify-center">
+                        {categoryIconMap[selectedCategoryObj.id] || <Globe className="w-3.5 h-3.5 text-primary" />}
+                      </div>
+                      <div>
+                        <h3 className="text-xs font-bold text-foreground">
+                          {selectedCategoryObj.name}
+                        </h3>
+                        <span className="text-[11px] text-muted-foreground">
+                          Có sẵn {selectedCategoryObj.templates.length} mẫu câu chuẩn ngành
+                        </span>
+                      </div>
                     </div>
 
-                    <Button
-                      size="sm"
-                      onClick={handleAddGroupTemplates}
-                      disabled={submitting}
-                      className="text-xs font-semibold gap-1.5 h-8"
-                    >
-                      {submitting ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Plus className="w-3.5 h-3.5" />
-                      )}
-                      <span>Thêm cả nhóm</span>
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      {/* Search inside templates */}
+                      <div className="relative w-40 sm:w-48">
+                        <Search className="w-3 h-3 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <Input
+                          type="text"
+                          value={librarySearchQuery}
+                          onChange={(e) => setLibrarySearchQuery(e.target.value)}
+                          placeholder="Lọc mẫu..."
+                          className="h-7 pl-7 text-xs rounded-lg bg-background"
+                        />
+                      </div>
+
+                      <Button
+                        size="sm"
+                        onClick={handleAddGroupTemplates}
+                        disabled={submitting}
+                        className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold gap-1.5 h-7 rounded-lg shadow-xs cursor-pointer shrink-0"
+                      >
+                        {submitting ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Plus className="w-3.5 h-3.5" />
+                        )}
+                        <span>Thêm cả nhóm</span>
+                      </Button>
+                    </div>
                   </div>
 
                   {/* Template Cards Grid */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5">
-                    {selectedCategoryObj.templates.map((tpl) => {
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                    {filteredCategoryTemplates.map((tpl) => {
                       const isAdded = quickReplies.some((qr) => qr.shortcut === tpl.shortcut);
 
                       return (
-                        <Card
+                        <div
                           key={tpl.id}
-                          className="border-border bg-card p-4 flex flex-col justify-between space-y-3 hover:border-primary/40 transition"
+                          className={`p-3.5 flex flex-col justify-between space-y-2.5 rounded-xl border transition-all duration-200 ${
+                            isAdded
+                              ? 'bg-muted/30 border-border opacity-90'
+                              : 'bg-card border-border hover:border-primary/50 hover:shadow-xs shadow-2xs'
+                          }`}
                         >
                           <div className="space-y-1.5">
-                            <div className="flex items-center gap-2">
-                              <Badge variant="outline" className="font-mono text-[10px] px-1.5 py-0 bg-muted/40">
+                            <div className="flex items-center justify-between gap-2">
+                              <Badge variant="outline" className="font-mono text-[10px] font-bold px-1.5 py-0 bg-primary/10 text-primary border-primary/25">
                                 {tpl.shortcut}
                               </Badge>
-                              <span className="font-semibold text-xs text-foreground truncate">
+                              <span className="font-bold text-xs text-foreground truncate flex-1 text-right">
                                 {tpl.title}
                               </span>
                             </div>
-                            <p className="text-xs text-muted-foreground line-clamp-3 leading-relaxed whitespace-pre-line">
-                              {tpl.content}
-                            </p>
+                            <div className="text-xs text-muted-foreground line-clamp-3 leading-relaxed whitespace-pre-line bg-muted/40 p-2 rounded-lg border border-border/50">
+                              {renderHighlightedContent(tpl.content)}
+                            </div>
                           </div>
 
-                          <div className="pt-2">
+                          <div className="pt-1.5 flex items-center justify-between border-t border-border/50">
+                            <span className="text-[10px] text-muted-foreground">
+                              {tpl.shortcut.length} ký tự
+                            </span>
                             {isAdded ? (
-                              <Badge variant="outline" className="text-[11px] font-medium border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 gap-1">
+                              <Badge variant="outline" className="text-[10px] font-semibold border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 gap-1 py-0.5 px-1.5">
                                 <Check className="w-3 h-3 text-emerald-500" />
                                 <span>Đã thêm</span>
                               </Badge>
@@ -385,312 +544,508 @@ export default function QuickRepliesPage() {
                                 variant="outline"
                                 onClick={() => handleAddTemplate(tpl)}
                                 disabled={submitting}
-                                className="h-7 text-xs font-medium gap-1 text-primary"
+                                className="h-6 text-xs font-semibold gap-1 text-primary border-primary/30 hover:bg-primary hover:text-primary-foreground rounded-md cursor-pointer transition-all"
                               >
-                                <Plus className="w-3.5 h-3.5" />
+                                <Plus className="w-3 h-3" />
                                 <span>Thêm</span>
                               </Button>
                             )}
                           </div>
-                        </Card>
+                        </div>
                       );
                     })}
                   </div>
                 </div>
               </div>
-            </CardContent>
+            </div>
           )}
-        </Card>
+        </div>
 
-        {/* ================= MAIN WORKSPACE (FORM + LIST) ================= */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left Column — Form (5 cols) */}
-          <Card className="lg:col-span-5 border-border bg-card shadow-xs">
-            <CardHeader className="pb-3 border-b border-border flex flex-row items-center justify-between">
-              <CardTitle className="text-sm font-semibold text-foreground">
-                {editingId ? 'Sửa trả lời nhanh' : 'Tạo trả lời nhanh'}
-              </CardTitle>
-              {editingId && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={resetForm}
-                  className="h-7 text-xs text-muted-foreground hover:text-foreground gap-1"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  Huỷ sửa
-                </Button>
-              )}
-            </CardHeader>
-
-            <CardContent className="p-5">
-              <form onSubmit={handleSubmitForm} className="space-y-4">
-                {/* Shortcut */}
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium">Shortcut *</Label>
-                  <Input
-                    type="text"
-                    required
-                    value={shortcut}
-                    onChange={(e) => setShortcut(e.target.value)}
-                    placeholder="/chao"
-                    className="text-xs font-mono"
-                  />
-                </div>
-
-                {/* Title */}
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium">Tiêu đề *</Label>
-                  <Input
-                    type="text"
-                    required
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Chào khách"
-                    className="text-xs"
-                  />
-                </div>
-
-                {/* Content + Variable Insertion Pills */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between flex-wrap gap-1">
-                    <Label className="text-xs font-medium">Nội dung *</Label>
-                    <div className="flex items-center gap-1 text-[11px] text-muted-foreground flex-wrap">
-                      <span>Chèn biến:</span>
-                      {['{ten}', '{phone}', '{nv}', '{ngay}', '{gio}'].map((v) => (
-                        <button
-                          key={v}
-                          type="button"
-                          onClick={() => insertVariable(v)}
-                          className="px-1.5 py-0.5 rounded bg-muted hover:bg-primary hover:text-primary-foreground font-mono text-[10px] font-medium transition cursor-pointer border border-border"
-                        >
-                          {v}
-                        </button>
-                      ))}
-                    </div>
+        {/* ================= 2. MAIN WORKSPACE: FORM (LEFT) + LIST (RIGHT) ================= */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          
+          {/* ================= LEFT COLUMN: FORM & LIVE PREVIEW (5 COLS) ================= */}
+          <div ref={formRef} className="lg:col-span-5">
+            <div className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+              
+              {/* Form Header (Flush and perfectly aligned) */}
+              <div className="py-3.5 px-5 border-b border-border bg-muted/20 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-lg bg-primary/15 text-primary flex items-center justify-center">
+                    {editingId ? <Edit3 className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
                   </div>
-                  <Textarea
-                    rows={5}
-                    required
-                    value={content}
-                    onChange={(e) => setContent(e.target.value)}
-                    placeholder="Em chào A/C {ten} ạ! Em có thể hỗ trợ gì cho mình ạ?"
-                    className="text-xs resize-y"
-                  />
+                  <h3 className="text-sm font-bold text-foreground">
+                    {editingId ? 'Chỉnh sửa trả lời nhanh' : 'Tạo trả lời nhanh'}
+                  </h3>
                 </div>
 
-                {/* Scope Dropdown */}
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium">Phạm vi</Label>
-                  <Select value={scope} onValueChange={(val) => setScope(val as 'shop' | 'personal')}>
-                    <SelectTrigger className="text-xs h-9">
-                      <SelectValue placeholder="Chọn phạm vi" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="shop" className="text-xs">Chung cả shop — mọi nhân viên dùng được</SelectItem>
-                      <SelectItem value="personal" className="text-xs">Cá nhân — chỉ tôi dùng</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {/* Channel Selection */}
-                {channels.length > 0 && (
-                  <div className="space-y-2 pt-1">
-                    <Label className="text-xs font-medium">
-                      Hiện cho tài khoản{' '}
-                      <span className="text-muted-foreground font-normal">(không tick = hiện ở mọi tài khoản)</span>
-                    </Label>
-                    <div className="space-y-2 p-3 rounded-lg border border-border bg-muted/20">
-                      {channels.map((ch) => {
-                        const isChecked = selectedChannels.includes(ch.id);
-                        const color = platformColor[ch.platform] ?? 'bg-muted-foreground';
-                        const label = platformLabel[ch.platform] ?? ch.platform[0]?.toUpperCase();
-                        return (
-                          <label key={ch.id} className="flex items-center gap-2.5 cursor-pointer text-xs">
-                            <Checkbox
-                              checked={isChecked}
-                              onCheckedChange={(checked) => {
-                                setSelectedChannels((prev) =>
-                                  checked
-                                    ? [...prev, ch.id]
-                                    : prev.filter((id) => id !== ch.id),
-                                );
-                              }}
-                            />
-                            <div className="relative shrink-0">
-                              {ch.avatarUrl ? (
-                                <img
-                                  src={ch.avatarUrl}
-                                  alt={ch.name}
-                                  className="w-5 h-5 rounded-full object-cover"
-                                />
-                              ) : (
-                                <div className={`w-5 h-5 rounded-full ${color} flex items-center justify-center text-white text-[8px] font-bold`}>
-                                  {ch.name[0]?.toUpperCase()}
-                                </div>
-                              )}
-                              <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ${color} flex items-center justify-center text-white text-[6px] font-bold border border-background`}>
-                                {label}
-                              </span>
-                            </div>
-                            <span className="font-medium text-foreground truncate">{ch.name}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Submit Button */}
-                <div className="pt-2">
+                {editingId && (
                   <Button
-                    type="submit"
-                    disabled={submitting}
-                    className="w-full text-xs font-semibold gap-2 h-9"
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={resetForm}
+                    className="h-7 text-xs text-muted-foreground hover:text-foreground gap-1 rounded-lg cursor-pointer"
                   >
-                    {submitting ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : editingId ? (
-                      <>
-                        <Check className="w-4 h-4" />
-                        <span>Cập nhật mẫu</span>
-                      </>
-                    ) : (
-                      <span>Lưu mẫu trả lời</span>
-                    )}
+                    <X className="w-3.5 h-3.5" />
+                    Huỷ sửa
                   </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
+                )}
+              </div>
 
-          {/* Right Column — Quick Replies Data Table (7 cols) */}
-          <Card className="lg:col-span-7 border-border bg-card overflow-hidden shadow-xs">
-            {/* Header */}
-            <CardHeader className="pb-3 px-5 py-4 flex flex-row items-center justify-between border-b border-border">
-              <CardTitle className="text-sm font-semibold text-foreground">
-                Danh sách ({quickReplies.length})
-              </CardTitle>
+              {/* Form Content */}
+              <div className="p-4 sm:p-5">
+                <form onSubmit={handleSubmitForm} className="space-y-3.5">
+                  
+                  {/* Shortcut */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-bold text-foreground flex items-center gap-1">
+                        Shortcut (Phím tắt) <span className="text-destructive">*</span>
+                      </Label>
+                      <span className="text-[10px] text-muted-foreground">Bắt đầu bằng dấu <code className="font-mono font-bold text-primary">/</code></span>
+                    </div>
+                    <Input
+                      type="text"
+                      required
+                      value={shortcut}
+                      onChange={(e) => setShortcut(e.target.value)}
+                      placeholder="/chao, /gia, /diachi..."
+                      className="h-9 text-xs font-mono font-bold rounded-xl bg-background border-border pl-3"
+                    />
+                  </div>
 
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setIsLibraryExpanded(true);
-                  libraryRef.current?.scrollIntoView({ behavior: 'smooth' });
-                }}
-                className="text-xs font-semibold gap-1.5 h-8"
-              >
-                <Briefcase className="w-3.5 h-3.5 text-primary" />
-                <span>Thư viện mẫu theo ngành</span>
-              </Button>
-            </CardHeader>
+                  {/* Title */}
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-bold text-foreground flex items-center gap-1">
+                      Tiêu đề gợi nhớ <span className="text-destructive">*</span>
+                    </Label>
+                    <Input
+                      type="text"
+                      required
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder="Chào khách hàng mới, Báo giá combo..."
+                      className="h-9 text-xs rounded-xl bg-background border-border"
+                    />
+                  </div>
 
-            {/* Data Table */}
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow className="border-b border-border bg-muted/40">
-                    <TableHead className="text-xs font-semibold uppercase tracking-wider px-4 py-3">Shortcut</TableHead>
-                    <TableHead className="text-xs font-semibold uppercase tracking-wider px-4 py-3">Tiêu đề</TableHead>
-                    <TableHead className="text-xs font-semibold uppercase tracking-wider px-4 py-3">Phạm vi</TableHead>
-                    <TableHead className="text-xs font-semibold uppercase tracking-wider px-4 py-3">Nội dung</TableHead>
-                    <TableHead className="text-xs font-semibold uppercase tracking-wider px-4 py-3 text-right pr-6">Thao tác</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {loading ? (
-                    <TableRow>
-                      <TableCell colSpan={5} className="py-12 text-center">
-                        <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                          <Loader2 className="w-4 h-4 animate-spin text-primary" />
-                          <span className="text-xs">Đang tải danh sách...</span>
+                  {/* Content + Variable Insertion Chips */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between flex-wrap gap-1">
+                      <Label className="text-xs font-bold text-foreground flex items-center gap-1">
+                        Nội dung tin nhắn <span className="text-destructive">*</span>
+                      </Label>
+                      <span className="text-[10px] text-muted-foreground">
+                        {content.length} ký tự
+                      </span>
+                    </div>
+
+                    {/* Variable Pills Toolbar */}
+                    <div className="p-2 rounded-xl bg-muted/40 border border-border/70 space-y-1">
+                      <div className="flex items-center justify-between text-[10px] text-muted-foreground font-medium">
+                        <span className="flex items-center gap-1">
+                          <Sparkles className="w-3 h-3 text-primary" /> Chèn biến tự động:
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {AVAILABLE_VARIABLES.map((v) => (
+                          <button
+                            key={v.tag}
+                            type="button"
+                            onClick={() => insertVariable(v.tag)}
+                            title={`Chèn biến: ${v.label} (ví dụ: ${v.sample})`}
+                            className="group px-2 py-0.5 rounded-lg bg-background hover:bg-primary/10 border border-border hover:border-primary/40 text-[10px] font-mono transition-all cursor-pointer shadow-2xs flex items-center gap-1 active:scale-95"
+                          >
+                            <span className="font-bold text-primary">{v.tag}</span>
+                            <span className="text-[10px] text-muted-foreground group-hover:text-foreground font-sans transition-colors">({v.label})</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <Textarea
+                      rows={4}
+                      required
+                      value={content}
+                      onChange={(e) => setContent(e.target.value)}
+                      placeholder="Em chào A/C {ten} ạ! Em có thể hỗ trợ gì cho mình ạ?"
+                      className="text-xs rounded-xl bg-background border-border resize-y leading-relaxed"
+                    />
+                  </div>
+
+                  {/* LIVE CHAT BUBBLE PREVIEW */}
+                  <div className="p-3 rounded-xl bg-muted/30 border border-border/80 space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="font-bold text-foreground flex items-center gap-1">
+                        <Bot className="w-3.5 h-3.5 text-primary" /> Xem trước tin nhắn gửi khách
+                      </span>
+                      <Badge variant="secondary" className="text-[9px] px-1 py-0 font-mono">
+                        Xem trước
+                      </Badge>
+                    </div>
+
+                    <div className="flex items-start gap-2 pt-0.5">
+                      <div className="w-6 h-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-[10px] font-bold shrink-0 shadow-xs">
+                        <Bot className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="space-y-0.5 max-w-[90%]">
+                        <div className="p-2.5 rounded-2xl rounded-tl-xs bg-primary text-primary-foreground text-xs leading-relaxed shadow-xs whitespace-pre-line">
+                          {livePreviewText}
                         </div>
-                      </TableCell>
-                    </TableRow>
-                  ) : quickReplies.length > 0 ? (
-                    quickReplies.map((item) => (
-                      <TableRow
-                        key={item.id}
-                        className={`hover:bg-muted/40 transition-colors ${
-                          editingId === item.id ? 'bg-primary/5 border-l-2 border-primary' : ''
+                        <span className="text-[9px] text-muted-foreground font-mono block text-right pr-1">
+                          Đã gửi lúc {new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Scope Selection */}
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-bold text-foreground">Phạm vi sử dụng</Label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setScope('shop')}
+                        className={`p-2 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 ${
+                          scope === 'shop'
+                            ? 'bg-primary/10 border-primary text-foreground font-semibold shadow-2xs ring-1 ring-primary/40'
+                            : 'bg-muted/30 border-border text-muted-foreground hover:bg-muted'
                         }`}
                       >
-                        {/* Shortcut */}
-                        <TableCell className="px-4 py-3.5 font-mono font-semibold text-xs text-primary">
-                          {item.shortcut}
-                          {item.isDefault && (
-                            <Badge variant="outline" className="ml-1.5 text-[9px] px-1 py-0 border-amber-500/30 text-amber-600">
-                              MẶC ĐỊNH
-                            </Badge>
-                          )}
-                        </TableCell>
+                        <Users className={`w-3.5 h-3.5 ${scope === 'shop' ? 'text-primary' : 'text-muted-foreground'}`} />
+                        <div>
+                          <span className="text-xs block font-semibold">Chung cả shop</span>
+                          <span className="text-[10px] text-muted-foreground block font-normal">Mọi nhân viên</span>
+                        </div>
+                      </button>
 
-                        {/* Title */}
-                        <TableCell className="px-4 py-3.5 font-medium text-xs text-foreground max-w-[120px] truncate">
-                          {item.title}
-                        </TableCell>
+                      <button
+                        type="button"
+                        onClick={() => setScope('personal')}
+                        className={`p-2 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 ${
+                          scope === 'personal'
+                            ? 'bg-primary/10 border-primary text-foreground font-semibold shadow-2xs ring-1 ring-primary/40'
+                            : 'bg-muted/30 border-border text-muted-foreground hover:bg-muted'
+                        }`}
+                      >
+                        <User className={`w-3.5 h-3.5 ${scope === 'personal' ? 'text-primary' : 'text-muted-foreground'}`} />
+                        <div>
+                          <span className="text-xs block font-semibold">Cá nhân</span>
+                          <span className="text-[10px] text-muted-foreground block font-normal">Chỉ tài khoản tôi</span>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
 
-                        {/* Scope */}
-                        <TableCell className="px-4 py-3.5">
-                          <div className="flex flex-col gap-1">
-                            <Badge variant="secondary" className="text-[10px] px-1.5 py-0 font-normal">
-                              👥 {item.scope === 'shop' ? 'Chung shop' : 'Cá nhân'}
-                            </Badge>
-                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-normal">
-                              🌐 {item.channelIds?.length ? `${item.channelIds.length} kênh` : 'Mọi kênh'}
-                            </Badge>
-                          </div>
-                        </TableCell>
+                  {/* Channel Selection */}
+                  {channels.length > 0 && (
+                    <div className="space-y-1.5 pt-0.5">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-xs font-bold text-foreground">Áp dụng cho tài khoản</Label>
+                        <span className="text-[10px] text-muted-foreground">(Không tick = Tất cả)</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2.5 rounded-xl border border-border bg-muted/20">
+                        {channels.map((ch) => {
+                          const isChecked = selectedChannels.includes(ch.id);
+                          const cfg = platformConfig[ch.platform] || {
+                            bg: 'bg-muted-foreground',
+                            text: 'text-muted-foreground',
+                            label: ch.platform,
+                            badgeClass: 'border-border text-muted-foreground bg-muted',
+                          };
 
-                        {/* Content */}
-                        <TableCell className="px-4 py-3.5 max-w-[200px]">
-                          <p className="text-muted-foreground text-xs line-clamp-2 leading-relaxed">
-                            {item.content}
-                          </p>
-                        </TableCell>
-
-                        {/* Actions */}
-                        <TableCell className="px-4 py-3.5 text-right pr-6">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => handleEditItem(item)}
-                              className="h-7 text-xs font-medium gap-1"
+                          return (
+                            <label
+                              key={ch.id}
+                              className={`flex items-center gap-2 p-1.5 rounded-lg border transition-all cursor-pointer ${
+                                isChecked
+                                  ? 'bg-primary/10 border-primary/50 font-semibold'
+                                  : 'bg-background/80 border-border/60 hover:bg-muted/60'
+                              }`}
                             >
-                              <Edit3 className="w-3 h-3 text-muted-foreground" /> Sửa
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              onClick={() => handleDeleteItem(item.id)}
-                              disabled={deletingId === item.id}
-                              className="h-7 text-xs font-medium gap-1"
-                            >
-                              {deletingId === item.id ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                              ) : (
-                                <Trash2 className="w-3 h-3" />
-                              )}
-                              {' '}Xoá
-                            </Button>
+                              <Checkbox
+                                checked={isChecked}
+                                onCheckedChange={(checked) => {
+                                  setSelectedChannels((prev) =>
+                                    checked
+                                      ? [...prev, ch.id]
+                                      : prev.filter((id) => id !== ch.id),
+                                  );
+                                }}
+                              />
+                              <div className="relative shrink-0">
+                                {ch.avatarUrl ? (
+                                  <img
+                                    src={ch.avatarUrl}
+                                    alt={ch.name}
+                                    className="w-4 h-4 rounded-full object-cover border border-border"
+                                  />
+                                ) : (
+                                  <div className={`w-4 h-4 rounded-full ${cfg.bg} flex items-center justify-center text-white text-[7px] font-bold`}>
+                                    {ch.name[0]?.toUpperCase()}
+                                  </div>
+                                )}
+                              </div>
+                              <span className="text-xs text-foreground truncate flex-1">{ch.name}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Submit Button */}
+                  <div className="pt-1">
+                    <Button
+                      type="submit"
+                      disabled={submitting}
+                      className="w-full text-xs font-bold gap-1.5 h-10 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs cursor-pointer transition-all"
+                    >
+                      {submitting ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : editingId ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Lưu cập nhật mẫu câu</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Tạo & Lưu mẫu trả lời</span>
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </div>
+
+          {/* ================= RIGHT COLUMN: QUICK REPLIES LIST (7 COLS) ================= */}
+          <div className="lg:col-span-7">
+            <div className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden flex flex-col">
+              
+              {/* Header & Filter Controls (Aligned height with Left Card) */}
+              <div className="py-3.5 px-5 border-b border-border bg-muted/20 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-lg bg-primary/15 text-primary flex items-center justify-center">
+                    <MessageSquareQuote className="w-4 h-4" />
+                  </div>
+                  <h3 className="text-sm font-bold text-foreground">
+                    Danh sách mẫu ({filteredQuickReplies.length}/{quickReplies.length})
+                  </h3>
+                </div>
+
+                {/* Scope filter tabs */}
+                <div className="p-0.5 rounded-lg bg-muted/70 flex items-center gap-1 border border-border/60">
+                  <button
+                    type="button"
+                    onClick={() => setFilterScope('all')}
+                    className={`px-2 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                      filterScope === 'all'
+                        ? 'bg-background text-foreground shadow-2xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Tất cả ({quickReplies.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFilterScope('shop')}
+                    className={`px-2 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                      filterScope === 'shop'
+                        ? 'bg-background text-foreground shadow-2xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Chung shop
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFilterScope('personal')}
+                    className={`px-2 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                      filterScope === 'personal'
+                        ? 'bg-background text-foreground shadow-2xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Cá nhân
+                  </button>
+                </div>
+              </div>
+
+              {/* Search Toolbar (Flush above table, zero gap) */}
+              <div className="p-3 border-b border-border bg-card">
+                <div className="relative w-full">
+                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Tìm kiếm theo phím tắt /shortcut, tiêu đề, hoặc nội dung..."
+                    className="h-8.5 pl-8.5 text-xs rounded-lg bg-muted/30 border-border focus:bg-background"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Data Table */}
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="border-b border-border bg-muted/30 hover:bg-muted/30">
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider px-4 py-2.5 text-foreground">Phím tắt (Shortcut)</TableHead>
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider px-4 py-2.5 text-foreground">Tiêu đề & Phạm vi</TableHead>
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider px-4 py-2.5 text-foreground">Nội dung xem trước</TableHead>
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider px-4 py-2.5 text-right pr-5 text-foreground">Thao tác</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {loading ? (
+                      <TableRow>
+                        <TableCell colSpan={4} className="py-14 text-center">
+                          <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                            <Loader2 className="w-5 h-5 animate-spin text-primary" />
+                            <span className="text-xs font-medium">Đang tải danh sách trả lời nhanh...</span>
                           </div>
                         </TableCell>
                       </TableRow>
-                    ))
-                  ) : (
-                    <TableRow>
-                      <TableCell colSpan={5} className="py-12 text-center text-xs text-muted-foreground">
-                        Chưa có mẫu trả lời nhanh nào.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
+                    ) : filteredQuickReplies.length > 0 ? (
+                      filteredQuickReplies.map((item) => (
+                        <TableRow
+                          key={item.id}
+                          className={`hover:bg-muted/40 transition-colors border-b border-border/60 ${
+                            editingId === item.id ? 'bg-primary/10 border-l-4 border-l-primary' : ''
+                          }`}
+                        >
+                          {/* Shortcut & Copy Button */}
+                          <TableCell className="px-4 py-3 align-top">
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleCopyShortcut(item)}
+                                title="Bấm để sao chép shortcut"
+                                className="group flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary/10 hover:bg-primary border border-primary/25 hover:border-primary font-mono font-bold text-xs text-primary hover:text-primary-foreground transition-all cursor-pointer shadow-2xs"
+                              >
+                                <span>{item.shortcut}</span>
+                                {copiedId === item.id ? (
+                                  <Check className="w-3 h-3 text-emerald-500" />
+                                ) : (
+                                  <Copy className="w-3 h-3 text-primary group-hover:text-primary-foreground opacity-70 group-hover:opacity-100" />
+                                )}
+                              </button>
+                              {item.isDefault && (
+                                <Badge variant="outline" className="text-[9px] px-1 py-0 border-amber-500/30 text-amber-600 bg-amber-500/10 font-bold">
+                                  MẪU CHUẨN
+                                </Badge>
+                              )}
+                            </div>
+                          </TableCell>
+
+                          {/* Title & Scope Badges */}
+                          <TableCell className="px-4 py-3 align-top">
+                            <div className="space-y-1">
+                              <span className="font-bold text-xs text-foreground block max-w-[150px] truncate">
+                                {item.title}
+                              </span>
+                              <div className="flex items-center gap-1 flex-wrap">
+                                <Badge
+                                  variant="secondary"
+                                  className={`text-[9px] px-1.5 py-0 font-medium ${
+                                    item.scope === 'shop'
+                                      ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20'
+                                      : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
+                                  }`}
+                                >
+                                  {item.scope === 'shop' ? '👥 Chung shop' : '👤 Cá nhân'}
+                                </Badge>
+
+                                {item.channelIds?.length ? (
+                                  <Badge variant="outline" className="text-[9px] px-1.5 py-0 text-muted-foreground">
+                                    {item.channelIds.length} kênh
+                                  </Badge>
+                                ) : (
+                                  <Badge variant="outline" className="text-[9px] px-1.5 py-0 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 bg-emerald-500/10">
+                                    Mọi kênh
+                                  </Badge>
+                                )}
+                              </div>
+                            </div>
+                          </TableCell>
+
+                          {/* Content with Variable Highlighting */}
+                          <TableCell className="px-4 py-3 align-top max-w-[220px]">
+                            <p className="text-xs text-muted-foreground line-clamp-3 leading-relaxed whitespace-pre-line">
+                              {renderHighlightedContent(item.content)}
+                            </p>
+                          </TableCell>
+
+                          {/* Action Buttons */}
+                          <TableCell className="px-4 py-3 align-top text-right pr-5">
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleEditItem(item)}
+                                className="h-7 px-2 text-xs font-semibold gap-1 rounded-md border-border hover:bg-primary hover:text-primary-foreground hover:border-primary transition-all cursor-pointer"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                                <span className="hidden sm:inline">Sửa</span>
+                              </Button>
+
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleDeleteItem(item.id)}
+                                disabled={deletingId === item.id}
+                                className="h-7 px-2 text-xs font-semibold gap-1 rounded-md border-destructive/30 text-destructive hover:bg-destructive hover:text-destructive-foreground hover:border-destructive transition-all cursor-pointer"
+                              >
+                                {deletingId === item.id ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Trash2 className="w-3 h-3" />
+                                )}
+                                <span className="hidden sm:inline">Xoá</span>
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableRow>
+                        <TableCell colSpan={4} className="py-14 text-center">
+                          <div className="flex flex-col items-center gap-2.5 text-muted-foreground max-w-sm mx-auto">
+                            <div className="w-10 h-10 rounded-xl bg-muted/60 flex items-center justify-center text-muted-foreground">
+                              <MessageSquareQuote className="w-5 h-5" />
+                            </div>
+                            <span className="font-bold text-xs text-foreground">
+                              {searchQuery || filterScope !== 'all'
+                                ? 'Không tìm thấy mẫu câu phù hợp'
+                                : 'Chưa có mẫu trả lời nhanh nào'}
+                            </span>
+                            <p className="text-[11px] text-muted-foreground text-center">
+                              {searchQuery || filterScope !== 'all'
+                                ? 'Thử xóa bộ lọc hoặc từ khóa tìm kiếm để xem lại toàn bộ danh sách.'
+                                : 'Hãy tạo mẫu câu mới hoặc chọn mẫu từ Thư viện ngành nghề có sẵn.'}
+                            </p>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
             </div>
-          </Card>
+          </div>
         </div>
       </div>
     </>
