@@ -26,6 +26,32 @@ export interface Product {
   updatedAt?: string;
 }
 
+export interface ImportProductsPayload {
+  items: Array<{
+    code: string;
+    name: string;
+    price: number;
+    originalPrice?: number;
+    ownerAccount?: string;
+    categoryGroup?: string;
+    isSelling?: boolean;
+    isFeatured?: boolean;
+    sharingScope?: 'private' | 'company';
+    imageUrls?: string[];
+    unlockFeatures?: string[];
+    customAttributes?: ProductAttribute[];
+  }>;
+  mode?: 'skip' | 'update';
+}
+
+export interface ImportProductsResult {
+  total: number;
+  created: number;
+  updated: number;
+  skipped: number;
+  errors: string[];
+}
+
 export class ProductService {
   static async getProducts(): Promise<Product[]> {
     return await ApiService.get<Product[]>('/product');
@@ -45,5 +71,9 @@ export class ProductService {
 
   static async syncEmbeddings(): Promise<{ total: number; success: number; failed: number }> {
     return await ApiService.post<{ total: number; success: number; failed: number }>('/product/sync-embeddings', {});
+  }
+
+  static async importProducts(payload: ImportProductsPayload): Promise<ImportProductsResult> {
+    return await ApiService.post<ImportProductsResult>('/product/import', payload);
   }
 }

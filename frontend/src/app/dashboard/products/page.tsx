@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { ProductService, Product, ProductAttribute } from '@/services/product.service';
 import { FrontendInboxService } from '@/services/inbox.service';
 import { ChannelService } from '@/services/channel.service';
+import ProductImportModal from '@/components/product/ProductImportModal';
 import {
   Search, Plus, FileSpreadsheet, LayoutGrid, List, Star, Image as ImageIcon,
   Edit3, Copy, Trash2, ChevronDown, ChevronUp, X, Check, Info, Database,
@@ -59,6 +60,7 @@ export default function ProductsPage() {
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
   // Form States — Create / Edit Product
@@ -79,14 +81,32 @@ export default function ProductsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [isSyncingVectors, setIsSyncingVectors] = useState(false);
 
+  const loadData = React.useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await ProductService.getProducts();
+      setProducts(data);
+    } catch (err) {
+      console.error('Failed to load products', err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   const handleSyncVectors = async () => {
     setIsSyncingVectors(true);
     const toastId = toast.loading('Đang tính toán vector ngữ nghĩa AI cho toàn bộ kho sản phẩm...');
     try {
       const res = await ProductService.syncEmbeddings();
-      toast.success(`Đã đồng bộ AI Vector thành công: ${res.success}/${res.total} sản phẩm!`, { id: toastId });
-      const data = await ProductService.getProducts();
-      setProducts(data);
+      if (res.success === 0 && res.total > 0) {
+        toast.error(
+          `Chưa thể đồng bộ (0/${res.total} SP): Bạn chưa cấu hình API Key AI. Vui lòng vào "Cài đặt AI" để nhập API Key (Gemini/OpenAI)!`,
+          { id: toastId, duration: 6000 }
+        );
+      } else {
+        toast.success(`Đã đồng bộ AI Vector thành công: ${res.success}/${res.total} sản phẩm!`, { id: toastId });
+      }
+      await loadData();
     } catch (err: any) {
       toast.error(err?.message || 'Lỗi đồng bộ vector AI', { id: toastId });
     } finally {
@@ -95,19 +115,8 @@ export default function ProductsPage() {
   };
 
   useEffect(() => {
-    async function loadData() {
-      setLoading(true);
-      try {
-        const data = await ProductService.getProducts();
-        setProducts(data);
-      } catch (err) {
-        console.error('Failed to load products', err);
-      } finally {
-        setLoading(false);
-      }
-    }
     loadData();
-  }, []);
+  }, [loadData]);
 
   // Filter Products
   const filteredProducts = products.filter((p) => {
@@ -328,9 +337,10 @@ export default function ProductsPage() {
               <Button
                 variant="outline"
                 size="sm"
-                className="text-xs font-medium gap-1.5 h-9"
+                onClick={() => setIsImportModalOpen(true)}
+                className="text-xs font-medium gap-1.5 h-9 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer shadow-2xs"
               >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Nhập CSV
+                <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Nhập Excel / CSV
               </Button>
 
               <Button
@@ -430,9 +440,9 @@ export default function ProductsPage() {
           viewMode === 'grid' ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
               {filteredProducts.map((p) => (
-                <Card
+                <div
                   key={p.id}
-                  className="border-border bg-card overflow-hidden shadow-xs hover:border-primary/40 transition-all flex flex-col justify-between group"
+                  className="border border-border bg-card rounded-2xl overflow-hidden shadow-xs hover:border-primary/40 hover:shadow-md transition-all flex flex-col justify-between group"
                 >
                   {/* Product Card Image Container */}
                   <div className="relative aspect-4/3 bg-muted overflow-hidden">
@@ -456,7 +466,7 @@ export default function ProductsPage() {
                   </div>
 
                   {/* Card Content */}
-                  <CardContent className="p-3.5 space-y-2 flex-1 flex flex-col justify-between">
+                  <div className="p-3.5 space-y-2 flex-1 flex flex-col justify-between">
                     <div>
                       <h4 className="font-semibold text-xs text-foreground line-clamp-2 leading-snug">
                         {p.name}
@@ -528,8 +538,8 @@ export default function ProductsPage() {
                         <Trash2 className="w-3 h-3" /> Xoá
                       </Button>
                     </div>
-                  </CardContent>
-                </Card>
+                  </div>
+                </div>
               ))}
             </div>
           ) : (
@@ -902,6 +912,13 @@ export default function ProductsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Product Bulk Import Modal (Excel / CSV) */}
+      <ProductImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onSuccess={loadData}
+      />
     </>
   );
 }

@@ -12,6 +12,7 @@ import {
 import { ProductService } from './product.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+import { ImportProductsDto } from './dto/import-product.dto';
 import { CurrentUser } from '../../shared/decorators/current-user.decorator';
 
 /**
@@ -67,6 +68,17 @@ export class ProductController {
     @Param('id') id: string,
   ) {
     return this.productService.remove(tenantId, id);
+  }
+
+  /** Nhập sản phẩm hàng loạt từ file CSV / Excel */
+  @Post('import')
+  @HttpCode(HttpStatus.OK)
+  importProducts(
+    @CurrentUser('tenantId') tenantId: string,
+    @CurrentUser('sub') userId: string,
+    @Body() dto: ImportProductsDto,
+  ) {
+    return this.productService.importProducts(tenantId, userId, dto);
   }
 
   /** Đồng bộ vector embedding cho toàn bộ sản phẩm của tenant */

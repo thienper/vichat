@@ -9,6 +9,7 @@ import {
 import { PrismaService } from '../../infra/prisma.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+import { ImportProductsDto } from './dto/import-product.dto';
 import { EmbeddingService } from '../ai/engine/providers/embedding.service';
 
 @Injectable()
@@ -146,6 +147,136 @@ export class ProductService {
 
     await this.prisma.product.delete({ where: { id } });
     this.logger.log(`Product deleted: ${id} for tenant ${tenantId}`);
+  }
+
+  /**
+   * Nhập sản phẩm hàng loạt từ CSV / Excel
+   * @param tenantId Mã định danh tenant
+   * @param userId Người thực hiện import
+   * @param dto Danh sách sản phẩm và chế độ trùng mã ('skip' | 'update')
+   */
+  async importProducts(tenantId: string, userId: string, dto: ImportProductsDto) {
+    const { items, mode = 'skip' } = dto;
+    if (!items || items.length === 0) {
+      return { total: 0, created: 0, updated: 0, skipped: 0, errors: [] };
+    }
+
+    const errors: string[] = [];
+    // 1. Lấy tất cả mã sản phẩm trong payload để check trùng trong 1 SQL query (Rule 4: Tránh N+1)
+    const codes = Array.from(new Set(items.map((i) => i.code?.trim()))).filter(Boolean);
+    const existingProducts = await this.prisma.product.findMany({
+      where: {
+        tenantId,
+        code: { in: codes },
+      },
+    });
+
+    const existingMap = new Map<string, any>(existingProducts.map((p) => [p.code, p]));
+
+    const toCreateData: any[] = [];
+    const toUpdateOps: any[] = [];
+    let skippedCount = 0;
+
+    // Track codes in current batch to avoid internal duplicates
+    const seenBatchCodes = new Set<string>();
+
+    for (const item of items) {
+      const code = item.code?.trim();
+      if (!code || !item.name?.trim()) {
+        errors.push(`Dòng SP không hợp lệ (thiếu mã hoặc tên): ${JSON.stringify(item)}`);
+        continue;
+      }
+
+      if (seenBatchCodes.has(code)) {
+        skippedCount++;
+        continue; // Trùng mã ngay trong file
+      }
+      seenBatchCodes.add(code);
+
+      const existing = existingMap.get(code);
+
+      if (existing) {
+        if (mode === 'update') {
+          toUpdateOps.push({
+            id: existing.id,
+            code,
+            data: {
+              name: item.name.trim(),
+              price: item.price ?? existing.price,
+              originalPrice: item.originalPrice ?? existing.originalPrice,
+              ownerAccount: item.ownerAccount || existing.ownerAccount,
+              imageUrls: item.imageUrls ?? existing.imageUrls,
+              imageCount: item.imageUrls ? item.imageUrls.length : existing.imageCount,
+              isFeatured: item.isFeatured ?? existing.isFeatured,
+              isSelling: item.isSelling ?? existing.isSelling,
+              sharingScope: item.sharingScope || existing.sharingScope,
+              categoryGroup: item.categoryGroup !== undefined ? item.categoryGroup : existing.categoryGroup,
+              unlockFeatures: item.unlockFeatures ?? existing.unlockFeatures,
+              customAttributes: (item.customAttributes as any) ?? existing.customAttributes,
+            },
+          });
+        } else {
+          skippedCount++;
+        }
+      } else {
+        toCreateData.push({
+          tenantId,
+          code,
+          name: item.name.trim(),
+          price: item.price ?? 0,
+          originalPrice: item.originalPrice ?? 0,
+          ownerAccount: item.ownerAccount || 'Công ty',
+          imageUrls: item.imageUrls || [],
+          imageCount: item.imageUrls?.length || 0,
+          isFeatured: item.isFeatured ?? false,
+          isSelling: item.isSelling ?? true,
+          sharingScope: item.sharingScope || 'company',
+          categoryGroup: item.categoryGroup || null,
+          unlockFeatures: item.unlockFeatures || [],
+          customAttributes: (item.customAttributes as any) || [],
+          createdBy: userId,
+        });
+      }
+    }
+
+    let createdCount = 0;
+    let updatedCount = 0;
+
+    // Thực thi Transaction
+    await this.prisma.$transaction(async (tx) => {
+      if (toCreateData.length > 0) {
+        const createRes = await tx.product.createMany({
+          data: toCreateData,
+          skipDuplicates: true,
+        });
+        createdCount = createRes.count;
+      }
+
+      for (const op of toUpdateOps) {
+        await tx.product.update({
+          where: { id: op.id },
+          data: op.data,
+        });
+        updatedCount++;
+      }
+    });
+
+    this.logger.log(
+      `Imported products for tenant ${tenantId}: ${createdCount} created, ${updatedCount} updated, ${skippedCount} skipped`,
+    );
+
+    // Kích hoạt tính toán embedding cho các sản phẩm vừa thêm/sửa ngầm
+    this.syncEmbeddings(tenantId).catch((err) => {
+      this.logger.warn(`Lỗi background sync embeddings sau khi import: ${err?.message}`);
+    });
+
+    return {
+      total: items.length,
+      created: createdCount,
+      updated: updatedCount,
+      skipped: skippedCount,
+      errors,
+    };
   }
 
   /**

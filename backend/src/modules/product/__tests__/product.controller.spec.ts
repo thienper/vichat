@@ -9,6 +9,7 @@ describe('ProductController', () => {
   let service: ProductService;
 
   const mockPrismaService = {
+    $transaction: jest.fn().mockImplementation(async (cb) => cb(mockPrismaService)),
     product: {
       findMany: jest.fn(),
       findFirst: jest.fn(),
@@ -109,6 +110,57 @@ describe('ProductController', () => {
 
       expect(result.id).toBe('prod-2');
       expect(mockPrismaService.product.create).toHaveBeenCalled();
+    });
+  });
+
+  describe('importProducts', () => {
+    it('should import new products in bulk (skip mode)', async () => {
+      const dto = {
+        items: [
+          { code: 'SP100', name: 'Sản phẩm 100', price: 50000 },
+          { code: 'SP101', name: 'Sản phẩm 101', price: 60000 },
+        ],
+        mode: 'skip' as const,
+      };
+
+      mockPrismaService.product.findMany.mockResolvedValue([]);
+      mockPrismaService.product.createMany.mockResolvedValue({ count: 2 });
+
+      const result = await controller.importProducts('tenant-1', 'user-1', dto as any);
+
+      expect(result.total).toBe(2);
+      expect(result.created).toBe(2);
+      expect(result.skipped).toBe(0);
+      expect(mockPrismaService.product.createMany).toHaveBeenCalled();
+    });
+
+    it('should update existing products when mode is update', async () => {
+      const dto = {
+        items: [
+          { code: 'SP100', name: 'Sản phẩm 100 mới', price: 70000 },
+        ],
+        mode: 'update' as const,
+      };
+
+      mockPrismaService.product.findMany.mockResolvedValue([
+        { id: 'prod-100', code: 'SP100', name: 'Sản phẩm 100 cũ', price: 50000 },
+      ]);
+      mockPrismaService.product.update.mockResolvedValue({
+        id: 'prod-100',
+        code: 'SP100',
+        name: 'Sản phẩm 100 mới',
+        price: 70000,
+      });
+
+      const result = await controller.importProducts('tenant-1', 'user-1', dto as any);
+
+      expect(result.total).toBe(1);
+      expect(result.updated).toBe(1);
+      expect(mockPrismaService.product.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'prod-100' },
+        }),
+      );
     });
   });
 });
