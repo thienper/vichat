@@ -12,6 +12,7 @@ import { NotificationService } from '../../notification/notification.service';
 import { BusinessHoursService } from '../../business-hours/business-hours.service';
 import { SlaService } from '../../sla/sla.service';
 import { AiEngineService } from '../../ai/engine/ai-engine.service';
+import { AiRateLimiterService } from '../../ai/engine/ai-rate-limiter.service';
 import { ActorScope } from '../../staff/staff-scope';
 
 describe('InboxService - receiveGroupMessages Logic', () => {
@@ -120,6 +121,10 @@ describe('InboxService - receiveGroupMessages Logic', () => {
   const mockAiEngineService = {
     generateReply: jest.fn().mockResolvedValue(null),
   };
+  const mockAiRateLimiterService = {
+    canReply: jest.fn().mockReturnValue({ allowed: true }),
+    recordReply: jest.fn(),
+  };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -136,6 +141,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         { provide: BusinessHoursService, useValue: mockBusinessHoursService },
         { provide: SlaService, useValue: mockSlaService },
         { provide: AiEngineService, useValue: mockAiEngineService },
+        { provide: AiRateLimiterService, useValue: mockAiRateLimiterService },
       ],
     }).compile();
 

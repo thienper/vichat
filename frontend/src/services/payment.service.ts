@@ -1,12 +1,30 @@
 import { ApiService } from './api.service';
 
-export interface PaymentInvoice {
-  id: string;
-  code: string;
-  planName: string;
+// ── Response Types ──────────────────────────
+
+export interface PackageInfo {
+  id: number;
+  name: string;
+  priceMonthly: number;
+  maxZaloAccounts: number;
+  maxStaff: number;
+  featureFlags: Record<string, unknown>;
+}
+
+export interface CreateOrderResponse {
+  orderId: string;
+  orderCode: string;
   amount: number;
-  status: 'completed' | 'cancelled' | 'pending';
-  date: string;
+  qrUrl: string;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+  expiresAt: string;
+}
+
+export interface OrderStatusResponse {
+  status: 'pending' | 'paid' | 'expired' | 'cancelled';
+  paidAt: string | null;
 }
 
 export interface CurrentSubscription {
@@ -15,53 +33,81 @@ export interface CurrentSubscription {
   expiresAt: string;
   daysRemaining: number;
   monthlyPrice: number;
-  usedStorageMb: number;
-  totalStorageMb: number;
-  chatStorageMb: number;
-  productStorageMb: number;
+  status: 'free' | 'trial' | 'active' | 'expired';
+  packageId: number | null;
+  hasUsedTrial: boolean;
 }
 
+export interface PaymentInvoice {
+  id: string;
+  orderCode: string;
+  planName: string;
+  amount: number;
+  months?: number;
+  status: string;
+  date: string;
+  paidAt: string | null;
+  expiresAt?: string | null;
+  isExpired?: boolean;
+  qrUrl?: string;
+  bankName?: string;
+  accountNumber?: string;
+  accountName?: string;
+}
+
+export interface RefundResponse {
+  eligible: boolean;
+  message: string;
+}
+
+// ── Service ─────────────────────────────────
+
 export class PaymentService {
-  static async getSubscription(): Promise<CurrentSubscription> {
-    try {
-      return await ApiService.get<CurrentSubscription>('/payment/subscription');
-    } catch {
-      return {
-        planName: 'Pro',
-        description: 'Tối ưu cho đội bán hàng',
-        expiresAt: '31/12/2099',
-        daysRemaining: 26813,
-        monthlyPrice: 2600000,
-        usedStorageMb: 104.6,
-        totalStorageMb: 20480, // 20 GB
-        chatStorageMb: 104.6,
-        productStorageMb: 0,
-      };
-    }
+  /** Danh sách gói (public — không cần auth) */
+  static async getPackages(): Promise<PackageInfo[]> {
+    return ApiService.get<PackageInfo[]>('/payment/packages');
   }
 
+  /** Tạo đơn thanh toán — trả về QR data */
+  static async createOrder(
+    packageId: number,
+    months: number = 1,
+    type: string = 'new',
+  ): Promise<CreateOrderResponse> {
+    return ApiService.post<CreateOrderResponse>('/payment/create-order', {
+      packageId,
+      months,
+      type,
+    });
+  }
+
+  /** Lấy chi tiết đơn hàng để tiếp tục thanh toán */
+  static async getOrderDetail(orderId: string): Promise<CreateOrderResponse> {
+    return ApiService.get<CreateOrderResponse>(`/payment/order/${orderId}`);
+  }
+
+  /** Polling trạng thái đơn */
+  static async getOrderStatus(orderId: string): Promise<OrderStatusResponse> {
+    return ApiService.get<OrderStatusResponse>(`/payment/order-status/${orderId}`);
+  }
+
+  /** Thông tin gói hiện tại */
+  static async getSubscription(): Promise<CurrentSubscription> {
+    return ApiService.get<CurrentSubscription>('/payment/subscription');
+  }
+
+  /** Lịch sử hóa đơn */
   static async getInvoices(): Promise<PaymentInvoice[]> {
-    try {
-      return await ApiService.get<PaymentInvoice[]>('/payment/invoices');
-    } catch {
-      return [
-        {
-          id: 'inv-1',
-          code: '787680626211926849',
-          planName: 'pro',
-          amount: 2600000,
-          status: 'cancelled',
-          date: '26/06/26',
-        },
-        {
-          id: 'inv-2',
-          code: '28268625190504995',
-          planName: 'pro',
-          amount: 2600000,
-          status: 'cancelled',
-          date: '25/06/26',
-        },
-      ];
-    }
+    return ApiService.get<PaymentInvoice[]>('/payment/invoices');
+  }
+
+  /** Hủy đơn pending */
+  static async cancelOrder(orderId: string): Promise<void> {
+    await ApiService.post(`/payment/cancel-order/${orderId}`, {});
+  }
+
+  /** Yêu cầu hoàn tiền */
+  static async requestRefund(orderId: string): Promise<RefundResponse> {
+    return ApiService.post<RefundResponse>(`/payment/refund/${orderId}`, {});
   }
 }

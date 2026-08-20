@@ -21,6 +21,7 @@ import { AssignmentHistoryResponseDto } from './dto/assignment-history-response.
 import { BusinessHoursService } from '../business-hours/business-hours.service';
 import { SlaService } from '../sla/sla.service';
 import { AiEngineService } from '../ai/engine/ai-engine.service';
+import { AiRateLimiterService } from '../ai/engine/ai-rate-limiter.service';
 
 // P1 (Giao việc): quá ngưỡng này trong khoảng thời gian ngắn → coi là "đá việc",
 // staff phải nhờ Manager/OrgAdmin xử lý thay vì tiếp tục tự chuyển.
@@ -34,6 +35,11 @@ const BUSINESS_HOURS_AUTO_REPLY_DEBOUNCE_MS = 4 * 60 * 60 * 1000;
 @Injectable()
 export class InboxService {
   private readonly logger = new Logger(InboxService.name);
+
+  // AI Debounce In-memory buffer per conversation
+  private readonly aiDebounceTimers = new Map<string, NodeJS.Timeout>();
+  private readonly aiDebounceBuffers = new Map<string, string[]>();
+  private readonly aiDebounceFirstArrival = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -53,6 +59,8 @@ export class InboxService {
     private readonly slaService: SlaService,
     @Inject(forwardRef(() => AiEngineService))
     private readonly aiEngineService: AiEngineService,
+    @Inject(forwardRef(() => AiRateLimiterService))
+    private readonly aiRateLimiter: AiRateLimiterService,
   ) { }
 
   /**
@@ -1070,11 +1078,9 @@ export class InboxService {
       unreadCount: conversation.unreadCount,
     });
 
-    // P3: Tự động kích hoạt Trợ lý AI (L1 Gợi ý / L2 Tự động trả lời)
+    // P3: Tự động kích hoạt Trợ lý AI (L1 Gợi ý / L2 Tự động trả lời) qua cơ chế Debounce gom tin nhắn
     if (direction === 'inbound' && !isGroup && content) {
-      this.triggerAiAssistant(tenantId, channel, conversation, content).catch((err) => {
-        this.logger.error(`AI Assistant trigger error for conv ${conversation.id}: ${err.message}`);
-      });
+      this.handleInboundAiDebounced(tenantId, channel, conversation, content);
     }
 
     return { conversation, message };
@@ -2065,6 +2071,77 @@ export class InboxService {
   }
 
   /**
+   * AI Inbound Debounce Queue: Gom các tin nhắn đến liên tiếp trong 5s từ cùng 1 cuộc trò chuyện
+   * để AI xử lý toàn diện như người thật thay vì trả lời từng dòng tin nhỏ lẻ.
+   */
+  private handleInboundAiDebounced(
+    tenantId: string,
+    channel: any,
+    conversation: any,
+    content: string,
+  ): void {
+    const convId = conversation.id;
+    const now = Date.now();
+
+    // 1. Buffer incoming text
+    if (!this.aiDebounceBuffers.has(convId)) {
+      this.aiDebounceBuffers.set(convId, []);
+      this.aiDebounceFirstArrival.set(convId, now);
+    }
+    this.aiDebounceBuffers.get(convId)!.push(content.trim());
+
+    const firstArrival = this.aiDebounceFirstArrival.get(convId) || now;
+    const totalElapsedMs = now - firstArrival;
+
+    // 2. Clear pending debounce timer
+    const existingTimer = this.aiDebounceTimers.get(convId);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+    }
+
+    // 3. Hard-cap: Nếu khách đã gửi dồn dập quá 15 giây liên tục, lập tức kích hoạt AI
+    const MAX_DEBOUNCE_WAIT_MS = 15000;
+    if (totalElapsedMs >= MAX_DEBOUNCE_WAIT_MS) {
+      this.fireAiDebounceBatch(tenantId, channel, conversation);
+      return;
+    }
+
+    // Debounce wait (5s)
+    const debounceWaitMs = 5000;
+    const timer = setTimeout(() => {
+      this.fireAiDebounceBatch(tenantId, channel, conversation);
+    }, debounceWaitMs);
+
+    this.aiDebounceTimers.set(convId, timer);
+  }
+
+  /**
+   * Kích hoạt đợt xử lý AI cho cụm tin nhắn đã được gom
+   */
+  private fireAiDebounceBatch(
+    tenantId: string,
+    channel: any,
+    conversation: any,
+  ): void {
+    const convId = conversation.id;
+    this.aiDebounceTimers.delete(convId);
+    this.aiDebounceFirstArrival.delete(convId);
+
+    const buffer = this.aiDebounceBuffers.get(convId) || [];
+    this.aiDebounceBuffers.delete(convId);
+
+    if (buffer.length === 0) return;
+
+    // Ghép các dòng tin nhắn lại thành 1 đoạn văn bản hoàn chỉnh
+    const combinedMessage = buffer.join('\n');
+    this.logger.log(`[AI-Debounce] Firing AI Assistant for conv ${convId} with ${buffer.length} batched message(s): "${combinedMessage.replace(/\n/g, ' | ')}"`);
+
+    this.triggerAiAssistant(tenantId, channel, conversation, combinedMessage).catch((err) => {
+      this.logger.error(`AI Assistant trigger error for conv ${convId}: ${err.message}`);
+    });
+  }
+
+  /**
    * P3: Kích hoạt Trợ lý AI (L1 Gợi ý / L2 Tự động gửi) cho tin nhắn mới đến
    */
   private async triggerAiAssistant(
@@ -2127,6 +2204,25 @@ export class InboxService {
       ? channel.aiLevel
       : (aiConfig.autoReplyLevel || 'L1');
 
+    // 5. Kiểm tra Anti-Spam Rate Limit trước khi gọi AI (L2 Auto-send)
+    if (aiLevel === 'L2') {
+      const rateLimitCheck = this.aiRateLimiter.canReply(
+        tenantId,
+        channel?.id,
+        conversation.id,
+        {
+          aiCooldownSeconds: aiConfig.aiCooldownSeconds,
+          aiMaxPerHourPerChannel: aiConfig.aiMaxPerHourPerChannel,
+          aiMaxPerDayPerTenant: aiConfig.aiMaxPerDayPerTenant,
+        },
+      );
+
+      if (!rateLimitCheck.allowed) {
+        this.logger.warn(`[Anti-Spam] AI Auto-Reply blocked for conv ${conversation.id}: ${rateLimitCheck.reason}`);
+        return;
+      }
+    }
+
     const aiResult = await this.aiEngineService.generateReply({
       tenantId,
       conversationId: conversation.id,
@@ -2173,6 +2269,9 @@ export class InboxService {
             isAiGenerated: true,
           });
 
+          // Ghi nhận phản hồi thành công vào Rate Limiter
+          this.aiRateLimiter.recordReply(tenantId, channel?.id, conversation.id);
+
           // 2. Nếu AI có gợi ý sản phẩm cụ thể từ kho, tự động gửi ảnh + thông tin sản phẩm chuẩn (chuẩn giao diện & gửi ra Zalo/FB)
           if (aiResult.productCards && aiResult.productCards.length > 0) {
             const prodsToSend = aiResult.productCards.slice(0, 2);
@@ -2204,6 +2303,9 @@ export class InboxService {
                 prod.imageUrls && prod.imageUrls.length > 0
                   ? prod.imageUrls[0]
                   : prod.imageUrl;
+
+              // Thêm độ trễ nhẹ giữa các card để thứ tự gửi ra ngoài được mượt mà
+              await new Promise((r) => setTimeout(r, 400));
 
               // Gửi tin nhắn sản phẩm kèm ảnh thật ra Zalo/Telegram/FB và hiển thị đẹp trên Web
               await this.sendMessage(tenantId, {

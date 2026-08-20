@@ -115,32 +115,34 @@ model RefreshToken {
 // ── Tenant & Billing ─────────────────
 
 model Tenant {
-  id          String          @id @default(uuid())
-  name        String
-  slug        String          @unique
-  packageId   Int?
-  package     Package?        @relation(fields: [packageId], references: [id])
-  paidUntil   DateTime?
-  trialEndsAt DateTime?
-  isActive    Boolean         @default(true)
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
-  users       User[]
-  settings    TenantSetting[]
-  aiConfig    AiConfig?
-  aiPersonas  AiPersona[]
-  aiScenarios AiScenario[]
-  aiAuditLogs AiAuditLog[]
+  id           String          @id @default(uuid())
+  name         String
+  slug         String          @unique
+  packageId    Int?
+  package      Package?        @relation(fields: [packageId], references: [id])
+  paidUntil    DateTime?
+  trialEndsAt  DateTime?
+  hasUsedTrial Boolean         @default(false)
+  isActive     Boolean         @default(true)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  users        User[]
+  settings     TenantSetting[]
+  aiConfig     AiConfig?
+  aiPersonas   AiPersona[]
+  aiScenarios  AiScenario[]
+  aiAuditLogs  AiAuditLog[]
 }
 
 model Package {
-  id              Int      @id @default(autoincrement())
-  name            String // trial, starter, pro, enterprise
+  id              Int            @id @default(autoincrement())
+  name            String // free, pro, enterprise
   priceMonthly    Int // VND
   maxZaloAccounts Int
   maxStaff        Int
   featureFlags    Json // { ai: true, order: true, broadcast: true, ... }
   tenants         Tenant[]
+  subscriptions   Subscription[]
 }
 
 model TenantSetting {
@@ -154,18 +156,42 @@ model TenantSetting {
 }
 
 model PaymentOrder {
-  id        String    @id @default(uuid())
-  tenantId  String
-  packageId Int
-  months    Int
-  amount    Int // VND
-  method    String // vnpay, momo, vietqr
-  status    String    @default("pending") // pending, paid, failed, cancelled
-  txnRef    String?
-  paidAt    DateTime?
-  createdAt DateTime  @default(now())
+  id         String    @id @default(uuid())
+  tenantId   String
+  userId     String    // User thực hiện thanh toán
+  packageId  Int
+  months     Int       @default(1)
+  amount     Int // VND
+  method     String    @default("sepay_vietqr")
+  status     String    @default("pending") // pending, paid, expired, cancelled
+  orderCode  String    @unique // Mã thanh toán unique (VCxxxxx) — match nội dung CK
+  txnRef     String?   // Mã giao dịch từ Sepay
+  sepayTxnId String?   // ID giao dịch trên Sepay
+  paidAt     DateTime?
+  expiresAt  DateTime  // Thời hạn đơn hàng (15 phút)
+  type       String    @default("new") // new, renew, upgrade
+  metadata   Json?     // { bankName, accountNumber, qrUrl }
+  createdAt  DateTime  @default(now())
 
   @@index([tenantId])
+  @@index([orderCode])
+  @@index([status, expiresAt])
+}
+
+// ── Subscription Tracking ──────────────
+model Subscription {
+  id        String   @id @default(uuid())
+  tenantId  String
+  packageId Int
+  package   Package  @relation(fields: [packageId], references: [id])
+  status    String   @default("active") // active, expired, cancelled
+  startDate DateTime @default(now())
+  endDate   DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId, status])
+  @@index([endDate])
 }
 
 // ── Channel ──────────────────────────
@@ -712,6 +738,12 @@ model AiConfig {
   costCapPerDay          Float    @default(0.5)
   minMessagesPerConv     Int      @default(10)
   lookbackHours          Int      @default(24)
+
+  // Anti-Spam & Debounce
+  messageDebounceSeconds Int      @default(5)
+  aiCooldownSeconds      Int      @default(30)
+  aiMaxPerHourPerChannel Int      @default(30)
+  aiMaxPerDayPerTenant   Int      @default(200)
 
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt

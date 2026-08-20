@@ -4,7 +4,7 @@ export interface AiConfig {
   id?: string;
   tenantId?: string;
   masterEnabled: boolean;
-  provider: 'gemini' | 'openai' | 'claude';
+  provider: 'gemini' | 'openai' | 'claude' | 'deepseek';
   apiKey: string;
   hasApiKey?: boolean;
   model: string;
@@ -24,6 +24,10 @@ export interface AiConfig {
   costCapPerDay: number;
   minMessagesPerConv: number;
   lookbackHours: number;
+  messageDebounceSeconds?: number;
+  aiCooldownSeconds?: number;
+  aiMaxPerHourPerChannel?: number;
+  aiMaxPerDayPerTenant?: number;
 }
 
 export interface PersonaItem {
@@ -31,9 +35,9 @@ export interface PersonaItem {
   scope: 'shared' | 'base' | 'channel';
   channelId?: string;
   name: string;
-  rolePrompt: string;
-  tonePrompt: string;
-  policyPrompt: string;
+  rolePrompt?: string;
+  tonePrompt?: string;
+  policyPrompt?: string;
   rawMarkdown?: string;
   version?: number;
   isActive?: boolean;
@@ -113,7 +117,7 @@ export class AiService {
   }
 
   static async testApiKey(
-    provider: 'gemini' | 'openai' | 'claude',
+    provider: 'gemini' | 'openai' | 'claude' | 'deepseek',
     apiKey?: string,
     model?: string,
   ): Promise<{ success: boolean; latencyMs: number; error?: string }> {
@@ -160,7 +164,7 @@ export class AiService {
     message: string;
     history?: Array<{ role: 'user' | 'assistant'; content: string }>;
     channelId?: string;
-    overrideProvider?: 'gemini' | 'openai' | 'claude';
+    overrideProvider?: 'gemini' | 'openai' | 'claude' | 'deepseek';
     overrideModel?: string;
   }): Promise<SandboxChatResponse> {
     return ApiService.post<SandboxChatResponse>('/ai/sandbox', payload);

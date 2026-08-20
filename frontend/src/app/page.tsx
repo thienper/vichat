@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { AuthService } from '@/services/auth.service';
+import { PaymentService, PackageInfo } from '@/services/payment.service';
 import ThemeToggle from '@/components/theme/ThemeToggle';
 import {
   LayoutDashboard, ArrowRight, Sparkles, Bot, Zap, ShieldCheck,
@@ -343,8 +344,21 @@ export default function VieChatLandingPage() {
   const [chatsPerDay, setChatsPerDay] = useState(250);
   const [teamMembers, setTeamMembers] = useState(4);
 
+  // Dynamic Packages from DB
+  const [packages, setPackages] = useState<PackageInfo[]>([]);
+
   useEffect(() => {
     setIsLoggedIn(AuthService.isAuthenticated());
+
+    PaymentService.getPackages()
+      .then((pkgs) => {
+        if (pkgs && Array.isArray(pkgs)) {
+          setPackages(pkgs);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load packages for landing page', err);
+      });
 
     const handleGlobalMouseMove = (e: MouseEvent) => {
       setMousePos({ x: e.clientX, y: e.clientY });
@@ -1016,86 +1030,119 @@ export default function VieChatLandingPage() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
-          {/* Plan 1: Free */}
-          <SpotlightCard
-            className="p-8 rounded-3xl bg-card border border-border shadow-sm hover:border-border/90"
-            spotlightColor="rgba(148, 163, 184, 0.15)"
-          >
-            <div className="space-y-4">
-              <div>
-                <h3 className="font-extrabold text-lg text-foreground">Gói Miễn Phí</h3>
-                <p className="text-xs text-muted-foreground mt-1">Trải nghiệm cá nhân</p>
-              </div>
-              <div className="font-extrabold text-3xl text-foreground">
-                0đ <span className="text-xs font-normal text-muted-foreground">/ tháng</span>
-              </div>
-              <ul className="list-none m-0 p-0 space-y-3 text-xs text-foreground">
-                <li className="flex items-center gap-2">✓ 1 Tài khoản Zalo / Facebook / Telegram</li>
-                <li className="flex items-center gap-2">✓ Hộp thư hội thoại đa kênh</li>
-                <li className="flex items-center gap-2">✓ 100 tin nhắn AI tư vấn / tháng</li>
-                <li className="flex items-center gap-2">✓ Thuật toán Anti-ban cơ bản</li>
-              </ul>
-            </div>
-            <Button asChild variant="outline" className="w-full rounded-xl font-bold text-xs h-10 mt-6">
-              <Link href="/register">Đăng ký miễn phí</Link>
-            </Button>
-          </SpotlightCard>
+        {/* Dynamic packages calculation */}
+        {(() => {
+          const freePkg = packages.find((p) => p.name === 'free');
+          const proPkg = packages.find((p) => p.name === 'pro');
+          const enterprisePkg = packages.find((p) => p.name === 'enterprise');
 
-          {/* Plan 2: PRO (Featured) */}
-          <SpotlightCard
-            className="p-8 rounded-3xl bg-card border-2 border-primary relative shadow-xl shadow-primary/15 scale-105"
-            spotlightColor="rgba(99, 102, 241, 0.22)"
-          >
-            <Badge className="absolute -top-3 left-1/2 -translate-x-1/2 bg-primary text-primary-foreground font-mono text-[10px] font-bold uppercase tracking-wider px-3 py-0.5">
-              Khuyên dùng
-            </Badge>
-            <div className="space-y-4 pt-1">
-              <div>
-                <h3 className="font-extrabold text-lg text-foreground">Gói PRO Doanh Nghiệp</h3>
-                <p className="text-xs text-primary font-bold mt-1">Tăng trưởng doanh số nhanh</p>
-              </div>
-              <div className="font-extrabold text-3xl text-foreground">
-                499.000đ <span className="text-xs font-normal text-muted-foreground">/ tháng</span>
-              </div>
-              <ul className="list-none m-0 p-0 space-y-3 text-xs text-foreground font-medium">
-                <li className="flex items-center gap-2">✓ 5 Tài khoản Zalo, Facebook &amp; Telegram</li>
-                <li className="flex items-center gap-2">✓ Không giới hạn hội thoại khách hàng</li>
-                <li className="flex items-center gap-2">✓ 5.000 tin nhắn Trợ lý AI Persona / tháng</li>
-                <li className="flex items-center gap-2">✓ Thuật toán Anti-ban cao cấp 24/7</li>
-                <li className="flex items-center gap-2">✓ Đẩy đơn tự động Google Sheets &amp; CRM</li>
-              </ul>
-            </div>
-            <Button asChild className="w-full rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs h-11 shadow-md shadow-primary/25 mt-6">
-              <Link href="/register">Dùng thử PRO 30 ngày</Link>
-            </Button>
-          </SpotlightCard>
+          const proPriceText = proPkg
+            ? `${proPkg.priceMonthly.toLocaleString('vi-VN')}đ`
+            : '499.000đ';
+          const freePriceText = freePkg
+            ? `${freePkg.priceMonthly.toLocaleString('vi-VN')}đ`
+            : '0đ';
+          const enterprisePriceText = enterprisePkg && enterprisePkg.priceMonthly > 0
+            ? `${enterprisePkg.priceMonthly.toLocaleString('vi-VN')}đ`
+            : 'Liên hệ';
 
-          {/* Plan 3: Enterprise */}
-          <SpotlightCard
-            className="p-8 rounded-3xl bg-card border border-border shadow-sm hover:border-border/90"
-            spotlightColor="rgba(56, 189, 248, 0.18)"
-          >
-            <div className="space-y-4">
-              <div>
-                <h3 className="font-extrabold text-lg text-foreground">Gói Enterprise</h3>
-                <p className="text-xs text-muted-foreground mt-1">Doanh nghiệp quy mô lớn</p>
-              </div>
-              <div className="font-extrabold text-3xl text-foreground">
-                Liên hệ <span className="text-xs font-normal text-muted-foreground">/ tùy chỉnh</span>
-              </div>
-              <ul className="list-none m-0 p-0 space-y-3 text-xs text-foreground">
-                <li className="flex items-center gap-2">✓ Không giới hạn kết nối kênh</li>
-                <li className="flex items-center gap-2">✓ AI Custom Model học dữ liệu riêng</li>
-                <li className="flex items-center gap-2">✓ Hỗ trợ kỹ thuật 1:1 chuyên biệt</li>
-                <li className="flex items-center gap-2">✓ Cam kết SLA 99.9% Uptime</li>
-              </ul>
+          return (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+              {/* Plan 1: Free */}
+              <SpotlightCard
+                className="p-8 rounded-3xl bg-card border border-border shadow-sm hover:border-border/90"
+                spotlightColor="rgba(148, 163, 184, 0.15)"
+              >
+                <div className="space-y-4">
+                  <div>
+                    <h3 className="font-extrabold text-lg text-foreground">Gói Miễn Phí</h3>
+                    <p className="text-xs text-muted-foreground mt-1">Trải nghiệm cá nhân</p>
+                  </div>
+                  <div className="font-extrabold text-3xl text-foreground">
+                    {freePriceText} <span className="text-xs font-normal text-muted-foreground">/ tháng</span>
+                  </div>
+                  <ul className="list-none m-0 p-0 space-y-3 text-xs text-foreground">
+                    <li className="flex items-center gap-2">✓ {freePkg ? freePkg.maxZaloAccounts : 1} Tài khoản Zalo / Facebook / Telegram</li>
+                    <li className="flex items-center gap-2">✓ Hộp thư hội thoại đa kênh</li>
+                    <li className="flex items-center gap-2">
+                      ✓ {freePkg && typeof freePkg.featureFlags === 'object' && (freePkg.featureFlags as Record<string, unknown>)?.aiMessagesLimit
+                        ? String((freePkg.featureFlags as Record<string, unknown>).aiMessagesLimit)
+                        : '100'} tin nhắn AI tư vấn / tháng
+                    </li>
+                    <li className="flex items-center gap-2">✓ Thuật toán Anti-ban cơ bản</li>
+                  </ul>
+                </div>
+                <Button asChild variant="outline" className="w-full rounded-xl font-bold text-xs h-10 mt-6">
+                  <Link href="/register">Đăng ký miễn phí</Link>
+                </Button>
+              </SpotlightCard>
+
+              {/* Plan 2: PRO (Featured) */}
+              <SpotlightCard
+                className="p-8 rounded-3xl bg-card border-2 border-primary relative shadow-xl shadow-primary/15 scale-105"
+                spotlightColor="rgba(99, 102, 241, 0.22)"
+              >
+                <Badge className="absolute -top-3 left-1/2 -translate-x-1/2 bg-primary text-primary-foreground font-mono text-[10px] font-bold uppercase tracking-wider px-3 py-0.5">
+                  Khuyên dùng
+                </Badge>
+                <div className="space-y-4 pt-1">
+                  <div>
+                    <h3 className="font-extrabold text-lg text-foreground">Gói PRO Doanh Nghiệp</h3>
+                    <p className="text-xs text-primary font-bold mt-1">Tăng trưởng doanh số nhanh</p>
+                  </div>
+                  <div className="font-extrabold text-3xl text-foreground">
+                    {proPriceText} <span className="text-xs font-normal text-muted-foreground">/ tháng</span>
+                  </div>
+                  <ul className="list-none m-0 p-0 space-y-3 text-xs text-foreground font-medium">
+                    <li className="flex items-center gap-2">
+                      ✓ {proPkg && proPkg.maxZaloAccounts > 0 ? proPkg.maxZaloAccounts : 5} Tài khoản Zalo, Facebook &amp; Telegram
+                    </li>
+                    <li className="flex items-center gap-2">✓ Không giới hạn hội thoại khách hàng</li>
+                    <li className="flex items-center gap-2">
+                      ✓ {proPkg && typeof proPkg.featureFlags === 'object' && (proPkg.featureFlags as Record<string, unknown>)?.aiMessagesLimit
+                        ? Number((proPkg.featureFlags as Record<string, unknown>).aiMessagesLimit).toLocaleString('vi-VN')
+                        : '5.000'} tin nhắn Trợ lý AI Persona / tháng
+                    </li>
+                    <li className="flex items-center gap-2">
+                      ✓ Thuật toán Anti-ban {proPkg && typeof proPkg.featureFlags === 'object' && (proPkg.featureFlags as Record<string, unknown>)?.antiban === 'basic' ? 'cơ bản' : 'cao cấp 24/7'}
+                    </li>
+                    <li className="flex items-center gap-2">✓ Đẩy đơn tự động Google Sheets &amp; CRM</li>
+                  </ul>
+                </div>
+                <Button asChild className="w-full rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs h-11 shadow-md shadow-primary/25 mt-6">
+                  <Link href={isLoggedIn ? '/dashboard/settings/payment?upgrade=pro' : '/login?redirect=/dashboard/settings/payment?upgrade=pro'}>
+                    {isLoggedIn ? 'Nâng cấp PRO ngay' : 'Dùng thử PRO 30 ngày'}
+                  </Link>
+                </Button>
+              </SpotlightCard>
+
+              {/* Plan 3: Enterprise */}
+              <SpotlightCard
+                className="p-8 rounded-3xl bg-card border border-border shadow-sm hover:border-border/90"
+                spotlightColor="rgba(56, 189, 248, 0.18)"
+              >
+                <div className="space-y-4">
+                  <div>
+                    <h3 className="font-extrabold text-lg text-foreground">Gói Enterprise</h3>
+                    <p className="text-xs text-muted-foreground mt-1">Doanh nghiệp quy mô lớn</p>
+                  </div>
+                  <div className="font-extrabold text-3xl text-foreground">
+                    {enterprisePriceText} <span className="text-xs font-normal text-muted-foreground">/ tùy chỉnh</span>
+                  </div>
+                  <ul className="list-none m-0 p-0 space-y-3 text-xs text-foreground">
+                    <li className="flex items-center gap-2">✓ Không giới hạn kết nối kênh</li>
+                    <li className="flex items-center gap-2">✓ AI Custom Model học dữ liệu riêng</li>
+                    <li className="flex items-center gap-2">✓ Hỗ trợ kỹ thuật 1:1 chuyên biệt</li>
+                    <li className="flex items-center gap-2">✓ Cam kết SLA 99.9% Uptime</li>
+                  </ul>
+                </div>
+                <Button asChild variant="outline" className="w-full rounded-xl font-bold text-xs h-10 mt-6">
+                  <Link href="/register">Liên hệ tư vấn</Link>
+                </Button>
+              </SpotlightCard>
             </div>
-            <Button asChild variant="outline" className="w-full rounded-xl font-bold text-xs h-10 mt-6">
-              <Link href="/register">Liên hệ tư vấn</Link>
-            </Button>
-          </SpotlightCard>
-        </div>
+          );
+        })()}
       </section>
 
       {/* ================= SECTION 7: FAQ ================= */}

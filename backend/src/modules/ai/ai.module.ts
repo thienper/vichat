@@ -6,6 +6,8 @@ import { ProductSearchTool } from './engine/tools/product-search.tool';
 import { GeminiProvider } from './engine/providers/gemini.provider';
 import { OpenAIProvider } from './engine/providers/openai.provider';
 import { ClaudeProvider } from './engine/providers/claude.provider';
+import { DeepSeekProvider } from './engine/providers/deepseek.provider';
+import { AiRateLimiterService } from './engine/ai-rate-limiter.service';
 import { PrismaService } from '../../infra/prisma.service';
 
 import { EmbeddingService } from './engine/providers/embedding.service';
@@ -18,13 +20,15 @@ import { EmbeddingService } from './engine/providers/embedding.service';
   providers: [
     AiService,
     AiEngineService,
+    AiRateLimiterService,
     ProductSearchTool,
     EmbeddingService,
     GeminiProvider,
     OpenAIProvider,
     ClaudeProvider,
+    DeepSeekProvider,
     PrismaService,
   ],
-  exports: [AiService, AiEngineService, ProductSearchTool, EmbeddingService],
+  exports: [AiService, AiEngineService, AiRateLimiterService, ProductSearchTool, EmbeddingService],
 })
 export class AiModule {}

@@ -14,7 +14,9 @@ import {
   BarChart, ArrowLeft, Clock, DollarSign, ChevronRight, ChevronDown, CheckCircle2,
   FileText, Folder, Lock, Trash2, Plus, Search, HelpCircle, Layers, Maximize2, Users,
   Package, ShoppingBag, Terminal, Cpu, Play, AlertTriangle, Lightbulb, CheckCheck,
+  BookOpen, Copy,
 } from 'lucide-react';
+import { INDUSTRY_TEMPLATES, IndustryTemplate } from './ai-industry-templates';
 
 interface ChatMessage {
   id: string;
@@ -39,13 +41,14 @@ export default function AiAssistantSettingsPage() {
 
   // Form States — Tab 1: General & Models
   const [masterEnabled, setMasterEnabled] = useState(false);
-  const [provider, setProvider] = useState<'gemini' | 'openai' | 'claude'>('gemini');
+  const [provider, setProvider] = useState<'gemini' | 'openai' | 'claude' | 'deepseek'>('gemini');
   
   // API Keys per provider
   const [apiKeys, setApiKeys] = useState({
     gemini: '',
     openai: '',
     claude: '',
+    deepseek: '',
   });
   const [showApiKey, setShowApiKey] = useState(false);
   const [hasApiKeySet, setHasApiKeySet] = useState(false);
@@ -56,6 +59,7 @@ export default function AiAssistantSettingsPage() {
     gemini: 'gemini-2.5-flash',
     openai: 'gpt-4o-mini',
     claude: 'claude-3-5-haiku-20241022',
+    deepseek: 'deepseek-chat',
   });
 
   const [contextCount, setContextCount] = useState(30);
@@ -64,26 +68,34 @@ export default function AiAssistantSettingsPage() {
   const [typingDelayMax, setTypingDelayMax] = useState(5);
   const [handoverOnComplaint, setHandoverOnComplaint] = useState(true);
 
+  // Anti-Spam & Debounce States
+  const [messageDebounceSeconds, setMessageDebounceSeconds] = useState(5);
+  const [aiCooldownSeconds, setAiCooldownSeconds] = useState(30);
+  const [aiMaxPerHourPerChannel, setAiMaxPerHourPerChannel] = useState(30);
+  const [aiMaxPerDayPerTenant, setAiMaxPerDayPerTenant] = useState(200);
+
   // Tab 2: Product Grounding States
   const [productSearchEnabled, setProductSearchEnabled] = useState(true);
   const [prioritizeFeatured, setPrioritizeFeatured] = useState(true);
   const [maxProductResults, setMaxProductResults] = useState(3);
   const [allowedCategories, setAllowedCategories] = useState<string[]>([]);
 
-  // Tab 3: Persona States
+  // Tab 3: Persona States (Simplified: 1 Big Context Textarea)
   const [personas, setPersonas] = useState<PersonaItem[]>([]);
-  const [selectedPersonaScope, setSelectedPersonaScope] = useState<'shared' | 'base' | 'channel'>('shared');
+  const [selectedPersonaScope, setSelectedPersonaScope] = useState<'shared' | 'channel'>('shared');
   const [selectedChannelId, setSelectedChannelId] = useState<string>('');
-  const [personaViewMode, setPersonaViewMode] = useState<'visual' | 'raw'>('visual');
   const [currentPersonaForm, setCurrentPersonaForm] = useState<PersonaItem>({
     scope: 'shared',
-    name: 'Chung & Hạn chế',
-    rolePrompt: '',
-    tonePrompt: '',
-    policyPrompt: '',
+    name: 'Ngữ cảnh Chung (Toàn Shop)',
     rawMarkdown: '',
   });
   const [savingPersona, setSavingPersona] = useState(false);
+
+  // Industry Template Library Modal States
+  const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
+  const [templateSearchQuery, setTemplateSearchQuery] = useState('');
+  const [selectedTemplateCategory, setSelectedTemplateCategory] = useState('all');
+  const [previewingTemplate, setPreviewingTemplate] = useState<IndustryTemplate | null>(null);
 
   // Tab 4: Scenario & Exclusion States
   const [scenarios, setScenarios] = useState<ScenarioItem[]>([]);
@@ -146,6 +158,10 @@ export default function AiAssistantSettingsPage() {
         setAutoKbEnabled(cfg.autoKbEnabled || false);
         setCronHour(cfg.cronHour || '23:00');
         setCostCap(cfg.costCapPerDay || 0.5);
+        setMessageDebounceSeconds(cfg.messageDebounceSeconds ?? 5);
+        setAiCooldownSeconds(cfg.aiCooldownSeconds ?? 30);
+        setAiMaxPerHourPerChannel(cfg.aiMaxPerHourPerChannel ?? 30);
+        setAiMaxPerDayPerTenant(cfg.aiMaxPerDayPerTenant ?? 200);
 
         setPersonas(loadedPersonas);
         setScenarios(loadedScenarios);
@@ -182,7 +198,7 @@ export default function AiAssistantSettingsPage() {
   }, []);
 
   // Sync Persona Form when switching scopes
-  const handleSelectPersonaScope = (scope: 'shared' | 'base' | 'channel', channelId?: string) => {
+  const handleSelectPersonaScope = (scope: 'shared' | 'channel', channelId?: string) => {
     setSelectedPersonaScope(scope);
     const targetChannelId = channelId || selectedChannelId || (channels[0]?.id ?? '');
     if (channelId) setSelectedChannelId(channelId);
@@ -192,20 +208,23 @@ export default function AiAssistantSettingsPage() {
     );
 
     if (target) {
-      setCurrentPersonaForm(target);
+      // If rawMarkdown is empty but legacy fields exist, merge them
+      const content = (target.rawMarkdown && target.rawMarkdown.trim())
+        ? target.rawMarkdown
+        : [target.rolePrompt, target.tonePrompt, target.policyPrompt].filter(Boolean).join('\n\n');
+
+      setCurrentPersonaForm({
+        ...target,
+        rawMarkdown: content,
+      });
     } else {
       const channelObj = channels.find((c) => c.id === targetChannelId);
       setCurrentPersonaForm({
         scope,
         channelId: scope === 'channel' ? targetChannelId : undefined,
         name: scope === 'shared'
-          ? 'Chung & Hạn chế (_shared.md)'
-          : scope === 'base'
-          ? 'Mẫu gốc tư vấn (base.md)'
-          : `Riêng kênh ${channelObj ? channelObj.name : targetChannelId}`,
-        rolePrompt: '',
-        tonePrompt: '',
-        policyPrompt: '',
+          ? 'Ngữ cảnh Chung (Toàn Shop)'
+          : `Ngữ cảnh riêng — ${channelObj ? channelObj.name : 'Kênh'}`,
         rawMarkdown: '',
       });
     }
@@ -233,6 +252,10 @@ export default function AiAssistantSettingsPage() {
         autoKbEnabled,
         cronHour,
         costCapPerDay: costCap,
+        messageDebounceSeconds,
+        aiCooldownSeconds,
+        aiMaxPerHourPerChannel,
+        aiMaxPerDayPerTenant,
       });
       toast.success('Đã lưu toàn bộ cấu hình Trợ lý AI thành công!');
     } catch (err: any) {
@@ -471,7 +494,7 @@ export default function AiAssistantSettingsPage() {
                 <Cpu className="w-4 h-4 text-primary-500" /> Nhà cung cấp AI (Provider & API Key)
               </h4>
               
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <button
                   type="button"
                   onClick={() => setProvider('gemini')}
@@ -522,6 +545,24 @@ export default function AiAssistantSettingsPage() {
                     Claude 3.5 Haiku — Văn phong tự nhiên, mềm mại như người thật.
                   </p>
                 </button>
+
+                {/* DeepSeek AI */}
+                <button
+                  type="button"
+                  onClick={() => setProvider('deepseek')}
+                  className={`p-3.5 rounded-2xl border text-left transition cursor-pointer ${
+                    provider === 'deepseek'
+                      ? 'border-primary-500 bg-primary-50/50 shadow-xs'
+                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="font-bold text-xs text-slate-800 flex items-center gap-2">
+                    <span>🐳 DeepSeek AI</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    DeepSeek-V3 — Chi phí siêu thấp, Tool Calling mạnh mẽ.
+                  </p>
+                </button>
               </div>
 
               {/* API Key & Model Configuration Card */}
@@ -535,7 +576,12 @@ export default function AiAssistantSettingsPage() {
                       type={showApiKey ? 'text' : 'password'}
                       value={apiKeys[provider]}
                       onChange={(e) => setApiKeys({ ...apiKeys, [provider]: e.target.value })}
-                      placeholder={provider === 'gemini' ? 'AQ.Ab... hoặc AIzaSy...' : provider === 'openai' ? 'sk-...' : 'sk-ant-...'}
+                      placeholder={
+                        provider === 'gemini' ? 'AQ.Ab... hoặc AIzaSy...'
+                          : provider === 'openai' ? 'sk-...'
+                          : provider === 'deepseek' ? 'sk-...'
+                          : 'sk-ant-...'
+                      }
                       className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-slate-200 font-mono text-xs outline-none bg-white text-slate-800 focus:border-primary-500"
                     />
                     <button
@@ -576,6 +622,12 @@ export default function AiAssistantSettingsPage() {
                       <>
                         <option value="claude-3-5-haiku-20241022">claude-3-5-haiku-20241022 (Văn phong mượt, chi phí hợp lý)</option>
                         <option value="claude-3-5-sonnet-20241022">claude-3-5-sonnet-20241022 (Siêu thông minh)</option>
+                      </>
+                    )}
+                    {provider === 'deepseek' && (
+                      <>
+                        <option value="deepseek-chat">deepseek-chat — DeepSeek-V3 (Tối ưu đàm thoại bán hàng — Khuyến nghị)</option>
+                        <option value="deepseek-reasoner">deepseek-reasoner — DeepSeek-R1 (Mô hình suy luận logic chuyên sâu)</option>
                       </>
                     )}
                   </select>
@@ -684,6 +736,99 @@ export default function AiAssistantSettingsPage() {
                   </label>
                   <span className="text-[11px] text-slate-400 block font-medium pl-6">
                     Khi khách yêu cầu gặp nhân viên hoặc phàn nàn, AI tự ngắt L2 và phát chuông báo nhân viên.
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Anti-Ban & Debounce Settings Card */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+              <div>
+                <h4 className="font-extrabold text-sm text-slate-800 flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-primary-500" /> Gom tin nhắn đứt đoạn & Chống khóa tài khoản (Anti-Ban & Debounce)
+                </h4>
+                <p className="text-xs text-slate-500 mt-1">
+                  Bảo vệ tài khoản Zalo/Facebook/Telegram không bị đánh dấu spam khi khách nhắn tin liên tục hoặc ngắt quãng.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700 block">
+                    Thời gian gom tin nhắn đứt đoạn (Debounce): {messageDebounceSeconds}s
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="range"
+                      min={1}
+                      max={15}
+                      value={messageDebounceSeconds}
+                      onChange={(e) => setMessageDebounceSeconds(Number(e.target.value))}
+                      className="w-full accent-primary-500"
+                    />
+                    <span className="text-xs font-bold text-slate-700 min-w-[45px]">
+                      {messageDebounceSeconds} giây
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-slate-400 block font-medium">
+                    Khi khách nhắn nhiều câu ngắn liên tục, AI sẽ chờ {messageDebounceSeconds}s rồi gom lại trả lời 1 lần duy nhất như người thật.
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700 block">
+                    Giãn cách an toàn giữa 2 lần AI trả lời (Cooldown): {aiCooldownSeconds}s
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="range"
+                      min={5}
+                      max={120}
+                      step={5}
+                      value={aiCooldownSeconds}
+                      onChange={(e) => setAiCooldownSeconds(Number(e.target.value))}
+                      className="w-full accent-primary-500"
+                    />
+                    <span className="text-xs font-bold text-slate-700 min-w-[45px]">
+                      {aiCooldownSeconds} giây
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-slate-400 block font-medium">
+                    Ngăn AI tự động trả lời quá dồn dập trong cùng một cuộc trò chuyện.
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700 block">
+                    Giới hạn tối đa số tin AI / giờ trên mỗi kênh
+                  </label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={300}
+                    value={aiMaxPerHourPerChannel}
+                    onChange={(e) => setAiMaxPerHourPerChannel(Number(e.target.value))}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold outline-none focus:border-primary-500"
+                  />
+                  <span className="text-[11px] text-slate-400 block font-medium">
+                    Ngưỡng an toàn chống quét thuật toán của Zalo/Facebook (khuyến nghị 20 - 50 tin/giờ).
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700 block">
+                    Hạn mức tối đa số tin AI tự động / ngày toàn Shop
+                  </label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={5000}
+                    value={aiMaxPerDayPerTenant}
+                    onChange={(e) => setAiMaxPerDayPerTenant(Number(e.target.value))}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold outline-none focus:border-primary-500"
+                  />
+                  <span className="text-[11px] text-slate-400 block font-medium">
+                    Hạn mức bảo vệ chi phí API và ngăn chặn bot lặp vô tận.
                   </span>
                 </div>
               </div>
@@ -806,172 +951,166 @@ export default function AiAssistantSettingsPage() {
           </div>
         )}
 
-        {/* ================= TAB 3: PERSONA & GIỌNG VĂN ================= */}
+        {/* ================= TAB 3: PERSONA & GIỌNG VĂN (1 Ô NHẬP DUY NHẤT) ================= */}
         {mainTab === 'persona' && (
           <div className="space-y-4 animate-in fade-in duration-150">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Left Persona List */}
-              <div className="lg:col-span-3 space-y-2">
-                <button
-                  onClick={() => handleSelectPersonaScope('shared')}
-                  className={`w-full text-left p-3.5 rounded-2xl transition cursor-pointer border ${
-                    selectedPersonaScope === 'shared'
-                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-md'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="font-bold text-xs flex items-center gap-2">
-                    <Lock className="w-3.5 h-3.5" /> Chung & Hạn chế
-                  </div>
-                  <span className="text-[10px] block opacity-80 mt-0.5 font-mono">_shared.md · áp dụng TOÀN BỘ shop</span>
-                </button>
-
-                <button
-                  onClick={() => handleSelectPersonaScope('base')}
-                  className={`w-full text-left p-3.5 rounded-2xl transition cursor-pointer border ${
-                    selectedPersonaScope === 'base'
-                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-md'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="font-bold text-xs flex items-center gap-2">
-                    <FileText className="w-3.5 h-3.5" /> Mẫu gốc (Base)
-                  </div>
-                  <span className="text-[10px] block opacity-80 mt-0.5 font-mono">base.md · mặc định khi tạo mới</span>
-                </button>
-
-                <div className="pt-2 space-y-1">
-                  <span className="text-[11px] font-bold text-slate-400 block px-1 pb-1">TÙY CHỈNH THEO KÊNH THẬT:</span>
-                  {channels.length > 0 ? (
-                    channels.map((ch) => (
-                      <button
-                        key={ch.id}
-                        onClick={() => handleSelectPersonaScope('channel', ch.id)}
-                        className={`w-full text-left p-2.5 rounded-xl transition cursor-pointer border text-xs font-bold flex items-center gap-2.5 ${
-                          selectedPersonaScope === 'channel' && selectedChannelId === ch.id
-                            ? 'bg-primary-500 text-white border-primary-500 shadow-xs'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        {ch.avatarUrl ? (
-                          <img src={ch.avatarUrl} alt={ch.name} className="w-5 h-5 rounded-full object-cover shrink-0" />
-                        ) : (
-                          <span className="w-5 h-5 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center text-[10px] shrink-0 font-bold">
-                            {ch.name[0]?.toUpperCase() || 'C'}
-                          </span>
-                        )}
-                        <span className="truncate flex-1">{ch.name}</span>
-                        <span className="text-[9px] uppercase font-mono opacity-80 px-1 py-0.5 rounded bg-black/10">
-                          {ch.platform}
+              {/* Left Persona Scope Selector */}
+              <div className="lg:col-span-4 space-y-3">
+                <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-xs space-y-2">
+                  <span className="text-[11px] font-bold text-slate-400 block px-1">NGỮ CẢNH CHUNG:</span>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectPersonaScope('shared')}
+                    className={`w-full text-left p-3 rounded-xl transition cursor-pointer border text-xs font-bold flex items-center justify-between ${
+                      selectedPersonaScope === 'shared'
+                        ? 'bg-primary-500 text-white border-primary-500 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Lock className="w-4 h-4" />
+                      <div>
+                        <div className="font-bold">Chung cho Toàn Shop</div>
+                        <span className={`text-[10px] block font-normal ${selectedPersonaScope === 'shared' ? 'text-white/80' : 'text-slate-400'}`}>
+                          Mặc định áp dụng cho mọi kênh
                         </span>
-                      </button>
-                    ))
+                      </div>
+                    </div>
+                  </button>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-xs space-y-2">
+                  <span className="text-[11px] font-bold text-slate-400 block px-1">TÙY CHỈNH RIÊNG THEO KÊNH:</span>
+                  {channels.length > 0 ? (
+                    <div className="space-y-1.5 max-h-[380px] overflow-y-auto pr-1">
+                      {channels.map((ch) => {
+                        const hasCustom = personas.some((p) => p.scope === 'channel' && p.channelId === ch.id && p.rawMarkdown?.trim());
+                        const isSelected = selectedPersonaScope === 'channel' && selectedChannelId === ch.id;
+
+                        return (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            onClick={() => handleSelectPersonaScope('channel', ch.id)}
+                            className={`w-full text-left p-2.5 rounded-xl transition cursor-pointer border text-xs font-bold flex items-center gap-2.5 ${
+                              isSelected
+                                ? 'bg-primary-500 text-white border-primary-500 shadow-xs'
+                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                            }`}
+                          >
+                            {ch.avatarUrl ? (
+                              <img src={ch.avatarUrl} alt={ch.name} className="w-6 h-6 rounded-full object-cover shrink-0" />
+                            ) : (
+                              <span className="w-6 h-6 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center text-[10px] shrink-0 font-bold">
+                                {ch.name[0]?.toUpperCase() || 'C'}
+                              </span>
+                            )}
+                            <div className="truncate flex-1">
+                              <span className="truncate block">{ch.name}</span>
+                              <span className={`text-[9px] uppercase font-mono ${isSelected ? 'text-white/80' : 'text-slate-400'}`}>
+                                {ch.platform}
+                              </span>
+                            </div>
+                            <span
+                              className={`text-[9px] px-1.5 py-0.5 rounded-full font-semibold shrink-0 ${
+                                isSelected
+                                  ? 'bg-white/20 text-white'
+                                  : hasCustom
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-slate-100 text-slate-500'
+                              }`}
+                            >
+                              {hasCustom ? 'Đã tùy chỉnh' : 'Dùng chung'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   ) : (
-                    <div className="p-3 text-[11px] text-slate-400 italic bg-white rounded-xl border border-slate-200">
+                    <div className="p-3 text-[11px] text-slate-400 italic bg-slate-50 rounded-xl border border-slate-200">
                       Chưa có kênh nào được kết nối. Vào Cài đặt kênh để kết nối Zalo/Facebook/Telegram.
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* Right Persona Editor */}
-              <div className="lg:col-span-9 bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
+              {/* Right Single Context Editor */}
+              <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
                 <div className="flex items-center justify-between gap-3 flex-wrap pb-3 border-b border-slate-100">
                   <div>
-                    <h4 className="font-extrabold text-sm text-slate-800">
-                      {selectedPersonaScope === 'shared' && 'Chung & Hạn chế — _shared.md'}
-                      {selectedPersonaScope === 'base' && 'Mẫu gốc — base.md'}
-                      {selectedPersonaScope === 'channel' && `Riêng kênh — ${channels.find((a) => a.id === selectedChannelId)?.name || 'Chọn kênh'}`}
+                    <h4 className="font-extrabold text-sm text-slate-800 flex items-center gap-2">
+                      <FileText className="w-4 h-4 text-primary-500" />
+                      {selectedPersonaScope === 'shared'
+                        ? 'Ngữ cảnh & Hướng dẫn Chung (Toàn Shop)'
+                        : `Ngữ cảnh riêng cho kênh: ${channels.find((a) => a.id === selectedChannelId)?.name || 'Kênh'}`}
                     </h4>
                     <span className="text-xs text-slate-400 font-medium">
-                      Phiên bản hiện tại: v{currentPersonaForm.version || 1}
+                      {selectedPersonaScope === 'shared'
+                        ? 'Mọi kênh chưa tùy chỉnh sẽ tự động sử dụng ngữ cảnh này'
+                        : personas.some((p) => p.scope === 'channel' && p.channelId === selectedChannelId && p.rawMarkdown?.trim())
+                        ? 'Kênh này đang sử dụng ngữ cảnh riêng biệt đã lưu'
+                        : 'Kênh này hiện đang kế thừa từ ngữ cảnh Chung (Nhập nội dung bên dưới để tạo cấu hình riêng)'}
                     </span>
                   </div>
 
-                  <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+                  <div className="flex items-center gap-2">
                     <button
-                      onClick={() => setPersonaViewMode('visual')}
-                      className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                        personaViewMode === 'visual' ? 'bg-primary-500 text-white shadow-2xs' : 'text-slate-600'
-                      }`}
+                      type="button"
+                      onClick={() => {
+                        setPreviewingTemplate(null);
+                        setTemplateSearchQuery('');
+                        setSelectedTemplateCategory('all');
+                        setIsTemplateModalOpen(true);
+                      }}
+                      className="px-3.5 py-1.5 rounded-xl border border-primary-200 bg-primary-50 text-[11px] font-bold text-primary-700 hover:bg-primary-100 transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
                     >
-                      🎨 Trực quan
+                      <Sparkles className="w-3.5 h-3.5 text-primary-600" /> Chọn mẫu theo ngành nghề ({INDUSTRY_TEMPLATES.length} mẫu)
                     </button>
-                    <button
-                      onClick={() => setPersonaViewMode('raw')}
-                      className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                        personaViewMode === 'raw' ? 'bg-primary-500 text-white shadow-2xs' : 'text-slate-600'
-                      }`}
-                    >
-                      📝 Raw Markdown
-                    </button>
+                    {currentPersonaForm.rawMarkdown && (
+                      <button
+                        type="button"
+                        onClick={() => setCurrentPersonaForm({ ...currentPersonaForm, rawMarkdown: '' })}
+                        className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-[11px] font-bold text-slate-500 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                      >
+                        Xóa trắng
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                {/* Visual Mode Form */}
-                {personaViewMode === 'visual' ? (
-                  <div className="space-y-4">
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-slate-700 block">Tên Persona</label>
-                      <input
-                        type="text"
-                        value={currentPersonaForm.name}
-                        onChange={(e) => setCurrentPersonaForm({ ...currentPersonaForm, name: e.target.value })}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold outline-none focus:border-primary-500"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-slate-700 block">
-                        Vai trò nhân viên (Role Prompt)
-                      </label>
-                      <textarea
-                        rows={3}
-                        value={currentPersonaForm.rolePrompt}
-                        onChange={(e) => setCurrentPersonaForm({ ...currentPersonaForm, rolePrompt: e.target.value })}
-                        placeholder="Bạn là nhân viên tư vấn bán khóa cửa điện tử..."
-                        className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-primary-500"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-slate-700 block">
-                        Giọng văn & Phong cách xưng hô (Tone Prompt)
-                      </label>
-                      <textarea
-                        rows={3}
-                        value={currentPersonaForm.tonePrompt}
-                        onChange={(e) => setCurrentPersonaForm({ ...currentPersonaForm, tonePrompt: e.target.value })}
-                        placeholder="Xưng em, gọi anh/chị. Thân thiện, nhiệt tình..."
-                        className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-primary-500"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-slate-700 block">
-                        Chính sách bán hàng & Bảo hành (Policy Prompt)
-                      </label>
-                      <textarea
-                        rows={3}
-                        value={currentPersonaForm.policyPrompt}
-                        onChange={(e) => setCurrentPersonaForm({ ...currentPersonaForm, policyPrompt: e.target.value })}
-                        placeholder="Bảo hành 24 tháng, lỗi 1 đổi 1 trong 30 ngày..."
-                        className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-primary-500"
-                      />
-                    </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700 block">
+                      Nội dung Ngữ cảnh & Hướng dẫn (1 ô duy nhất cho toàn bộ thông tin)
+                    </label>
+                    <span className="text-[11px] text-slate-400 font-mono">
+                      {(currentPersonaForm.rawMarkdown || '').length} ký tự
+                    </span>
                   </div>
-                ) : (
-                  <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-700 block">Nội dung Raw Markdown</label>
-                    <textarea
-                      rows={12}
-                      value={currentPersonaForm.rawMarkdown || ''}
-                      onChange={(e) => setCurrentPersonaForm({ ...currentPersonaForm, rawMarkdown: e.target.value })}
-                      placeholder="# System Prompt..."
-                      className="w-full p-4 rounded-xl border border-slate-200 font-mono text-xs outline-none focus:border-primary-500 bg-slate-900 text-slate-100"
-                    />
-                  </div>
-                )}
+                  <textarea
+                    rows={16}
+                    spellCheck={false}
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    value={currentPersonaForm.rawMarkdown || ''}
+                    onChange={(e) => setCurrentPersonaForm({ ...currentPersonaForm, rawMarkdown: e.target.value })}
+                    placeholder={`Nhập tất cả thông tin cửa hàng, phong cách xưng hô, chính sách bảo hành, lưu ý chốt đơn vào đây...\n\nHoặc bấm "Chọn mẫu theo ngành nghề" ở góc trên bên phải để chọn mẫu kịch bản tối ưu sẵn cho ngành của bạn!`}
+                    className="w-full p-4 rounded-xl border border-slate-200 text-xs font-medium leading-relaxed outline-none focus:border-primary-500 bg-white text-slate-800 shadow-2xs font-sans"
+                  />
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-100 text-[11px] text-blue-800 leading-relaxed space-y-1">
+                  <p className="font-bold flex items-center gap-1.5">
+                    <Lightbulb className="w-3.5 h-3.5 text-primary-500" /> Mẹo viết ngữ cảnh hiệu quả:
+                  </p>
+                  <p>
+                    • Bạn có thể nhấn <strong>"Chọn mẫu theo ngành nghề"</strong> để tham khảo và chèn các mẫu chuẩn (Spa, Cơ khí, Máy ảnh, Bất động sản, Giáo dục, Nội thất, Thời trang, v.v.).
+                  </p>
+                  <p>
+                    • Sau khi chèn mẫu, bạn chỉ cần sửa lại tên shop, số hotline, thời gian bảo hành theo đúng thực tế của bạn rồi bấm <strong>Lưu ngữ cảnh AI</strong>.
+                  </p>
+                </div>
 
                 <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
                   <button
@@ -980,10 +1119,218 @@ export default function AiAssistantSettingsPage() {
                     disabled={savingPersona}
                     className="px-6 py-2.5 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 transition cursor-pointer shadow-md shadow-blue-500/20 flex items-center gap-2"
                   >
-                    <Check className="w-4 h-4" /> {savingPersona ? 'Đang lưu...' : 'Lưu Persona'}
+                    <Check className="w-4 h-4" /> {savingPersona ? 'Đang lưu...' : 'Lưu ngữ cảnh AI'}
                   </button>
                 </div>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= MODAL: KHO MẪU KỊCH BẢN THEO NGÀNH NGHỀ ================= */}
+        {isTemplateModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+            <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
+              {/* Modal Header */}
+              <div className="p-5 sm:p-6 border-b border-slate-100 flex items-center justify-between gap-4 bg-slate-50/50">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-primary-500/10 text-primary-600 flex items-center justify-center shrink-0">
+                    <Sparkles className="w-5 h-5 text-primary-600" />
+                  </div>
+                  <div>
+                    <h3 className="font-extrabold text-base text-slate-800 flex items-center gap-2">
+                      Kho Mẫu Ngữ Cảnh Chuẩn Theo Ngành Nghề
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-primary-100 text-primary-700 font-bold">
+                        {INDUSTRY_TEMPLATES.length} mẫu có sẵn
+                      </span>
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Chọn mẫu kịch bản được viết chuẩn chỉ, tối ưu sẵn quy trình tư vấn và chốt đơn cho từng lĩnh vực kinh doanh.
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsTemplateModalOpen(false)}
+                  className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition cursor-pointer flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Modal Body */}
+              {previewingTemplate ? (
+                /* Detail Preview View */
+                <div className="flex-1 overflow-y-auto p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-3 flex-wrap pb-3 border-b border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewingTemplate(null)}
+                      className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer flex items-center gap-1.5"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" /> Quay lại danh sách mẫu
+                    </button>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200">
+                        {previewingTemplate.category}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCurrentPersonaForm({
+                            ...currentPersonaForm,
+                            rawMarkdown: previewingTemplate.promptContent,
+                          });
+                          setIsTemplateModalOpen(false);
+                          toast.success(`Đã áp dụng mẫu "${previewingTemplate.name}"! Nhớ bấm "Lưu ngữ cảnh AI" để hoàn tất.`);
+                        }}
+                        className="px-5 py-2 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 active:scale-[0.99] transition cursor-pointer shadow-md shadow-blue-500/20 flex items-center gap-2"
+                      >
+                        <Check className="w-4 h-4" /> Áp dụng mẫu này ngay
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <span className="text-2xl p-2 rounded-2xl bg-slate-100 border border-slate-200">{previewingTemplate.icon}</span>
+                    <div>
+                      <h4 className="font-extrabold text-sm text-slate-800">{previewingTemplate.name}</h4>
+                      <p className="text-xs text-slate-500">{previewingTemplate.description}</p>
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-900 text-slate-100 p-5 rounded-2xl border border-slate-800 font-mono text-xs leading-relaxed whitespace-pre-wrap max-h-[420px] overflow-y-auto">
+                    {previewingTemplate.promptContent}
+                  </div>
+                </div>
+              ) : (
+                /* Grid Catalog View */
+                <div className="flex-1 flex flex-col overflow-hidden">
+                  {/* Search and Filters Bar */}
+                  <div className="p-4 sm:p-5 border-b border-slate-100 bg-white space-y-3 shrink-0">
+                    <div className="flex items-center gap-3 flex-wrap">
+                      <div className="relative flex-1 min-w-[240px]">
+                        <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          value={templateSearchQuery}
+                          onChange={(e) => setTemplateSearchQuery(e.target.value)}
+                          placeholder="Tìm kiếm ngành nghề (Spa, cơ khí, máy ảnh, bất động sản, nội thất...)..."
+                          className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-primary-500"
+                        />
+                      </div>
+
+                      {templateSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setTemplateSearchQuery('')}
+                          className="text-xs text-slate-400 hover:text-slate-600 font-medium"
+                        >
+                          Xóa tìm kiếm
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Category Tabs */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
+                      {[
+                        { id: 'all', label: 'Tất cả ngành nghề' },
+                        { id: 'Làm đẹp & Sức khỏe', label: 'Spa & Thẩm mỹ' },
+                        { id: 'Sản xuất & Kỹ thuật', label: 'Cơ khí & Kỹ thuật' },
+                        { id: 'Điện tử & Công nghệ', label: 'Máy ảnh & Công nghệ' },
+                        { id: 'Bất động sản', label: 'Bất động sản' },
+                        { id: 'Giáo dục & Đào tạo', label: 'Giáo dục & Khóa học' },
+                        { id: 'Nội thất & Gia dụng', label: 'Nội thất & Decor' },
+                        { id: 'Thời trang & May mặc', label: 'Thời trang & Giày dép' },
+                        { id: 'Làm đẹp & Mỹ phẩm', label: 'Mỹ phẩm & Skincare' },
+                        { id: 'Y tế & Sức khỏe', label: 'Nha khoa & Y tế' },
+                        { id: 'F&B & Ẩm thực', label: 'Nhà hàng & F&B' },
+                        { id: 'Dịch vụ doanh nghiệp', label: 'Luật & Kế toán' },
+                        { id: 'Bán lẻ', label: 'Bán lẻ đa ngành' },
+                      ].map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setSelectedTemplateCategory(tab.id)}
+                          className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition cursor-pointer ${
+                            selectedTemplateCategory === tab.id
+                              ? 'bg-primary-500 text-white shadow-2xs'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Cards Grid */}
+                  <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {INDUSTRY_TEMPLATES.filter((tpl) => {
+                        const matchesCat = selectedTemplateCategory === 'all' || tpl.category === selectedTemplateCategory;
+                        const matchesSearch =
+                          !templateSearchQuery.trim() ||
+                          tpl.name.toLowerCase().includes(templateSearchQuery.toLowerCase()) ||
+                          tpl.description.toLowerCase().includes(templateSearchQuery.toLowerCase()) ||
+                          tpl.category.toLowerCase().includes(templateSearchQuery.toLowerCase());
+                        return matchesCat && matchesSearch;
+                      }).map((tpl) => (
+                        <div
+                          key={tpl.id}
+                          className="bg-white border border-slate-200 hover:border-primary-400 rounded-2xl p-4.5 shadow-2xs hover:shadow-md transition flex flex-col justify-between group space-y-3"
+                        >
+                          <div className="space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-2xl p-2 rounded-xl bg-slate-50 border border-slate-100 group-hover:scale-105 transition shrink-0">
+                                {tpl.icon}
+                              </span>
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 truncate">
+                                {tpl.category}
+                              </span>
+                            </div>
+
+                            <div>
+                              <h4 className="font-extrabold text-xs text-slate-800 group-hover:text-primary-600 transition line-clamp-1">
+                                {tpl.name}
+                              </h4>
+                              <p className="text-[11px] text-slate-500 mt-1 leading-relaxed line-clamp-2">
+                                {tpl.description}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewingTemplate(tpl)}
+                              className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer flex items-center justify-center gap-1"
+                            >
+                              <Eye className="w-3 h-3 text-slate-500" /> Xem thử
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCurrentPersonaForm({
+                                  ...currentPersonaForm,
+                                  rawMarkdown: tpl.promptContent,
+                                });
+                                setIsTemplateModalOpen(false);
+                                toast.success(`Đã áp dụng mẫu "${tpl.name}"! Nhớ bấm "Lưu ngữ cảnh AI" để hoàn tất.`);
+                              }}
+                              className="px-2.5 py-1.5 rounded-xl bg-primary-500 text-white text-[11px] font-bold hover:bg-primary-600 transition cursor-pointer flex items-center justify-center gap-1 shadow-2xs"
+                            >
+                              <Check className="w-3 h-3" /> Áp dụng
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1061,6 +1408,8 @@ export default function AiAssistantSettingsPage() {
                   <textarea
                     rows={3}
                     required
+                    spellCheck={false}
+                    autoCorrect="off"
                     value={scenarioAnswer}
                     onChange={(e) => setScenarioAnswer(e.target.value)}
                     placeholder="Dạ STK bên em là MB Bank: 9999999999 - CTY VICHAT..."

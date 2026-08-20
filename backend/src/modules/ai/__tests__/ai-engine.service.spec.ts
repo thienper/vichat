@@ -4,6 +4,7 @@ import { ProductSearchTool } from '../engine/tools/product-search.tool';
 import { GeminiProvider } from '../engine/providers/gemini.provider';
 import { OpenAIProvider } from '../engine/providers/openai.provider';
 import { ClaudeProvider } from '../engine/providers/claude.provider';
+import { DeepSeekProvider } from '../engine/providers/deepseek.provider';
 import { EmbeddingService } from '../engine/providers/embedding.service';
 import { PrismaService } from '../../../infra/prisma.service';
 import { encryptApiKey } from '../utils/ai-crypto.util';
@@ -48,6 +49,11 @@ describe('AiEngineService', () => {
     testApiKey: jest.fn(),
   };
 
+  const mockDeepSeekProvider = {
+    generate: jest.fn(),
+    testApiKey: jest.fn(),
+  };
+
   beforeEach(async () => {
     jest.clearAllMocks();
 
@@ -67,6 +73,7 @@ describe('AiEngineService', () => {
         { provide: GeminiProvider, useValue: mockGeminiProvider },
         { provide: OpenAIProvider, useValue: mockOpenAiProvider },
         { provide: ClaudeProvider, useValue: mockClaudeProvider },
+        { provide: DeepSeekProvider, useValue: mockDeepSeekProvider },
       ],
     }).compile();
 

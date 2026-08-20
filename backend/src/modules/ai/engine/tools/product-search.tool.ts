@@ -51,31 +51,31 @@ export class ProductSearchTool {
       description:
         'Tìm kiếm sản phẩm thực tế trong kho của cửa hàng theo nhu cầu khách hàng (loại cửa, khoảng giá, công năng mở khóa, tên model). Luôn gọi công cụ này khi khách hàng hỏi về giá, mẫu mã, hoặc tìm kiếm sản phẩm.',
       parameters: {
-        type: 'OBJECT',
+        type: 'object',
         properties: {
           keyword: {
-            type: 'STRING',
+            type: 'string',
             description: 'Từ khóa hoặc nhu cầu tìm kiếm (tên sản phẩm, mã hiệu, phong cách, mục đích sử dụng)',
           },
           categoryGroup: {
-            type: 'STRING',
+            type: 'string',
             description: 'Danh mục sản phẩm (ví dụ: Khóa cửa nhôm, Giày thể thao, Đồ gia dụng...)',
           },
           minPrice: {
-            type: 'NUMBER',
+            type: 'number',
             description: 'Mức giá tối thiểu (VND)',
           },
           maxPrice: {
-            type: 'NUMBER',
+            type: 'number',
             description: 'Mức giá tối đa (VND)',
           },
           unlockFeatures: {
-            type: 'ARRAY',
-            items: { type: 'STRING' },
+            type: 'array',
+            items: { type: 'string' },
             description: 'Các tính năng / đặc điểm yêu cầu',
           },
           onlyFeatured: {
-            type: 'BOOLEAN',
+            type: 'boolean',
             description: 'Chỉ tìm sản phẩm nổi bật / bán chạy',
           },
         },

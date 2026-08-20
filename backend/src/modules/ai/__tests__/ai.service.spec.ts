@@ -5,6 +5,7 @@ import { PrismaService } from '../../../infra/prisma.service';
 import { GeminiProvider } from '../engine/providers/gemini.provider';
 import { OpenAIProvider } from '../engine/providers/openai.provider';
 import { ClaudeProvider } from '../engine/providers/claude.provider';
+import { DeepSeekProvider } from '../engine/providers/deepseek.provider';
 import { ProductSearchTool } from '../engine/tools/product-search.tool';
 import { EmbeddingService } from '../engine/providers/embedding.service';
 import { encryptApiKey, decryptApiKey, maskApiKey } from '../utils/ai-crypto.util';
@@ -69,6 +70,11 @@ describe('AiService', () => {
     generate: jest.fn(),
   };
 
+  const mockDeepSeekProvider = {
+    testApiKey: jest.fn().mockResolvedValue({ success: true, latencyMs: 160 }),
+    generate: jest.fn(),
+  };
+
   const mockEmbeddingService = {
     generateEmbedding: jest.fn().mockResolvedValue([0.1, 0.2, 0.3]),
     cosineSimilarity: jest.fn().mockReturnValue(0.95),
@@ -88,6 +94,7 @@ describe('AiService', () => {
         { provide: GeminiProvider, useValue: mockGeminiProvider },
         { provide: OpenAIProvider, useValue: mockOpenAiProvider },
         { provide: ClaudeProvider, useValue: mockClaudeProvider },
+        { provide: DeepSeekProvider, useValue: mockDeepSeekProvider },
       ],
     }).compile();
 

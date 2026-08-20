@@ -33,9 +33,57 @@ async function ensureRoles() {
   console.log(`✅ Ensured roles: ${REQUIRED_ROLES.join(', ')}`);
 }
 
+// Gói dịch vụ chuẩn — upsert theo id để re-run an toàn.
+const PACKAGES = [
+  {
+    id: 1,
+    name: 'free',
+    priceMonthly: 0,
+    maxZaloAccounts: 1,
+    maxStaff: 1,
+    featureFlags: { ai: true, aiMessagesLimit: 100, antiban: 'basic', broadcast: false },
+  },
+  {
+    id: 2,
+    name: 'pro',
+    priceMonthly: 2000,
+    maxZaloAccounts: 5,
+    maxStaff: -1,
+    featureFlags: { ai: true, aiMessagesLimit: 5000, antiban: 'advanced', broadcast: true, crm: true },
+  },
+  {
+    id: 3,
+    name: 'enterprise',
+    priceMonthly: 0, // Liên hệ tư vấn — giá riêng
+    maxZaloAccounts: -1,
+    maxStaff: -1,
+    featureFlags: { ai: true, aiMessagesLimit: -1, antiban: 'advanced', broadcast: true, crm: true, custom: true },
+  },
+] as const;
+
+async function ensurePackages() {
+  for (const pkg of PACKAGES) {
+    await prisma.package.upsert({
+      where: { id: pkg.id },
+      update: {
+        name: pkg.name,
+        priceMonthly: pkg.priceMonthly,
+        maxZaloAccounts: pkg.maxZaloAccounts,
+        maxStaff: pkg.maxStaff,
+        featureFlags: pkg.featureFlags,
+      },
+      create: pkg,
+    });
+  }
+  console.log(`✅ Ensured packages: ${PACKAGES.map((p) => p.name).join(', ')}`);
+}
+
 async function main() {
   // 1. Đảm bảo đủ role trước — re-runnable an toàn.
   await ensureRoles();
+
+  // 2. Đảm bảo đủ gói dịch vụ.
+  await ensurePackages();
 
   const email = (process.env.SEED_EMAIL || 'admin@vichat.vn').toLowerCase().trim();
   const password = process.env.SEED_PASSWORD || '123456';
