@@ -1235,32 +1235,18 @@ export default function AiAssistantSettingsPage() {
 
                     {/* Category Tabs */}
                     <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
-                      {[
-                        { id: 'all', label: 'Tất cả ngành nghề' },
-                        { id: 'Làm đẹp & Sức khỏe', label: 'Spa & Thẩm mỹ' },
-                        { id: 'Sản xuất & Kỹ thuật', label: 'Cơ khí & Kỹ thuật' },
-                        { id: 'Điện tử & Công nghệ', label: 'Máy ảnh & Công nghệ' },
-                        { id: 'Bất động sản', label: 'Bất động sản' },
-                        { id: 'Giáo dục & Đào tạo', label: 'Giáo dục & Khóa học' },
-                        { id: 'Nội thất & Gia dụng', label: 'Nội thất & Decor' },
-                        { id: 'Thời trang & May mặc', label: 'Thời trang & Giày dép' },
-                        { id: 'Làm đẹp & Mỹ phẩm', label: 'Mỹ phẩm & Skincare' },
-                        { id: 'Y tế & Sức khỏe', label: 'Nha khoa & Y tế' },
-                        { id: 'F&B & Ẩm thực', label: 'Nhà hàng & F&B' },
-                        { id: 'Dịch vụ doanh nghiệp', label: 'Luật & Kế toán' },
-                        { id: 'Bán lẻ', label: 'Bán lẻ đa ngành' },
-                      ].map((tab) => (
+                      {['all', ...Array.from(new Set(INDUSTRY_TEMPLATES.map((t) => t.category)))].map((cat) => (
                         <button
-                          key={tab.id}
+                          key={cat}
                           type="button"
-                          onClick={() => setSelectedTemplateCategory(tab.id)}
+                          onClick={() => setSelectedTemplateCategory(cat)}
                           className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition cursor-pointer ${
-                            selectedTemplateCategory === tab.id
+                            selectedTemplateCategory === cat
                               ? 'bg-primary-500 text-white shadow-2xs'
                               : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                           }`}
                         >
-                          {tab.label}
+                          {cat === 'all' ? '✨ Tất cả ngành nghề' : cat}
                         </button>
                       ))}
                     </div>
