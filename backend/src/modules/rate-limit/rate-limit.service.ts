@@ -42,7 +42,7 @@ export class RateLimitService {
           workHoursFrom: '07:00 AM',
           workHoursTo: '11:30 PM',
           dailyCapOut: 500,
-          minIntervalSec: 3,
+          minIntervalSec: 10,
           warmUpDays: 40,
           warmUpCapDays1to7: 58,
           warmUpCapDays8to40: 500,

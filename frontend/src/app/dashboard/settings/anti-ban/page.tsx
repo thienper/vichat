@@ -26,7 +26,7 @@ export default function AntiBanSettingsPage() {
     workHoursFrom: '07:00 AM',
     workHoursTo: '11:30 PM',
     dailyCapOut: 500,
-    minIntervalSec: 3,
+    minIntervalSec: 10,
     warmUpDays: 40,
     warmUpCapDays1to7: 58,
     warmUpCapDays8to40: 500,
@@ -228,9 +228,22 @@ export default function AntiBanSettingsPage() {
                         type="number"
                         value={config.minIntervalSec}
                         onChange={(e) => setConfig({ ...config, minIntervalSec: Number(e.target.value) })}
-                        className="text-xs h-9"
+                        min={1}
+                        className={`text-xs h-9 ${config.minIntervalSec < 10 ? 'border-amber-500 text-amber-600 dark:text-amber-400' : ''}`}
                       />
-                      <span className="text-[11px] text-muted-foreground">Hệ thống sẽ tự động chờ tối thiểu N giây trước mỗi tin gửi đi.</span>
+                      <span className="text-[11px] text-muted-foreground">Khuyến nghị: 10 - 30 giây để tránh bị nền tảng quét spam.</span>
+
+                      {config.minIntervalSec < 10 && (
+                        <div className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-[11px] mt-1.5 animate-in fade-in duration-200">
+                          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                          <div>
+                            <strong>Cảnh báo nguy cơ khóa tài khoản (Anti-Ban Alert):</strong>
+                            <p className="mt-0.5 leading-relaxed">
+                              Khoảng cách dưới <strong>10 giây/tin</strong> rất dễ bị thuật toán Zalo/Facebook phát hiện hành vi tự động bất thường và tạm khóa tài khoản (Checkpoint/Khóa 24h). Khuyến nghị an toàn: <strong>Từ 10 đến 30 giây</strong>.
+                            </p>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

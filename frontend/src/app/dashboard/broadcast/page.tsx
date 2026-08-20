@@ -18,7 +18,7 @@ import { Tag } from '@/types/tag';
 import {
   Megaphone, Clock, Gift, Plus, ShieldAlert, Check, X, ArrowRight,
   Send, Sparkles, Image as ImageIcon, Calendar, Filter, Users, RefreshCw, ChevronRight,
-  Trash2, Play, Pause, AlertCircle, Phone, Info, CheckCircle2, ChevronLeft
+  Trash2, Play, Pause, AlertCircle, AlertTriangle, Phone, Info, CheckCircle2, ChevronLeft
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -122,7 +122,7 @@ export default function BroadcastAutomationPage() {
   const [campaignScheduleType, setCampaignScheduleType] = useState<'immediate' | 'scheduled'>('immediate');
   const [campaignScheduleDate, setCampaignScheduleDate] = useState('');
   const [campaignScheduleTime, setCampaignScheduleTime] = useState('09:00');
-  const [campaignIntervalSec, setCampaignIntervalSec] = useState<number>(3);
+  const [campaignIntervalSec, setCampaignIntervalSec] = useState<number>(10);
   const [creatingCampaign, setCreatingCampaign] = useState(false);
 
   // ── Modal State: Follow-up Rule Wizard (4 Steps) ──
@@ -1298,9 +1298,21 @@ export default function BroadcastAutomationPage() {
                     value={campaignIntervalSec}
                     onChange={(e) => setCampaignIntervalSec(Number(e.target.value))}
                     min={1}
-                    className="text-xs h-9"
+                    className={`text-xs h-9 ${campaignIntervalSec < 10 ? 'border-amber-500 text-amber-600 dark:text-amber-400' : ''}`}
                   />
-                  <span className="text-[11px] text-muted-foreground">Mặc định 3s để bảo vệ tài khoản khỏi thuật toán quét spam.</span>
+                  <span className="text-[11px] text-muted-foreground">Khuyến nghị an toàn: 10 - 30 giây để bảo vệ tài khoản khỏi checkpoint/khóa.</span>
+
+                  {campaignIntervalSec < 10 && (
+                    <div className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-[11px] mt-1.5 animate-in fade-in duration-200">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <div>
+                        <strong>Cảnh báo nguy cơ khóa tài khoản (Anti-Ban Alert):</strong>
+                        <p className="mt-0.5 leading-relaxed">
+                          Giãn cách dưới <strong>10 giây</strong> có nguy cơ cao bị thuật toán nền tảng Zalo/Facebook quét checkpoint khóa tài khoản do hành vi spam tự động. Khuyến nghị an toàn: <strong>Từ 10 đến 30 giây</strong>.
+                        </p>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="p-3.5 rounded-lg border border-border bg-muted/30 text-xs space-y-1">
