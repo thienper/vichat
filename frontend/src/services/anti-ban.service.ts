@@ -1,6 +1,7 @@
 import { ApiService } from './api.service';
 
 export interface AntiBanConfig {
+  id?: string;
   enabled: boolean;
   workHoursEnabled: boolean;
   workHoursFrom: string;
@@ -20,7 +21,17 @@ export interface AntiBanConfig {
   bannerCapPercentYellow: number;
 }
 
+export interface AntiBanStats {
+  config: AntiBanConfig;
+  todayOutboundCount: number;
+  remainingQuota: number;
+  isWithinWorkHours: boolean;
+}
+
 export class AntiBanService {
+  /**
+   * Lấy cấu hình anti-ban
+   */
   static async getConfig(): Promise<AntiBanConfig> {
     try {
       return await ApiService.get<AntiBanConfig>('/anti-ban/config');
@@ -47,12 +58,21 @@ export class AntiBanService {
     }
   }
 
-  static async saveConfig(config: AntiBanConfig): Promise<boolean> {
+  /**
+   * Lưu / cập nhật cấu hình anti-ban
+   */
+  static async saveConfig(config: Partial<AntiBanConfig>): Promise<AntiBanConfig> {
+    return ApiService.post<AntiBanConfig>('/anti-ban/config', config);
+  }
+
+  /**
+   * Lấy thống kê số tin đã gửi hôm nay và hạn mức an toàn
+   */
+  static async getStats(): Promise<AntiBanStats | null> {
     try {
-      await ApiService.post('/anti-ban/config', config);
-      return true;
+      return await ApiService.get<AntiBanStats>('/anti-ban/stats');
     } catch {
-      return true;
+      return null;
     }
   }
 }

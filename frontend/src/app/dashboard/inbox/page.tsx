@@ -10,8 +10,23 @@ import {
   Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, ChevronUp, Check, Layers, Sparkles, Loader2,
   Volume2, VolumeX, Users, MoreHorizontal, PanelRightClose, PanelRightOpen, Download, ExternalLink, Globe, X,
   WifiOff, QrCode, Lock, Unlock, AlertTriangle, AlertCircle, Trash2, RotateCcw, Zap, ShoppingCart, Package,
-  Hand, UserCheck, UserMinus, ArrowRightLeft, Clock, Smile, Reply, Merge, Bot
+  Hand, UserCheck, UserMinus, ArrowRightLeft, Clock, Smile, Reply, Merge, Bot, User, Plus, Save, CheckCircle2
 } from 'lucide-react';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { CustomerService, Customer, CustomerNoteItem } from '@/services/customer.service';
+import { CustomerDetailModal } from '@/components/customers/CustomerDetailModal';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import { QuickReplyService, QuickReply } from '@/services/quick-reply.service';
 import { ProductService, Product } from '@/services/product.service';
@@ -260,6 +275,10 @@ export default function InboxPage() {
   const [forwardModalOpen, setForwardModalOpen] = useState(false);
   const [forwardingMessage, setForwardingMessage] = useState<MessageItem | null>(null);
   const [replyToMessage, setReplyToMessage] = useState<MessageItem | null>(null);
+
+  // Quick Customer Detail & Notes Modal State (cho chat đơn 1:1)
+  const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
+  const [activeCustomer, setActiveCustomer] = useState<Customer | null>(null);
 
   // Pagination State (20 tin nhắn gần nhất + load more khi scroll lên đỉnh)
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
@@ -1320,6 +1339,60 @@ export default function InboxPage() {
     }
   };
 
+  // Mở modal cập nhật thông tin khách hàng nhanh (chỉ dành cho chat đơn 1:1)
+  const handleOpenCustomerModal = async () => {
+    if (!selectedConvData || selectedConvData.isGroup) return;
+
+    const targetCustId = selectedConvData.customerId || selectedConvData.customer?.id;
+    if (targetCustId) {
+      try {
+        const cust = await CustomerService.getCustomerDetail(targetCustId);
+        setActiveCustomer(cust);
+        setIsCustomerModalOpen(true);
+        return;
+      } catch (err) {
+        console.warn('Không thể nạp chi tiết khách hàng, dùng fallback dữ liệu hội thoại:', err);
+      }
+    }
+
+    setActiveCustomer({
+      id: targetCustId || '',
+      name: selectedConvData.customer?.name || selectedConvData.title || '',
+      phone: selectedConvData.customer?.phone || '',
+      source: selectedConvData.platform,
+      tags: [],
+      tagIds: selectedConvData.tagIds || [],
+      pipelineStage: 'new',
+      pipelineStageLabel: 'Mới',
+      pipelineStageColor: '#3B82F6',
+      accountName: selectedConvChannel?.name || '',
+      createdAt: selectedConvData.createdAt,
+      notes: [],
+    });
+    setIsCustomerModalOpen(true);
+  };
+
+  // Đánh dấu hoàn tất hỗ trợ / Mở lại cuộc hội thoại
+  const handleToggleResolve = async (conversationId: string, isResolved: boolean) => {
+    try {
+      const res = await FrontendInboxService.toggleResolve(conversationId, isResolved);
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === conversationId
+            ? { ...c, isResolved: res.isResolved, resolvedAt: res.resolvedAt, resolvedBy: res.resolvedBy }
+            : c,
+        ),
+      );
+      toast.success(
+        res.isResolved
+          ? 'Đã đánh dấu Hoàn tất hỗ trợ (Follow-up tự động sẽ bỏ qua hội thoại này)'
+          : 'Đã mở lại cuộc hội thoại',
+      );
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể thay đổi trạng thái hội thoại');
+    }
+  };
+
   // Phân loại đính kèm theo kiểu Zalo (Ảnh/Video, File, Link)
   const imageMessages = (Array.isArray(messages) ? messages : []).filter((m) => {
     if (!m.mediaUrl) return false;
@@ -1831,6 +1904,11 @@ export default function InboxPage() {
                         <span className={`${pf.bg} ${pf.text} text-[9px] font-semibold px-1.5 py-0.5 rounded`}>
                           {pf.label}
                         </span>
+                        {conv.isResolved && (
+                          <span className="bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 text-[9px] font-semibold px-1.5 py-0.5 rounded flex items-center gap-0.5" title="Đã hoàn tất hỗ trợ">
+                            <Check className="w-2.5 h-2.5" /> Đã xử lý
+                          </span>
+                        )}
                         {(conv.tagIds || []).map((tagId) => {
                           const tagObj = tagMap.get(tagId);
                           return tagObj ? (
@@ -2075,6 +2153,42 @@ export default function InboxPage() {
 
             {selectedConvData && (
               <div className="flex items-center gap-1.5 shrink-0">
+                {/* Nút Cập nhật thông tin Khách hàng — chỉ cho chat đơn 1:1, không áp dụng cho nhóm */}
+                {!selectedConvData.isGroup && (
+                  <button
+                    onClick={handleOpenCustomerModal}
+                    className="h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 dark:bg-primary/20 dark:border-primary/40 dark:text-primary-foreground transition cursor-pointer shadow-2xs"
+                    title="Cập nhật nhanh thông tin khách hàng (Tên, SĐT, Nhãn, Ghi chú)"
+                  >
+                    <User className="w-4 h-4 text-primary shrink-0" />
+                    <span className="hidden xl:inline">Sửa thông tin KH</span>
+                  </button>
+                )}
+
+                {/* Nút Hoàn tất hỗ trợ (Resolved) / Mở lại (Re-open) */}
+                <button
+                  onClick={() => handleToggleResolve(selectedConvData.id, !selectedConvData.isResolved)}
+                  className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer shadow-2xs ${
+                    selectedConvData.isResolved
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-300'
+                      : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
+                  }`}
+                  title={
+                    selectedConvData.isResolved
+                      ? 'Cuộc hội thoại đã HOÀN TẤT HỖ TRỢ (Follow-up tự động sẽ bỏ qua). Bấm để MỞ LẠI'
+                      : 'Đánh dấu ĐÃ HOÀN TẤT HỖ TRỢ / ĐÃ XỬ LÝ XONG (để hệ thống Follow-up tự động không gửi tin làm phiền khách)'
+                  }
+                >
+                  {selectedConvData.isResolved ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  ) : (
+                    <Check className="w-4 h-4 text-slate-500 shrink-0" />
+                  )}
+                  <span className="hidden xl:inline">
+                    {selectedConvData.isResolved ? 'Đã hoàn tất' : 'Hoàn tất hỗ trợ'}
+                  </span>
+                </button>
+
                 {/* Nút Bật/Tắt Trợ lý AI tự động cho riêng cuộc hội thoại này */}
                 {(() => {
                   const isConvAiActive = selectedConvData.aiEnabled !== null && selectedConvData.aiEnabled !== undefined
@@ -2933,8 +3047,17 @@ export default function InboxPage() {
                       {selectedConvData.isGroup ? <Users className="w-8 h-8" /> : (selectedConvData.customer?.name || selectedConvData.title || 'K').charAt(0).toUpperCase()}
                     </div>
                   )}
-                  <h3 className="font-bold text-sm text-slate-800 mt-2.5 text-center">
-                    {selectedConvData.customer?.name || selectedConvData.title || (selectedConvData.isGroup ? 'Nhóm Chat' : 'Khách hàng')}
+                  <h3 className="font-bold text-sm text-slate-800 mt-2.5 text-center flex items-center justify-center gap-1.5">
+                    <span className="truncate">{selectedConvData.customer?.name || selectedConvData.title || (selectedConvData.isGroup ? 'Nhóm Chat' : 'Khách hàng')}</span>
+                    {!selectedConvData.isGroup && (
+                      <button
+                        onClick={handleOpenCustomerModal}
+                        className="text-slate-400 hover:text-primary-600 transition cursor-pointer p-0.5"
+                        title="Chỉnh sửa thông tin khách hàng"
+                      >
+                        <User className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </h3>
                   <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold mt-1">
                     Nền tảng: {selectedConvData.platform} {selectedConvData.isGroup ? '(Nhóm)' : '(Cá nhân)'}
@@ -3490,6 +3613,42 @@ export default function InboxPage() {
         message={forwardingMessage}
         conversations={conversations}
         currentConversationId={selectedConvId || undefined}
+      />
+
+      {/* Reusable Customer Detail & Notes Modal (cho chat đơn 1:1) */}
+      <CustomerDetailModal
+        isOpen={isCustomerModalOpen}
+        onClose={() => setIsCustomerModalOpen(false)}
+        customer={activeCustomer}
+        channelId={selectedConvData?.channelId}
+        channelName={selectedConvChannel?.name}
+        platform={selectedConvData?.platform}
+        canMerge={currentRole === 'orgadmin' || currentRole === 'manager'}
+        onSuccess={async (updatedCust, tagIds) => {
+          if (!selectedConvData) return;
+          // Đồng bộ nhãn cho hội thoại
+          await TagService.assignToConversation(selectedConvData.id, { tagIds });
+
+          // Cập nhật state conversations
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id === selectedConvData.id
+                ? {
+                    ...c,
+                    title: updatedCust.name || c.title,
+                    tagIds,
+                    customer: {
+                      ...(c.customer as any),
+                      name: updatedCust.name,
+                      phone: updatedCust.phone,
+                      tagIds,
+                      notes: updatedCust.notes,
+                    },
+                  }
+                : c,
+            ),
+          );
+        }}
       />
     </>
   );

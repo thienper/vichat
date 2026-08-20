@@ -18,6 +18,7 @@ describe('InboxController - Soft Delete & Trash Endpoints', () => {
     hardDeleteConversation: jest.fn(),
     getTrashItems: jest.fn(),
     toggleConversationAi: jest.fn(),
+    toggleResolveConversation: jest.fn(),
   };
 
   const mockPrismaService = {
@@ -113,5 +114,30 @@ describe('InboxController - Soft Delete & Trash Endpoints', () => {
       undefined,
     );
     expect(result).toEqual({ id: 'conv-123', aiEnabled: true });
+  });
+
+  it('should call toggleResolveConversation on controller resolve method', async () => {
+    mockInboxService.toggleResolveConversation = jest.fn().mockResolvedValue({
+      id: 'conv-123',
+      isResolved: true,
+      resolvedAt: new Date(),
+      resolvedBy: 'user-1',
+    });
+
+    const reqWithUser = {
+      user: { id: 'user-1', tenantId: 'tenant-1', role: 'staff' },
+      headers: {},
+    } as unknown as Request;
+
+    const result = await controller.toggleResolveConversation(reqWithUser, 'conv-123', true);
+
+    expect(mockInboxService.toggleResolveConversation).toHaveBeenCalledWith(
+      'tenant-1',
+      'conv-123',
+      true,
+      { id: 'user-1', tenantId: 'tenant-1', role: 'staff' },
+      undefined,
+    );
+    expect(result.isResolved).toBe(true);
   });
 });

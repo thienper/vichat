@@ -132,6 +132,9 @@ export class InboxService {
       //   - Manager → thấy tất cả unassigned
       //   - OrgAdmin → thấy tất cả unassigned
       where.assignedUserId = null;
+    } else if (filterTab === 'resolved') {
+      // Tab "Đã hoàn tất hỗ trợ"
+      where.isResolved = true;
     }
 
     if (search) {
@@ -252,6 +255,9 @@ export class InboxService {
         isArchived: !!c.isArchived,
         isMuted: !!c.isMuted,
         isLocked: !!c.isLocked,
+        isResolved: !!c.isResolved,
+        resolvedAt: c.resolvedAt,
+        resolvedBy: c.resolvedBy,
         aiEnabled: c.aiEnabled,
         createdAt: c.createdAt || new Date(),
         updatedAt: c.updatedAt || new Date(),
@@ -962,8 +968,15 @@ export class InboxService {
           data: {
             lastMessageAt: new Date(),
             lastMessageText: lastMsgText,
-            // Chỉ tăng unreadCount cho tin inbound (không tăng cho tin do account tự gửi từ app)
-            ...(direction === 'inbound' ? { unreadCount: { increment: 1 } } : {}),
+            // Khi có tin inbound từ khách: tăng unreadCount và tự động Mở lại (Re-open) nếu đã Resolve
+            ...(direction === 'inbound'
+              ? {
+                  unreadCount: { increment: 1 },
+                  isResolved: false,
+                  resolvedAt: null,
+                  resolvedBy: null,
+                }
+              : {}),
             // Chat nhóm: cập nhật tên/avatar nhóm nếu có giá trị mới (đề phòng đổi tên/đổi ảnh)
             ...(isGroup
               ? {
@@ -2404,5 +2417,60 @@ export class InboxService {
     this.inboxGateway.emitAiSuggestion(tenantId, suggestionData);
 
     return suggestionData;
+  }
+
+  /**
+   * Đánh dấu cuộc hội thoại đã hoàn tất hỗ trợ (Resolved) hoặc Mở lại (Re-open)
+   */
+  async toggleResolveConversation(
+    tenantId: string,
+    conversationId: string,
+    isResolved?: boolean,
+    actor?: { id: string; role: string },
+    accessibleChannelIds?: string[],
+  ): Promise<{ id: string; isResolved: boolean; resolvedAt: Date | null; resolvedBy: string | null }> {
+    const conversation = await this.prisma.conversation.findFirst({
+      where: {
+        id: conversationId,
+        tenantId,
+        isDeleted: false,
+        ...(accessibleChannelIds ? { channelId: { in: accessibleChannelIds } } : {}),
+      },
+    });
+
+    if (!conversation) {
+      throw new NotFoundException('Không tìm thấy cuộc hội thoại hoặc bạn không có quyền truy cập');
+    }
+
+    const nextState = isResolved !== undefined ? isResolved : !conversation.isResolved;
+    const now = new Date();
+
+    const updated = await this.prisma.conversation.update({
+      where: { id: conversation.id },
+      data: {
+        isResolved: nextState,
+        resolvedAt: nextState ? now : null,
+        resolvedBy: nextState ? (actor?.id || null) : null,
+      },
+      select: {
+        id: true,
+        isResolved: true,
+        resolvedAt: true,
+        resolvedBy: true,
+      },
+    });
+
+    this.logger.log(
+      `Cuộc hội thoại [${conversationId}] đã được chuyển trạng thái: ${nextState ? 'ĐÃ HOÀN TẤT HỖ TRỢ' : 'MỞ LẠI'} bởi [${actor?.id || 'SYSTEM'}]`,
+    );
+
+    this.inboxGateway.emitConversationUpdated(tenantId, {
+      id: updated.id,
+      isResolved: updated.isResolved,
+      resolvedAt: updated.resolvedAt,
+      resolvedBy: updated.resolvedBy,
+    });
+
+    return updated;
   }
 }

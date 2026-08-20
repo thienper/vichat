@@ -131,7 +131,11 @@ model Tenant {
   aiConfig     AiConfig?
   aiPersonas   AiPersona[]
   aiScenarios  AiScenario[]
-  aiAuditLogs  AiAuditLog[]
+  aiAuditLogs         AiAuditLog[]
+  antiBanConfig       AntiBanConfig?
+  broadcastCampaigns  BroadcastCampaign[]
+  followUpRules       FollowUpRule[]
+  birthdayConfig      BirthdayConfig?
 }
 
 model Package {
@@ -245,6 +249,9 @@ model Conversation {
   isMuted          Boolean           @default(false) // Tắt nhận tin từ riêng cuộc hội thoại này
   isDeleted        Boolean           @default(false) // Xóa mềm cuộc hội thoại
   deletedAt        DateTime?
+  isResolved       Boolean           @default(false) // Đánh dấu đã xử lý / hoàn tất hỗ trợ
+  resolvedAt       DateTime?
+  resolvedBy       String?
   aiEnabled        Boolean?          // Bật/tắt riêng AI cho cuộc hội thoại này (null = kế thừa Channel)
   // P2 (Khóa hội thoại VIP): khi khóa, mọi quy trình TỰ ĐỘNG (auto-assignment,
   // auto-unassign khi nhân viên bị vô hiệu hóa, self-claim) phải bỏ qua hội
@@ -282,6 +289,7 @@ model Conversation {
   @@index([tenantId, remoteId])
   @@index([tenantId, assignedUserId])
   @@index([customerId])
+  @@index([tenantId, isResolved])
   @@index([tagIds], type: Gin)
 }
 
@@ -813,5 +821,152 @@ model AiAuditLog {
 
   @@index([tenantId, conversationId, createdAt])
   @@index([tenantId, createdAt])
+}
+
+// ── Anti-Ban Configuration ──────────────────────
+model AntiBanConfig {
+  id                      String   @id @default(uuid())
+  tenantId                String   @unique
+  tenant                  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  enabled                 Boolean  @default(true)
+  workHoursEnabled        Boolean  @default(true)
+  workHoursFrom           String   @default("07:00 AM")
+  workHoursTo             String   @default("11:30 PM")
+  dailyCapOut             Int      @default(500)
+  minIntervalSec          Int      @default(3)
+  warmUpDays              Int      @default(40)
+  warmUpCapDays1to7       Int      @default(58)
+  warmUpCapDays8to40      Int      @default(500)
+  burstMaxMessages        Int      @default(40)
+  burstSec                Int      @default(240)
+  duplicateMaxCustomers   Int      @default(5)
+  duplicateSec            Int      @default(3600)
+  phoneLookupMaxPer10Min  Int      @default(5)
+  bannerBurstRed          Int      @default(8)
+  bannerCapPercentRed     Int      @default(80)
+  bannerCapPercentYellow  Int      @default(50)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
+// ── Broadcast Campaign ──────────────────────
+model BroadcastCampaign {
+  id              String               @id @default(uuid())
+  tenantId        String
+  tenant          Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name            String
+  type            String               @default("text") // text, image, mixed
+  platform        String               @default("all") // zalo, facebook, telegram, all
+  channelId       String?              // specific channel ID, null = all
+  audienceType    String               @default("all") // all, tag, group, custom
+  audienceFilter  Json?                // { tagIds: [], groupIds: [], customerIds: [], gender: "all" }
+  messageContent  String?              @db.Text
+  mediaUrl        String?
+  scheduledAt     DateTime?
+  isImmediate     Boolean              @default(false)
+  intervalSeconds Int                  @default(3)
+  status          String               @default("draft") // draft, scheduled, running, paused, completed, failed, cancelled
+  totalRecipients Int                  @default(0)
+  sentCount       Int                  @default(0)
+  failedCount     Int                  @default(0)
+  createdBy       String
+  startedAt       DateTime?
+  completedAt     DateTime?
+  errorMessage    String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  recipients      BroadcastRecipient[]
+
+  @@index([tenantId, status])
+  @@index([tenantId, createdAt])
+  @@index([status, scheduledAt])
+}
+
+model BroadcastRecipient {
+  id           String             @id @default(uuid())
+  campaignId   String
+  campaign     BroadcastCampaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  customerId   String
+  status       String             @default("pending") // pending, sent, failed, skipped
+  sentAt       DateTime?
+  errorMessage String?
+  createdAt    DateTime           @default(now())
+
+  @@unique([campaignId, customerId])
+  @@index([campaignId, status])
+}
+
+// ── Follow-up Automation ──────────────────────
+model FollowUpRule {
+  id              String        @id @default(uuid())
+  tenantId        String
+  tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name            String
+  condition       String        @default("no_reply") // no_reply, no_inbound, custom
+  delayHours      Int           @default(24)
+  maxTimes        Int           @default(1)
+  steps           Json?         // [{ stepNumber: 1, delayHours: 24, content: "...", mediaUrl: "..." }]
+  messageTemplate String?       @db.Text
+  channelIds      String[]      @default([]) // [] = all
+  excludeTagIds   Int[]         @default([]) // [] = none, các nhãn cần bỏ qua không gửi follow-up
+  isEnabled       Boolean       @default(true)
+  createdBy       String
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  logs            FollowUpLog[]
+
+  @@index([tenantId, isEnabled])
+}
+
+model FollowUpLog {
+  id             String        @id @default(uuid())
+  tenantId       String
+  ruleId         String
+  rule           FollowUpRule  @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  conversationId String
+  customerId     String?
+  stepNumber     Int           @default(1)
+  sentAt         DateTime      @default(now())
+  status         String        @default("sent") // sent, failed
+  errorMessage   String?
+
+  @@index([tenantId, ruleId, conversationId])
+  @@index([conversationId, sentAt])
+}
+
+// ── Birthday Automation ──────────────────────
+model BirthdayConfig {
+  id              String   @id @default(uuid())
+  tenantId        String   @unique
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  isEnabled       Boolean  @default(true)
+  messageTemplate String   @db.Text
+  sendHour        String   @default("08:00") // HH:mm
+  minBirthYear    Int?
+  maxBirthYear    Int?
+  channelIds      String[] @default([]) // [] = all
+  createdBy       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
+model BirthdayLog {
+  id           String   @id @default(uuid())
+  tenantId     String
+  customerId   String
+  channelId    String
+  year         Int      // Năm gửi (ví dụ: 2026)
+  sentAt       DateTime @default(now())
+  status       String   @default("sent") // sent, failed
+  errorMessage String?
+
+  @@unique([tenantId, customerId, year])
+  @@index([tenantId, year])
 }
 

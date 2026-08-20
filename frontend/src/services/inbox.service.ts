@@ -51,6 +51,10 @@ export interface ConversationItem {
   aiEnabled?: boolean | null;
   /** P2 (Khóa hội thoại VIP): true = mọi quy trình tự động phải bỏ qua hội thoại này. */
   isLocked?: boolean;
+  /** Đánh dấu cuộc hội thoại đã hoàn tất hỗ trợ / đã chốt */
+  isResolved?: boolean;
+  resolvedAt?: string | null;
+  resolvedBy?: string | null;
   assignedUserId?: string | null; // BR-04: nhân viên đang phụ trách
   /** Thông tin đầy đủ người phụ trách — UI dùng để hiện "đang giữ bởi X" + nút chuyển. */
   assignee?: AssigneeInfo | null;
@@ -360,5 +364,18 @@ export class FrontendInboxService {
   /** Chuyển tiếp tin nhắn */
   static async forwardMessage(messageId: string, targetConversationIds: string[]): Promise<{ success: boolean; sentCount: number }> {
     return ApiService.post<{ success: boolean; sentCount: number }>('/inbox/messages/forward', { messageId, targetConversationIds });
+  }
+
+  /**
+   * Đánh dấu cuộc hội thoại đã hoàn tất hỗ trợ (Resolved) hoặc Mở lại (Re-open)
+   */
+  static async toggleResolve(
+    conversationId: string,
+    isResolved?: boolean,
+  ): Promise<{ id: string; isResolved: boolean; resolvedAt: string | null; resolvedBy: string | null }> {
+    return ApiService.patch<{ id: string; isResolved: boolean; resolvedAt: string | null; resolvedBy: string | null }>(
+      `/inbox/conversations/${conversationId}/resolve`,
+      { isResolved },
+    );
   }
 }

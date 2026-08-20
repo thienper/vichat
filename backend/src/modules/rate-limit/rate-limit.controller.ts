@@ -1,12 +1,38 @@
-import { Controller } from '@nestjs/common';
-import { RateLimitService } from './rate-limit.service';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { RateLimitService, AntiBanStatsResponse } from './rate-limit.service';
+import { SaveAntiBanConfigDto } from './dto/save-anti-ban-config.dto';
+import { CurrentUser } from '../../shared/decorators/current-user.decorator';
+import { AntiBanConfig } from '@prisma/client';
 
-/**
- * Anti-ban, warmup, throttle
- */
-@Controller('rate-limit')
+@Controller('anti-ban')
 export class RateLimitController {
   constructor(private readonly rateLimitService: RateLimitService) {}
 
-  // TODO: Implement endpoints
+  /**
+   * Lấy cấu hình anti-ban của tenant
+   */
+  @Get('config')
+  getConfig(@CurrentUser('tenantId') tenantId: string): Promise<AntiBanConfig> {
+    return this.rateLimitService.getConfig(tenantId);
+  }
+
+  /**
+   * Cập nhật / lưu cấu hình anti-ban
+   */
+  @Post('config')
+  @HttpCode(HttpStatus.OK)
+  saveConfig(
+    @CurrentUser('tenantId') tenantId: string,
+    @Body() dto: SaveAntiBanConfigDto,
+  ): Promise<AntiBanConfig> {
+    return this.rateLimitService.saveConfig(tenantId, dto);
+  }
+
+  /**
+   * Thống kê gửi tin hôm nay & hạn mức an toàn
+   */
+  @Get('stats')
+  getStats(@CurrentUser('tenantId') tenantId: string): Promise<AntiBanStatsResponse> {
+    return this.rateLimitService.getStats(tenantId);
+  }
 }
