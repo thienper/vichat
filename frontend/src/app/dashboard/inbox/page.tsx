@@ -235,6 +235,7 @@ export default function InboxPage() {
     provider?: string;
     model?: string;
   } | null>(null);
+  const [typingMap, setTypingMap] = useState<Record<string, { isTyping: boolean; sender?: string }>>({});
 
   // UI Sidebar & Accordion State
   const [showRightSidebar, setShowRightSidebar] = useState(true);
@@ -927,6 +928,17 @@ export default function InboxPage() {
       }
     };
 
+    const handleTyping = (data: { conversationId: string; isTyping: boolean; sender?: string }) => {
+      if (!data?.conversationId) return;
+      setTypingMap((prev) => ({
+        ...prev,
+        [data.conversationId]: { isTyping: data.isTyping, sender: data.sender || 'ai' },
+      }));
+      if (data.isTyping && data.conversationId === selectedConvId) {
+        scrollToBottom();
+      }
+    };
+
     socket.on('new_message', handleNewMessage);
     socket.on('conversation_updated', handleConversationUpdated);
     socket.on('conversation_assigned', handleConversationAssigned);
@@ -935,6 +947,7 @@ export default function InboxPage() {
     socket.on('message_updated', handleMessageUpdated);
     socket.on('message_deleted', handleMessageDeleted);
     socket.on('ai_suggestion', handleAiSuggestion);
+    socket.on('conversation_typing', handleTyping);
 
     return () => {
       if (syncTimer) clearTimeout(syncTimer);
@@ -946,6 +959,7 @@ export default function InboxPage() {
       socket.off('message_updated', handleMessageUpdated);
       socket.off('message_deleted', handleMessageDeleted);
       socket.off('ai_suggestion', handleAiSuggestion);
+      socket.off('conversation_typing', handleTyping);
     };
   }, [selectedConvId, scrollToBottom, loadConversations, fetchScheduledMessages, currentRole]);
 
@@ -1893,7 +1907,14 @@ export default function InboxPage() {
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-400 truncate">{conv.lastMessageText || 'Chưa có tin nhắn'}</p>
+                      {typingMap[conv.id]?.isTyping ? (
+                        <div className="flex items-center gap-1 text-[11px] font-bold text-purple-600 dark:text-purple-400 animate-pulse">
+                          <Sparkles className="w-3 h-3 text-amber-500 fill-amber-400 shrink-0" />
+                          <span className="truncate">Trợ lý AI đang soạn tin...</span>
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-slate-400 truncate">{conv.lastMessageText || 'Chưa có tin nhắn'}</p>
+                      )}
 
                       {/* Người đang giữ — hiện khi có assignee (không phải unassigned) */}
                       {conv.assignee && (
@@ -2667,6 +2688,25 @@ export default function InboxPage() {
                 ));
               })()
             )}
+            {/* Animated Typing Indicator Bubble (Trợ lý AI đang soạn tin...) */}
+            {typingMap[selectedConvId || '']?.isTyping && (
+              <div className="flex items-end gap-2 justify-start animate-in fade-in slide-in-from-bottom-2 duration-200 py-1">
+                <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-purple-600 to-indigo-500 text-white flex items-center justify-center shadow-xs shrink-0">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300 animate-pulse" />
+                </div>
+                <div className="bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 px-3.5 py-2.5 rounded-2xl rounded-bl-xs shadow-2xs flex items-center gap-2">
+                  <div className="flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-purple-600 animate-bounce [animation-delay:-0.3s]" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-purple-600 animate-bounce [animation-delay:-0.15s]" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-purple-600 animate-bounce" />
+                  </div>
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 ml-0.5">
+                    Trợ lý AI đang soạn tin...
+                  </span>
+                </div>
+              </div>
+            )}
+
             <div ref={messagesEndRef} />
           </div>
 

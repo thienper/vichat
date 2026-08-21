@@ -148,36 +148,14 @@ describe('AiEngineService', () => {
       model: 'gemini-2.0-flash',
       encryptedApiKey: encryptApiKey('AIzaSyTestKey'),
       productSearchEnabled: true,
+      maxProductResults: 3,
     });
 
     mockPrismaService.aiScenario.findMany.mockResolvedValue([]);
     mockPrismaService.aiPersona.findMany.mockResolvedValue([]);
     mockPrismaService.message.findMany.mockResolvedValue([]);
 
-    // 1st LLM call: LLM outputs tool_call
-    mockGeminiProvider.generate
-      .mockResolvedValueOnce({
-        content: '',
-        toolCalls: [
-          {
-            name: 'search_products',
-            args: { keyword: 'Kasa K30', minPrice: 2000000, maxPrice: 3500000 },
-          },
-        ],
-        promptTokens: 100,
-        completionTokens: 20,
-        totalCostUsd: 0.0001,
-        latencyMs: 150,
-      })
-      // 2nd LLM call: LLM synthesizes natural response
-      .mockResolvedValueOnce({
-        content: 'Dạ bên em có mẫu Khóa điện tử Kasa K30 giá 2.800.000đ rất hợp với nhu cầu của anh/chị ạ!',
-        promptTokens: 150,
-        completionTokens: 50,
-        totalCostUsd: 0.0002,
-        latencyMs: 180,
-      });
-
+    // Products in DB for proactive search to find
     mockPrismaService.product.findMany.mockResolvedValue([
       {
         id: 'prod-1',
@@ -194,16 +172,27 @@ describe('AiEngineService', () => {
       },
     ]);
 
+    // With proactive search, LLM is called only once (no tool calling needed)
+    mockGeminiProvider.generate.mockResolvedValueOnce({
+      content: 'Dạ bên em có mẫu Kasa K30 rất phù hợp nhu cầu anh/chị, em gửi kèm bên dưới nha! 😊',
+      promptTokens: 100,
+      completionTokens: 30,
+      totalCostUsd: 0.0001,
+      latencyMs: 150,
+    });
+
     const result = await engineService.generateReply({
       tenantId: 'tenant-1',
       conversationId: 'conv-1',
       incomingMessage: 'Shop có mẫu Kasa K30 không, giá tầm 2-3 triệu?',
     });
 
-    expect(result.reply).toContain('Kasa K30');
+    // Proactive search should find products and record tool execution
     expect(result.productCards).toHaveLength(1);
     expect(result.productCards[0].code).toBe('040165');
     expect(result.toolCallsExecuted).toHaveLength(1);
     expect(result.toolCallsExecuted[0].name).toBe('search_products');
+    // LLM reply should be the natural text from the single LLM call
+    expect(result.reply).toBeTruthy();
   });
 });

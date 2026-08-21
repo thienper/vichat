@@ -10,6 +10,7 @@ export interface ProductSearchParams {
   unlockFeatures?: string[];
   onlyFeatured?: boolean;
   limit?: number;
+  excludeProductCodes?: string[];
 }
 
 export interface MatchedProductItem {
@@ -78,6 +79,15 @@ export class ProductSearchTool {
             type: 'boolean',
             description: 'Chỉ tìm sản phẩm nổi bật / bán chạy',
           },
+          limit: {
+            type: 'number',
+            description: 'Số lượng sản phẩm muốn lấy (từ 1 đến 10). Khi khách yêu cầu số lượng cụ thể (ví dụ: "gửi thêm 5 mẫu", "cho xem 6 mẫu nữa") thì truyền đúng số đó vào đây.',
+          },
+          excludeProductCodes: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Danh sách mã sản phẩm (Mã SP) đã gửi cho khách trước đó, cần loại trừ khỏi kết quả để tránh gửi trùng lặp.',
+          },
         },
       },
     };
@@ -92,13 +102,18 @@ export class ProductSearchTool {
     allowedCategories: string[] = [],
     maxResults: number = 3,
   ): Promise<ProductSearchResult> {
-    const { keyword, categoryGroup, minPrice, maxPrice, unlockFeatures, onlyFeatured } = params;
+    const { keyword, categoryGroup, minPrice, maxPrice, unlockFeatures, onlyFeatured, excludeProductCodes } = params;
 
     // 1. SQL Filter cứng (Đảm bảo cô lập 100% Tenant và lọc đúng giá/trạng thái)
     const where: any = {
       tenantId,
       isSelling: true,
     };
+
+    // Exclude previously sent product codes to avoid duplicates
+    if (excludeProductCodes && excludeProductCodes.length > 0) {
+      where.code = { notIn: excludeProductCodes };
+    }
 
     // Lọc theo danh mục được phép cấu hình trong AI Config
     if (allowedCategories.length > 0) {

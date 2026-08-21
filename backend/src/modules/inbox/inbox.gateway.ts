@@ -172,4 +172,12 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
   emitAiSuggestion(tenantId: string, data: Record<string, unknown>): void {
     this.server.to(`tenant:${tenantId}`).emit('ai_suggestion', data);
   }
+
+  /**
+   * Phát sự kiện đang nhập tin nhắn (Typing Indicator)
+   */
+  emitTyping(tenantId: string, data: { conversationId: string; isTyping: boolean; sender?: string }): void {
+    this.server.to(`tenant:${tenantId}`).emit('conversation_typing', data);
+  }
 }
+

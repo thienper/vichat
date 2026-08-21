@@ -91,3 +91,13 @@ export function isAvatarBackfillCapable(bridge: ChannelBridge): bridge is Channe
 export function isGroupMetadataBackfillCapable(bridge: ChannelBridge): bridge is ChannelBridge & GroupMetadataBackfillCapable {
   return typeof (bridge as any).backfillGroupMetadata === 'function';
 }
+
+export interface TypingCapable {
+  /** Gửi hiệu ứng đang nhập tin nhắn (Typing Indicator) trực tiếp ra nền tảng chat (Zalo, FB, Telegram, v.v.) */
+  sendTyping(channel: Channel, threadId: string): Promise<boolean>;
+}
+
+export function isTypingCapable(bridge: ChannelBridge): bridge is ChannelBridge & TypingCapable {
+  return typeof (bridge as any).sendTyping === 'function';
+}
+

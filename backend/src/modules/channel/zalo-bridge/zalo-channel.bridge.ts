@@ -9,6 +9,7 @@ import {
   GroupMetadataBackfillCapable,
   OutboundMessagePayload,
   QrLoginCapable,
+  TypingCapable,
   UndoCapable,
 } from '../contracts/channel-bridge.interface';
 import { InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-session.dto';
@@ -20,7 +21,7 @@ import { InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-
  */
 @Injectable()
 export class ZaloChannelBridge
-  implements ChannelBridge, QrLoginCapable, UndoCapable, FriendsListCapable, AvatarBackfillCapable, GroupMetadataBackfillCapable {
+  implements ChannelBridge, QrLoginCapable, UndoCapable, FriendsListCapable, AvatarBackfillCapable, GroupMetadataBackfillCapable, TypingCapable {
   readonly platform = 'zalo';
 
   constructor(
@@ -63,6 +64,10 @@ export class ZaloChannelBridge
       payload.mediaUrl,
       channel.id,
     );
+  }
+
+  sendTyping(channel: Channel, threadId: string): Promise<boolean> {
+    return this.zaloBridgeService.sendTyping(channel.id, threadId);
   }
 
   startQrSession(tenantId: string): Promise<InitQrSessionResponseDto> {

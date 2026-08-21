@@ -91,6 +91,27 @@ export class ZaloBridgeService {
   }
 
   /**
+   * Gửi hiệu ứng đang nhập tin nhắn (Typing Indicator) trực tiếp ra Zalo thực tế
+   */
+  async sendTyping(channelId: string, threadId: string): Promise<boolean> {
+    try {
+      const api = this.getActiveApi(channelId);
+      if (!api || typeof api.sendTypingEvent !== 'function') return false;
+
+      const isGroup = threadId.startsWith('group_');
+      const cleanThreadId = threadId.replace(/^group_|^user_/, '');
+      const threadType = isGroup ? ThreadType.Group : ThreadType.User;
+
+      await api.sendTypingEvent(cleanThreadId, threadType);
+      this.logger.log(`[Zalo Typing] Sent real typing indicator to thread ${cleanThreadId} (group=${isGroup}) on channel ${channelId}`);
+      return true;
+    } catch (err: any) {
+      this.logger.warn(`[Zalo Typing] Failed to send typing indicator to ${threadId}: ${err?.message || err}`);
+      return false;
+    }
+  }
+
+  /**
    * Khởi tạo phiên quét mã QR Zalo bằng zca-js
    */
   async startQrSession(tenantId: string): Promise<InitQrSessionResponseDto> {

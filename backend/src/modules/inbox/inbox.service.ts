@@ -6,7 +6,7 @@ import { ConversationResponseDto } from './dto/conversation-response.dto';
 import { MessageResponseDto } from './dto/message-response.dto';
 import { SendMessageDto } from './dto/send-message.dto';
 import { BridgeRegistry } from '../channel/contracts/bridge-registry.service';
-import { isUndoCapable } from '../channel/contracts/channel-bridge.interface';
+import { isUndoCapable, isTypingCapable } from '../channel/contracts/channel-bridge.interface';
 import { InboxGateway } from './inbox.gateway';
 import {
   ActorScope,
@@ -2268,12 +2268,58 @@ export class InboxService {
     });
 
     if (aiLevel === 'L2' && !aiResult.isHandoverTriggered) {
-      // Giả lập độ trễ gõ phím tự nhiên của người thật (2-5 giây)
-      const minMs = (aiConfig.typingDelayMinSeconds || 2) * 1000;
-      const maxMs = (aiConfig.typingDelayMaxSeconds || 5) * 1000;
-      const delayMs = Math.floor(Math.random() * (maxMs - minMs + 1)) + minMs;
+      // 1. Tính toán độ trễ gõ phím theo độ dài tin nhắn (Tin nhắn càng dài thì gõ càng lâu)
+      // Giới hạn chính xác trong khoảng cấu hình [typingDelayMinSeconds, typingDelayMaxSeconds]
+      const minSec = Math.max(1, aiConfig.typingDelayMinSeconds ?? 2);
+      const maxSec = Math.max(minSec, aiConfig.typingDelayMaxSeconds ?? 4);
+      const minMs = minSec * 1000;
+      const maxMs = maxSec * 1000;
+
+      const replyLength = (aiResult.reply || '').trim().length;
+      // Tốc độ gõ phím tự nhiên: Tin nhắn ngắn (< 15 ký tự) -> minMs, Tin nhắn dài (>= 100 ký tự) -> maxMs
+      let delayMs: number;
+      if (maxMs <= minMs) {
+        delayMs = minMs;
+      } else {
+        const progress = Math.min(Math.max((replyLength - 15) / 85, 0), 1);
+        delayMs = Math.round(minMs + progress * (maxMs - minMs));
+      }
+
+      this.logger.log(`[AI Auto-Reply] Reply length: ${replyLength} chars, calculated typing delay: ${delayMs}ms (config: ${minSec}s - ${maxSec}s)`);
+
+      // 2. Phát sự kiện Đang soạn tin nhắn lên Web Inbox (WebSocket)
+      this.inboxGateway.emitTyping(tenantId, {
+        conversationId: conversation.id,
+        isTyping: true,
+        sender: 'ai',
+      });
+
+      // 3. Gửi hiệu ứng Đang nhập tin nhắn (Typing Indicator) trực tiếp ra Zalo / Facebook / Telegram
+      const threadId = conversation.remoteId || conversation.id;
+      const bridge = this.bridgeRegistry.tryGet(channel?.platform || '');
+      const sendChannelTyping = () => {
+        if (bridge && isTypingCapable(bridge) && channel && threadId) {
+          bridge.sendTyping(channel, threadId).catch((err: any) => {
+            this.logger.warn(`Failed to send real platform typing event to ${channel.platform}: ${err?.message || err}`);
+          });
+        }
+      };
+
+      // Gửi ngay lập tức
+      sendChannelTyping();
+
+      // Zalo / FB typing indicator hết hạn sau ~3 giây, nên duy trì gửi lại mỗi 2.2s trong suốt thời gian delayMs
+      let typingInterval: NodeJS.Timeout | null = null;
+      if (delayMs > 2200) {
+        typingInterval = setInterval(() => {
+          sendChannelTyping();
+        }, 2200);
+      }
 
       setTimeout(async () => {
+        if (typingInterval) {
+          clearInterval(typingInterval);
+        }
         try {
           // 1. Gửi tin nhắn phản hồi / tư vấn đàm thoại của AI
           await this.sendMessage(tenantId, {
@@ -2287,13 +2333,15 @@ export class InboxService {
 
           // 2. Nếu AI có gợi ý sản phẩm cụ thể từ kho, tự động gửi ảnh + thông tin sản phẩm chuẩn (chuẩn giao diện & gửi ra Zalo/FB)
           if (aiResult.productCards && aiResult.productCards.length > 0) {
-            const prodsToSend = aiResult.productCards.slice(0, 2);
-            for (const prod of prodsToSend) {
+            // Send all products returned by AI/tool (already capped by maxProductResults config or LLM limit)
+            for (const prod of aiResult.productCards) {
               const formattedPrice = prod.price > 0 ? `${prod.price.toLocaleString('vi-VN')}đ` : 'Liên hệ';
-              const formattedOriginalPrice =
-                prod.originalPrice && prod.originalPrice > 0
-                  ? `${prod.originalPrice.toLocaleString('vi-VN')}đ`
-                  : null;
+
+              // Only show original price if there's an actual discount (originalPrice > salePrice)
+              const hasDiscount = prod.originalPrice && prod.originalPrice > 0 && prod.originalPrice > prod.price;
+              const formattedOriginalPrice = hasDiscount
+                ? `${prod.originalPrice.toLocaleString('vi-VN')}đ`
+                : null;
 
               let productText = `📦 [Mã SP: ${prod.code}] ${prod.name}\n💰 Giá bán: ${formattedPrice}`;
               if (formattedOriginalPrice) {
@@ -2332,6 +2380,13 @@ export class InboxService {
           }
         } catch (sendErr: any) {
           this.logger.error(`Failed to auto-send AI reply: ${sendErr.message}`);
+        } finally {
+          // 2. Tắt hiệu ứng Đang soạn tin nhắn (Typing Indicator OFF)
+          this.inboxGateway.emitTyping(tenantId, {
+            conversationId: conversation.id,
+            isTyping: false,
+            sender: 'ai',
+          });
         }
       }, delayMs);
     } else {

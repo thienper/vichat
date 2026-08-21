@@ -99,6 +99,8 @@ describe('InboxService - receiveGroupMessages Logic', () => {
     emitMessageDeleted: jest.fn(),
     emitToUser: jest.fn(),
     emitUnassignedAlert: jest.fn(),
+    emitAiSuggestion: jest.fn(),
+    emitTyping: jest.fn(),
   };
   const mockTagAssignService = {
     assignToConversation: jest.fn().mockResolvedValue(undefined),

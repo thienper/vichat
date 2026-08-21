@@ -882,9 +882,12 @@ export default function AiAssistantSettingsPage() {
                     <option value={2}>2 sản phẩm (để khách so sánh)</option>
                     <option value={3}>3 sản phẩm (khuyến nghị)</option>
                     <option value={5}>5 sản phẩm</option>
+                    <option value={6}>6 sản phẩm (khi khách muốn xem nhiều)</option>
+                    <option value={8}>8 sản phẩm</option>
+                    <option value={10}>10 sản phẩm (tối đa)</option>
                   </select>
                   <span className="text-[11px] text-slate-400 block font-medium">
-                    Gợi ý vừa đủ giúp khách dễ chọn, tránh bị phân tâm quá nhiều mẫu.
+                    Khi khách yêu cầu số lượng cụ thể (ví dụ: &quot;gửi 5 mẫu&quot;), AI sẽ tự động điều chỉnh theo yêu cầu trong giới hạn này.
                   </span>
                 </div>
 
