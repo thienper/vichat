@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsInt, Min } from 'class-validator';
+import { IsString, IsOptional, IsInt, Min, IsDateString, IsArray } from 'class-validator';
 
 export class UpdateCustomerDto {
   @IsOptional()
@@ -27,6 +27,15 @@ export class UpdateCustomerDto {
   gender?: string;
 
   @IsOptional()
-  @IsString({ each: true })
-  tags?: string[];
+  @IsDateString()
+  dateOfBirth?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  tagIds?: number[];
+
+  @IsOptional()
+  @IsArray()
+  tags?: any[];
 }

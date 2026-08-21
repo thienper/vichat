@@ -8,7 +8,6 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
-  DialogFooter,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -30,6 +29,7 @@ import {
   Loader2,
   Save,
   MessageCircle,
+  Cake,
 } from 'lucide-react';
 import {
   CustomerService,
@@ -77,6 +77,20 @@ function filterTagsByChannel(
   });
 }
 
+/**
+ * Format ngày sang định dạng YYYY-MM-DD cho input type="date"
+ */
+function formatDateForInput(dateVal?: string | Date | null): string {
+  if (!dateVal) return '';
+  try {
+    const d = new Date(dateVal);
+    if (isNaN(d.getTime())) return '';
+    return d.toISOString().split('T')[0];
+  } catch {
+    return '';
+  }
+}
+
 export function CustomerDetailModal({
   isOpen,
   onClose,
@@ -93,6 +107,7 @@ export function CustomerDetailModal({
 
   const [editName, setEditName] = useState('');
   const [editPhone, setEditPhone] = useState('');
+  const [editDateOfBirth, setEditDateOfBirth] = useState('');
   const [editTags, setEditTags] = useState<number[]>([]);
   const [detailNotes, setDetailNotes] = useState<CustomerNoteItem[]>([]);
   const [newNoteText, setNewNoteText] = useState('');
@@ -118,6 +133,7 @@ export function CustomerDetailModal({
     if (!isOpen || !customer) {
       setEditName('');
       setEditPhone('');
+      setEditDateOfBirth('');
       setEditTags([]);
       setDetailNotes([]);
       setNewNoteText('');
@@ -128,6 +144,7 @@ export function CustomerDetailModal({
 
     setEditName(customer.name || '');
     setEditPhone(customer.phone || '');
+    setEditDateOfBirth(formatDateForInput(customer.dateOfBirth));
     setEditTags(customer.tagIds || []);
     setDetailNotes(customer.notes || []);
     setNewNoteText('');
@@ -139,6 +156,9 @@ export function CustomerDetailModal({
           if (!cancelled && detail) {
             if (detail.name) setEditName(detail.name);
             if (detail.phone) setEditPhone(detail.phone);
+            if (detail.dateOfBirth) {
+              setEditDateOfBirth(formatDateForInput(detail.dateOfBirth));
+            }
             if (detail.tagIds) setEditTags(detail.tagIds);
             if (detail.notes) setDetailNotes(detail.notes);
           }
@@ -249,6 +269,8 @@ export function CustomerDetailModal({
         updatedCust = await CustomerService.updateCustomer(customer.id, {
           name: editName,
           phone: editPhone,
+          dateOfBirth: editDateOfBirth || null,
+          tagIds: editTags,
           tags: editTags,
         });
       }
@@ -259,6 +281,7 @@ export function CustomerDetailModal({
           ...updatedCust,
           name: editName,
           phone: editPhone,
+          dateOfBirth: editDateOfBirth || null,
           tagIds: editTags,
           notes: detailNotes,
         },
@@ -282,7 +305,7 @@ export function CustomerDetailModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-xl max-h-[90vh] flex flex-col p-0 gap-0">
+      <DialogContent className="sm:max-w-xl max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden">
         {/* Header */}
         <DialogHeader className="px-6 py-4 border-b shrink-0 bg-muted/20">
           <div className="flex items-center gap-2.5">
@@ -314,7 +337,7 @@ export function CustomerDetailModal({
         {/* Scrollable Content */}
         <div className="p-6 overflow-y-auto space-y-5 text-xs">
           {/* Form Row: Name & Phone */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-1.5">
               <Label className="text-xs font-medium">Họ và tên khách hàng</Label>
               <Input
@@ -334,6 +357,18 @@ export function CustomerDetailModal({
                 onChange={(e) => setEditPhone(e.target.value)}
                 placeholder="Nhập số điện thoại..."
                 className="font-mono text-xs h-9"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium flex items-center gap-1">
+                Ngày sinh
+              </Label>
+              <Input
+                type="date"
+                value={editDateOfBirth}
+                onChange={(e) => setEditDateOfBirth(e.target.value)}
+                className="text-xs h-9"
               />
             </div>
           </div>
@@ -544,7 +579,7 @@ export function CustomerDetailModal({
         </div>
 
         {/* Footer */}
-        <DialogFooter className="px-6 py-3 border-t border-border bg-muted/20 flex items-center justify-between">
+        <div className="px-6 py-3 border-t border-border bg-muted/20 flex items-center justify-between shrink-0">
           <div>
             {onOpenInbox && (
               <Button
@@ -562,7 +597,7 @@ export function CustomerDetailModal({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 ml-auto">
             <Button
               type="button"
               variant="outline"
@@ -584,7 +619,7 @@ export function CustomerDetailModal({
               <span>{updatingDetail ? 'Đang lưu...' : 'Cập nhật thông tin'}</span>
             </Button>
           </div>
-        </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   );

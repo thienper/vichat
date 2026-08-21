@@ -281,6 +281,7 @@ export class CustomerService {
         conversationId,
         name: cust.name || 'Khách hàng',
         phone: cust.phone || null,
+        dateOfBirth: cust.dateOfBirth ? cust.dateOfBirth.toISOString() : null,
         avatar: avatarLetters,
         avatarUrl: cust.avatarUrl || null,
         color: 'bg-primary-500',
@@ -290,6 +291,7 @@ export class CustomerService {
         pipelineStageLabel: stageConfig.label,
         pipelineStageColor: stageConfig.color,
         tags: combinedTags,
+        tagIds: cust.tagIds || [],
         accountName,
         assignedStaff: cust.assignedUserId || 'Quản trị viên',
         createdAt: new Date(cust.createdAt).toLocaleDateString('vi-VN'),
@@ -354,6 +356,7 @@ export class CustomerService {
 
     return {
       ...cust,
+      dateOfBirth: cust.dateOfBirth ? cust.dateOfBirth.toISOString() : null,
       pipelineStageLabel: stageConfig.label,
       pipelineStageColor: stageConfig.color,
       conversationId: conversation?.id || null,
@@ -380,42 +383,66 @@ export class CustomerService {
       throw new NotFoundException('Không tìm thấy thông tin khách hàng');
     }
 
-    if (dto.tags !== undefined) {
-      // Convert tag codes → names rồi lookup tagIds, dùng TagAssignService.
-      const tagNames = (dto.tags || [])
-        .map((c) => tagCodeToLabel[c] || c)
-        .filter((s) => s && s.trim().length > 0);
-
+    if (dto.tagIds !== undefined || dto.tags !== undefined) {
       let tagIds: number[] = [];
-      if (tagNames.length > 0) {
-        const existing = await this.prisma.tag.findMany({
-          where: { tenantId, name: { in: tagNames } },
-          select: { id: true, name: true },
-        });
-        const map = new Map(existing.map((t) => [t.name, t.id]));
-        const missing = tagNames.filter((n) => !map.has(n));
-        if (missing.length > 0) {
-          await this.prisma.tag.createMany({
-            data: missing.map((name) => ({
-              tenantId,
-              name,
-              slug: this.slugifyTag(name),
-              color: '#086AD8',
-            })),
-            skipDuplicates: true,
-          });
-          const created = await this.prisma.tag.findMany({
-            where: { tenantId, name: { in: missing } },
-            select: { id: true, name: true },
-          });
-          for (const t of created) map.set(t.name, t.id);
+
+      if (dto.tagIds && Array.isArray(dto.tagIds)) {
+        tagIds = dto.tagIds.map((id) => Number(id)).filter((id) => !isNaN(id));
+      } else if (dto.tags && Array.isArray(dto.tags)) {
+        const numericIds: number[] = [];
+        const stringNames: string[] = [];
+
+        for (const item of dto.tags) {
+          if (typeof item === 'number' && !isNaN(item)) {
+            numericIds.push(item);
+          } else if (typeof item === 'string') {
+            const num = Number(item);
+            if (!isNaN(num) && /^\d+$/.test(item.trim())) {
+              numericIds.push(num);
+            } else {
+              stringNames.push(item);
+            }
+          }
         }
-        tagIds = Array.from(map.values());
+
+        tagIds = [...numericIds];
+
+        if (stringNames.length > 0) {
+          const tagNames = stringNames
+            .map((c) => tagCodeToLabel[c] || c)
+            .filter((s) => s && s.trim().length > 0);
+
+          if (tagNames.length > 0) {
+            const existing = await this.prisma.tag.findMany({
+              where: { tenantId, name: { in: tagNames } },
+              select: { id: true, name: true },
+            });
+            const map = new Map(existing.map((t) => [t.name, t.id]));
+            const missing = tagNames.filter((n) => !map.has(n));
+            if (missing.length > 0) {
+              await this.prisma.tag.createMany({
+                data: missing.map((name) => ({
+                  tenantId,
+                  name,
+                  slug: this.slugifyTag(name),
+                  color: '#086AD8',
+                })),
+                skipDuplicates: true,
+              });
+              const created = await this.prisma.tag.findMany({
+                where: { tenantId, name: { in: missing } },
+                select: { id: true, name: true },
+              });
+              for (const t of created) map.set(t.name, t.id);
+            }
+            tagIds.push(...Array.from(map.values()));
+          }
+        }
       }
 
+      tagIds = Array.from(new Set(tagIds));
+
       // Gọi TagAssignService — sync CustomerTag + tagIds cache + cascade ConversationTag.
-      // Dùng actor thật từ controller (không phải fake actor). Nếu thiếu actor thì
-      // fallback về 'admin' để giữ backward-compat với caller chưa truyền (staff-scope path).
       const tagActor = actor ?? {
         id: 'admin',
         tenantId,
@@ -433,7 +460,7 @@ export class CustomerService {
       if (cust.remoteId) whereConv.OR.push({ remoteId: cust.remoteId });
       await this.prisma.conversation.updateMany({
         where: whereConv,
-        data: { tags: tagNames },
+        data: { tags: tagIds.map(String) },
       }).catch(() => { });
     }
 
@@ -446,6 +473,9 @@ export class CustomerService {
         ...(dto.estimatedValue !== undefined && { estimatedValue: dto.estimatedValue }),
         ...(dto.assignedUserId !== undefined && { assignedUserId: dto.assignedUserId }),
         ...(dto.gender !== undefined && { gender: dto.gender }),
+        ...(dto.dateOfBirth !== undefined && {
+          dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : null,
+        }),
       },
       include: {
         tags: { include: { tag: true } },

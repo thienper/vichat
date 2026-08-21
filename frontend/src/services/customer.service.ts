@@ -41,6 +41,7 @@ export interface Customer {
   tagIds?: number[];
   accountName: string;
   assignedStaff?: string;
+  dateOfBirth?: string | null;
   createdAt: string;
   notesCount?: number;
   notes?: CustomerNoteItem[];
@@ -126,7 +127,15 @@ export class CustomerService {
    */
   static async updateCustomer(
     id: string,
-    dto: { name?: string; phone?: string; pipelineStage?: string; estimatedValue?: number; tags?: number[] | string[] },
+    dto: {
+      name?: string;
+      phone?: string;
+      dateOfBirth?: string | null;
+      pipelineStage?: string;
+      estimatedValue?: number;
+      tags?: number[] | string[];
+      tagIds?: number[];
+    },
   ): Promise<Customer> {
     return ApiService.patch<Customer>(`/customer/${id}`, dto);
   }
