@@ -387,7 +387,7 @@ export class ReportService {
     });
 
     return {
-      tenantName: tenant?.name || 'Doanh nghiệp VieChat',
+      tenantName: tenant?.name || 'Doanh nghiệp ViChat',
       channelsSummary,
       totalCustomers,
       totalConversations,
@@ -639,7 +639,7 @@ export class ReportService {
     ];
 
     return {
-      tenantName: tenant?.name || 'Doanh nghiệp VieChat',
+      tenantName: tenant?.name || 'Doanh nghiệp ViChat',
       dateRange: {
         from: startDate.toISOString().split('T')[0],
         to: endDate.toISOString().split('T')[0],

@@ -476,7 +476,7 @@ export default function BusinessHoursSettingsPage() {
                   <div className="flex items-start gap-2 justify-end pt-1">
                     <div className="bg-primary text-primary-foreground text-xs px-3.5 py-2.5 rounded-2xl rounded-tr-none max-w-[88%] leading-relaxed shadow-sm">
                       <div className="flex items-center gap-1 text-[10px] opacity-80 font-semibold mb-1">
-                        <Sparkles className="w-3 h-3" /> VieChat Tự động trả lời:
+                        <Sparkles className="w-3 h-3" /> ViChat Tự động trả lời:
                       </div>
                       <p className="whitespace-pre-line text-xs font-medium">
                         {autoReplyMessage || '...'}

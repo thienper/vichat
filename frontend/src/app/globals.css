@@ -1,3 +1,4 @@
+@import "./bt-beau-sans.css";
 @import "tailwindcss";
 @import "tw-animate-css";
 
@@ -19,38 +20,70 @@
 
   /* ── High-Contrast Palette ── */
   --color-clay-bg: #F8FAFC;
-  --color-clay-foreground: #0F172A;
-  --color-clay-muted: #475569;
+  --color-clay-foreground: #1D2939;
+  --color-clay-muted: #475467;
   --color-clay-accent: #7C3AED;
   --color-clay-accent-alt: #E11D48;
   --color-clay-blue: #0284C7;
   --color-clay-green: #059669;
   --color-clay-amber: #D97706;
 
-  /* ── Crisp Vietnamese Fonts from next/font/google ── */
-  --font-sans: var(--font-sans), system-ui, -apple-system, sans-serif;
-  --font-heading: var(--font-heading), var(--font-sans), system-ui, sans-serif;
+  /* ── Crisp SaaS Fonts (BT Beau Sans from Pancake Design System) ── */
+  --font-sans: "BT Beau Sans", Helvetica, Arial, sans-serif;
+  --font-heading: "BT Beau Sans", Helvetica, Arial, sans-serif;
 }
 
 @layer base {
-  html {
-    @apply antialiased scroll-smooth font-sans;
+  *, ::before, ::after {
+    @apply border-border outline-ring/50;
+    font-family: inherit;
   }
+
+  html {
+    @apply antialiased scroll-smooth;
+    font-family: "BT Beau Sans", Helvetica, Arial, sans-serif !important;
+  }
+
   body {
     background-color: #F8FAFC;
-    color: #0F172A;
-    font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+    color: #1D2939;
+    font-family: "BT Beau Sans", Helvetica, Arial, sans-serif !important;
+    font-weight: 400;
     @apply text-sm leading-relaxed overflow-x-hidden min-h-screen transition-colors duration-200 bg-background text-foreground;
   }
+
   html.dark body {
     background-color: #090D16;
     color: #F8FAFC;
   }
-  h1, h2, h3, h4, h5, h6, .font-heading {
-    font-family: var(--font-heading), var(--font-sans), system-ui, sans-serif;
-    letter-spacing: -0.02em;
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  .font-heading {
+    font-family: "BT Beau Sans", Helvetica, Arial, sans-serif !important;
+    font-weight: 500;
+    letter-spacing: normal;
   }
-  * { @apply box-border m-0 p-0 border-border outline-ring/50; }
+
+  button,
+  input,
+  optgroup,
+  select,
+  textarea,
+  table,
+  th,
+  td,
+  span,
+  p,
+  a,
+  div,
+  label {
+    font-family: inherit;
+  }
 }
 
 /* ── Universal High-Contrast Dark Mode Theme System ── */
@@ -202,12 +235,12 @@ html.dark .border-primary-100 {
   border-color: #334155 !important;
 }
 
-html.dark [class*="divide-"] > *,
-html.dark [class*="divide-y"] > *,
-html.dark [class*="divide-x"] > *,
-html.dark .divide-slate-100 > *,
-html.dark .divide-slate-200 > *,
-html.dark .divide-slate-300 > * {
+html.dark [class*="divide-"]>*,
+html.dark [class*="divide-y"]>*,
+html.dark [class*="divide-x"]>*,
+html.dark .divide-slate-100>*,
+html.dark .divide-slate-200>*,
+html.dark .divide-slate-300>* {
   border-color: #334155 !important;
 }
 
@@ -355,31 +388,31 @@ html.dark .bg-sky-600 {
 
 /* ── Crisp Premium Shadow & Card Utilities ── */
 .shadow-clayCard {
-  box-shadow: 
+  box-shadow:
     0 10px 30px -5px rgba(124, 58, 237, 0.08),
     0 4px 12px -2px rgba(15, 23, 42, 0.04);
 }
 
 .dark .shadow-clayCard {
-  box-shadow: 
+  box-shadow:
     0 10px 30px -5px rgba(0, 0, 0, 0.5),
     0 4px 12px -2px rgba(0, 0, 0, 0.3);
 }
 
 .shadow-clayCardHover {
-  box-shadow: 
+  box-shadow:
     0 20px 40px -10px rgba(124, 58, 237, 0.15),
     0 8px 16px -4px rgba(15, 23, 42, 0.06);
 }
 
 .shadow-clayButton {
-  box-shadow: 
+  box-shadow:
     0 10px 20px -3px rgba(124, 58, 237, 0.35),
     0 4px 6px -2px rgba(124, 58, 237, 0.2);
 }
 
 .shadow-clayButtonHover {
-  box-shadow: 
+  box-shadow:
     0 14px 28px -4px rgba(124, 58, 237, 0.45),
     0 6px 10px -2px rgba(124, 58, 237, 0.25);
 }
@@ -404,8 +437,15 @@ html.dark .bg-sky-600 {
 
 /* ── Smooth Floating Animation ── */
 @keyframes clay-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-8px); }
+
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-8px);
+  }
 }
 
 .animate-clay-float {
@@ -419,11 +459,27 @@ html.dark .bg-sky-600 {
 }
 
 /* ── Scrollbar ── */
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
-.dark ::-webkit-scrollbar-thumb { background: #334155; }
-::-webkit-scrollbar-thumb:hover { background: #7C3AED; }
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #334155;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #7C3AED;
+}
 
 @theme inline {
   --font-heading: var(--font-sans);
@@ -536,3 +592,50 @@ html.dark .bg-sky-600 {
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
 }
+
+@keyframes floatY {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-float-slow {
+  animation: floatY 3.5s ease-in-out infinite;
+}
+
+/* ── Clean SaaS Elevation & Shadow Tokens ── */
+.shadow-xs {
+  box-shadow: 0 1px 2px 0 rgba(16, 24, 40, 0.05);
+}
+
+.shadow-card {
+  box-shadow: 0 1px 3px 0 rgba(16, 24, 40, 0.06), 0 1px 2px -1px rgba(16, 24, 40, 0.04);
+}
+
+.shadow-card-hover {
+  box-shadow: 0 12px 24px -4px rgba(16, 24, 40, 0.08), 0 4px 6px -2px rgba(16, 24, 40, 0.03);
+}
+
+.shadow-primary-btn {
+  box-shadow: 0 4px 14px 0 rgba(124, 58, 237, 0.28);
+}
+
+/* Tabular figures for non-jumping numbers */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smooth mechanical micro-interactions */
+.btn-lift {
+  transition: transform 150ms ease-out, box-shadow 150ms ease-out;
+}
+.btn-lift:hover {
+  transform: translateY(-1px);
+}
+.btn-lift:active {
+  transform: scale(0.98);
+}
+

@@ -9,10 +9,11 @@ import {
   LayoutDashboard, ArrowRight, Sparkles, Bot, Zap, ShieldCheck,
   CheckCircle2, Users, Send, MessageSquare, BarChart3, Globe,
   Cpu, TrendingUp, Star, ChevronRight, Check, Play, Lock, RefreshCw,
-  Layers, MousePointer,
+  Layers, MousePointer, Phone, Mail, MapPin, ShoppingCart, Clock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import PlatformLogo from '@/components/common/PlatformLogo';
 
 // ================= GOOGLE ANTIGRAVITY INTERACTIVE CURSOR PARTICLE CANVAS =================
 function AntigravityParticleCanvas() {
@@ -28,7 +29,7 @@ function AntigravityParticleCanvas() {
     let width = (canvas.width = window.innerWidth);
     let height = (canvas.height = window.innerHeight);
 
-    // Color palette inspired by Google Antigravity & VieChat Brand
+    // Color palette inspired by Google Antigravity & ViChat Brand
     const colors = [
       '#4285F4', // Google Blue
       '#EA4335', // Google Red
@@ -226,38 +227,22 @@ function SpotlightCard({
           }}
         />
       )}
-      <div className="relative z-20 h-full flex flex-col justify-between">{children}</div>
+      <div className="relative z-20 h-full w-full">{children}</div>
     </div>
   );
 }
 
-// ================= AUTHENTIC PLATFORM LOGO COMPONENTS =================
+// ================= AUTHENTIC PLATFORM LOGO HELPERS =================
 function ZaloBrandIcon({ className = "w-5 h-5" }: { className?: string }) {
-  return (
-    <div className={`rounded-[8px] bg-[#0068FF] text-white flex items-center justify-center font-black text-[9px] select-none shrink-0 shadow-xs ${className}`}>
-      Zalo
-    </div>
-  );
+  return <PlatformLogo platform="zalo" size="sm" className={className} />;
 }
 
 function FacebookBrandIcon({ className = "w-5 h-5" }: { className?: string }) {
-  return (
-    <div className={`rounded-[8px] bg-[#0084FF] text-white flex items-center justify-center shrink-0 shadow-xs ${className}`}>
-      <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
-        <path d="M12 2C6.477 2 2 6.145 2 11.258c0 2.914 1.455 5.518 3.735 7.209V22l3.37-1.85c.915.253 1.888.39 2.895.39 5.523 0 10-4.145 10-9.258C22 6.145 17.523 2 12 2zm1.05 12.433l-2.673-2.853-5.215 2.853 5.736-6.088 2.742 2.853 5.146-2.853-5.736 6.088z" />
-      </svg>
-    </div>
-  );
+  return <PlatformLogo platform="facebook" size="sm" className={className} />;
 }
 
 function TelegramBrandIcon({ className = "w-5 h-5" }: { className?: string }) {
-  return (
-    <div className={`rounded-[8px] bg-[#229ED9] text-white flex items-center justify-center shrink-0 shadow-xs ${className}`}>
-      <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
-        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z" />
-      </svg>
-    </div>
-  );
+  return <PlatformLogo platform="telegram" size="sm" className={className} />;
 }
 
 // ================= PLATFORM CONVERSATIONS DATA =================
@@ -312,15 +297,15 @@ const CONVERSATIONS = [
 // ================= FAQS DATA =================
 const FAQS = [
   {
-    q: 'VieChat có bảo vệ tài khoản Zalo cá nhân khỏi bị khóa không (Anti-ban)?',
-    a: 'Có! VieChat tích hợp bộ thuật toán Anti-ban độc quyền: tự động điều tiết tần suất gửi tin, phân bổ thời gian nghỉ ngơi sinh học, giới hạn dồn tin và cảnh báo sớm giúp tài khoản Zalo của bạn luôn an toàn.',
+    q: 'ViChat có bảo vệ tài khoản Zalo cá nhân khỏi bị khóa không (Anti-ban)?',
+    a: 'Có! ViChat tích hợp bộ thuật toán Anti-ban độc quyền: tự động điều tiết tần suất gửi tin, phân bổ thời gian nghỉ ngơi sinh học, giới hạn dồn tin và cảnh báo sớm giúp tài khoản Zalo của bạn luôn an toàn.',
   },
   {
     q: 'Tôi có cần biết lập trình để huấn luyện Trợ lý AI không?',
-    a: 'Hoàn toàn không! Bạn chỉ cần dán bảng giá, catalog sản phẩm hoặc tài liệu hướng dẫn vào trình soạn Persona. AI của VieChat (hỗ trợ Claude 3.5 & GPT-4o) sẽ tự động học và tư vấn khách hàng chuẩn xác theo phong cách của shop.',
+    a: 'Hoàn toàn không! Bạn chỉ cần dán bảng giá, catalog sản phẩm hoặc tài liệu hướng dẫn vào trình soạn Persona. AI của ViChat (hỗ trợ Claude 3.5 & GPT-4o) sẽ tự động học và tư vấn khách hàng chuẩn xác theo phong cách của shop.',
   },
   {
-    q: 'VieChat có hỗ trợ đẩy đơn hàng về CRM hoặc Google Sheets không?',
+    q: 'ViChat có hỗ trợ đẩy đơn hàng về CRM hoặc Google Sheets không?',
     a: 'Có sẵn 100%! Mỗi khi chốt đơn từ đoạn chat, hệ thống tự động trích xuất Tên, SĐT, Địa chỉ và đẩy dữ liệu về Google Sheets hoặc Webhook API của CRM/ERP chỉ trong 0.5 giây.',
   },
   {
@@ -329,7 +314,7 @@ const FAQS = [
   },
 ];
 
-export default function VieChatLandingPage() {
+export default function ViChatLandingPage() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [selectedConv, setSelectedConv] = useState('conv-1');
   const [aiThinking, setAiThinking] = useState(false);
@@ -340,9 +325,28 @@ export default function VieChatLandingPage() {
   const [mousePos, setMousePos] = useState({ x: -1000, y: -1000 });
   const [isMouseActive, setIsMouseActive] = useState(false);
 
-  // ROI Sliders
-  const [chatsPerDay, setChatsPerDay] = useState(250);
-  const [teamMembers, setTeamMembers] = useState(4);
+  // ROI Sliders & Preset Profiles
+  const [chatsPerDay, setChatsPerDay] = useState(300);
+  const [teamMembers, setTeamMembers] = useState(3);
+  const [avgOrderValue, setAvgOrderValue] = useState(350000);
+  const [presetProfile, setPresetProfile] = useState<'small' | 'medium' | 'enterprise'>('medium');
+
+  const applyPreset = (type: 'small' | 'medium' | 'enterprise') => {
+    setPresetProfile(type);
+    if (type === 'small') {
+      setChatsPerDay(120);
+      setTeamMembers(1);
+      setAvgOrderValue(220000);
+    } else if (type === 'medium') {
+      setChatsPerDay(400);
+      setTeamMembers(4);
+      setAvgOrderValue(380000);
+    } else if (type === 'enterprise') {
+      setChatsPerDay(1200);
+      setTeamMembers(10);
+      setAvgOrderValue(750000);
+    }
+  };
 
   // Dynamic Packages from DB
   const [packages, setPackages] = useState<PackageInfo[]>([]);
@@ -381,9 +385,13 @@ export default function VieChatLandingPage() {
 
   const activeConv = CONVERSATIONS.find((c) => c.id === selectedConv) || CONVERSATIONS[0];
 
+  // Comprehensive ROI Calculations
   const hoursSaved = Math.round(chatsPerDay * 0.08 * 30);
-  const costSaved = Math.round(teamMembers * 7500000 * 0.45).toLocaleString('vi-VN');
-  const extraRevenue = Math.round(chatsPerDay * 30 * 0.06 * 500000).toLocaleString('vi-VN');
+  const costSavedNum = Math.round(teamMembers * 7500000 * 0.45);
+  const extraOrders = Math.round(chatsPerDay * 30 * 0.06);
+  const extraRevenueNum = Math.round(extraOrders * avgOrderValue);
+  const totalBenefitNum = costSavedNum + Math.round(extraRevenueNum * 0.25);
+  const roiMultiple = (totalBenefitNum / 499000).toFixed(1);
 
   const scrollToTop = () => {
     if (typeof window !== 'undefined') {
@@ -426,15 +434,15 @@ export default function VieChatLandingPage() {
       <div className="fixed top-4 inset-x-0 z-50 flex justify-center px-4 pointer-events-none">
         <header className="pointer-events-auto max-w-[980px] w-full bg-background/90 dark:bg-slate-900/90 backdrop-blur-xl border border-border rounded-full shadow-lg shadow-primary/5 px-6 h-14 flex items-center justify-between transition-all">
           <Link href="/" className="flex items-center gap-2.5 no-underline group shrink-0">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-primary to-sky-500 p-0.5 shadow-xs group-hover:scale-105 transition-transform">
+            <div className="w-8 h-8 rounded-xl flex items-center justify-center overflow-hidden shrink-0 group-hover:scale-105 transition-transform">
               <img
                 src="/images/logo-vichat-Photoroom.png"
-                alt="VieChat Logo"
-                className="w-full h-full object-contain rounded-[10px] bg-background"
+                alt="ViChat Logo"
+                className="w-full h-full object-contain"
               />
             </div>
-            <span className="font-extrabold text-[16px] tracking-tight text-foreground">
-              VieChat
+            <span className="font-semibold text-[16px] tracking-normal text-foreground">
+              ViChat
             </span>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
               v2.0
@@ -466,14 +474,14 @@ export default function VieChatLandingPage() {
             <ThemeToggle />
 
             {isLoggedIn ? (
-              <Button asChild size="sm" className="rounded-full bg-gradient-to-r from-primary to-indigo-600 hover:from-primary/90 hover:to-indigo-600/90 text-white text-[12.5px] font-bold px-4 h-9 shadow-md shadow-primary/20">
-                <Link href="/dashboard">
-                  <LayoutDashboard className="w-3.5 h-3.5 mr-1" />
-                  <span>Dashboard ↗</span>
+              <Button asChild size="sm" className="rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-4 h-9 shadow-xs cursor-pointer">
+                <Link href="/dashboard" className="flex items-center gap-1.5">
+                  <LayoutDashboard className="w-4 h-4" />
+                  <span>Dashboard</span>
                 </Link>
               </Button>
             ) : (
-              <Button asChild size="sm" className="rounded-full bg-gradient-to-r from-primary to-indigo-600 hover:from-primary/90 hover:to-indigo-600/90 text-white text-[12.5px] font-bold px-4 h-9 shadow-md shadow-primary/20">
+              <Button asChild size="sm" className="rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-4 h-9 shadow-xs cursor-pointer">
                 <Link href="/register">
                   <span>Dùng thử miễn phí</span>
                 </Link>
@@ -489,12 +497,12 @@ export default function VieChatLandingPage() {
         {/* Tagline Pill */}
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-card/90 border border-border font-mono text-[12px] shadow-xs backdrop-blur-md hover:border-primary/40 transition-colors">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-foreground font-medium">Trợ lý AI bán hàng đa kênh cho Zalo, Facebook &amp; Telegram</span>
+          <span className="text-foreground font-medium">Trợ lý AI bán hàng đa kênh cho Zalo, Facebook, Shopee, TikTok &amp; Telegram</span>
         </div>
 
         {/* 2-Column Hero Title + Subtitle */}
         <div className="max-w-[1080px] grid grid-cols-1 md:grid-cols-[1.15fr_1fr] gap-10 items-center text-left">
-          <h1 className="font-black text-[34px] sm:text-[40px] md:text-[46px] leading-[1.15] tracking-tight m-0 text-foreground">
+          <h1 className="font-medium text-[36px] sm:text-[42px] md:text-[48px] leading-[1.2] tracking-normal m-0 text-[#1D2939] dark:text-slate-100">
             Hộp thư bán hàng đa kênh &amp;
             <span className="bg-gradient-to-r from-primary via-indigo-500 to-sky-500 bg-clip-text text-transparent">
               {' '}tự động hóa chốt đơn với AI
@@ -502,19 +510,19 @@ export default function VieChatLandingPage() {
           </h1>
 
           <p className="text-[14px] text-muted-foreground leading-[1.7] m-0">
-            Gom toàn bộ hội thoại từ Zalo Cá Nhân, Zalo OA, Facebook Fanpage &amp; Telegram về một giao diện tập trung. Tích hợp Trợ lý AI tư vấn theo catalog shop, chốt đơn 24/7 và bộ giáp <strong className="text-foreground font-semibold">Anti-ban bảo vệ an toàn 100% tài khoản</strong>.
+            Gom toàn bộ hội thoại từ Zalo Cá Nhân, Zalo OA, Facebook Fanpage, Shopee, TikTok, Instagram &amp; Telegram về một giao diện tập trung. Tích hợp Trợ lý AI tư vấn theo catalog shop, chốt đơn 24/7 và bộ giáp <strong className="text-foreground font-semibold">Anti-ban bảo vệ an toàn 100% tài khoản</strong>.
           </p>
         </div>
 
         {/* CTA Buttons */}
         <div className="flex items-center gap-3.5 flex-wrap justify-center pt-2">
-          <Button asChild size="lg" className="rounded-full bg-gradient-to-r from-primary via-indigo-600 to-sky-600 hover:opacity-95 text-white font-bold text-[14px] px-8 h-12 shadow-lg shadow-primary/25 cursor-pointer">
+          <Button asChild size="lg" className="rounded-full bg-primary hover:bg-primary/90 text-white font-bold text-[14px] px-8 h-12 shadow-md shadow-primary/25 cursor-pointer transition-all active:scale-[0.98]">
             <Link href={isLoggedIn ? '/dashboard' : '/register'}>
               <span>{isLoggedIn ? 'Vào Dashboard quản trị' : 'Bắt đầu dùng thử miễn phí 30 ngày'}</span>
             </Link>
           </Button>
 
-          <Button asChild variant="outline" size="lg" className="rounded-full border-border bg-card/80 backdrop-blur-md text-foreground font-bold text-[13.5px] px-6 h-12 gap-2 shadow-xs cursor-pointer hover:border-primary/40">
+          <Button asChild variant="outline" size="lg" className="rounded-full border-border bg-card/80 backdrop-blur-md text-foreground font-bold text-[13.5px] px-6 h-12 gap-2 shadow-xs cursor-pointer hover:border-primary/40 transition-all active:scale-[0.98]">
             <a href="#playground">
               <Play className="w-3.5 h-3.5 text-primary fill-primary" />
               <span>Trải nghiệm Live Demo</span>
@@ -522,39 +530,31 @@ export default function VieChatLandingPage() {
           </Button>
         </div>
 
-        {/* Floating Platform Sync Badges with Official Logos */}
-        <div className="flex items-center justify-center gap-4 pt-4 flex-wrap">
+        {/* Floating Platform Sync Badges with 6 Official Logos */}
+        <div className="flex items-center justify-center gap-3 sm:gap-4 pt-4 flex-wrap">
           <span className="text-[12px] font-semibold text-muted-foreground font-mono">
             Đồng bộ hội thoại trực tiếp từ:
           </span>
-          <div className="flex items-center gap-3">
-            {/* Zalo Icon */}
-            <div
-              className="w-10 h-10 rounded-[12px] bg-[#0068FF] flex items-center justify-center text-white font-black text-[12px] shadow-md shadow-blue-500/30 hover:scale-110 transition-transform cursor-default"
-              style={{ animation: 'floatY 3s ease-in-out infinite' }}
-            >
-              Zalo
-            </div>
-
-            {/* Facebook Messenger Icon */}
-            <div
-              className="w-10 h-10 rounded-[12px] bg-[#0084FF] flex items-center justify-center text-white shadow-md shadow-blue-600/30 hover:scale-110 transition-transform cursor-default"
-              style={{ animation: 'floatY 3s ease-in-out 0.3s infinite' }}
-            >
-              <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
-                <path d="M12 2C6.477 2 2 6.145 2 11.258c0 2.914 1.455 5.518 3.735 7.209V22l3.37-1.85c.915.253 1.888.39 2.895.39 5.523 0 10-4.145 10-9.258C22 6.145 17.523 2 12 2zm1.05 12.433l-2.673-2.853-5.215 2.853 5.736-6.088 2.742 2.853 5.146-2.853-5.736 6.088z" />
-              </svg>
-            </div>
-
-            {/* Telegram Icon */}
-            <div
-              className="w-10 h-10 rounded-[12px] bg-[#229ED9] flex items-center justify-center text-white shadow-md shadow-sky-500/30 hover:scale-110 transition-transform cursor-default"
-              style={{ animation: 'floatY 3s ease-in-out 0.6s infinite' }}
-            >
-              <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
-                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z" />
-              </svg>
-            </div>
+          <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap justify-center">
+            {[
+              { id: 'zalo', name: 'Zalo', delay: '0s', dur: '3.2s' },
+              { id: 'facebook', name: 'Facebook', delay: '0.3s', dur: '3.5s' },
+              { id: 'instagram', name: 'Instagram', delay: '0.6s', dur: '3.3s' },
+              { id: 'shopee', name: 'Shopee', delay: '0.2s', dur: '3.7s' },
+              { id: 'telegram', name: 'Telegram', delay: '0.5s', dur: '3.4s' },
+              { id: 'tiktok', name: 'TikTok', delay: '0.8s', dur: '3.6s' },
+            ].map((platform) => (
+              <div
+                key={platform.id}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-card border border-border/80 shadow-md hover:shadow-lg hover:-translate-y-1 transition-all duration-300 cursor-pointer group"
+                style={{ animation: `floatY ${platform.dur} ease-in-out ${platform.delay} infinite` }}
+              >
+                <PlatformLogo platform={platform.id} size="sm" className="group-hover:scale-110 transition-transform" />
+                <span className="text-[12px] font-bold text-foreground group-hover:text-primary transition-colors">
+                  {platform.name}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
 
@@ -576,7 +576,7 @@ export default function VieChatLandingPage() {
                   </div>
                   <div className="flex items-center gap-1.5 font-mono text-[11.5px] text-muted-foreground pl-1">
                     <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                    <span className="font-bold text-foreground">inbox.viechat.vn</span>
+                    <span className="font-bold text-foreground">inbox.vichat.vn</span>
                     <span>—</span>
                     <span>Live Cockpit Simulator</span>
                   </div>
@@ -597,9 +597,7 @@ export default function VieChatLandingPage() {
                             : 'bg-transparent text-muted-foreground hover:text-foreground'
                         }`}
                       >
-                        {ch.channel === 'zalo' && <ZaloBrandIcon className="w-3.5 h-3.5 text-[7px]" />}
-                        {ch.channel === 'facebook' && <FacebookBrandIcon className="w-3.5 h-3.5" />}
-                        {ch.channel === 'telegram' && <TelegramBrandIcon className="w-3.5 h-3.5" />}
+                        <PlatformLogo platform={ch.channel} size="xs" />
                         <span>{ch.channelName}</span>
                       </button>
                     );
@@ -635,9 +633,7 @@ export default function VieChatLandingPage() {
                             className="w-10 h-10 rounded-full object-cover ring-2 ring-border"
                           />
                           <div className="absolute -bottom-1 -right-1">
-                            {c.channel === 'zalo' && <ZaloBrandIcon className="w-4 h-4 text-[7px]" />}
-                            {c.channel === 'facebook' && <FacebookBrandIcon className="w-4 h-4" />}
-                            {c.channel === 'telegram' && <TelegramBrandIcon className="w-4 h-4" />}
+                            <PlatformLogo platform={c.channel} size="xs" />
                           </div>
                         </div>
 
@@ -693,7 +689,7 @@ export default function VieChatLandingPage() {
                           <div className="p-3 rounded-xl bg-muted/70 border border-border text-left flex items-center justify-between gap-3 shadow-xs">
                             <div className="min-w-0">
                               <div className="font-bold text-xs text-foreground truncate">{activeConv.productName}</div>
-                              <div className="text-[11px] text-primary font-extrabold mt-0.5">
+                              <div className="text-[11px] text-primary font-semibold mt-0.5">
                                 Ưu đãi: {activeConv.productPrice} <span className="line-through text-muted-foreground font-normal text-[10px]">{activeConv.originalPrice}</span>
                               </div>
                             </div>
@@ -738,22 +734,22 @@ export default function VieChatLandingPage() {
       </section>
 
       {/* ================= SECTION 2: FULL-WIDTH METRICS & SOCIAL PROOF RIBBON ================= */}
-      <section className="w-full border-y border-border bg-muted/40 backdrop-blur-md py-12 relative z-20 overflow-hidden">
+      <section className="w-full border-y border-slate-200/90 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900/80 backdrop-blur-md py-12 relative z-20 overflow-hidden">
         <div className="max-w-[1240px] mx-auto px-6 grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
           <div className="space-y-1">
-            <div className="font-extrabold text-3xl sm:text-4xl tracking-tight text-foreground">500+</div>
+            <div className="font-semibold text-3xl sm:text-4xl tracking-normal text-foreground">500+</div>
             <div className="text-xs text-muted-foreground font-medium">Doanh nghiệp &amp; chủ shop tin dùng</div>
           </div>
           <div className="space-y-1">
-            <div className="font-extrabold text-3xl sm:text-4xl tracking-tight text-foreground">1.5M+</div>
+            <div className="font-semibold text-3xl sm:text-4xl tracking-normal text-foreground">1.5M+</div>
             <div className="text-xs text-muted-foreground font-medium">Tin nhắn xử lý đa kênh mỗi tháng</div>
           </div>
           <div className="space-y-1">
-            <div className="font-extrabold text-3xl sm:text-4xl tracking-tight text-primary">99.8%</div>
+            <div className="font-semibold text-3xl sm:text-4xl tracking-normal text-primary">99.8%</div>
             <div className="text-xs text-muted-foreground font-medium">Độ chính xác tư vấn &amp; chốt đơn</div>
           </div>
           <div className="space-y-1">
-            <div className="font-extrabold text-3xl sm:text-4xl tracking-tight text-emerald-500">100%</div>
+            <div className="font-semibold text-3xl sm:text-4xl tracking-normal text-emerald-500">100%</div>
             <div className="text-xs text-muted-foreground font-medium">An toàn thuật toán Anti-ban Zalo</div>
           </div>
         </div>
@@ -765,7 +761,7 @@ export default function VieChatLandingPage() {
           <Badge variant="outline" className="self-center bg-primary/10 text-primary border-primary/20 font-mono text-[11px] uppercase tracking-wider py-1 px-3">
             Hệ sinh thái tính năng
           </Badge>
-          <h2 className="font-extrabold text-3xl sm:text-4xl tracking-tight text-foreground">
+          <h2 className="font-semibold text-3xl sm:text-4xl tracking-normal text-foreground">
             Giải pháp bán hàng &amp; tự động hóa toàn diện
           </h2>
           <p className="text-sm text-muted-foreground leading-relaxed">
@@ -777,23 +773,26 @@ export default function VieChatLandingPage() {
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
           {/* Card 1: Hộp thư Đa kênh (Span 7) */}
           <SpotlightCard
-            className="md:col-span-7 p-8 rounded-3xl bg-card border border-border shadow-sm group hover:border-primary/40"
+            className="md:col-span-7 p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm group hover:border-primary/40"
             spotlightColor="rgba(99, 102, 241, 0.15)"
           >
             <div className="space-y-4">
-              <div className="flex gap-2.5">
-                <ZaloBrandIcon className="w-8 h-8 text-[11px]" />
-                <FacebookBrandIcon className="w-8 h-8" />
-                <TelegramBrandIcon className="w-8 h-8" />
+              <div className="flex items-center gap-2">
+                <PlatformLogo platform="zalo" size="sm" />
+                <PlatformLogo platform="facebook" size="sm" />
+                <PlatformLogo platform="instagram" size="sm" />
+                <PlatformLogo platform="shopee" size="sm" />
+                <PlatformLogo platform="telegram" size="sm" />
+                <PlatformLogo platform="tiktok" size="sm" />
               </div>
-              <h3 className="font-extrabold text-2xl tracking-tight text-foreground group-hover:text-primary transition-colors">
-                Hộp Thư Đa Kênh Tập Trung Zalo, Facebook &amp; Telegram
+              <h3 className="font-semibold text-2xl tracking-normal text-foreground group-hover:text-primary transition-colors">
+                Hộp Thư Đa Kênh Tập Trung Tất Cả Nền Tảng
               </h3>
               <p className="text-sm text-muted-foreground leading-relaxed">
-                Đồng bộ tin nhắn từ Zalo Cá Nhân, Zalo OA, Facebook Fanpage &amp; Telegram về một màn hình duy nhất. Phân công sale thông minh bằng thuật toán Round-Robin, gắn nhãn phân loại khách hàng và không bao giờ bỏ sót tin nhắn.
+                Đồng bộ tin nhắn từ Zalo Cá Nhân, Zalo OA, Facebook Fanpage, Shopee, TikTok, Instagram &amp; Telegram về một màn hình duy nhất. Phân công sale thông minh bằng thuật toán Round-Robin, gắn nhãn phân loại khách hàng và không bao giờ bỏ sót tin nhắn.
               </p>
             </div>
-            <div className="p-3.5 px-4 rounded-2xl bg-muted/60 border border-border flex items-center justify-between font-mono text-xs mt-6">
+            <div className="p-3.5 px-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between font-mono text-xs mt-6">
               <span className="text-foreground font-medium">✓ Phân phối hội thoại đồng đều cho Sale</span>
               <Badge className="bg-primary text-primary-foreground font-bold">Round-Robin</Badge>
             </div>
@@ -801,14 +800,14 @@ export default function VieChatLandingPage() {
 
           {/* Card 2: Trợ lý AI Persona (Span 5) */}
           <SpotlightCard
-            className="md:col-span-5 p-8 rounded-3xl bg-card border border-border shadow-sm group hover:border-primary/40"
+            className="md:col-span-5 p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm group hover:border-primary/40"
             spotlightColor="rgba(168, 85, 247, 0.18)"
           >
             <div className="space-y-4">
               <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
                 <Bot className="w-6 h-6" />
               </div>
-              <h3 className="font-extrabold text-xl tracking-tight text-foreground group-hover:text-primary transition-colors">
+              <h3 className="font-semibold text-xl tracking-normal text-foreground group-hover:text-primary transition-colors">
                 Trợ Lý AI Persona 24/7
               </h3>
               <p className="text-sm text-muted-foreground leading-relaxed">
@@ -822,14 +821,14 @@ export default function VieChatLandingPage() {
 
           {/* Card 3: Bộ Giáp Anti-ban (Span 5) */}
           <SpotlightCard
-            className="md:col-span-5 p-8 rounded-3xl bg-card border border-border shadow-sm group hover:border-emerald-500/40"
+            className="md:col-span-5 p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm group hover:border-emerald-500/40"
             spotlightColor="rgba(16, 185, 129, 0.18)"
           >
             <div className="space-y-4">
               <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
                 <ShieldCheck className="w-6 h-6" />
               </div>
-              <h3 className="font-extrabold text-xl tracking-tight text-foreground group-hover:text-emerald-500 transition-colors">
+              <h3 className="font-semibold text-xl tracking-normal text-foreground group-hover:text-emerald-500 transition-colors">
                 Bộ Giáp Anti-ban Zalo Độc Quyền
               </h3>
               <p className="text-sm text-muted-foreground leading-relaxed">
@@ -844,14 +843,14 @@ export default function VieChatLandingPage() {
 
           {/* Card 4: CRM & Google Sheets (Span 7) */}
           <SpotlightCard
-            className="md:col-span-7 p-8 rounded-3xl bg-card border border-border shadow-sm group hover:border-primary/40"
+            className="md:col-span-7 p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm group hover:border-primary/40"
             spotlightColor="rgba(56, 189, 248, 0.16)"
           >
             <div className="space-y-4">
               <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center">
                 <Layers className="w-6 h-6" />
               </div>
-              <h3 className="font-extrabold text-2xl tracking-tight text-foreground group-hover:text-primary transition-colors">
+              <h3 className="font-semibold text-2xl tracking-normal text-foreground group-hover:text-primary transition-colors">
                 Đồng Bộ CRM, POS &amp; Tự Động Đẩy Đơn Google Sheets
               </h3>
               <p className="text-sm text-muted-foreground leading-relaxed">
@@ -859,11 +858,11 @@ export default function VieChatLandingPage() {
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-6">
-              <div className="p-3.5 rounded-2xl bg-muted/60 border border-border">
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
                 <div className="font-bold text-xs text-foreground">Webhook POST JSON</div>
                 <div className="text-[11px] text-muted-foreground mt-0.5">Kết nối ERP, KiotViet, Sapo linh hoạt</div>
               </div>
-              <div className="p-3.5 rounded-2xl bg-muted/60 border border-border">
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
                 <div className="font-bold text-xs text-foreground">Google Sheets Realtime</div>
                 <div className="text-[11px] text-muted-foreground mt-0.5">Đẩy đơn tự động không cần lập trình</div>
               </div>
@@ -873,7 +872,7 @@ export default function VieChatLandingPage() {
       </section>
 
       {/* ================= SECTION 4: FULL-WIDTH CONTRAST STRIP — AI DEEP DIVE ================= */}
-      <section id="deepdive" className="w-full bg-slate-900 text-white dark:bg-slate-900/90 py-24 border-y border-slate-800 relative overflow-hidden z-20">
+      <section id="deepdive" className="w-full bg-slate-950 text-white py-24 border-y border-slate-800 relative overflow-hidden z-20">
         <div className="absolute -top-40 right-10 w-96 h-96 bg-primary/20 rounded-full blur-[140px] pointer-events-none" />
         <div className="absolute -bottom-40 left-10 w-96 h-96 bg-sky-500/20 rounded-full blur-[140px] pointer-events-none" />
 
@@ -882,11 +881,11 @@ export default function VieChatLandingPage() {
             <Badge className="bg-primary/20 text-sky-300 border-primary/40 font-mono text-xs">
               ⚡ Công nghệ Deep Intelligence
             </Badge>
-            <h2 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tight leading-tight">
+            <h2 className="text-3xl sm:text-4xl md:text-5xl font-medium tracking-normal leading-tight">
               Khách hàng nhắn tin bất kỳ lúc nào, <span className="bg-gradient-to-r from-sky-400 via-indigo-300 to-purple-400 bg-clip-text text-transparent">AI chốt đơn ngay lập tức</span>.
             </h2>
             <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
-              VieChat AI không chỉ đơn thuần là chatbot trả lời mẫu có sẵn. Chúng tôi huấn luyện mô hình ngôn ngữ lớn (LLM) hiểu ngữ cảnh thương mại, đọc hiểu hình ảnh sản phẩm gửi từ khách hàng, xử lý khiếu nại và chuyển đổi khách vãng lai thành đơn hàng thực thụ.
+              ViChat AI không chỉ đơn thuần là chatbot trả lời mẫu có sẵn. Chúng tôi huấn luyện mô hình ngôn ngữ lớn (LLM) hiểu ngữ cảnh thương mại, đọc hiểu hình ảnh sản phẩm gửi từ khách hàng, xử lý khiếu nại và chuyển đổi khách vãng lai thành đơn hàng thực thụ.
             </p>
 
             <div className="space-y-3.5 pt-2">
@@ -939,81 +938,238 @@ export default function VieChatLandingPage() {
         </div>
       </section>
 
-      {/* ================= SECTION 5: ROI CALCULATOR ================= */}
-      <section id="roi" className="py-24 px-6 max-w-[1020px] mx-auto flex flex-col gap-10 relative z-20">
-        <div className="text-center flex flex-col gap-2.5">
-          <Badge variant="outline" className="self-center bg-primary/10 text-primary border-primary/20 font-mono text-[11px] uppercase tracking-wider py-1 px-3">
-            Tính toán hiệu quả đầu tư (ROI)
-          </Badge>
-          <h2 className="font-extrabold text-3xl sm:text-4xl tracking-tight text-foreground">
-            VieChat giúp bạn tiết kiệm &amp; bứt phá bao nhiêu?
-          </h2>
+      {/* ================= SECTION 5: INTERACTIVE ROI CALCULATOR ================= */}
+      <section id="roi" className="w-full bg-slate-100/70 dark:bg-slate-900/50 border-y border-slate-200/80 dark:border-slate-800 py-24 px-6 relative z-20">
+        <div className="max-w-[1180px] mx-auto flex flex-col gap-8">
+          <div className="text-center flex flex-col gap-3 max-w-[700px] mx-auto">
+            <Badge variant="outline" className="self-center bg-primary/10 text-primary border-primary/20 font-mono text-[11px] uppercase tracking-wider py-1 px-3">
+              Tính toán hiệu quả đầu tư (ROI)
+            </Badge>
+            <h2 className="font-semibold text-3xl sm:text-4xl tracking-normal text-[#1D2939] dark:text-slate-100">
+              ViChat giúp bạn tiết kiệm &amp; bứt phá bao nhiêu?
+            </h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400 font-normal">
+              Điều chỉnh các thông số kinh doanh thực tế để xem ngay giá trị tiết kiệm chi phí nhân sự và doanh số tăng thêm khi ứng dụng Trợ lý AI ViChat.
+            </p>
+          </div>
+
+          {/* Preset Profiles Selection */}
+          <div className="flex items-center justify-center gap-2 flex-wrap">
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-medium mr-1">Chọn nhanh quy mô mẫu:</span>
+            <button
+              type="button"
+              onClick={() => applyPreset('small')}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
+                presetProfile === 'small'
+                  ? 'bg-primary text-white border-primary shadow-xs'
+                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-primary/40'
+              }`}
+            >
+              🛍️ Shop Nhỏ (120 tin · 1 NV)
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('medium')}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
+                presetProfile === 'medium'
+                  ? 'bg-primary text-white border-primary shadow-xs'
+                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-primary/40'
+              }`}
+            >
+              🏬 SME Đa Kênh (400 tin · 4 NV)
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('enterprise')}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
+                presetProfile === 'enterprise'
+                  ? 'bg-primary text-white border-primary shadow-xs'
+                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-primary/40'
+              }`}
+            >
+              🏢 Doanh Nghiệp Lớn (1.200 tin · 10 NV)
+            </button>
+          </div>
+
+          {/* 2-Column Split Interactive Calculator */}
+          <SpotlightCard
+            className="p-6 sm:p-9 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-xl"
+            spotlightColor="rgba(99, 102, 241, 0.15)"
+          >
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch w-full">
+              {/* Left Column: Sliders (lg:col-span-6) */}
+              <div className="lg:col-span-6 flex flex-col justify-between space-y-6">
+                <div className="space-y-5">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-sm font-semibold text-[#1D2939] dark:text-slate-100 flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-primary" />
+                      Thông số vận hành hiện tại
+                    </span>
+                    <span className="text-xs text-slate-400 font-mono">Real-time calculate</span>
+                  </div>
+
+                  {/* Slider 1: Chats Per Day */}
+                  <div className="space-y-2">
+                    <div className="flex justify-between text-xs font-medium text-slate-700 dark:text-slate-300">
+                      <span className="flex items-center gap-1.5">
+                        <MessageSquare className="w-3.5 h-3.5 text-primary" /> Số tin nhắn khách hỏi mỗi ngày
+                      </span>
+                      <span className="font-mono text-primary text-xs font-semibold bg-primary/10 px-2.5 py-0.5 rounded-md">
+                        {chatsPerDay.toLocaleString('vi-VN')} tin/ngày
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={50}
+                      max={2500}
+                      step={50}
+                      value={chatsPerDay}
+                      onChange={(e) => setChatsPerDay(Number(e.target.value))}
+                      className="w-full h-2 rounded-full accent-primary bg-slate-200 dark:bg-slate-700 cursor-pointer"
+                    />
+                    <div className="flex justify-between text-[10.5px] text-slate-400 font-mono">
+                      <span>50 tin</span>
+                      <span>1,250 tin</span>
+                      <span>2,500 tin</span>
+                    </div>
+                  </div>
+
+                  {/* Slider 2: Team Members */}
+                  <div className="space-y-2">
+                    <div className="flex justify-between text-xs font-medium text-slate-700 dark:text-slate-300">
+                      <span className="flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-primary" /> Nhân sự trực chat &amp; CSKH
+                      </span>
+                      <span className="font-mono text-primary text-xs font-semibold bg-primary/10 px-2.5 py-0.5 rounded-md">
+                        {teamMembers} nhân sự (7.5tr/tháng)
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={20}
+                      step={1}
+                      value={teamMembers}
+                      onChange={(e) => setTeamMembers(Number(e.target.value))}
+                      className="w-full h-2 rounded-full accent-primary bg-slate-200 dark:bg-slate-700 cursor-pointer"
+                    />
+                    <div className="flex justify-between text-[10.5px] text-slate-400 font-mono">
+                      <span>1 người</span>
+                      <span>10 người</span>
+                      <span>20 người</span>
+                    </div>
+                  </div>
+
+                  {/* Slider 3: Average Order Value */}
+                  <div className="space-y-2">
+                    <div className="flex justify-between text-xs font-medium text-slate-700 dark:text-slate-300">
+                      <span className="flex items-center gap-1.5">
+                        <ShoppingCart className="w-3.5 h-3.5 text-primary" /> Giá trị trung bình 1 đơn hàng (AOV)
+                      </span>
+                      <span className="font-mono text-primary text-xs font-semibold bg-primary/10 px-2.5 py-0.5 rounded-md">
+                        {avgOrderValue.toLocaleString('vi-VN')}đ / đơn
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={100000}
+                      max={2000000}
+                      step={50000}
+                      value={avgOrderValue}
+                      onChange={(e) => setAvgOrderValue(Number(e.target.value))}
+                      className="w-full h-2 rounded-full accent-primary bg-slate-200 dark:bg-slate-700 cursor-pointer"
+                    />
+                    <div className="flex justify-between text-[10.5px] text-slate-400 font-mono">
+                      <span>100.000đ</span>
+                      <span>1.000.000đ</span>
+                      <span>2.000.000đ</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-[11px] text-slate-500 dark:text-slate-400">
+                  💡 <em>Dữ liệu thống kê từ 2,500+ chủ shop: Trợ lý AI trực phản hồi &lt;0.5s giúp tăng 6% tỷ lệ chốt đơn (khách không bỏ sang shop khác) và giảm 45% tải công việc nhân sự.</em>
+                </div>
+              </div>
+
+              {/* Right Column: High-Impact Breakdown & ROI Summary (lg:col-span-6) */}
+              <div className="lg:col-span-6 p-6 sm:p-7 rounded-2xl bg-gradient-to-br from-violet-50/80 via-indigo-50/40 to-emerald-50/60 dark:from-slate-800 dark:via-slate-800/90 dark:to-indigo-950/40 border border-slate-200/90 dark:border-slate-700 flex flex-col justify-between space-y-5">
+                {/* Top Highlight Banner */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider font-mono">
+                      Tổng giá trị nhận lại ước tính
+                    </span>
+                    <Badge className="bg-emerald-600 text-white font-mono text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full shadow-xs">
+                      ROI Gấp {roiMultiple}x chi phí
+                    </Badge>
+                  </div>
+
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-3xl sm:text-4xl font-semibold font-mono tracking-tight text-emerald-600 dark:text-emerald-400">
+                      +{totalBenefitNum.toLocaleString('vi-VN')}đ
+                    </span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">/ tháng</span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 font-normal">
+                    Gồm <strong>{costSavedNum.toLocaleString('vi-VN')}đ</strong> chi phí lương nhân sự được tối ưu hóa + <strong>{Math.round(extraRevenueNum * 0.25).toLocaleString('vi-VN')}đ</strong> lợi nhuận từ đơn hàng tăng thêm.
+                  </p>
+                </div>
+
+                {/* 4 Metric Cards Grid */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 shadow-xs space-y-1">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5">
+                      <Zap className="w-3.5 h-3.5 text-amber-500" /> Tốc độ phản hồi
+                    </div>
+                    <div className="text-base sm:text-lg font-semibold font-mono text-[#1D2939] dark:text-slate-100">
+                      &lt; 0.5 giây
+                    </div>
+                    <div className="text-[10px] text-emerald-600 font-semibold">Tăng 98% tốc độ</div>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 shadow-xs space-y-1">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5 text-primary" /> Giờ làm việc tiết kiệm
+                    </div>
+                    <div className="text-base sm:text-lg font-semibold font-mono text-primary">
+                      {hoursSaved.toLocaleString('vi-VN')}h / tháng
+                    </div>
+                    <div className="text-[10px] text-slate-500">~{(hoursSaved / 160).toFixed(1)} nhân sự full-time</div>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 shadow-xs space-y-1">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" /> Tối ưu chi phí lương
+                    </div>
+                    <div className="text-base sm:text-lg font-semibold font-mono text-emerald-600 dark:text-emerald-400">
+                      {costSavedNum.toLocaleString('vi-VN')}đ
+                    </div>
+                    <div className="text-[10px] text-slate-500">Giảm tải 45% khối lượng</div>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 shadow-xs space-y-1">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5">
+                      <ShoppingCart className="w-3.5 h-3.5 text-sky-500" /> Đơn hàng chốt thêm
+                    </div>
+                    <div className="text-base sm:text-lg font-semibold font-mono text-sky-600 dark:text-sky-400">
+                      +{extraOrders} đơn / tháng
+                    </div>
+                    <div className="text-[10px] text-slate-500">+{((extraRevenueNum) / 1000000).toFixed(1)}tr doanh số</div>
+                  </div>
+                </div>
+
+                {/* Direct Action CTA Button */}
+                <Button asChild className="w-full rounded-xl bg-primary hover:bg-primary/90 text-white font-medium text-xs h-11 shadow-primary-btn cursor-pointer transition-all hover:-translate-y-0.5 active:scale-[0.98]">
+                  <Link href={isLoggedIn ? '/dashboard' : '/register'} className="flex items-center justify-center gap-2">
+                    <span>{isLoggedIn ? 'Vào Dashboard quản trị' : 'Dùng thử 30 ngày để đạt mức ROI này'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                </Button>
+              </div>
+            </div>
+          </SpotlightCard>
         </div>
-
-        <SpotlightCard
-          className="p-8 sm:p-10 rounded-3xl bg-card border border-border shadow-xl grid grid-cols-1 md:grid-cols-2 gap-10 items-center"
-          spotlightColor="rgba(99, 102, 241, 0.15)"
-        >
-          {/* Sliders */}
-          <div className="flex flex-col gap-7">
-            <div className="flex flex-col gap-2.5">
-              <div className="flex justify-between text-xs font-bold text-foreground">
-                <span>Số tin nhắn khách hỏi mỗi ngày</span>
-                <span className="font-mono text-primary text-sm font-extrabold">{chatsPerDay} tin/ngày</span>
-              </div>
-              <input
-                type="range"
-                min={50}
-                max={1500}
-                step={50}
-                value={chatsPerDay}
-                onChange={(e) => setChatsPerDay(Number(e.target.value))}
-                className="w-full h-2 rounded-full accent-primary cursor-pointer"
-              />
-            </div>
-
-            <div className="flex flex-col gap-2.5">
-              <div className="flex justify-between text-xs font-bold text-foreground">
-                <span>Số nhân sự trực chat &amp; CSKH</span>
-                <span className="font-mono text-primary text-sm font-extrabold">{teamMembers} nhân sự</span>
-              </div>
-              <input
-                type="range"
-                min={1}
-                max={20}
-                step={1}
-                value={teamMembers}
-                onChange={(e) => setTeamMembers(Number(e.target.value))}
-                className="w-full h-2 rounded-full accent-primary cursor-pointer"
-              />
-            </div>
-          </div>
-
-          {/* Results */}
-          <div className="p-6 rounded-2xl bg-muted/50 border border-border flex flex-col gap-4">
-            <div className="grid grid-cols-2 gap-3.5">
-              <div className="p-4 rounded-xl bg-card border border-border text-center">
-                <div className="font-mono font-extrabold text-2xl text-primary">
-                  {hoursSaved}h
-                </div>
-                <div className="text-[11px] text-muted-foreground mt-0.5">Tiết kiệm mỗi tháng</div>
-              </div>
-              <div className="p-4 rounded-xl bg-card border border-border text-center">
-                <div className="font-mono font-extrabold text-2xl text-emerald-500">
-                  {costSaved}đ
-                </div>
-                <div className="text-[11px] text-muted-foreground mt-0.5">Tối ưu chi phí nhân sự</div>
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-primary/10 border border-primary/20 text-xs text-center text-foreground">
-              Doanh thu tăng thêm ước tính:{' '}
-              <strong className="text-primary font-mono text-sm block sm:inline mt-1 sm:mt-0">
-                +{extraRevenue}đ / tháng
-              </strong>
-            </div>
-          </div>
-        </SpotlightCard>
       </section>
 
       {/* ================= SECTION 6: PRICING (CONTAINED 1180px) ================= */}
@@ -1022,7 +1178,7 @@ export default function VieChatLandingPage() {
           <Badge variant="outline" className="self-center bg-primary/10 text-primary border-primary/20 font-mono text-[11px] uppercase tracking-wider py-1 px-3">
             Bảng giá minh bạch
           </Badge>
-          <h2 className="font-extrabold text-3xl sm:text-4xl tracking-tight text-foreground">
+          <h2 className="font-semibold text-3xl sm:text-4xl tracking-normal text-foreground">
             Bảng giá minh bạch, linh hoạt
           </h2>
           <p className="text-sm text-muted-foreground">
@@ -1050,15 +1206,15 @@ export default function VieChatLandingPage() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
               {/* Plan 1: Free */}
               <SpotlightCard
-                className="p-8 rounded-3xl bg-card border border-border shadow-sm hover:border-border/90"
+                className="p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm hover:border-slate-300 dark:hover:border-slate-700"
                 spotlightColor="rgba(148, 163, 184, 0.15)"
               >
                 <div className="space-y-4">
                   <div>
-                    <h3 className="font-extrabold text-lg text-foreground">Gói Miễn Phí</h3>
+                    <h3 className="font-semibold text-lg text-foreground">Gói Miễn Phí</h3>
                     <p className="text-xs text-muted-foreground mt-1">Trải nghiệm cá nhân</p>
                   </div>
-                  <div className="font-extrabold text-3xl text-foreground">
+                  <div className="font-semibold text-3xl text-foreground">
                     {freePriceText} <span className="text-xs font-normal text-muted-foreground">/ tháng</span>
                   </div>
                   <ul className="list-none m-0 p-0 space-y-3 text-xs text-foreground">
@@ -1072,25 +1228,25 @@ export default function VieChatLandingPage() {
                     <li className="flex items-center gap-2">✓ Thuật toán Anti-ban cơ bản</li>
                   </ul>
                 </div>
-                <Button asChild variant="outline" className="w-full rounded-xl font-bold text-xs h-10 mt-6">
+                <Button asChild variant="outline" className="w-full rounded-xl font-bold text-xs h-10 mt-6 border-slate-200 dark:border-slate-800">
                   <Link href="/register">Đăng ký miễn phí</Link>
                 </Button>
               </SpotlightCard>
 
               {/* Plan 2: PRO (Featured) */}
               <SpotlightCard
-                className="p-8 rounded-3xl bg-card border-2 border-primary relative shadow-xl shadow-primary/15 scale-105"
+                className="p-8 rounded-3xl bg-white dark:bg-slate-900 border-2 border-primary relative shadow-2xl shadow-primary/20 scale-105"
                 spotlightColor="rgba(99, 102, 241, 0.22)"
               >
-                <Badge className="absolute -top-3 left-1/2 -translate-x-1/2 bg-primary text-primary-foreground font-mono text-[10px] font-bold uppercase tracking-wider px-3 py-0.5">
+                <Badge className="absolute -top-3 left-1/2 -translate-x-1/2 bg-primary text-primary-foreground font-mono text-[10px] font-bold uppercase tracking-wider px-3 py-0.5 shadow-xs">
                   Khuyên dùng
                 </Badge>
                 <div className="space-y-4 pt-1">
                   <div>
-                    <h3 className="font-extrabold text-lg text-foreground">Gói PRO Doanh Nghiệp</h3>
+                    <h3 className="font-semibold text-lg text-foreground">Gói PRO Doanh Nghiệp</h3>
                     <p className="text-xs text-primary font-bold mt-1">Tăng trưởng doanh số nhanh</p>
                   </div>
-                  <div className="font-extrabold text-3xl text-foreground">
+                  <div className="font-semibold text-3xl text-foreground">
                     {proPriceText} <span className="text-xs font-normal text-muted-foreground">/ tháng</span>
                   </div>
                   <ul className="list-none m-0 p-0 space-y-3 text-xs text-foreground font-medium">
@@ -1118,15 +1274,15 @@ export default function VieChatLandingPage() {
 
               {/* Plan 3: Enterprise */}
               <SpotlightCard
-                className="p-8 rounded-3xl bg-card border border-border shadow-sm hover:border-border/90"
+                className="p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm hover:border-slate-300 dark:hover:border-slate-700"
                 spotlightColor="rgba(56, 189, 248, 0.18)"
               >
                 <div className="space-y-4">
                   <div>
-                    <h3 className="font-extrabold text-lg text-foreground">Gói Enterprise</h3>
+                    <h3 className="font-semibold text-lg text-foreground">Gói Enterprise</h3>
                     <p className="text-xs text-muted-foreground mt-1">Doanh nghiệp quy mô lớn</p>
                   </div>
-                  <div className="font-extrabold text-3xl text-foreground">
+                  <div className="font-semibold text-3xl text-foreground">
                     {enterprisePriceText} <span className="text-xs font-normal text-muted-foreground">/ tùy chỉnh</span>
                   </div>
                   <ul className="list-none m-0 p-0 space-y-3 text-xs text-foreground">
@@ -1136,7 +1292,7 @@ export default function VieChatLandingPage() {
                     <li className="flex items-center gap-2">✓ Cam kết SLA 99.9% Uptime</li>
                   </ul>
                 </div>
-                <Button asChild variant="outline" className="w-full rounded-xl font-bold text-xs h-10 mt-6">
+                <Button asChild variant="outline" className="w-full rounded-xl font-bold text-xs h-10 mt-6 border-slate-200 dark:border-slate-800">
                   <Link href="/register">Liên hệ tư vấn</Link>
                 </Button>
               </SpotlightCard>
@@ -1145,100 +1301,276 @@ export default function VieChatLandingPage() {
         })()}
       </section>
 
-      {/* ================= SECTION 7: FAQ ================= */}
-      <section id="faq" className="py-20 px-6 max-w-[820px] mx-auto flex flex-col gap-8 relative z-20">
-        <div className="text-center flex flex-col gap-2.5">
-          <Badge variant="outline" className="self-center bg-primary/10 text-primary border-primary/20 font-mono text-[11px] uppercase tracking-wider py-1 px-3">
-            FAQ
-          </Badge>
-          <h2 className="font-extrabold text-3xl tracking-tight text-foreground">
-            Câu hỏi thường gặp
-          </h2>
-        </div>
+      {/* ================= SECTION 7: FAQ (WITH SOFT BACKGROUND TINT) ================= */}
+      <section id="faq" className="w-full bg-slate-100/60 dark:bg-slate-900/40 border-y border-slate-200/80 dark:border-slate-800 py-20 px-6 relative z-20">
+        <div className="max-w-[820px] mx-auto flex flex-col gap-8">
+          <div className="text-center flex flex-col gap-2.5">
+            <Badge variant="outline" className="self-center bg-primary/10 text-primary border-primary/20 font-mono text-[11px] uppercase tracking-wider py-1 px-3">
+              FAQ
+            </Badge>
+            <h2 className="font-semibold text-3xl tracking-normal text-foreground">
+              Câu hỏi thường gặp
+            </h2>
+          </div>
 
-        <div className="flex flex-col gap-3">
-          {FAQS.map((faq, idx) => {
-            const isOpen = faqOpen === idx;
-            return (
-              <div
-                key={idx}
-                onClick={() => setFaqOpen(isOpen ? null : idx)}
-                className={`p-5 rounded-2xl cursor-pointer border transition-all ${
-                  isOpen
-                    ? 'border-primary/40 bg-card shadow-sm'
-                    : 'border-border bg-card/60 hover:bg-card hover:border-border/90'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-4">
-                  <h3 className="text-sm font-bold m-0 text-foreground">{faq.q}</h3>
-                  <span className="shrink-0 font-bold text-base text-muted-foreground">
-                    {isOpen ? '−' : '+'}
+          <div className="flex flex-col gap-3">
+            {FAQS.map((faq, idx) => {
+              const isOpen = faqOpen === idx;
+              return (
+                <div
+                  key={idx}
+                  onClick={() => setFaqOpen(isOpen ? null : idx)}
+                  className={`p-5 rounded-2xl cursor-pointer border transition-all ${
+                    isOpen
+                      ? 'border-primary/40 bg-white dark:bg-slate-900 shadow-sm'
+                      : 'border-slate-200/90 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70 hover:bg-white dark:hover:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-4">
+                    <h3 className="text-sm font-bold m-0 text-foreground">{faq.q}</h3>
+                    <span className="shrink-0 font-bold text-base text-muted-foreground">
+                      {isOpen ? '−' : '+'}
+                    </span>
+                  </div>
+                  {isOpen && (
+                    <p className="text-xs text-muted-foreground leading-relaxed mt-3 pt-3 border-t border-border m-0">
+                      {faq.a}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* ================= SECTION 8: PREMIUM SAAS CTA SPOTLIGHT BANNER ================= */}
+      <section className="py-20 px-6 max-w-[1240px] mx-auto w-full relative z-20">
+        <SpotlightCard
+          className="relative overflow-hidden rounded-[32px] p-10 sm:p-16 text-center bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 border border-slate-800 shadow-2xl shadow-primary/15"
+          spotlightColor="rgba(99, 102, 241, 0.25)"
+        >
+          {/* Subtle Ambient Radial Glows */}
+          <div className="absolute -top-24 -right-24 w-80 h-80 bg-primary/25 rounded-full blur-[90px] pointer-events-none" />
+          <div className="absolute -bottom-24 -left-24 w-80 h-80 bg-sky-500/20 rounded-full blur-[90px] pointer-events-none" />
+
+          <div className="max-w-[720px] mx-auto flex flex-col items-center gap-6 relative z-10">
+            {/* Pill Tag */}
+            <Badge className="bg-primary/20 border border-primary/40 text-sky-300 font-mono text-xs font-bold gap-1.5 px-3.5 py-1 backdrop-blur-md shadow-xs">
+              <Sparkles className="w-3.5 h-3.5 text-sky-300" />
+              Khởi tạo ngay trong 30 giây · Không cần thẻ tín dụng
+            </Badge>
+
+            {/* Main Title */}
+            <h2 className="font-medium text-3xl sm:text-4xl md:text-5xl tracking-normal text-white leading-tight m-0">
+              Sẵn sàng bứt phá doanh số cùng{' '}
+              <span className="bg-gradient-to-r from-sky-400 via-indigo-300 to-purple-400 bg-clip-text text-transparent">
+                ViChat
+              </span>
+              ?
+            </h2>
+
+            {/* Description */}
+            <p className="text-sm sm:text-base text-slate-300 leading-relaxed m-0 max-w-[580px]">
+              Đăng ký dùng thử 30 ngày đầy đủ tính năng PRO hoàn toàn miễn phí. Gom trọn vẹn Zalo, Facebook, Shopee, TikTok &amp; Telegram về một nơi.
+            </p>
+
+            {/* Action Buttons */}
+            <div className="flex items-center gap-3.5 flex-wrap justify-center pt-2">
+              <Button asChild size="lg" className="rounded-full bg-primary hover:bg-primary/90 text-white font-bold text-sm px-8 h-12 shadow-xl shadow-primary/30 cursor-pointer transition-all hover:scale-105 active:scale-95">
+                <Link href="/register">
+                  <span>Bắt đầu dùng thử miễn phí 30 ngày</span>
+                  <ArrowRight className="w-4 h-4 ml-2" />
+                </Link>
+              </Button>
+
+              <Button asChild variant="outline" size="lg" className="rounded-full border-slate-700 bg-slate-900/80 hover:bg-slate-800 text-slate-200 font-bold text-sm px-6 h-12 cursor-pointer transition-all">
+                <a href="#pricing">
+                  <span>Xem chi tiết bảng giá</span>
+                </a>
+              </Button>
+            </div>
+
+            {/* Trust Points */}
+            <div className="flex items-center justify-center gap-6 pt-4 flex-wrap text-xs text-slate-400 font-mono">
+              <span className="flex items-center gap-1.5 text-slate-300">
+                <Check className="w-4 h-4 text-emerald-400" /> Thiết lập trong 2 phút
+              </span>
+              <span className="flex items-center gap-1.5 text-slate-300">
+                <Check className="w-4 h-4 text-emerald-400" /> Không cần thẻ ngân hàng
+              </span>
+              <span className="flex items-center gap-1.5 text-slate-300">
+                <Check className="w-4 h-4 text-emerald-400" /> Bảo vệ 100% Anti-ban
+              </span>
+            </div>
+          </div>
+        </SpotlightCard>
+      </section>
+
+      {/* ================= SECTION 9: DARK ENTERPRISE SAAS FOOTER (SLATE-950) ================= */}
+      <footer className="w-full pt-16 pb-12 px-6 bg-slate-950 text-slate-400 border-t border-slate-800 relative z-20 text-left select-none">
+        <div className="max-w-[1240px] mx-auto space-y-12">
+          
+          {/* Top Row: Main Brand Column + 4 Nav Columns */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr_1.2fr] gap-10">
+            
+            {/* Brand Column */}
+            <div className="space-y-4">
+              <Link href="/" className="flex items-center gap-2.5 no-underline group shrink-0">
+                <div className="w-8 h-8 rounded-xl flex items-center justify-center overflow-hidden shrink-0 group-hover:scale-105 transition-transform">
+                  <img
+                    src="/images/logo-vichat-Photoroom.png"
+                    alt="ViChat Logo"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <span className="font-semibold text-[18px] tracking-normal text-white">
+                  ViChat
+                </span>
+                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-primary/20 text-primary-400 border border-primary/30">
+                  v2.0
+                </span>
+              </Link>
+
+              <p className="text-[13px] text-slate-400 leading-relaxed">
+                Hệ sinh thái Quản trị hội thoại tập trung &amp; Trợ lý AI Bán hàng Đa kênh hàng đầu Việt Nam. Tự động gom chat, chốt đơn 24/7 và bảo vệ 100% tài khoản với thuật toán Anti-ban sinh học độc quyền.
+              </p>
+
+              {/* Connected Platforms Strip */}
+              <div className="space-y-2 pt-1">
+                <span className="text-[11px] font-bold text-slate-500 font-mono uppercase tracking-wider block">
+                  Nền tảng tích hợp chính thức:
+                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {['zalo', 'facebook', 'instagram', 'shopee', 'telegram', 'tiktok'].map((p) => (
+                    <div key={p} className="p-1 rounded-lg bg-slate-900 border border-slate-800 shadow-2xs hover:scale-110 transition-transform">
+                      <PlatformLogo platform={p} size="xs" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* System Health Status Indicator */}
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-950/60 border border-emerald-800/80 text-emerald-400 text-xs font-semibold">
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                </span>
+                <span>Hệ thống hoạt động 99.99% SLA</span>
+              </div>
+            </div>
+
+            {/* Column 1: Tính Năng */}
+            <div className="space-y-3.5">
+              <h4 className="text-[13px] font-bold font-heading text-slate-100 uppercase tracking-wider">
+                Tính Năng Nổi Bật
+              </h4>
+              <ul className="space-y-2.5 text-[13px] text-slate-400 list-none p-0 m-0">
+                <li><a href="#playground" className="hover:text-white transition-colors">Hộp thư đa kênh Omnichannel</a></li>
+                <li><a href="#features" className="hover:text-white transition-colors">Trợ lý AI Persona &amp; Sandbox</a></li>
+                <li><a href="#features" className="hover:text-white transition-colors">Bộ giáp Anti-ban Zalo</a></li>
+                <li><a href="#features" className="hover:text-white transition-colors">Gửi tin nhắn hàng loạt Broadcast</a></li>
+                <li><a href="#features" className="hover:text-white transition-colors">Đặt lịch &amp; Nhắc việc tự động</a></li>
+                <li><a href="#roi" className="hover:text-white transition-colors">Báo cáo &amp; Phân tích ROI</a></li>
+              </ul>
+            </div>
+
+            {/* Column 2: Kênh Hỗ Trợ */}
+            <div className="space-y-3.5">
+              <h4 className="text-[13px] font-bold font-heading text-slate-100 uppercase tracking-wider">
+                Kênh Hỗ Trợ
+              </h4>
+              <ul className="space-y-2.5 text-[13px] text-slate-400 list-none p-0 m-0">
+                <li className="flex items-center gap-2"><PlatformLogo platform="zalo" size="xs" /> <span>Zalo Cá Nhân &amp; OA</span></li>
+                <li className="flex items-center gap-2"><PlatformLogo platform="facebook" size="xs" /> <span>Facebook Fanpage &amp; Msg</span></li>
+                <li className="flex items-center gap-2"><PlatformLogo platform="instagram" size="xs" /> <span>Instagram Direct &amp; DM</span></li>
+                <li className="flex items-center gap-2"><PlatformLogo platform="shopee" size="xs" /> <span>Shopee Chat Gian Hàng</span></li>
+                <li className="flex items-center gap-2"><PlatformLogo platform="telegram" size="xs" /> <span>Telegram Bot &amp; Group</span></li>
+                <li className="flex items-center gap-2"><PlatformLogo platform="tiktok" size="xs" /> <span>TikTok Shop &amp; Inbox</span></li>
+              </ul>
+            </div>
+
+            {/* Column 3: Tài Nguyên */}
+            <div className="space-y-3.5">
+              <h4 className="text-[13px] font-bold font-heading text-slate-100 uppercase tracking-wider">
+                Tài Nguyên
+              </h4>
+              <ul className="space-y-2.5 text-[13px] text-slate-400 list-none p-0 m-0">
+                <li><Link href="/dashboard/guides" className="hover:text-white transition-colors">Hướng dẫn sử dụng (Docs)</Link></li>
+                <li><a href="#playground" className="hover:text-white transition-colors">Trải nghiệm Live Cockpit</a></li>
+                <li><a href="#roi" className="hover:text-white transition-colors">Công cụ tính toán ROI</a></li>
+                <li><a href="#pricing" className="hover:text-white transition-colors">Bảng giá &amp; Gói cước</a></li>
+                <li><Link href="/policy" className="hover:text-white transition-colors">Chính sách bảo mật dữ liệu</Link></li>
+                <li><a href="#faq" className="hover:text-white transition-colors">Câu hỏi thường gặp (FAQ)</a></li>
+              </ul>
+            </div>
+
+            {/* Column 4: Liên Hệ & Doanh Nghiệp */}
+            <div className="space-y-3.5">
+              <h4 className="text-[13px] font-bold font-heading text-slate-100 uppercase tracking-wider">
+                Liên Hệ &amp; Hỗ Trợ
+              </h4>
+              <div className="space-y-2.5 text-[12.5px] text-slate-400">
+                <div className="flex items-start gap-2">
+                  <Phone className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                  <div>
+                    <span className="text-slate-200 font-semibold">1900 8888</span> · <span className="text-slate-200 font-semibold">0908 123 456</span>
+                    <span className="text-[11px] text-slate-500 block">Hỗ trợ kỹ thuật 24/7</span>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-2">
+                  <Mail className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                  <div>
+                    <span className="text-slate-200 font-semibold">support@vichat.vn</span>
+                    <span className="text-[11px] text-slate-500 block">Phản hồi trong 15 phút</span>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-2">
+                  <MapPin className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                  <span className="text-[12px] leading-snug text-slate-400">
+                    Tòa nhà TechHub, Q. Cầu Giấy, Hà Nội &amp; Q. 1, TP. HCM
                   </span>
                 </div>
-                {isOpen && (
-                  <p className="text-xs text-muted-foreground leading-relaxed mt-3 pt-3 border-t border-border m-0">
-                    {faq.a}
-                  </p>
-                )}
               </div>
-            );
-          })}
-        </div>
-      </section>
+            </div>
 
-      {/* ================= SECTION 8: FULL-WIDTH PRE-FOOTER CTA HORIZON ================= */}
-      <section className="w-full bg-gradient-to-b from-transparent via-primary/5 to-primary/15 border-t border-border py-24 px-6 text-center relative z-20 overflow-hidden">
-        <div className="max-w-[650px] mx-auto flex flex-col items-center gap-6">
-          <Badge variant="outline" className="bg-background/80 border-primary/30 text-primary font-bold text-xs gap-1.5 px-3 py-1 shadow-xs">
-            <Sparkles className="w-3.5 h-3.5" /> Khởi tạo ngay trong 30 giây
-          </Badge>
-
-          <h2 className="font-black text-3xl sm:text-4xl md:text-5xl tracking-tight text-foreground leading-tight">
-            Sẵn sàng bứt phá doanh số cùng <span className="bg-gradient-to-r from-primary to-sky-500 bg-clip-text text-transparent">VieChat</span>?
-          </h2>
-
-          <p className="text-sm text-muted-foreground leading-relaxed">
-            Đăng ký dùng thử 30 ngày đầy đủ tính năng PRO hoàn toàn miễn phí. Không cần thẻ ngân hàng, không ràng buộc.
-          </p>
-
-          <Button asChild size="lg" className="rounded-full bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-sm px-8 h-12 shadow-xl shadow-primary/25 cursor-pointer">
-            <Link href="/register">
-              <span>Bắt đầu dùng thử miễn phí 30 ngày</span>
-              <ArrowRight className="w-4 h-4 ml-2" />
-            </Link>
-          </Button>
-        </div>
-      </section>
-
-      {/* ================= SECTION 9: FOOTER (FULL-WIDTH) ================= */}
-      <footer className="w-full py-12 px-6 border-t border-border bg-card text-center flex flex-col gap-6 relative z-20">
-        <div className="max-w-[1240px] mx-auto w-full flex items-center justify-between flex-wrap gap-4 font-mono text-xs text-muted-foreground">
-          <div className="flex items-center gap-2.5">
-            <img
-              src="/images/logo-vichat-Photoroom.png"
-              alt="VieChat Logo"
-              className="w-5 h-5 object-contain rounded-md"
-            />
-            <span>© 2026 VieChat SaaS Platform. All rights reserved.</span>
           </div>
 
-          <div className="flex items-center gap-4">
-            <Link href="/policy" className="hover:text-foreground transition">
-              Chính sách bảo mật
-            </Link>
-            <span>·</span>
-            <Link href="/login" className="hover:text-foreground transition">
-              Đăng nhập
-            </Link>
-            <span>·</span>
-            <button
-              type="button"
-              onClick={scrollToTop}
-              className="text-foreground font-bold hover:underline cursor-pointer"
-            >
-              ↑ Về đầu trang
-            </button>
+          {/* Bottom Bar: Copyright, Security Certificate & Back to top */}
+          <div className="pt-8 border-t border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 font-mono">
+            <div className="flex items-center gap-3 flex-wrap">
+              <span>© 2026 ViChat SaaS Platform. All rights reserved.</span>
+              <span className="hidden sm:inline text-slate-800">•</span>
+              <span className="flex items-center gap-1 text-emerald-400">
+                <ShieldCheck className="w-3.5 h-3.5" /> Chuẩn mã hóa 256-bit AES
+              </span>
+            </div>
+
+            <div className="flex items-center gap-4 flex-wrap">
+              <Link href="/policy" className="hover:text-slate-300 transition-colors">
+                Chính sách bảo mật
+              </Link>
+              <span>·</span>
+              <Link href="/login" className="hover:text-slate-300 transition-colors">
+                Đăng nhập
+              </Link>
+              <span>·</span>
+              <Link href="/register" className="hover:text-slate-300 transition-colors">
+                Đăng ký miễn phí
+              </Link>
+              <span>·</span>
+              <button
+                type="button"
+                onClick={scrollToTop}
+                className="text-slate-300 font-bold hover:underline cursor-pointer flex items-center gap-1"
+              >
+                <span>↑ Về đầu trang</span>
+              </button>
+            </div>
           </div>
+
         </div>
       </footer>
     </div>

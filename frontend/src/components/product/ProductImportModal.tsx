@@ -282,7 +282,7 @@ export default function ProductImportModal({
       if (format === 'csv') {
         const link = document.createElement('a');
         link.href = '/mau_san_pham_20_sp.csv';
-        link.download = 'VieChat_Mau_Giay_Dep_20_SP.csv';
+        link.download = 'ViChat_Mau_Giay_Dep_20_SP.csv';
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
@@ -296,7 +296,7 @@ export default function ProductImportModal({
       const ws = XLSX.utils.aoa_to_sheet(rows);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'DanhSachSanPham');
-      XLSX.writeFile(wb, 'VieChat_Mau_Giay_Dep_20_SP.xlsx');
+      XLSX.writeFile(wb, 'ViChat_Mau_Giay_Dep_20_SP.xlsx');
       toast.success('Đã tải xuống file mẫu Excel (.xlsx)');
     } catch {
       toast.error('Không thể tải file mẫu. Vui lòng thử lại.');

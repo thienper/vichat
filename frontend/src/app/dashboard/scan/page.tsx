@@ -107,7 +107,7 @@ export default function ScanPage() {
           <CardHeader className="pb-3 border-b border-border">
             <CardTitle className="text-sm font-semibold flex items-center gap-2 text-foreground">
               <Cpu className="w-4 h-4 text-primary" />
-              <span>Quy trình Xử lý Tự động tích hợp trong VieChat Inbox</span>
+              <span>Quy trình Xử lý Tự động tích hợp trong ViChat Inbox</span>
             </CardTitle>
           </CardHeader>
           <CardContent className="p-6">

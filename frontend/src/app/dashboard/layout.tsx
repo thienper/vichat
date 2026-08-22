@@ -33,9 +33,9 @@ export default function DashboardLayout({
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background text-foreground transition-colors duration-200">
+    <div className="flex h-screen overflow-hidden bg-background text-foreground transition-colors duration-200 font-sans">
       <Sidebar />
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-background">
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-background font-sans">
         {children}
       </div>
     </div>

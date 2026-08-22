@@ -73,7 +73,7 @@ const categoryIconMap: Record<string, React.ReactNode> = {
 const AVAILABLE_VARIABLES = [
   { tag: '{ten}', label: 'Tên khách hàng', sample: 'Nguyễn Văn A' },
   { tag: '{phone}', label: 'Số điện thoại', sample: '0987 654 321' },
-  { tag: '{nv}', label: 'Tên tư vấn viên', sample: 'VieChat AI' },
+  { tag: '{nv}', label: 'Tên tư vấn viên', sample: 'ViChat AI' },
   { tag: '{ngay}', label: 'Ngày hiện tại', sample: new Date().toLocaleDateString('vi-VN') },
   { tag: '{gio}', label: 'Giờ hiện tại', sample: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) },
 ];

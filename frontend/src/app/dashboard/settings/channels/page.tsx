@@ -43,6 +43,7 @@ import {
   InitQrResponse,
   ZaloFriend,
 } from '@/services/channel.service';
+import PlatformLogo from '@/components/common/PlatformLogo';
 
 const InstagramIcon = (props: React.SVGProps<SVGSVGElement>) => (
   <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" {...props}>
@@ -636,9 +637,7 @@ export default function ChannelsPage() {
                                 <div>
                                   <div className="flex items-center gap-2">
                                     <span className="font-semibold text-xs text-slate-800">{ch.name}</span>
-                                    <span className={`${pf.bg} ${pf.text} text-[10px] font-bold px-1.5 py-0.5 rounded`}>
-                                      {pf.label}
-                                    </span>
+                                    <PlatformLogo platform={ch.platform} size="xs" />
                                   </div>
                                 </div>
                               </div>

@@ -36,6 +36,7 @@ import { Badge } from '@/components/ui/badge';
 import { CustomerService, Customer, CustomerNoteItem } from '@/services/customer.service';
 import { CustomerDetailModal } from '@/components/customers/CustomerDetailModal';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
+import PlatformLogo from '@/components/common/PlatformLogo';
 import { QuickReplyService, QuickReply } from '@/services/quick-reply.service';
 import { ProductService, Product } from '@/services/product.service';
 import { ScheduledMessageService, ScheduledMessageItem } from '@/services/scheduled-message.service';
@@ -66,7 +67,7 @@ const quickReplyTemplates = [
   {
     shortcut: '/chao',
     title: 'Xin chào khách hàng',
-    text: 'Xin chào quý khách! VieChat có thể hỗ trợ thông tin gì cho bạn ạ?',
+    text: 'Xin chào quý khách! ViChat có thể hỗ trợ thông tin gì cho bạn ạ?',
   },
   {
     shortcut: '/camon',
@@ -1777,9 +1778,7 @@ export default function InboxPage() {
                                 Mất kết nối
                               </span>
                             )}
-                            <span className={`${pf.bg} ${pf.text} text-[9px] font-bold px-1.5 py-0.5 rounded`}>
-                              {pf.label}
-                            </span>
+                            <PlatformLogo platform={acc.platform} size="xs" />
                             {isSelected && (
                               <Check className="w-4 h-4 text-primary-500" strokeWidth={2.5} />
                             )}

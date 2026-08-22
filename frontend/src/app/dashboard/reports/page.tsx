@@ -20,6 +20,7 @@ import {
   TableCell,
 } from '@/components/ui/table';
 import { ReportService, PerformanceReportData } from '@/services/report.service';
+import DashboardFooter from '@/components/layout/DashboardFooter';
 
 function BarChart({ data }: { data: { label: string; value: number; percent: number; color: string }[] }) {
   return (
@@ -119,7 +120,7 @@ export default function ReportsPage() {
           <div className="flex items-center gap-3">
             <Badge variant="outline" className="gap-1.5 px-3 py-1 text-xs font-semibold bg-muted/40 border-border">
               <Store className="w-3.5 h-3.5 text-primary" />
-              <span>{data?.tenantName || 'Doanh nghiệp VieChat'}</span>
+              <span>{data?.tenantName || 'Doanh nghiệp ViChat'}</span>
             </Badge>
             <span className="text-xs text-muted-foreground">Dữ liệu thực tế 100% trong phạm vi doanh nghiệp</span>
           </div>
@@ -362,6 +363,9 @@ export default function ReportsPage() {
             * &quot;Tin gửi tay&quot; tính tin nhắn nhân viên gửi trực tiếp. &quot;Tin đã gửi (có AI)&quot; bao gồm cả phản hồi tự động.
           </p>
         </div>
+
+        {/* Dashboard Footer */}
+        <DashboardFooter />
       </div>
     </>
   );

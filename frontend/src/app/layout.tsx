@@ -6,10 +6,15 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 import { cn } from "@/lib/utils";
 
-const geist = Geist({subsets:['latin'],variable:'--font-sans'});
+const beVietnamPro = Be_Vietnam_Pro({
+  weight: ["300", "400", "500", "600", "700", "800"],
+  subsets: ["vietnamese", "latin"],
+  variable: "--font-sans",
+  display: "swap",
+});
 
 const plusJakartaSans = Plus_Jakarta_Sans({
-  weight: ["400", "500", "600", "700", "800"],
+  weight: ["500", "600", "700", "800"],
   subsets: ["vietnamese", "latin"],
   variable: "--font-heading",
   display: "swap",
@@ -31,7 +36,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="vi" className={cn(plusJakartaSans.variable, "font-sans", geist.variable)} suppressHydrationWarning>
+    <html lang="vi" className={cn(beVietnamPro.variable, plusJakartaSans.variable, "font-sans")} suppressHydrationWarning>
       <head>
         <link rel="icon" href="/images/logo-vichat-Photoroom.png" type="image/png" />
         <link rel="apple-touch-icon" href="/images/logo-vichat-Photoroom.png" />
@@ -51,7 +56,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className={`${geist.className} bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-200`}>
+      <body className="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-primary/20 selection:text-primary transition-colors duration-200 font-sans">
         <ThemeProvider>
           <TooltipProvider delayDuration={200}>
             {children}

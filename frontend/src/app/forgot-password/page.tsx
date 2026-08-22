@@ -85,15 +85,15 @@ export default function ForgotPasswordPage() {
 
       <header className="relative z-10 px-6 py-5 max-w-7xl mx-auto w-full flex items-center justify-between">
         <Link href="/" className="flex items-center gap-3 no-underline group">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-primary to-sky-500 p-0.5 shadow-md shadow-primary/20 group-hover:scale-105 transition-transform">
+          <div className="w-9 h-9 rounded-xl flex items-center justify-center overflow-hidden shrink-0 group-hover:scale-105 transition-transform">
             <img
               src="/images/logo-vichat-Photoroom.png"
-              alt="VieChat Logo"
-              className="w-full h-full object-contain rounded-[10px] bg-background"
+              alt="ViChat Logo"
+              className="w-full h-full object-contain"
             />
           </div>
           <span className="font-bold text-base text-foreground tracking-tight">
-            VieChat
+            ViChat
           </span>
         </Link>
         <ThemeToggle />
@@ -240,7 +240,7 @@ export default function ForgotPasswordPage() {
       </main>
 
       <footer className="relative z-10 px-6 py-4 max-w-7xl mx-auto w-full text-center text-xs text-muted-foreground font-mono">
-        © 2026 VieChat SaaS Platform. All rights reserved.
+        © 2026 ViChat SaaS Platform. All rights reserved.
       </footer>
     </div>
   );

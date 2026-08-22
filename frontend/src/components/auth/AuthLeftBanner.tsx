@@ -45,12 +45,12 @@ export default function AuthLeftBanner() {
         <div className="flex items-center gap-3">
           <img
             src="/images/logo-vichat-Photoroom.png"
-            alt="VieChat Logo"
+            alt="ViChat Logo"
             className="w-8 h-8 object-contain rounded-lg"
           />
           <div>
             <h1 className="text-sm font-bold tracking-tight text-white leading-none">
-              VieChat
+              ViChat
             </h1>
             <span className="text-[10px] font-mono text-slate-400 tracking-wider uppercase mt-0.5 block">
               Omnichannel AI CRM
@@ -67,11 +67,11 @@ export default function AuthLeftBanner() {
       {/* Center Showcase Area */}
       <div className="relative z-10 my-auto py-6 space-y-6 w-full max-w-md mx-auto text-left">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-300 font-mono text-[11px]">
-          <span>● VieChat Enterprise Platform</span>
+          <span>● ViChat Enterprise Platform</span>
         </div>
 
-        <h2 className="text-3xl lg:text-4xl font-black text-white leading-tight tracking-tight">
-          Hộp thư bán hàng đa kênh &amp; <span className="text-violet-400">bứt phá với AI.</span>
+        <h2 className="text-3xl lg:text-4xl font-extrabold font-heading text-white leading-tight tracking-tight">
+          Hộp thư bán hàng đa kênh &amp; <span className="text-primary-300">bứt phá với AI.</span>
         </h2>
 
         <p className="text-xs sm:text-sm text-slate-400 leading-relaxed font-normal">
@@ -82,7 +82,7 @@ export default function AuthLeftBanner() {
         <div className="rounded-2xl bg-slate-900/90 p-5 border border-slate-800 shadow-xl space-y-3">
           <div className="flex items-center justify-between border-b border-slate-800 pb-3 gap-2">
             <div className="space-y-0.5">
-              <div className="text-xs font-bold text-white">
+              <div className="text-xs font-bold font-heading text-white">
                 {carouselItems[activeSlide].title}
               </div>
               <div className="text-[11px] font-mono text-emerald-400 flex items-center gap-1">
@@ -106,7 +106,7 @@ export default function AuthLeftBanner() {
               key={idx}
               onClick={() => setActiveSlide(idx)}
               className={`h-1 rounded-full transition-all duration-300 cursor-pointer ${
-                activeSlide === idx ? 'w-6 bg-violet-500' : 'w-2 bg-slate-700 hover:bg-slate-500'
+                activeSlide === idx ? 'w-6 bg-primary' : 'w-2 bg-slate-700 hover:bg-slate-500'
               }`}
             />
           ))}
@@ -116,7 +116,7 @@ export default function AuthLeftBanner() {
       {/* Footer Rating */}
       <div className="relative z-10 flex items-center justify-between pt-4 border-t border-slate-800 text-xs text-slate-400 font-mono w-full">
         <span>500+ Doanh nghiệp tin dùng</span>
-        <span>© 2026 VieChat</span>
+        <span>© 2026 ViChat</span>
       </div>
     </div>
   );

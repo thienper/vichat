@@ -198,7 +198,7 @@ export default function Sidebar() {
           />
           {!isCollapsed && (
             <div className="flex flex-col min-w-0 transition-opacity duration-200">
-              <span className="text-sm font-bold text-slate-100 tracking-tight truncate leading-tight">
+              <span className="text-sm font-bold text-slate-100 tracking-normal truncate leading-tight">
                 ViChat
               </span>
               <span className="text-[10px] font-medium text-slate-400 mt-0.5 tracking-wider uppercase truncate">
@@ -256,17 +256,17 @@ export default function Sidebar() {
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    'flex items-center gap-3 rounded-lg text-xs font-medium transition-colors duration-150 no-underline mb-0.5 group relative',
-                    isCollapsed ? 'justify-center p-2.5' : 'px-3 py-2',
+                    'flex items-center gap-3 rounded-xl text-xs font-medium transition-all duration-150 no-underline mb-1 group relative',
+                    isCollapsed ? 'justify-center p-2.5' : 'px-3 py-2.5',
                     active
-                      ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-                      : 'text-slate-300 hover:bg-slate-800/70 hover:text-slate-100'
+                      ? 'bg-primary text-white font-semibold shadow-xs'
+                      : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100'
                   )}
                 >
                   <Icon
                     className={cn(
                       'w-4 h-4 shrink-0 transition-colors',
-                      active ? 'text-primary-foreground' : 'text-slate-400 group-hover:text-slate-200'
+                      active ? 'text-white' : 'text-slate-400 group-hover:text-slate-200'
                     )}
                     strokeWidth={active ? 2.25 : 1.75}
                   />
@@ -281,9 +281,9 @@ export default function Sidebar() {
                     ) : (
                       <span
                         className={cn(
-                          'ml-auto min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center tracking-tight shadow-xs transition-colors',
+                          'ml-auto min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-bold flex items-center justify-center tracking-normal shadow-xs transition-colors',
                           active
-                            ? 'bg-white text-primary font-extrabold'
+                            ? 'bg-white text-primary font-bold'
                             : 'bg-rose-500 text-white'
                         )}
                       >
