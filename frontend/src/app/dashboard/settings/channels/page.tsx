@@ -58,16 +58,20 @@ const platformInfo: Record<string, { bg: string; text: string; label: string; co
   facebook: { bg: 'bg-indigo-100', text: 'text-indigo-700', label: 'Facebook', color: 'bg-indigo-500' },
   fb_official: { bg: 'bg-blue-100', text: 'text-blue-700', label: 'FB Official', color: 'bg-blue-500' },
   telegram: { bg: 'bg-sky-100', text: 'text-sky-700', label: 'Telegram', color: 'bg-sky-500' },
+  instagram: { bg: 'bg-pink-100', text: 'text-pink-700', label: 'Instagram', color: 'bg-gradient-to-r from-purple-500 to-pink-500' },
 };
 
 export default function ChannelsPage() {
   const searchParams = useSearchParams();
 
-  // Main Tabs State: 'channels' | 'facebook' (Mặc định luôn là 'channels' trừ khi URL có ?tab=facebook)
-  const [mainTab, setMainTab] = useState<'channels' | 'facebook'>('channels');
+  // Main Tabs State: 'channels' | 'facebook' | 'instagram'
+  const [mainTab, setMainTab] = useState<'channels' | 'facebook' | 'instagram'>('channels');
 
-  // Facebook Sub-Tabs State: 'pages' | 'webhook' | 'instagram' | 'autoreply'
-  const [fbSubTab, setFbSubTab] = useState<'pages' | 'webhook' | 'instagram' | 'autoreply'>('pages');
+  // Facebook Sub-Tabs State: 'pages' | 'autoreply'
+  const [fbSubTab, setFbSubTab] = useState<'pages' | 'autoreply'>('pages');
+
+  // Instagram Sub-Tabs State: 'accounts' | 'autoreply'
+  const [igSubTab, setIgSubTab] = useState<'accounts' | 'autoreply'>('accounts');
 
   // Channels State
   const [channels, setChannels] = useState<ChannelItem[]>([]);
@@ -108,15 +112,30 @@ export default function ChannelsPage() {
   const [testingPageId, setTestingPageId] = useState<string | null>(null);
 
   // Auto-reply Comment States (Facebook)
-  const [autoReplyEnabled, setAutoReplyEnabled] = useState(true);
-  const [keywords, setKeywords] = useState('inbox,ib');
-  const [publicReply, setPublicReply] = useState('bạn check inbox nhé :)');
+  const [selectedFbChannelId, setSelectedFbChannelId] = useState<string>('');
+  const [fbAutoReplyEnabled, setFbAutoReplyEnabled] = useState(false);
+  const [fbKeywords, setFbKeywords] = useState('giá, tư vấn, inbox, ib');
+  const [fbPublicReply, setFbPublicReply] = useState('Dạ bạn check inbox để shop hỗ trợ tư vấn chi tiết nhé ạ! ❤️');
+  const [fbPrivateReply, setFbPrivateReply] = useState('Chào bạn, shop đã nhận được yêu cầu của bạn qua comment. Bạn cần tư vấn sản phẩm nào ạ?');
+  const [loadingFbComment, setLoadingFbComment] = useState(false);
+  const [savingFbComment, setSavingFbComment] = useState(false);
+
+  // Auto-reply Comment States (Instagram)
+  const [selectedIgChannelId, setSelectedIgChannelId] = useState<string>('');
+  const [igAutoReplyEnabled, setIgAutoReplyEnabled] = useState(false);
+  const [igKeywords, setIgKeywords] = useState('giá, price, dm, shop');
+  const [igPublicReply, setIgPublicReply] = useState('Dạ bạn check direct message (DM) để shop hỗ trợ tư vấn nhé! ✨');
+  const [igPrivateReply, setIgPrivateReply] = useState('Chào bạn! Cảm ơn bạn đã quan tâm đến sản phẩm của shop trên Instagram. Mình có thể giúp gì cho bạn?');
+  const [loadingIgComment, setLoadingIgComment] = useState(false);
+  const [savingIgComment, setSavingIgComment] = useState(false);
 
   // Sync tab with URL search parameter if modified
   useEffect(() => {
     const tabParam = searchParams?.get('tab');
     if (tabParam === 'facebook') {
       setMainTab('facebook');
+    } else if (tabParam === 'instagram') {
+      setMainTab('instagram');
     } else {
       setMainTab('channels');
     }
@@ -155,8 +174,12 @@ export default function ChannelsPage() {
   useEffect(() => {
     const handleWindowMessage = (event: MessageEvent) => {
       if (event.data && event.data.type === 'FB_AUTH_SUCCESS') {
-        const count = event.data.count || 1;
-        toast.success(`✓ Kết nối Facebook thành công! Đã thêm ${count} Fanpage vào hệ thống.`);
+        const count = event.data.count ?? 0;
+        if (count > 0) {
+          toast.success(`✓ Kết nối Facebook thành công! Đã thêm ${count} Fanpage vào hệ thống.`);
+        } else {
+          toast('Kết nối Facebook hoàn tất.');
+        }
         setIsFbConnectModalOpen(false);
         setDisplayName('');
         setPurpose('');
@@ -453,12 +476,14 @@ export default function ChannelsPage() {
   // Filter channels
   const zaloCount = channels.filter((c) => c.platform === 'zalo').length;
   const fbCount = channels.filter((c) => c.platform === 'facebook' || c.platform === 'fb_official' || c.platform === 'fb_cookie').length;
+  const igCount = channels.filter((c) => c.platform === 'instagram').length;
   const teleCount = channels.filter((c) => c.platform === 'telegram').length;
 
   const filters = [
     { id: 'all', label: 'Tất cả', count: channels.length },
     { id: 'zalo', label: 'Zalo', count: zaloCount },
     { id: 'facebook', label: 'Facebook', count: fbCount },
+    { id: 'instagram', label: 'Instagram', count: igCount },
     { id: 'telegram', label: 'Telegram', count: teleCount },
   ];
 
@@ -466,8 +491,10 @@ export default function ChannelsPage() {
     const matchesFilter = activeFilter === 'all'
       ? true
       : activeFilter === 'facebook'
-      ? c.platform.includes('fb') || c.platform === 'facebook'
-      : c.platform === activeFilter;
+        ? c.platform.includes('fb') || c.platform === 'facebook'
+        : activeFilter === 'instagram'
+          ? c.platform === 'instagram'
+          : c.platform === activeFilter;
 
     const query = searchQuery.toLowerCase().trim();
     const matchesSearch = !query || c.name.toLowerCase().includes(query) || c.uid.toLowerCase().includes(query);
@@ -476,39 +503,159 @@ export default function ChannelsPage() {
   });
 
   const fbChannelsList = channels.filter((c) => c.platform === 'fb_official' || c.platform === 'facebook');
+  const igChannelsList = channels.filter((c) => c.platform === 'instagram');
 
   const filteredFriends = zaloFriends.filter((f) => {
     const q = friendSearch.toLowerCase().trim();
     return !q || f.displayName.toLowerCase().includes(q) || (f.phone && f.phone.includes(q)) || f.userId.includes(q);
   });
 
+  // Auto-load comment auto-reply config when selected channel changes
+  const loadFbCommentConfig = async (channelId: string) => {
+    if (!channelId) return;
+    setLoadingFbComment(true);
+    try {
+      const config = await ChannelService.getCommentConfig(channelId);
+      if (config) {
+        setFbAutoReplyEnabled(Boolean(config.enabled));
+        setFbKeywords(Array.isArray(config.keywords) ? config.keywords.join(', ') : '');
+        setFbPublicReply(config.publicReply || '');
+        setFbPrivateReply(config.privateReply || '');
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingFbComment(false);
+    }
+  };
+
+  const loadIgCommentConfig = async (channelId: string) => {
+    if (!channelId) return;
+    setLoadingIgComment(true);
+    try {
+      const config = await ChannelService.getCommentConfig(channelId);
+      if (config) {
+        setIgAutoReplyEnabled(Boolean(config.enabled));
+        setIgKeywords(Array.isArray(config.keywords) ? config.keywords.join(', ') : '');
+        setIgPublicReply(config.publicReply || '');
+        setIgPrivateReply(config.privateReply || '');
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingIgComment(false);
+    }
+  };
+
+  useEffect(() => {
+    if (fbChannelsList.length > 0) {
+      const targetId = selectedFbChannelId || fbChannelsList[0].id;
+      if (!selectedFbChannelId) setSelectedFbChannelId(targetId);
+      loadFbCommentConfig(targetId);
+    }
+  }, [channels]);
+
+  useEffect(() => {
+    if (igChannelsList.length > 0) {
+      const targetId = selectedIgChannelId || igChannelsList[0].id;
+      if (!selectedIgChannelId) setSelectedIgChannelId(targetId);
+      loadIgCommentConfig(targetId);
+    }
+  }, [channels]);
+
+  const handleSaveFbCommentConfig = async () => {
+    if (!selectedFbChannelId) {
+      toast.error('Vui lòng chọn Fanpage để lưu cấu hình');
+      return;
+    }
+    setSavingFbComment(true);
+    try {
+      const kwList = fbKeywords
+        .split(',')
+        .map((k) => k.trim())
+        .filter(Boolean);
+      await ChannelService.saveCommentConfig(selectedFbChannelId, {
+        enabled: fbAutoReplyEnabled,
+        keywords: kwList,
+        publicReply: fbPublicReply,
+        privateReply: fbPrivateReply || null,
+      });
+      toast.success('Đã lưu cấu hình Auto-reply Comment Facebook!');
+    } catch (err: any) {
+      toast.error(err?.message || 'Lỗi khi lưu cấu hình Comment Facebook');
+    } finally {
+      setSavingFbComment(false);
+    }
+  };
+
+  const handleSaveIgCommentConfig = async () => {
+    if (!selectedIgChannelId) {
+      toast.error('Vui lòng chọn tài khoản Instagram để lưu cấu hình');
+      return;
+    }
+    setSavingIgComment(true);
+    try {
+      const kwList = igKeywords
+        .split(',')
+        .map((k) => k.trim())
+        .filter(Boolean);
+      await ChannelService.saveCommentConfig(selectedIgChannelId, {
+        enabled: igAutoReplyEnabled,
+        keywords: kwList,
+        publicReply: igPublicReply,
+        privateReply: igPrivateReply || null,
+      });
+      toast.success('Đã lưu cấu hình Auto-reply Comment Instagram!');
+    } catch (err: any) {
+      toast.error(err?.message || 'Lỗi khi lưu cấu hình Comment Instagram');
+    } finally {
+      setSavingIgComment(false);
+    }
+  };
+
   return (
     <>
-      <Topbar title="Tài khoản kênh & Cấu hình Facebook" />
+      <Topbar
+        title={
+          mainTab === 'instagram'
+            ? 'Cấu hình Kênh Instagram'
+            : mainTab === 'facebook'
+              ? 'Cấu hình Kênh Facebook Meta'
+              : 'Tài khoản kênh kết nối'
+        }
+      />
       <div className="flex-1 overflow-y-auto p-6 space-y-5 select-none bg-slate-50/50">
 
         {/* ================= MAIN NAVIGATION TABS ================= */}
         <div className="flex items-center gap-2 border-b border-slate-200 pb-3 flex-wrap">
           <button
             onClick={() => setMainTab('channels')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-xs ${
-              mainTab === 'channels'
+            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-xs ${mainTab === 'channels'
                 ? 'bg-primary-600 text-white shadow-primary-500/20'
                 : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-            }`}
+              }`}
           >
             <Users className="w-4 h-4" /> Danh sách kênh ({channels.length})
           </button>
 
           <button
             onClick={() => setMainTab('facebook')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-xs ${
-              mainTab === 'facebook'
+            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-xs ${mainTab === 'facebook'
                 ? 'bg-blue-600 text-white shadow-blue-600/20'
                 : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-            }`}
+              }`}
           >
             <Settings className="w-4 h-4" /> Cấu hình Facebook Meta
+          </button>
+
+          <button
+            onClick={() => setMainTab('instagram')}
+            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-xs ${mainTab === 'instagram'
+                ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white shadow-pink-600/20'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              }`}
+          >
+            <InstagramIcon className="w-4 h-4" /> Cấu hình Instagram ({igChannelsList.length})
           </button>
         </div>
 
@@ -533,11 +680,10 @@ export default function ChannelsPage() {
                     <button
                       key={f.id}
                       onClick={() => setActiveFilter(f.id)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer transition border ${
-                        activeFilter === f.id
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer transition border ${activeFilter === f.id
                           ? 'bg-primary-600 text-white border-primary-600'
                           : 'bg-white text-slate-600 border-slate-200 hover:border-primary-300 hover:text-primary-600'
-                      }`}
+                        }`}
                     >
                       {f.label} <span className="font-bold ml-1">{f.count}</span>
                     </button>
@@ -558,6 +704,27 @@ export default function ChannelsPage() {
                   className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition cursor-pointer flex items-center gap-1.5 shadow-xs"
                 >
                   <Plus className="w-4 h-4" /> Liên kết Zalo mới
+                </button>
+                <button
+                  onClick={async () => {
+                    try {
+                      toast.loading('Đang quét Facebook Pages để tìm Instagram...', { id: 'ig-discover' });
+                      const result = await ChannelService.discoverIgFromFbPages();
+                      toast.dismiss('ig-discover');
+                      if (result.success) {
+                        toast.success(result.message);
+                        loadChannels();
+                      } else {
+                        toast.error(result.message);
+                      }
+                    } catch (err: any) {
+                      toast.dismiss('ig-discover');
+                      toast.error(err?.message || 'Lỗi khi dò Instagram từ Facebook Pages');
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 text-white text-xs font-bold hover:from-purple-700 hover:to-pink-700 transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                >
+                  <Search className="w-4 h-4" /> Liên kết Instagram
                 </button>
                 <button
                   onClick={() => handleOpenQrModal('telegram')}
@@ -775,44 +942,20 @@ export default function ChannelsPage() {
             <div className="flex items-center gap-2 border-b border-slate-200/80 pb-3 flex-wrap">
               <button
                 onClick={() => setFbSubTab('pages')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
-                  fbSubTab === 'pages'
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${fbSubTab === 'pages'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                }`}
+                  }`}
               >
                 <FileText className="w-4 h-4" /> Pages (Fanpage kết nối)
               </button>
 
               <button
-                onClick={() => setFbSubTab('webhook')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
-                  fbSubTab === 'webhook'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <Link2 className="w-4 h-4" /> Webhook & Meta App
-              </button>
-
-              <button
-                onClick={() => setFbSubTab('instagram')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
-                  fbSubTab === 'instagram'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <InstagramIcon className="w-4 h-4" /> Instagram Direct
-              </button>
-
-              <button
                 onClick={() => setFbSubTab('autoreply')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
-                  fbSubTab === 'autoreply'
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${fbSubTab === 'autoreply'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                }`}
+                  }`}
               >
                 <MessageSquare className="w-4 h-4" /> Auto-reply Comment
               </button>
@@ -923,11 +1066,10 @@ export default function ChannelsPage() {
 
                                 <button
                                   onClick={() => handleToggleReceive(p.id, p.receiveMessages)}
-                                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 ${
-                                    p.receiveMessages
+                                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 ${p.receiveMessages
                                       ? 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                                       : 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
-                                  }`}
+                                    }`}
                                 >
                                   <Bell className="w-3.5 h-3.5" />
                                   {p.receiveMessages ? 'Tắt nhận tin' : 'Mở nhận tin'}
@@ -983,128 +1125,408 @@ export default function ChannelsPage() {
               </div>
             )}
 
-            {/* FB SUB-TAB 2: WEBHOOK & META APP */}
-            {fbSubTab === 'webhook' && (
-              <div className="space-y-5 animate-in fade-in duration-150">
+            {/* FB SUB-TAB 2: AUTO-REPLY COMMENT */}
+            {fbSubTab === 'autoreply' && (
+              <div className="space-y-6 animate-in fade-in duration-150">
                 <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-3 flex-wrap gap-2">
                     <h4 className="font-bold text-sm text-slate-800 flex items-center gap-2">
-                      <Link2 className="w-4 h-4 text-blue-600" /> Cấu hình Webhook Callback URL (Meta Developers)
+                      <MessageSquare className="w-4 h-4 text-blue-600" /> Tự động phản hồi Comment bài viết (Facebook Page)
                     </h4>
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-600 font-bold text-[10px] flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" /> Đã hoạt động
-                    </span>
+                    <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={fbAutoReplyEnabled}
+                        onChange={(e) => setFbAutoReplyEnabled(e.target.checked)}
+                        className="w-4 h-4 rounded border-slate-300 text-blue-600"
+                      />
+                      <span>Bật Auto-reply</span>
+                    </label>
                   </div>
 
-                  <p className="text-xs text-slate-500 leading-relaxed font-medium">
-                    Khai báo Callback URL dưới đây lên Meta App (vào Messenger ➔ Settings ➔ Webhooks). Khi khách hàng gửi tin nhắn hoặc comment, Facebook sẽ đẩy thông báo trực tiếp về URL này.
-                  </p>
-
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3 font-mono text-xs text-slate-700">
-                    <span className="truncate font-bold text-blue-700">
-                      {getWebhookUrl()}
-                    </span>
-                    <button
-                      onClick={handleCopyWebhook}
-                      className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 font-bold text-xs hover:bg-slate-100 cursor-pointer shrink-0 flex items-center gap-1"
-                    >
-                      <Copy className="w-3.5 h-3.5" /> Copy
-                    </button>
-                  </div>
-
-                  <div className="pt-2">
-                    <button
-                      onClick={handleTestAppConfig}
-                      disabled={testingApp}
-                      className="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-bold text-xs cursor-pointer shadow-xs transition flex items-center gap-2"
-                    >
-                      <Zap className="w-4 h-4" />
-                      {testingApp ? 'Đang kiểm tra...' : '⚡ Test cấu hình (App + webhook)'}
-                    </button>
-                  </div>
-
-                  {appTestResult && (
-                    <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4 font-medium text-xs leading-relaxed animate-in fade-in duration-200">
-                      <div className="flex items-center gap-2 text-sm font-bold text-emerald-600">
-                        <CheckCircle2 className="w-4.5 h-4.5 text-emerald-600" />
-                        <span>App + webhook sẵn sàng</span>
+                  {fbChannelsList.length === 0 ? (
+                    <div className="text-center py-8 text-slate-400">
+                      <AlertCircle className="w-8 h-8 mx-auto mb-2 text-amber-400" />
+                      <p className="text-xs font-semibold text-slate-600">Chưa có Facebook Page nào được liên kết</p>
+                      <p className="text-[11px] text-slate-400 mt-1">Vui lòng liên kết Facebook Fanpage ở tab "Pages" trước.</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {/* Chọn Fanpage */}
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-700 block">Áp dụng cho Fanpage</label>
+                        <select
+                          value={selectedFbChannelId}
+                          onChange={(e) => {
+                            const newId = e.target.value;
+                            setSelectedFbChannelId(newId);
+                            loadFbCommentConfig(newId);
+                          }}
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-blue-500 bg-white"
+                        >
+                          {fbChannelsList.map((ch) => (
+                            <option key={ch.id} value={ch.id}>
+                              {ch.name} (Page ID: {ch.uid})
+                            </option>
+                          ))}
+                        </select>
                       </div>
 
-                      <div className="space-y-1.5 text-slate-700">
-                        <div className="flex items-center gap-2 text-emerald-600">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>App ID + App Secret hợp lệ</span>
-                        </div>
-                        <div className="flex items-center gap-2 text-emerald-600">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Đã đăng ký webhook object 'page' trên Meta</span>
-                        </div>
+                      {/* Keywords */}
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-700 block">
+                          Từ khóa kích hoạt (phân cách bằng dấu phẩy)
+                        </label>
+                        <input
+                          type="text"
+                          value={fbKeywords}
+                          onChange={(e) => setFbKeywords(e.target.value)}
+                          placeholder="VD: giá, tư vấn, inbox, ib, ship, mua..."
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-blue-500"
+                        />
+                        <p className="text-[11px] text-slate-400">Để trống = tự động trả lời cho <strong>tất cả</strong> comment mới.</p>
+                      </div>
+
+                      {/* Public reply */}
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-700 block">
+                          Nội dung rep công khai dưới comment <span className="text-rose-500">*</span>
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={fbPublicReply}
+                          onChange={(e) => setFbPublicReply(e.target.value)}
+                          placeholder="VD: Dạ bạn check inbox để shop hỗ trợ tư vấn chi tiết nhé ạ! ❤️"
+                          className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-blue-500 resize-none"
+                        />
+                      </div>
+
+                      {/* Private reply DM */}
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-700 block">
+                          (Tùy chọn) Gửi kèm tin nhắn riêng (Messenger DM) cho người comment
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={fbPrivateReply}
+                          onChange={(e) => setFbPrivateReply(e.target.value)}
+                          placeholder="VD: Chào bạn, shop đã nhận được yêu cầu của bạn qua comment..."
+                          className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-blue-500 resize-none"
+                        />
+                        <p className="text-[11px] text-slate-400">Meta hỗ trợ gửi tin nhắn riêng cho người comment trong vòng 7 ngày kể từ lúc comment.</p>
+                      </div>
+
+                      <div className="pt-2 flex justify-end">
+                        <button
+                          onClick={handleSaveFbCommentConfig}
+                          disabled={savingFbComment || loadingFbComment}
+                          className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer shadow-md shadow-blue-600/20 flex items-center gap-2 disabled:opacity-50"
+                        >
+                          {savingFbComment ? (
+                            <>
+                              <Loader2 className="w-4 h-4 animate-spin" /> Đang lưu...
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle2 className="w-4 h-4" /> Lưu cấu hình Comment Facebook
+                            </>
+                          )}
+                        </button>
                       </div>
                     </div>
                   )}
                 </div>
               </div>
             )}
+          </div>
+        )}
 
-            {/* FB SUB-TAB 3: INSTAGRAM */}
-            {fbSubTab === 'instagram' && (
+        {/* ================= MAIN TAB 3: CẤU HÌNH INSTAGRAM ================= */}
+        {mainTab === 'instagram' && (
+          <div className="space-y-5 animate-in fade-in duration-150">
+            {/* Sub-Tabs Navigation for Instagram */}
+            <div className="flex items-center gap-2 border-b border-slate-200/80 pb-3 flex-wrap">
+              <button
+                onClick={() => setIgSubTab('accounts')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${igSubTab === 'accounts'
+                    ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white shadow-xs'
+                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                  }`}
+              >
+                <InstagramIcon className="w-4 h-4" /> Tài khoản Instagram ({igChannelsList.length})
+              </button>
+
+              <button
+                onClick={() => setIgSubTab('autoreply')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${igSubTab === 'autoreply'
+                    ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white shadow-xs'
+                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                  }`}
+              >
+                <MessageSquare className="w-4 h-4" /> Auto-reply Comment
+              </button>
+            </div>
+
+            {/* IG SUB-TAB 1: TÀI KHOẢN INSTAGRAM */}
+            {igSubTab === 'accounts' && (
               <div className="space-y-5 animate-in fade-in duration-150">
-                <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
-                  <h4 className="font-bold text-sm text-slate-800 flex items-center gap-2 border-b border-slate-100 pb-3">
-                    <InstagramIcon className="w-4 h-4 text-blue-600" /> Instagram Direct Message (DM)
-                  </h4>
+                {/* Trường hợp chưa liên kết Facebook Page */}
+                {fbChannelsList.length === 0 ? (
+                  <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 shadow-xs space-y-4">
+                    <div className="flex items-start gap-3">
+                      <AlertTriangle className="w-6 h-6 text-amber-600 flex-shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        <h4 className="font-bold text-sm text-amber-900">
+                          Bạn cần liên kết Facebook Fanpage trước khi kết nối Instagram
+                        </h4>
+                        <p className="text-xs text-amber-700 leading-relaxed font-medium">
+                          Theo kiến trúc của Meta, tài khoản Instagram Professional/Business được quản lý thông qua Facebook Page liên kết. Để hệ thống có thể kết nối và đồng bộ tin nhắn Instagram DM, bạn cần liên kết ít nhất 1 Facebook Page trước.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="pt-2 flex gap-3">
+                      <button
+                        onClick={() => {
+                          setMainTab('facebook');
+                          setFbSubTab('pages');
+                        }}
+                        className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition cursor-pointer shadow-sm flex items-center gap-1.5"
+                      >
+                        <ExternalLink className="w-4 h-4" /> Chuyển sang Liên kết Facebook Page
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-3 flex-wrap gap-2">
+                      <div>
+                        <h4 className="font-bold text-sm text-slate-800 flex items-center gap-2">
+                          <InstagramIcon className="w-4 h-4 text-pink-600" /> Danh sách tài khoản Instagram Business
+                        </h4>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Tự động nhận diện từ các Facebook Fanpage ({fbChannelsList.length} Page) đã cấp quyền.
+                        </p>
+                      </div>
+                      <button
+                        onClick={async () => {
+                          try {
+                            toast.loading('Đang quét Facebook Pages để tìm Instagram...', { id: 'ig-discover' });
+                            const result = await ChannelService.discoverIgFromFbPages();
+                            toast.dismiss('ig-discover');
+                            if (result.success) {
+                              toast.success(result.message);
+                              loadChannels();
+                            } else {
+                              toast.error(result.message);
+                            }
+                          } catch (err: any) {
+                            toast.dismiss('ig-discover');
+                            toast.error(err?.message || 'Lỗi khi dò Instagram từ Facebook Pages');
+                          }
+                        }}
+                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 text-white text-xs font-bold hover:from-purple-700 hover:to-pink-700 cursor-pointer shadow-md shadow-pink-600/20 transition-all"
+                      >
+                        <Search className="w-3.5 h-3.5" /> Quét & Liên kết Instagram
+                      </button>
+                    </div>
 
-                  <p className="text-xs text-slate-500 leading-relaxed font-medium">
-                    Nhận & trả lời tin nhắn Instagram (DM) — dùng chung Page Token của Fanpage đã liên kết tài khoản Instagram Business.
-                  </p>
+                    {/* Danh sách IG Accounts đã kết nối */}
+                    {igChannelsList.length === 0 ? (
+                      <div className="text-center py-8 text-slate-400">
+                        <InstagramIcon className="w-10 h-10 mx-auto mb-2 text-slate-300 stroke-[1.5]" />
+                        <p className="text-xs font-bold text-slate-600">Chưa có tài khoản Instagram nào được liên kết</p>
+                        <p className="text-[11px] mt-1 text-slate-400">
+                          Nhấn nút <strong>"Quét &amp; Liên kết Instagram"</strong> ở góc phải để tự động phát hiện tài khoản IG từ {fbChannelsList.length} Facebook Page của bạn.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <p className="text-xs font-bold text-slate-700">
+                          Tài khoản Instagram đang hoạt động ({igChannelsList.length})
+                        </p>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {igChannelsList.map((ch) => (
+                            <div key={ch.id} className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-2xl p-4 hover:border-slate-300 transition">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center text-white text-xs font-bold flex-shrink-0 overflow-hidden">
+                                  {ch.avatarUrl ? (
+                                    <img src={ch.avatarUrl} alt="" className="w-full h-full object-cover" />
+                                  ) : (
+                                    <InstagramIcon className="w-5 h-5" />
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-slate-800 truncate">{ch.name}</p>
+                                  <p className="text-[11px] text-slate-500 font-mono">IG ID: {ch.uid}</p>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 flex-shrink-0">
+                                <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold ${ch.isConnected ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-600'}`}>
+                                  {ch.isConnected ? <><CheckCircle2 className="w-3 h-3 text-emerald-600" /> Sẵn sàng</> : <><AlertCircle className="w-3 h-3 text-rose-600" /> Mất kết nối</>}
+                                </span>
+                                <button
+                                  onClick={async () => {
+                                    try {
+                                      setCheckingId(ch.id);
+                                      const result = await ChannelService.testIgConfig(ch.id);
+                                      if (result.isReady) {
+                                        toast.success(`✅ ${result.accountName}: Token hoạt động tốt`);
+                                      } else {
+                                        toast.error(`❌ ${result.accountName}: Token đã hết hạn — cần liên kết lại`);
+                                      }
+                                    } catch {
+                                      toast.error('Lỗi kiểm tra trạng thái');
+                                    } finally {
+                                      setCheckingId(null);
+                                    }
+                                  }}
+                                  disabled={checkingId === ch.id}
+                                  className="p-2 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer disabled:opacity-40"
+                                  title="Kiểm tra kết nối"
+                                >
+                                  {checkingId === ch.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FlaskConical className="w-3.5 h-3.5" />}
+                                </button>
+                                <button
+                                  onClick={() => setDeleteTarget({ id: ch.id, name: ch.name })}
+                                  className="p-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200/60 hover:bg-rose-100 cursor-pointer"
+                                  title="Ngắt kết nối"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Hướng dẫn setup Instagram Professional */}
+                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 space-y-3">
+                  <h5 className="text-xs font-bold text-amber-800 flex items-center gap-2">
+                    <AlertTriangle className="w-3.5 h-3.5" /> Hướng dẫn thiết lập tài khoản Instagram Business
+                  </h5>
+                  <ol className="text-[11px] text-amber-700 space-y-1.5 list-decimal list-inside font-medium leading-relaxed">
+                    <li>Chuyển Instagram sang tài khoản <strong>Professional / Business</strong> (Trên app IG: Cài đặt → Tài khoản → Chuyển sang tài khoản chuyên nghiệp).</li>
+                    <li>Liên kết Instagram Professional Account với <strong>Facebook Page</strong> trong <strong>Meta Business Suite</strong> (Cài đặt → Tài khoản đã liên kết).</li>
+                    <li>Bật quyền truy cập tin nhắn trên Instagram (Cài đặt → Quyền riêng tư → Tin nhắn → Cho phép truy cập vào tin nhắn).</li>
+                    <li>Quay lại đây nhấn <strong>"Quét &amp; Liên kết Instagram"</strong> — hệ thống sẽ tự tìm và kết nối tất cả IG Business Account thuộc các Facebook Page của bạn.</li>
+                  </ol>
                 </div>
               </div>
             )}
 
-            {/* FB SUB-TAB 4: AUTO-REPLY COMMENT */}
-            {fbSubTab === 'autoreply' && (
+            {/* IG SUB-TAB 2: AUTO-REPLY COMMENT */}
+            {igSubTab === 'autoreply' && (
               <div className="space-y-6 animate-in fade-in duration-150">
                 <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3 flex-wrap gap-2">
                     <h4 className="font-bold text-sm text-slate-800 flex items-center gap-2">
-                      <MessageSquare className="w-4 h-4 text-blue-600" /> Auto-reply Comment Facebook
+                      <MessageSquare className="w-4 h-4 text-pink-600" /> Tự động phản hồi Comment bài viết (Instagram Post / Reel)
                     </h4>
                     <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
                       <input
                         type="checkbox"
-                        checked={autoReplyEnabled}
-                        onChange={(e) => setAutoReplyEnabled(e.target.checked)}
-                        className="w-4 h-4 rounded border-slate-300 text-blue-600"
+                        checked={igAutoReplyEnabled}
+                        onChange={(e) => setIgAutoReplyEnabled(e.target.checked)}
+                        className="w-4 h-4 rounded border-slate-300 text-pink-600"
                       />
-                      <span>Bật auto-reply</span>
+                      <span>Bật Auto-reply</span>
                     </label>
                   </div>
 
-                  <div className="space-y-4">
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700 block">Keywords (để trống = mọi comment)</label>
-                      <input
-                        type="text"
-                        value={keywords}
-                        onChange={(e) => setKeywords(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium outline-none"
-                      />
+                  {igChannelsList.length === 0 ? (
+                    <div className="text-center py-8 text-slate-400">
+                      <AlertCircle className="w-8 h-8 mx-auto mb-2 text-amber-400" />
+                      <p className="text-xs font-semibold text-slate-600">Chưa có tài khoản Instagram nào được liên kết</p>
+                      <p className="text-[11px] text-slate-400 mt-1">Vui lòng liên kết tài khoản Instagram ở tab "Tài khoản Instagram" trước.</p>
                     </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {/* Chọn tài khoản Instagram */}
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-700 block">Áp dụng cho tài khoản Instagram</label>
+                        <select
+                          value={selectedIgChannelId}
+                          onChange={(e) => {
+                            const newId = e.target.value;
+                            setSelectedIgChannelId(newId);
+                            loadIgCommentConfig(newId);
+                          }}
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-pink-500 bg-white"
+                        >
+                          {igChannelsList.map((ch) => (
+                            <option key={ch.id} value={ch.id}>
+                              {ch.name.startsWith('@') ? ch.name : `@${ch.name}`} (IG ID: {ch.uid})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
 
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700 block">Nội dung rep công khai dưới comment</label>
-                      <input
-                        type="text"
-                        value={publicReply}
-                        onChange={(e) => setPublicReply(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium outline-none"
-                      />
+                      {/* Keywords */}
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-700 block">
+                          Từ khóa kích hoạt (phân cách bằng dấu phẩy)
+                        </label>
+                        <input
+                          type="text"
+                          value={igKeywords}
+                          onChange={(e) => setIgKeywords(e.target.value)}
+                          placeholder="VD: giá, price, dm, shop, tư vấn..."
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-pink-500"
+                        />
+                        <p className="text-[11px] text-slate-400">Để trống = tự động trả lời cho <strong>tất cả</strong> comment mới trên Instagram Post / Reel.</p>
+                      </div>
+
+                      {/* Public reply */}
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-700 block">
+                          Nội dung rep công khai dưới comment Instagram <span className="text-rose-500">*</span>
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={igPublicReply}
+                          onChange={(e) => setIgPublicReply(e.target.value)}
+                          placeholder="VD: Dạ bạn check direct message (DM) để shop hỗ trợ tư vấn nhé! ✨"
+                          className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-pink-500 resize-none"
+                        />
+                      </div>
+
+                      {/* Private reply DM */}
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-700 block">
+                          (Tùy chọn) Gửi kèm tin nhắn riêng (Instagram DM) cho người comment
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={igPrivateReply}
+                          onChange={(e) => setIgPrivateReply(e.target.value)}
+                          placeholder="VD: Chào bạn! Cảm ơn bạn đã quan tâm đến sản phẩm của shop trên Instagram..."
+                          className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-pink-500 resize-none"
+                        />
+                        <p className="text-[11px] text-slate-400">Gửi tự động tin nhắn DM trực tiếp đến Instagram của khách hàng khi họ comment.</p>
+                      </div>
+
+                      <div className="pt-2 flex justify-end">
+                        <button
+                          onClick={handleSaveIgCommentConfig}
+                          disabled={savingIgComment || loadingIgComment}
+                          className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white text-xs font-bold transition cursor-pointer shadow-md shadow-pink-600/20 flex items-center gap-2 disabled:opacity-50"
+                        >
+                          {savingIgComment ? (
+                            <>
+                              <Loader2 className="w-4 h-4 animate-spin" /> Đang lưu...
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle2 className="w-4 h-4" /> Lưu cấu hình Comment Instagram
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
-
-                    <button className="px-5 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 cursor-pointer shadow-md shadow-blue-600/20">
-                      Lưu Cấu Hình Comment
-                    </button>
-                  </div>
+                  )}
                 </div>
               </div>
             )}
@@ -1322,11 +1744,10 @@ export default function ChannelsPage() {
               {/* Option 1 */}
               <label
                 onClick={() => setDeleteMode('disconnect')}
-                className={`flex items-start gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition ${
-                  deleteMode === 'disconnect'
+                className={`flex items-start gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition ${deleteMode === 'disconnect'
                     ? 'border-primary-500 bg-primary-50/50 dark:bg-primary-950/20'
                     : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                }`}
+                  }`}
               >
                 <input
                   type="radio"
@@ -1348,11 +1769,10 @@ export default function ChannelsPage() {
               {/* Option 2 */}
               <label
                 onClick={() => setDeleteMode('clear_data')}
-                className={`flex items-start gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition ${
-                  deleteMode === 'clear_data'
+                className={`flex items-start gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition ${deleteMode === 'clear_data'
                     ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-950/20'
                     : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                }`}
+                  }`}
               >
                 <input
                   type="radio"
@@ -1374,11 +1794,10 @@ export default function ChannelsPage() {
               {/* Option 3 */}
               <label
                 onClick={() => setDeleteMode('purge_all')}
-                className={`flex items-start gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition ${
-                  deleteMode === 'purge_all'
+                className={`flex items-start gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition ${deleteMode === 'purge_all'
                     ? 'border-red-500 bg-red-50/50 dark:bg-red-950/20'
                     : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                }`}
+                  }`}
               >
                 <input
                   type="radio"
@@ -1410,13 +1829,12 @@ export default function ChannelsPage() {
                 type="button"
                 onClick={handleConfirmDelete}
                 disabled={deletingChannel}
-                className={`px-4 py-2 rounded-xl font-bold text-xs text-white transition cursor-pointer flex items-center gap-1.5 shadow-2xs ${
-                  deleteMode === 'purge_all'
+                className={`px-4 py-2 rounded-xl font-bold text-xs text-white transition cursor-pointer flex items-center gap-1.5 shadow-2xs ${deleteMode === 'purge_all'
                     ? 'bg-red-600 hover:bg-red-700'
                     : deleteMode === 'clear_data'
-                    ? 'bg-amber-600 hover:bg-amber-700'
-                    : 'bg-primary-600 hover:bg-primary-700'
-                }`}
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : 'bg-primary-600 hover:bg-primary-700'
+                  }`}
               >
                 {deletingChannel ? (
                   <>

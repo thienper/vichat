@@ -19,9 +19,9 @@ process.on('uncaughtException', (err: any) => {
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  // Global prefix (ngoại trừ đường dẫn callback Webhook / OAuth của Facebook)
+  // Global prefix (ngoại trừ đường dẫn callback Webhook / OAuth của Facebook + Instagram)
   app.setGlobalPrefix('api/v1', {
-    exclude: ['channels/fb-bridge/callback'],
+    exclude: ['channels/fb-bridge/callback', 'channels/ig-bridge/callback'],
   });
 
   // CORS — Whitelist origins từ env để tránh bất kỳ website nào cũng gọi được API.
@@ -33,6 +33,16 @@ async function bootstrap() {
   ];
   if (process.env.FRONTEND_URL) {
     defaultOrigins.push(process.env.FRONTEND_URL);
+  }
+  // Tự động thêm origin từ ngrok URL (FB/IG redirect) vào CORS whitelist
+  for (const envKey of ['FB_REDIRECT_URI', 'IG_REDIRECT_URI']) {
+    try {
+      const rawUrl = (process.env[envKey] || '').split('#')[0].trim();
+      if (rawUrl) {
+        const parsed = new URL(rawUrl);
+        defaultOrigins.push(parsed.origin); // e.g. https://xxx.ngrok-free.dev
+      }
+    } catch { /* ignore invalid URLs */ }
   }
   const envOrigins = (process.env.ALLOWED_ORIGINS || '')
     .split(',')
@@ -51,7 +61,7 @@ async function bootstrap() {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'ngrok-skip-browser-warning'],
   });
 
   // Global validation pipe

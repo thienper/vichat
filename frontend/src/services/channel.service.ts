@@ -3,7 +3,7 @@ import { ApiService } from './api.service';
 export interface ChannelItem {
   id: string;
   tenantId: string;
-  platform: 'zalo' | 'telegram' | 'facebook' | string;
+  platform: 'zalo' | 'telegram' | 'facebook' | 'instagram' | string;
   name: string;
   uid: string;
   avatarUrl?: string | null;
@@ -172,6 +172,47 @@ export class ChannelService {
     return ApiService.get<any>(`/channels/fb-bridge/test-page/${channelId}`);
   }
 
+  // ── Instagram ──────────────────────────────
+
+  /**
+   * Tự dò Instagram Business Account từ các Facebook Pages đã kết nối.
+   * Không cần OAuth mới — dùng Page Token đã lưu sẵn.
+   */
+  static async discoverIgFromFbPages(): Promise<{
+    success: boolean;
+    addedCount: number;
+    scannedPages: number;
+    details: { pageName: string; igUsername?: string; status: string }[];
+    message: string;
+  }> {
+    return ApiService.post<{
+      success: boolean;
+      addedCount: number;
+      scannedPages: number;
+      details: { pageName: string; igUsername?: string; status: string }[];
+      message: string;
+    }>('/channels/ig-bridge/discover', {});
+  }
+
+  /**
+   * Test kiểm tra trạng thái kết nối IG Business Account
+   */
+  static async testIgConfig(channelId: string): Promise<{
+    isReady: boolean;
+    accountName: string;
+    igUserId: string;
+    tokenAlive: boolean;
+    webhookActive: boolean;
+  }> {
+    return ApiService.get<{
+      isReady: boolean;
+      accountName: string;
+      igUserId: string;
+      tokenAlive: boolean;
+      webhookActive: boolean;
+    }>(`/channels/ig-bridge/test/${channelId}`);
+  }
+
   /**
    * Bật/Tắt AI tự động phản hồi cho kênh
    */
@@ -181,4 +222,29 @@ export class ChannelService {
       aiLevel,
     });
   }
+
+  // ── Comment Auto-reply ──────────────────────────────
+
+  static async getCommentConfig(channelId: string): Promise<{
+    channelId: string;
+    enabled: boolean;
+    keywords: string[];
+    publicReply: string;
+    privateReply: string | null;
+  }> {
+    return ApiService.get(`/channels/${channelId}/comment-config`);
+  }
+
+  static async saveCommentConfig(
+    channelId: string,
+    dto: {
+      enabled?: boolean;
+      keywords?: string[];
+      publicReply?: string;
+      privateReply?: string | null;
+    },
+  ): Promise<unknown> {
+    return ApiService.put(`/channels/${channelId}/comment-config`, dto);
+  }
 }
+

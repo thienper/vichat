@@ -1,6 +1,7 @@
-import { Injectable, Logger, Inject, forwardRef } from '@nestjs/common';
+import { Injectable, Logger, Inject, forwardRef, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../infra/prisma.service';
 import { InboxService } from '../../inbox/inbox.service';
+import { CommentAutoReplyService } from '../comment-auto-reply/comment-auto-reply.service';
 import fetch from 'node-fetch';
 
 @Injectable()
@@ -11,7 +12,9 @@ export class FbBridgeService {
     private readonly prisma: PrismaService,
     @Inject(forwardRef(() => InboxService))
     private readonly inboxService: InboxService,
-  ) {}
+    @Optional()
+    private readonly commentAutoReplyService?: CommentAutoReplyService,
+  ) { }
 
   private getAppConfig() {
     const rawAppId = process.env.FB_APP_ID || '';
@@ -96,6 +99,9 @@ export class FbBridgeService {
       'pages_messaging',
       'pages_read_engagement',
       'pages_manage_metadata',
+      'pages_manage_engagement',
+      'instagram_basic',
+      'instagram_manage_messages',
       'public_profile',
     ].join(',');
 
@@ -194,6 +200,8 @@ export class FbBridgeService {
     const tenantId = stateObj.tenantId || (await this.getDefaultTenantId());
     const groupName = stateObj.displayName || '';
 
+    this.logger.log(`FB OAuth callback: tenantId=${tenantId}, stateObj=${JSON.stringify(stateObj)}`);
+
     // 1. Đổi Code ➔ Short-lived User Token
     const tokenUrl = `https://graph.facebook.com/v20.0/oauth/access_token?client_id=${appId}&client_secret=${appSecret}&redirect_uri=${encodeURIComponent(
       redirectUri,
@@ -215,10 +223,24 @@ export class FbBridgeService {
     const longLivedData: any = await longLivedRes.json();
     const longLivedUserToken = longLivedData.access_token || shortLivedUserToken;
 
-    // 3. Lấy danh sách Fanpage của User
+    // 3. Inspect Token Permissions
+    const appToken = `${appId}|${appSecret}`;
+    try {
+      const debugRes = await fetch(
+        `https://graph.facebook.com/v20.0/debug_token?input_token=${longLivedUserToken}&access_token=${appToken}`,
+      );
+      const debugData = await debugRes.json();
+      this.logger.log(`FB OAuth User Token Debug: ${JSON.stringify(debugData)}`);
+    } catch (e) {
+      this.logger.warn(`Lỗi debug token: ${e}`);
+    }
+
+    // 4. Lấy danh sách Fanpage của User
     const pagesUrl = `https://graph.facebook.com/v20.0/me/accounts?fields=id,name,access_token,picture{url}&access_token=${longLivedUserToken}`;
     const pagesRes = await fetch(pagesUrl);
     const pagesData: any = await pagesRes.json();
+
+    this.logger.log(`FB OAuth callback pagesData: ${JSON.stringify(pagesData)}`);
 
     if (!pagesData.data || !Array.isArray(pagesData.data)) {
       throw new Error('Không lấy được danh sách Trang Facebook của tài khoản này');
@@ -362,11 +384,13 @@ export class FbBridgeService {
   }
 
   async handleIncomingWebhook(body: any): Promise<void> {
-    if (body.object !== 'page') return;
+    this.logger.log(`Incoming Webhook payload: object=${body?.object}, entryCount=${body?.entry?.length}`);
+    if (body?.object !== 'page') return;
     const startMs = Date.now();
 
-    for (const entry of body.entry || []) {
+    for (const entry of body?.entry || []) {
       const pageId = String(entry.id);
+      this.logger.log(`Webhook entry: pageId=${pageId}, hasChanges=${Boolean(entry.changes)}, changesCount=${entry.changes?.length || 0}`);
 
       // Tìm 1 kênh Facebook duy nhất phù hợp (ưu tiên fb_official > facebook)
       const channel = await this.prisma.channel.findFirst({
@@ -390,6 +414,16 @@ export class FbBridgeService {
       ];
 
       for (const change of entry.changes || []) {
+        // Route feed/comment events to CommentAutoReplyService
+        if (change.field === 'feed' && change.value?.item === 'comment' && this.commentAutoReplyService) {
+          try {
+            await this.commentAutoReplyService.handleFbFeedChange(channel, change);
+          } catch (err: unknown) {
+            const errMsg = err instanceof Error ? err.message : String(err);
+            this.logger.error(`FB Comment auto-reply error: ${errMsg}`);
+          }
+          continue;
+        }
         if (change.value && (change.value.message || change.value.sender)) {
           messagingList.push(change.value);
         }
@@ -551,7 +585,7 @@ export class FbBridgeService {
         appIdValid = true;
         appToken = data.access_token;
       }
-    } catch (e) {}
+    } catch (e) { }
 
     if (appToken) {
       try {
@@ -576,7 +610,7 @@ export class FbBridgeService {
             }
           }
         }
-      } catch (e) {}
+      } catch (e) { }
     }
 
     // Kiểm tra thêm từ danh sách Page Subscriptions đang hoạt động trong DB
@@ -603,7 +637,7 @@ export class FbBridgeService {
           }
         }
       }
-    } catch (e) {}
+    } catch (e) { }
 
     const missingFields = Object.keys(fields).filter((k) => !fields[k]);
 
@@ -674,7 +708,7 @@ export class FbBridgeService {
           webhookFeed = subscribedFields.includes('feed');
         }
       }
-    } catch (e) {}
+    } catch (e) { }
 
     return {
       isReady: tokenAlive && webhookMessages,
