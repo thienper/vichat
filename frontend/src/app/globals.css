@@ -638,4 +638,25 @@ html.dark .bg-sky-600 {
 .btn-lift:active {
   transform: scale(0.98);
 }
+
+/* ── Banner Marquee Running Text Animation ── */
+@keyframes marquee {
+  0% {
+    transform: translateX(100%);
+  }
+  100% {
+    transform: translateX(-100%);
+  }
+}
+
+.animate-marquee {
+  display: inline-block;
+  white-space: nowrap;
+  animation: marquee 22s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
 

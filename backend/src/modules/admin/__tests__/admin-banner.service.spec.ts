@@ -3,7 +3,7 @@ import { NotFoundException } from '@nestjs/common';
 import { AdminBannerService } from '../banner/admin-banner.service';
 import { PrismaService } from '../../../infra/prisma.service';
 import { AdminAuditLogService } from '../audit-log/admin-audit-log.service';
-import { BannerPosition, BannerAudience } from '../banner/dto/create-banner.dto';
+import { BannerPosition, BannerAudience, BannerType } from '../banner/dto/create-banner.dto';
 
 describe('AdminBannerService', () => {
   let service: AdminBannerService;
@@ -86,4 +86,39 @@ describe('AdminBannerService', () => {
     const freeBanners = await service.getActiveBanners('dashboard_top', 'tenant-2', 'free');
     expect(freeBanners.map((b) => b.id)).toEqual(['b1', 'b2']);
   });
+
+  it('should create and update image_slider banner with slides and interval', async () => {
+    const sliderBanner = {
+      id: 'slider-1',
+      title: 'Carousel Khuyến Mãi AI',
+      type: 'image_slider',
+      sliderImages: [
+        { imageUrl: 'https://example.com/slide1.jpg', title: 'Slide 1' },
+        { imageUrl: 'https://example.com/slide2.jpg', title: 'Slide 2' },
+      ],
+      sliderInterval: 5,
+      position: 'dashboard_inline',
+      isActive: true,
+    };
+    mockPrisma.adminBanner.create.mockResolvedValue(sliderBanner);
+
+    const created = await service.createBanner(
+      {
+        title: 'Carousel Khuyến Mãi AI',
+        type: BannerType.IMAGE_SLIDER,
+        sliderImages: [
+          { imageUrl: 'https://example.com/slide1.jpg', title: 'Slide 1' },
+          { imageUrl: 'https://example.com/slide2.jpg', title: 'Slide 2' },
+        ],
+        sliderInterval: 5,
+        position: BannerPosition.DASHBOARD_INLINE,
+      },
+      'admin-id',
+    );
+
+    expect(created.type).toBe('image_slider');
+    expect(created.sliderImages).toHaveLength(2);
+    expect(created.sliderInterval).toBe(5);
+  });
 });
+

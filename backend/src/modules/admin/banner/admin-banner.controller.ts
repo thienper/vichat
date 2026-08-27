@@ -58,6 +58,15 @@ export class AdminBannerController {
     return this.bannerService.updateBanner(id, dto, adminId, adminEmail);
   }
 
+  @Patch(':id/toggle')
+  async toggleBanner(
+    @Param('id') id: string,
+    @CurrentUser('userId') adminId: string,
+    @CurrentUser('email') adminEmail: string,
+  ) {
+    return this.bannerService.toggleBanner(id, adminId, adminEmail);
+  }
+
   @Delete(':id')
   async deleteBanner(
     @Param('id') id: string,
@@ -66,4 +75,5 @@ export class AdminBannerController {
   ) {
     return this.bannerService.deleteBanner(id, adminId, adminEmail);
   }
+
 }

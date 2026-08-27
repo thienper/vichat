@@ -1,6 +1,5 @@
 import { Controller, Get, Post, Param, Query, HttpCode, HttpStatus } from '@nestjs/common';
 import { Public } from '../../../shared/decorators/public.decorator';
-import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { AdminBannerService } from './admin-banner.service';
 
 @Controller('banners')
@@ -13,8 +12,14 @@ export class BannerClientController {
     @Query('position') position?: string,
     @Query('tenantId') tenantId?: string,
     @Query('package') packageName?: string,
+    @Query('pathname') pathname?: string,
   ) {
-    return this.bannerService.getActiveBanners(position || 'dashboard_top', tenantId, packageName);
+    return this.bannerService.getActiveBanners(
+      position || 'top_header',
+      tenantId,
+      packageName,
+      pathname,
+    );
   }
 
   @Public()

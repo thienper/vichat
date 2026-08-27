@@ -18,6 +18,8 @@ import { ReportService, OverviewKpiData } from '@/services/report.service';
 import FloatingChannelBar from '@/components/dashboard/FloatingChannelBar';
 import PlatformLogo from '@/components/common/PlatformLogo';
 import DashboardFooter from '@/components/layout/DashboardFooter';
+import DashboardInlineBanner from '@/components/banners/DashboardInlineBanner';
+
 
 const quickAccessItems = [
   { Icon: Inbox, label: 'Hộp thư', href: '/dashboard/inbox', color: 'text-indigo-500 bg-indigo-500/10 hover:bg-indigo-500/20' },
@@ -208,11 +210,12 @@ export default function DashboardPage() {
       <Topbar title="Tổng quan" />
       <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
         
-        {/* ================= Welcome Banner (Clean Modern SaaS Card) ================= */}
+        {/* ================= Welcome Card (Greeting & Quick Actions) ================= */}
         <Card className="border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs relative overflow-hidden rounded-2xl">
           <div className="absolute top-0 right-0 w-96 h-96 bg-primary/5 dark:bg-primary/10 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
-          <CardContent className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10">
-            <div className="space-y-1.5">
+          <CardContent className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10">
+            {/* Left Greeting Info */}
+            <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <Badge variant="outline" className="px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-primary/10 text-primary border-primary/25 gap-1.5 rounded-full shadow-xs">
                   <Sparkles className="w-3 h-3" />
@@ -227,8 +230,12 @@ export default function DashboardPage() {
               </p>
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
-              <Badge variant="outline" className="h-10 px-3.5 gap-2 font-semibold text-xs rounded-xl border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shadow-xs">
+            {/* Right Action Column */}
+            <div className="flex items-center gap-2.5 shrink-0 flex-wrap sm:flex-nowrap">
+              <Badge
+                variant="outline"
+                className="h-9 px-3.5 gap-2 font-semibold text-[11px] rounded-xl border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shadow-xs justify-center select-none"
+              >
                 <span className="relative flex h-2 w-2">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
@@ -237,18 +244,25 @@ export default function DashboardPage() {
                   {data ? `${data.channelsSummary.connected} / ${data.channelsSummary.total} kênh kết nối` : 'Đang tải...'}
                 </span>
               </Badge>
+
               <Button
                 onClick={() => router.push('/dashboard/inbox')}
-                className="h-10 px-4 text-xs font-bold gap-2 rounded-xl shadow-md shadow-primary/20 bg-primary hover:bg-primary-600 text-white cursor-pointer transition-all active:scale-[0.98]"
+                className="h-9 px-4 text-xs font-bold gap-2 rounded-xl shadow-md shadow-primary/20 bg-primary hover:bg-primary-600 text-white cursor-pointer transition-all active:scale-[0.98]"
               >
-                <Inbox className="w-4 h-4" /> Mở Hộp thư
+                <Inbox className="w-4 h-4" />
+                <span>Mở Hộp thư</span>
               </Button>
             </div>
           </CardContent>
         </Card>
 
+        {/* ================= Dashboard Inline Banner / Carousel (Hero Display) ================= */}
+        <DashboardInlineBanner />
+
         {/* ================= Live Floating Multi-Channel Status Bar ================= */}
         <FloatingChannelBar />
+
+
 
         {/* ================= KPI Grid (Clean Cards & Subtle Shadows) ================= */}
         {loading ? (

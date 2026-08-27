@@ -976,15 +976,32 @@ model AdminBanner {
   id               String    @id @default(uuid())
   title            String
   description      String?
-  imageUrl         String
+  type             String    @default("image_gif") // image_gif, running_text, rich_content, image_slider
+  imageUrl         String?
   fallbackImageUrl String?
+  sliderImages     Json?     // [{ imageUrl: string, title?: string, description?: string, linkUrl?: string, ctaText?: string }]
+  sliderInterval   Int?      @default(4) // Số giây chuyển slide (mặc định 4s)
+  marqueeText      String?   @db.Text
+  marqueeSpeed     Int?      @default(25)
+  backgroundColor  String?   @default("#1E1B4B")
+  textColor        String?   @default("#FFFFFF")
+  ctaText          String?
+  ctaLink          String?
   linkUrl          String?
-  position         String    @default("dashboard_top") // dashboard_top, login, landing, popup
+  position         String    @default("dashboard_inline") // top_header, popup_modal, dashboard_inline, login, landing
   targetAudience   String    @default("all") // all, free_only, pro_only, enterprise_only, specific_tenants
   targetTenantIds  String[]  @default([])
   priority         Int       @default(0)
   isActive         Boolean   @default(true)
-  startDate        DateTime?
+  closeable              Boolean   @default(true)
+  autoCloseSeconds       Int?      @default(0)
+  dismissPolicy          String    @default("always_reload") // always_reload, session_only, time_interval, never_again
+  dismissCooldownMinutes Int?      @default(1440) // Phút chờ hiển thị lại khi chọn time_interval (mặc định 24h = 1440)
+  targetPagesMode        String    @default("all") // all, landing_only, dashboard_all, auth_pages, specific_urls
+  targetUrls             String[]  @default([]) // Danh sách URL cụ thể e.g. ["/", "/dashboard/inbox", "/pricing"]
+  startDate              DateTime?
+
+
   endDate          DateTime?
   displayTimeRange String?   // "08:00-22:00"
   daysOfWeek       Int[]     @default([0, 1, 2, 3, 4, 5, 6])
@@ -997,6 +1014,7 @@ model AdminBanner {
   @@index([isActive, position])
   @@index([startDate, endDate])
 }
+
 
 model EmailTemplate {
   id          String          @id @default(uuid())

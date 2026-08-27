@@ -12,11 +12,11 @@ export class AdminBannerService {
     private readonly auditLogService: AdminAuditLogService,
   ) {}
 
-  async listBanners(page = 1, limit = 20, position?: string, isActive?: boolean) {
+  async listBanners(page = 1, limit = 50, position?: string, isActive?: boolean) {
     const skip = (page - 1) * limit;
     const where: Record<string, unknown> = {};
 
-    if (position) {
+    if (position && position !== 'all') {
       where.position = position;
     }
 
@@ -58,11 +58,7 @@ export class AdminBannerService {
   }
 
   async createBanner(
-    dto: CreateBannerDto & {
-      fallbackImageUrl?: string;
-      displayTimeRange?: string;
-      daysOfWeek?: number[];
-    },
+    dto: CreateBannerDto,
     adminId: string,
     adminEmail?: string,
   ) {
@@ -70,14 +66,29 @@ export class AdminBannerService {
       data: {
         title: dto.title,
         description: dto.description ?? null,
-        imageUrl: dto.imageUrl,
+        type: dto.type ?? 'image_gif',
+        imageUrl: dto.imageUrl ?? null,
         fallbackImageUrl: dto.fallbackImageUrl ?? null,
+        sliderImages: dto.sliderImages !== undefined ? (dto.sliderImages as any) : null,
+        sliderInterval: dto.sliderInterval ?? 4,
+        marqueeText: dto.marqueeText ?? null,
+        marqueeSpeed: dto.marqueeSpeed ?? 25,
+        backgroundColor: dto.backgroundColor ?? '#1E1B4B',
+        textColor: dto.textColor ?? '#FFFFFF',
+        ctaText: dto.ctaText ?? null,
+        ctaLink: dto.ctaLink ?? null,
         linkUrl: dto.linkUrl ?? null,
-        position: dto.position ?? 'dashboard_top',
+        position: dto.position ?? 'dashboard_inline',
         targetAudience: dto.targetAudience ?? 'all',
         targetTenantIds: dto.targetTenantIds ?? [],
         priority: dto.priority ?? 0,
         isActive: dto.isActive ?? true,
+        closeable: dto.closeable ?? true,
+        autoCloseSeconds: dto.autoCloseSeconds ?? 0,
+        dismissPolicy: dto.dismissPolicy ?? 'always_reload',
+        dismissCooldownMinutes: dto.dismissCooldownMinutes ?? 1440,
+        targetPagesMode: dto.targetPagesMode ?? 'all',
+        targetUrls: dto.targetUrls ?? [],
         startDate: dto.startDate ? new Date(dto.startDate) : null,
         endDate: dto.endDate ? new Date(dto.endDate) : null,
         displayTimeRange: dto.displayTimeRange ?? null,
@@ -100,11 +111,7 @@ export class AdminBannerService {
 
   async updateBanner(
     id: string,
-    dto: UpdateBannerDto & {
-      fallbackImageUrl?: string;
-      displayTimeRange?: string;
-      daysOfWeek?: number[];
-    },
+    dto: UpdateBannerDto,
     adminId: string,
     adminEmail?: string,
   ) {
@@ -116,16 +123,31 @@ export class AdminBannerService {
     const updated = await this.prisma.adminBanner.update({
       where: { id },
       data: {
-        ...(dto.title ? { title: dto.title } : {}),
+        title: dto.title ?? existing.title,
         description: dto.description !== undefined ? dto.description : existing.description,
-        ...(dto.imageUrl ? { imageUrl: dto.imageUrl } : {}),
+        type: dto.type ?? existing.type,
+        imageUrl: dto.imageUrl !== undefined ? dto.imageUrl : existing.imageUrl,
         fallbackImageUrl: dto.fallbackImageUrl !== undefined ? dto.fallbackImageUrl : existing.fallbackImageUrl,
+        sliderImages: dto.sliderImages !== undefined ? (dto.sliderImages as any) : existing.sliderImages,
+        sliderInterval: dto.sliderInterval !== undefined ? dto.sliderInterval : existing.sliderInterval,
+        marqueeText: dto.marqueeText !== undefined ? dto.marqueeText : existing.marqueeText,
+        marqueeSpeed: dto.marqueeSpeed !== undefined ? dto.marqueeSpeed : existing.marqueeSpeed,
+        backgroundColor: dto.backgroundColor !== undefined ? dto.backgroundColor : existing.backgroundColor,
+        textColor: dto.textColor !== undefined ? dto.textColor : existing.textColor,
+        ctaText: dto.ctaText !== undefined ? dto.ctaText : existing.ctaText,
+        ctaLink: dto.ctaLink !== undefined ? dto.ctaLink : existing.ctaLink,
         linkUrl: dto.linkUrl !== undefined ? dto.linkUrl : existing.linkUrl,
-        ...(dto.position ? { position: dto.position } : {}),
-        ...(dto.targetAudience ? { targetAudience: dto.targetAudience } : {}),
-        ...(dto.targetTenantIds ? { targetTenantIds: dto.targetTenantIds } : {}),
-        ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
-        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        position: dto.position ?? existing.position,
+        targetAudience: dto.targetAudience ?? existing.targetAudience,
+        targetTenantIds: dto.targetTenantIds !== undefined ? dto.targetTenantIds : existing.targetTenantIds,
+        priority: dto.priority !== undefined ? dto.priority : existing.priority,
+        isActive: dto.isActive !== undefined ? dto.isActive : existing.isActive,
+        closeable: dto.closeable !== undefined ? dto.closeable : existing.closeable,
+        autoCloseSeconds: dto.autoCloseSeconds !== undefined ? dto.autoCloseSeconds : existing.autoCloseSeconds,
+        dismissPolicy: dto.dismissPolicy ?? existing.dismissPolicy,
+        dismissCooldownMinutes: dto.dismissCooldownMinutes !== undefined ? dto.dismissCooldownMinutes : existing.dismissCooldownMinutes,
+        targetPagesMode: dto.targetPagesMode ?? existing.targetPagesMode,
+        targetUrls: dto.targetUrls !== undefined ? dto.targetUrls : existing.targetUrls,
         startDate: dto.startDate ? new Date(dto.startDate) : existing.startDate,
         endDate: dto.endDate ? new Date(dto.endDate) : existing.endDate,
         displayTimeRange: dto.displayTimeRange !== undefined ? dto.displayTimeRange : existing.displayTimeRange,
@@ -141,6 +163,30 @@ export class AdminBannerService {
       entityId: id,
       oldValue: existing as unknown as Record<string, unknown>,
       newValue: updated as unknown as Record<string, unknown>,
+    });
+
+    return updated;
+  }
+
+  async toggleBanner(id: string, adminId: string, adminEmail?: string) {
+    const existing = await this.prisma.adminBanner.findUnique({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException(`Không tìm thấy Banner với ID: ${id}`);
+    }
+
+    const updated = await this.prisma.adminBanner.update({
+      where: { id },
+      data: { isActive: !existing.isActive },
+    });
+
+    await this.auditLogService.log({
+      adminId,
+      adminEmail,
+      action: 'TOGGLE_BANNER',
+      entityType: 'banner',
+      entityId: id,
+      oldValue: { isActive: existing.isActive },
+      newValue: { isActive: updated.isActive },
     });
 
     return updated;
@@ -167,61 +213,90 @@ export class AdminBannerService {
   }
 
   // ── Client Facing Resolution ──
-  async getActiveBanners(position = 'dashboard_top', tenantId?: string, packageName?: string) {
+  async getActiveBanners(position = 'top_header', tenantId?: string, packageName?: string, pathname?: string) {
     const now = new Date();
     const currentDay = now.getDay();
     const currentHourMin = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
+    // Normalize positions
+    const positionAliases: Record<string, string[]> = {
+      top_header: ['top_header'],
+      popup_modal: ['popup_modal', 'popup'],
+      dashboard_inline: ['dashboard_inline', 'dashboard_top'],
+      login: ['login'],
+      landing: ['landing'],
+    };
+
+    const targetPositions = positionAliases[position] || [position];
+
     const banners = await this.prisma.adminBanner.findMany({
       where: {
         isActive: true,
-        position,
-        OR: [
-          { startDate: null },
-          { startDate: { lte: now } },
-        ],
+        position: { in: targetPositions },
+        OR: [{ startDate: null }, { startDate: { lte: now } }],
         AND: [
           {
-            OR: [
-              { endDate: null },
-              { endDate: { gte: now } },
-            ],
+            OR: [{ endDate: null }, { endDate: { gte: now } }],
           },
         ],
       },
       orderBy: { priority: 'desc' },
     });
 
-    // Filter by audience logic & schedule timeframe
-    return banners
-      .filter((b) => {
-        // Day of week check
-        if (b.daysOfWeek && b.daysOfWeek.length > 0 && !b.daysOfWeek.includes(currentDay)) {
+    // Filter by audience, schedule timeframe, and target pages/URLs
+    return banners.filter((b) => {
+      // 1. Day of week check
+      if (b.daysOfWeek && b.daysOfWeek.length > 0 && !b.daysOfWeek.includes(currentDay)) {
+        return false;
+      }
+
+      // 2. Time range check e.g. "08:00-22:00"
+      if (b.displayTimeRange && b.displayTimeRange.includes('-')) {
+        const [start, end] = b.displayTimeRange.split('-');
+        if (start && end && (currentHourMin < start || currentHourMin > end)) {
           return false;
         }
+      }
 
-        // Time range check e.g. "08:00-22:00"
-        if (b.displayTimeRange && b.displayTimeRange.includes('-')) {
-          const [start, end] = b.displayTimeRange.split('-');
-          if (start && end && (currentHourMin < start || currentHourMin > end)) {
-            return false;
+      // 3. Audience target check
+      if (b.targetAudience === 'free_only' && packageName !== 'free') return false;
+      if (b.targetAudience === 'pro_only' && packageName !== 'pro') return false;
+      if (b.targetAudience === 'enterprise_only' && packageName !== 'enterprise') return false;
+      if (b.targetAudience === 'specific_tenants' && (!tenantId || !b.targetTenantIds.includes(tenantId))) {
+        return false;
+      }
+
+      // 4. Target Pages / URL check
+      if (pathname) {
+        const cleanPath = pathname.split('?')[0].replace(/\/$/, '') || '/';
+        const mode = b.targetPagesMode || 'all';
+
+        if (mode === 'landing_only') {
+          if (cleanPath !== '/') return false;
+        } else if (mode === 'dashboard_all') {
+          if (!cleanPath.startsWith('/dashboard')) return false;
+        } else if (mode === 'auth_pages') {
+          const isAuth = ['/login', '/register', '/forgot-password', '/activate'].some((p) =>
+            cleanPath.startsWith(p),
+          );
+          if (!isAuth) return false;
+        } else if (mode === 'specific_urls') {
+          if (b.targetUrls && b.targetUrls.length > 0) {
+            const isMatched = b.targetUrls.some((u) => {
+              const cleanU = u.trim().replace(/\/$/, '') || '/';
+              if (cleanU.endsWith('/*')) {
+                const prefix = cleanU.replace('/*', '');
+                return cleanPath.startsWith(prefix);
+              }
+              return cleanPath === cleanU;
+            });
+            if (!isMatched) return false;
           }
         }
+      }
 
-        // Audience target check
-        if (b.targetAudience === 'all') return true;
-        if (b.targetAudience === 'free_only' && packageName === 'free') return true;
-        if (b.targetAudience === 'pro_only' && packageName === 'pro') return true;
-        if (b.targetAudience === 'enterprise_only' && packageName === 'enterprise') return true;
-        if (b.targetAudience === 'specific_tenants' && tenantId && b.targetTenantIds.includes(tenantId)) {
-          return true;
-        }
-        return false;
-      })
-      .map((b) => {
-        // If expired or not matched but has fallback, can handle on client
-        return b;
-      });
+      return true;
+    });
   }
 
   async recordImpression(bannerId: string) {
