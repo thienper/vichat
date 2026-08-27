@@ -124,4 +124,32 @@ export class MailerService {
       return false;
     }
   }
+
+  /**
+   * Send custom HTML email (campaigns, announcements, alerts)
+   */
+  async sendCustomEmail(
+    toEmail: string,
+    subject: string,
+    htmlContent: string,
+    senderName = 'ViChat System',
+  ): Promise<boolean> {
+    const from = this.configService.get<string>('SMTP_FROM', 'nghiemchithien471@gmail.com');
+
+    try {
+      const info = await this.transporter.sendMail({
+        from: `"${senderName}" <${from}>`,
+        to: toEmail,
+        subject,
+        html: htmlContent,
+      });
+
+      this.logger.log(`SMTP Campaign Email sent to ${toEmail} (Message ID: ${info.messageId})`);
+      return true;
+    } catch (error) {
+      this.logger.error(`Failed to send SMTP campaign email to ${toEmail}:`, error);
+      return false;
+    }
+  }
 }
+

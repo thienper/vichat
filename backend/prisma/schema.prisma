@@ -970,3 +970,254 @@ model BirthdayLog {
   @@index([tenantId, year])
 }
 
+// ── SuperAdmin & Platform Management ──────────────────────
+
+model AdminBanner {
+  id               String    @id @default(uuid())
+  title            String
+  description      String?
+  imageUrl         String
+  fallbackImageUrl String?
+  linkUrl          String?
+  position         String    @default("dashboard_top") // dashboard_top, login, landing, popup
+  targetAudience   String    @default("all") // all, free_only, pro_only, enterprise_only, specific_tenants
+  targetTenantIds  String[]  @default([])
+  priority         Int       @default(0)
+  isActive         Boolean   @default(true)
+  startDate        DateTime?
+  endDate          DateTime?
+  displayTimeRange String?   // "08:00-22:00"
+  daysOfWeek       Int[]     @default([0, 1, 2, 3, 4, 5, 6])
+  impressions      Int       @default(0)
+  clicks           Int       @default(0)
+  createdBy        String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([isActive, position])
+  @@index([startDate, endDate])
+}
+
+model EmailTemplate {
+  id          String          @id @default(uuid())
+  name        String
+  subject     String
+  htmlContent String          @db.Text
+  category    String          // welcome, promotion, event, warning, congrats, weekly_digest, monthly_digest, system
+  variables   Json?           // [{ key: "userName", description: "Tên người dùng" }]
+  isActive    Boolean         @default(true)
+  createdBy   String
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  campaigns   EmailCampaign[]
+
+  @@index([category, isActive])
+}
+
+model EmailCampaign {
+  id                String           @id @default(uuid())
+  name              String
+  templateId        String?
+  template          EmailTemplate?   @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  subject           String
+  htmlContent       String           @db.Text
+  type              String           @default("manual") // manual, auto_welcome, auto_warning, auto_congrats, weekly_digest, monthly_digest, re_engagement, trial_ending
+  audienceType      String           @default("all") // all, by_package, by_status, specific_tenants, custom
+  audienceFilter    Json?            // { packageIds: [], statuses: [], tenantIds: [] }
+  targetAudience    String           @default("all") // all, new_users, long_time_free, pro_users, enterprise_users, just_subscribed, near_expiration, custom_tenants
+  specificTenantIds String[]         @default([])
+  recurrence        String           @default("none") // none, daily, weekly, monthly, yearly
+  campaignType      String           @default("scheduled") // scheduled, automation
+  scheduledAt       DateTime?
+  nextRunAt         DateTime?
+  lastRunAt         DateTime?
+  isRecurring       Boolean          @default(false)
+  recurringCron     String?          // e.g. "0 9 * * 1" for weekly Monday 9AM
+  status            String           @default("draft") // draft, scheduled, active, paused, sending, completed, failed, cancelled
+  totalRecipients   Int              @default(0)
+  sentCount         Int              @default(0)
+  failedCount       Int              @default(0)
+  openedCount       Int              @default(0)
+  clickedCount      Int              @default(0)
+  bouncedCount      Int              @default(0)
+  batchSize         Int              @default(50)
+  createdBy         String
+  startedAt         DateTime?
+  completedAt       DateTime?
+  errorMessage      String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  recipients        EmailRecipient[]
+  logs              EmailLog[]
+
+  @@index([status])
+  @@index([type])
+  @@index([scheduledAt])
+}
+
+model EmailRecipient {
+  id           String        @id @default(uuid())
+  campaignId   String
+  campaign     EmailCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  email        String
+  tenantId     String?
+  userId       String?
+  status       String        @default("pending") // pending, sent, delivered, opened, clicked, bounced, failed
+  sentAt       DateTime?
+  openedAt     DateTime?
+  clickedAt    DateTime?
+  errorMessage String?
+  createdAt    DateTime      @default(now())
+
+  @@unique([campaignId, email])
+  @@index([campaignId, status])
+}
+
+model EmailLog {
+  id             String         @id @default(uuid())
+  campaignId     String?
+  campaign       EmailCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  campaignName   String
+  recipientEmail String
+  tenantId       String?
+  tenantName     String?
+  subject        String
+  content        String?        @db.Text
+  status         String         @default("sent") // sent, failed, skipped
+  error          String?
+  messageId      String?
+  targetAudience String?
+  triggerReason  String?
+  sentAt         DateTime       @default(now())
+  createdAt      DateTime       @default(now())
+
+  @@index([campaignId])
+  @@index([status])
+  @@index([recipientEmail])
+  @@index([sentAt])
+}
+
+// ── AI Industry Prompt Templates Catalog ──────────────────────
+
+model AiIndustryCategory {
+  id        String               @id @default(uuid())
+  name      String               @unique // Làm đẹp & Sức khỏe, Thời trang & May mặc, etc.
+  slug      String               @unique
+  icon      String?              // Lucide icon name: Sparkles, Shirt, Smartphone, HeartPulse, Building, etc.
+  sortOrder Int                  @default(0)
+  isActive  Boolean              @default(true)
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+  templates AiIndustryTemplate[]
+
+  @@index([isActive, sortOrder])
+}
+
+model AiIndustryTemplate {
+  id              String             @id @default(uuid())
+  categoryId      String
+  category        AiIndustryCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  title           String             // Spa, Massage & Thẩm mỹ viện
+  icon            String?            // Lucide icon name: Sparkles, Heart, Shirt, etc.
+  description     String             // Tối ưu tư vấn liệu trình chăm sóc da...
+  systemPrompt    String             @db.Text // System prompt kịch bản chi tiết
+  sampleFAQs      Json?              // [{ question: "...", answer: "..." }]
+  sampleDialogues Json?              // [{ user: "...", assistant: "..." }]
+  suggestedTone   String             @default("professional") // professional, enthusiastic, friendly, empathetic
+  sortOrder       Int                @default(0)
+  isActive        Boolean            @default(true)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@index([categoryId, isActive])
+  @@index([sortOrder])
+}
+
+model SystemNotification {
+  id           String    @id @default(uuid())
+  title        String
+  content      String    @db.Text
+  type         String    @default("info") // info, warning, critical, success
+  targetType   String    @default("all") // all, specific_tenants, by_package
+  targetFilter Json?     // { tenantIds: [], packageIds: [] }
+  displayType  String    @default("bell") // bell, banner, popup
+  linkUrl      String?
+  isActive     Boolean   @default(true)
+  scheduledAt  DateTime?
+  expiresAt    DateTime?
+  readCount    Int       @default(0)
+  createdBy    String
+  createdAt    DateTime  @default(now())
+
+  updatedAt    DateTime  @updatedAt
+
+  @@index([isActive, type])
+  @@index([scheduledAt])
+}
+
+model AdminAuditLog {
+  id         String   @id @default(uuid())
+  adminId    String
+  adminEmail String?
+  action     String   // CREATE_TENANT, UPDATE_TENANT, IMPERSONATE, CHANGE_PACKAGE, SEND_CAMPAIGN, etc.
+  entityType String   // tenant, user, banner, campaign, package, system_config
+  entityId   String?
+  oldValue   Json?
+  newValue   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  @@index([adminId, createdAt])
+  @@index([entityType, entityId])
+  @@index([action])
+}
+
+model SupportTicket {
+  id          String        @id @default(uuid())
+  tenantId    String
+  userId      String        // User requesting support
+  subject     String
+  description String        @db.Text
+  category    String        @default("general") // general, billing, bug, feature_request, security
+  priority    String        @default("medium") // low, medium, high, critical
+  status      String        @default("open") // open, in_progress, resolved, closed
+  assignedTo  String?       // SuperAdmin user ID
+  resolvedAt  DateTime?
+  closedAt    DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  replies     TicketReply[]
+
+  @@index([tenantId])
+  @@index([status, priority])
+  @@index([assignedTo])
+}
+
+model TicketReply {
+  id         String        @id @default(uuid())
+  ticketId   String
+  ticket     SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorId   String
+  authorType String        @default("admin") // admin, user
+  content    String        @db.Text
+  isInternal Boolean       @default(false)
+  createdAt  DateTime      @default(now())
+
+  @@index([ticketId, createdAt])
+}
+
+model SystemConfig {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  value     String   @db.Text
+  category  String   @default("general") // smtp, r2, ai, maintenance, security, general
+  label     String?
+  isSecret  Boolean  @default(false)
+  updatedBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([category])
+}
+
