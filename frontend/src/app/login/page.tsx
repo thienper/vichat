@@ -64,13 +64,8 @@ function AuthFormInner() {
     }
   };
 
-  // Quick Demo fill
-  const handleFillDemo = () => {
-    setEmail('demo@vichat.vn');
-    setPassword('Vichat@2026');
-  };
-
   // Handle Register (Send OTP)
+
   const handleSendRegisterOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
@@ -400,23 +395,9 @@ function AuthFormInner() {
                 <span>{loading ? 'Đang đăng nhập...' : 'Đăng nhập vào hệ thống'}</span>
               </Button>
             </form>
-
-            {/* Quick Demo Shortcut Pill */}
-            <div className="p-2.5 rounded-xl bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200/80 dark:border-violet-800/60 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs text-violet-900 dark:text-violet-300 font-medium">
-                <Sparkles className="w-3.5 h-3.5 text-primary shrink-0" />
-                <span className="text-[11.5px]">Thử nghiệm hệ thống tức thì:</span>
-              </div>
-              <button
-                type="button"
-                onClick={handleFillDemo}
-                className="text-[11px] font-semibold text-primary hover:text-primary-700 dark:hover:text-primary-300 bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-violet-200 dark:border-violet-700 shadow-xs cursor-pointer transition-all hover:scale-105 active:scale-95"
-              >
-                Điền mẫu Demo ⚡
-              </button>
-            </div>
           </div>
         )}
+
 
         {/* ================= MODE 2: REGISTER ================= */}
         {mode === 'register' && (

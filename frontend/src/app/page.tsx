@@ -431,7 +431,7 @@ export default function ViChatLandingPage() {
       `}</style>
 
       {/* ================= FLOATING TOP NAVIGATION ================= */}
-      <div className="fixed top-4 inset-x-0 z-50 flex justify-center px-4 pointer-events-none">
+      <div className="fixed top-[calc(var(--banner-top-offset,0px)+16px)] inset-x-0 z-40 flex justify-center px-4 pointer-events-none transition-all duration-300">
         <header className="pointer-events-auto max-w-[980px] w-full bg-background/90 dark:bg-slate-900/90 backdrop-blur-xl border border-border rounded-full shadow-lg shadow-primary/5 px-6 h-14 flex items-center justify-between transition-all">
           <Link href="/" className="flex items-center gap-2.5 no-underline group shrink-0">
             <div className="w-8 h-8 rounded-xl flex items-center justify-center overflow-hidden shrink-0 group-hover:scale-105 transition-transform">
@@ -470,7 +470,7 @@ export default function ViChatLandingPage() {
             </a>
           </nav>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 shrink-0">
             <ThemeToggle />
 
             {isLoggedIn ? (
@@ -492,7 +492,8 @@ export default function ViChatLandingPage() {
       </div>
 
       {/* ================= SECTION 1: HERO & COCKPIT PLAYGROUND ================= */}
-      <section className="relative z-20 pt-32 pb-16 px-6 max-w-[1240px] mx-auto text-center flex flex-col items-center gap-7">
+      <section className="relative z-20 pt-[calc(var(--banner-top-offset,0px)+128px)] pb-16 px-6 max-w-[1240px] mx-auto text-center flex flex-col items-center gap-7 transition-all duration-300">
+
         
         {/* Tagline Pill */}
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-card/90 border border-border font-mono text-[12px] shadow-xs backdrop-blur-md hover:border-primary/40 transition-colors">

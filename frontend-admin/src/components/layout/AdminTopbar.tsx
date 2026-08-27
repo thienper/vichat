@@ -1,0 +1,180 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import {
+  Sun,
+  Moon,
+  RotateCcw,
+  Search,
+  User,
+  LogOut,
+  ChevronDown,
+  ShieldCheck,
+} from 'lucide-react';
+import { AdminApiService } from '@/services/admin-api.service';
+import toast from 'react-hot-toast';
+
+interface AdminTopbarProps {
+  title?: string;
+  subtitle?: string;
+}
+
+export default function AdminTopbar({
+  title = 'Tổng quan hệ thống',
+  subtitle,
+}: AdminTopbarProps) {
+  const router = useRouter();
+  const [isDark, setIsDark] = useState(false);
+  const [currentUser, setCurrentUser] = useState<{
+    displayName: string;
+    email: string;
+    role: string;
+  } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    // Default theme is Light unless explicitly set to 'dark'
+    const savedTheme = localStorage.getItem('admin_theme');
+    const isDarkMode = savedTheme === 'dark';
+    setIsDark(isDarkMode);
+    if (isDarkMode) {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+
+    // Load current admin user
+    const user = AdminApiService.getCurrentUser();
+    if (user) {
+      setCurrentUser(user);
+    }
+  }, []);
+
+
+  const toggleTheme = () => {
+    const next = !isDark;
+    setIsDark(next);
+    if (next) {
+      document.documentElement.classList.add('dark');
+      localStorage.setItem('admin_theme', 'dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+      localStorage.setItem('admin_theme', 'light');
+    }
+  };
+
+  const handleLogout = () => {
+    AdminApiService.clearSession();
+    toast.success('Đã đăng xuất tài khoản quản trị');
+    router.replace('/login');
+  };
+
+  return (
+    <header className="h-16 border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-[#0F172A]/80 backdrop-blur-md px-6 flex items-center justify-between sticky top-0 z-20 transition-colors">
+      {/* ── Left Title ── */}
+      <div>
+        <h1 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+          {title}
+        </h1>
+        {subtitle && (
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {subtitle}
+          </p>
+        )}
+      </div>
+
+      {/* ── Right Actions ── */}
+      <div className="flex items-center gap-3">
+        {/* Search Bar */}
+        <div className="relative hidden md:block">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Tìm kiếm doanh nghiệp, user..."
+            className="pl-9 pr-4 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-transparent focus:border-violet-500 dark:focus:border-violet-500 focus:bg-white dark:focus:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder-slate-400 outline-none w-56 transition-all"
+          />
+        </div>
+
+        {/* Refresh Button */}
+        <button
+          onClick={() => window.location.reload()}
+          className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          title="Tải lại dữ liệu"
+        >
+          <RotateCcw className="w-4 h-4" />
+        </button>
+
+        {/* Theme Toggle Button */}
+        <button
+          onClick={toggleTheme}
+          className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          title={isDark ? 'Chuyển sang Giao diện Sáng' : 'Chuyển sang Giao diện Tối'}
+        >
+          {isDark ? (
+            <Sun className="w-4 h-4 text-amber-400" />
+          ) : (
+            <Moon className="w-4 h-4 text-slate-600" />
+          )}
+        </button>
+
+        {/* ── Admin User Profile ── */}
+        <div className="relative">
+          <button
+            onClick={() => setMenuOpen(!menuOpen)}
+            className="flex items-center gap-2.5 pl-2 pr-3 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/70 border border-slate-200 dark:border-slate-800 transition-colors"
+          >
+            <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-violet-600 to-indigo-600 flex items-center justify-center text-white text-xs font-bold shadow-sm">
+              {currentUser?.displayName ? currentUser.displayName.charAt(0).toUpperCase() : 'A'}
+            </div>
+            <div className="text-left hidden sm:block">
+              <div className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate max-w-[130px]">
+                {currentUser?.displayName || 'SuperAdmin'}
+              </div>
+              <div className="text-[10px] text-violet-600 dark:text-violet-400 font-semibold flex items-center gap-1">
+                <ShieldCheck className="w-3 h-3" />
+                FOUNDER / DEV
+              </div>
+            </div>
+            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+          </button>
+
+          {/* Profile Dropdown Menu */}
+          {menuOpen && (
+            <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-xl py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+              <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800">
+                <p className="text-xs font-bold text-slate-900 dark:text-white">
+                  {currentUser?.displayName || 'Super Admin'}
+                </p>
+                <p className="text-[11px] text-slate-400 truncate">
+                  {currentUser?.email || 'superadmin@vichat.vn'}
+                </p>
+              </div>
+
+              <div className="p-1">
+                <button
+                  onClick={() => {
+                    setMenuOpen(false);
+                    router.push('/admin/system');
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                >
+                  <User className="w-4 h-4 text-slate-400" />
+                  Cấu hình SuperAdmin
+                </button>
+
+                <button
+                  onClick={handleLogout}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl transition-colors"
+                >
+                  <LogOut className="w-4 h-4 text-rose-500" />
+                  Đăng xuất
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+}
