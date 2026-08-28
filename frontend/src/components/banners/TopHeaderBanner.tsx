@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { X, Sparkles, ArrowRight, Ticket, Copy, Check, ChevronLeft, ChevronRight, Layers } from 'lucide-react';
 import { BannerService, ClientBanner, BannerSlideItem } from '@/services/banner.service';
@@ -11,6 +11,8 @@ export default function TopHeaderBanner() {
   const [closed, setClosed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [slideIdx, setSlideIdx] = useState(0);
+
+  const bannerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     async function loadBanner() {
@@ -23,47 +25,57 @@ export default function TopHeaderBanner() {
             setClosed(false);
             setSlideIdx(0);
             BannerService.recordImpression(active.id);
-            if (typeof document !== 'undefined') {
-              document.documentElement.style.setProperty('--banner-top-offset', '42px');
-            }
 
             if (active.autoCloseSeconds && active.autoCloseSeconds > 0) {
               const timer = setTimeout(() => {
                 setClosed(true);
                 BannerService.dismissBanner(active);
-                if (typeof document !== 'undefined') {
-                  document.documentElement.style.setProperty('--banner-top-offset', '0px');
-                }
               }, active.autoCloseSeconds * 1000);
               return () => clearTimeout(timer);
             }
           } else {
             setBanner(null);
-            if (typeof document !== 'undefined') {
-              document.documentElement.style.setProperty('--banner-top-offset', '0px');
-            }
           }
         } else {
           setBanner(null);
-          if (typeof document !== 'undefined') {
-            document.documentElement.style.setProperty('--banner-top-offset', '0px');
-          }
         }
       } catch {
         setBanner(null);
-        if (typeof document !== 'undefined') {
-          document.documentElement.style.setProperty('--banner-top-offset', '0px');
-        }
       }
     }
     loadBanner();
+  }, [pathname]);
+
+  // Dynamically measure exact banner offset height and sync --banner-top-offset
+  useEffect(() => {
+    if (!banner || closed) {
+      if (typeof document !== 'undefined') {
+        document.documentElement.style.setProperty('--banner-top-offset', '0px');
+      }
+      return;
+    }
+
+    const el = bannerRef.current;
+    if (!el) return;
+
+    const updateHeight = () => {
+      const h = el.offsetHeight;
+      if (typeof document !== 'undefined') {
+        document.documentElement.style.setProperty('--banner-top-offset', `${h}px`);
+      }
+    };
+
+    updateHeight();
+    const ro = new ResizeObserver(updateHeight);
+    ro.observe(el);
 
     return () => {
+      ro.disconnect();
       if (typeof document !== 'undefined') {
         document.documentElement.style.setProperty('--banner-top-offset', '0px');
       }
     };
-  }, [pathname]);
+  }, [banner, closed]);
 
   // Image Slider Auto-rotation Timer for Top Header
   useEffect(() => {
@@ -114,6 +126,7 @@ export default function TopHeaderBanner() {
 
   return (
     <aside
+      ref={bannerRef}
       role="banner"
       aria-label="Thông báo banner"
       style={{
