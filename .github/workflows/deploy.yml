@@ -75,6 +75,24 @@ jobs:
             fi
             cd ..
 
+            # -------------------------------------------------------------
+            # 3. BUILD & RESTART FRONTEND ADMIN (vichat-frontend-admin)
+            # -------------------------------------------------------------
+            echo "⚙️ Building Frontend Admin (Next.js)..."
+            cd frontend-admin
+            npm install --silent
+
+            echo "📦 Compiling Next.js Admin Application..."
+            npm run build
+
+            echo "🔄 Reloading PM2 frontend admin process (vichat-frontend-admin)..."
+            if pm2 describe vichat-frontend-admin > /dev/null 2>&1; then
+              pm2 reload vichat-frontend-admin --update-env
+            else
+              pm2 start npm --name "vichat-frontend-admin" -- start -- -p 3002
+            fi
+            cd ..
+
             # Save PM2 process list
             pm2 save
 

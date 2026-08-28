@@ -4,10 +4,14 @@ import { PrismaClient } from '@prisma/client';
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PrismaService.name);
+  private static schemaEnsured = false;
 
   async onModuleInit() {
     await this.$connect();
-    await this.ensureSchema();
+    if (!PrismaService.schemaEnsured) {
+      PrismaService.schemaEnsured = true;
+      await this.ensureSchema();
+    }
   }
 
   async onModuleDestroy() {
