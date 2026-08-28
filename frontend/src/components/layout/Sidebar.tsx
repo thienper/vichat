@@ -184,7 +184,7 @@ export default function Sidebar() {
   return (
     <aside
       className={cn(
-        'h-screen bg-slate-950 border-r border-slate-800/80 flex flex-col shrink-0 relative z-50 select-none transition-all duration-300 ease-in-out',
+        'h-[calc(100vh-var(--banner-top-offset,0px))] bg-slate-950 border-r border-slate-800/80 flex flex-col shrink-0 relative z-50 select-none transition-all duration-300 ease-in-out',
         isCollapsed ? 'w-[72px]' : 'w-[260px]'
       )}
     >
@@ -232,7 +232,10 @@ export default function Sidebar() {
       </div>
 
       {/* Navigation — scrollable */}
-      <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-3">
+      <nav
+        data-lenis-prevent="true"
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-3"
+      >
         {initialMenuGroups.map((group, groupIdx) => (
           <div key={groupIdx} className="space-y-0.5">
             {group.title && (
