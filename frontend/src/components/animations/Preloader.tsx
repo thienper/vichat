@@ -9,24 +9,25 @@ interface PreloaderProps {
 }
 
 /**
- * Preloader Awwwards-Standard (Phong cách 13g.fr)
- * - Đếm số phần trăm mượt mà 0% -> 100% bằng GSAP Timeline.
- * - Hiệu ứng trượt rèm curtain 2 lớp (layering reveal) bằng transform GPU.
- * - Khóa cuộn Lenis trong thời gian tải và mở khóa khi hoàn tất.
+ * Preloader Seamless Aperture Split (Mở toả từ tâm liền mạch - Không còn đường kẻ giữa)
+ * - 2 cánh rèm trên & dưới gối nhẹ lên nhau 0.5% loại bỏ hoàn toàn đường viền nối giữa màn hình.
+ * - Nền Pastel Lavender (#EBE6F8) phẳng mịn, sang trọng.
+ * - Con số % to rõ nét cùng Logo chính giữa.
+ * - Hiệu ứng kết thúc: 2 cánh màn tách đôi trượt vút lên trên và xuống dưới mở toang trang chủ.
  */
 export default function Preloader({ onComplete }: PreloaderProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const centerContentRef = useRef<HTMLDivElement>(null);
+  const logoRef = useRef<HTMLDivElement>(null);
   const counterRef = useRef<HTMLSpanElement>(null);
-  const progressBarRef = useRef<HTMLDivElement>(null);
-  const textRef = useRef<HTMLDivElement>(null);
-  const curtain1Ref = useRef<HTMLDivElement>(null);
-  const curtain2Ref = useRef<HTMLDivElement>(null);
+  const topCurtainRef = useRef<HTMLDivElement>(null);
+  const bottomCurtainRef = useRef<HTMLDivElement>(null);
 
   const [isFinished, setIsFinished] = useState(false);
   const { stop, start } = useLenis();
 
   useEffect(() => {
-    // Khóa cuộn màn hình khi đang preloading
+    // Khóa cuộn trang khi đang tải
     stop();
 
     const countObj = { value: 0 };
@@ -34,51 +35,67 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       const tl = gsap.timeline({
         onComplete: () => {
           setIsFinished(true);
-          start(); // Mở khóa cuộn sau khi loader kết thúc
+          start();
           if (onComplete) {
             onComplete();
           }
         },
       });
 
-      // 1. Đếm số phần trăm từ 0 -> 100 và kéo thanh progress
-      tl.to(countObj, {
-        value: 100,
-        duration: 1.4,
-        ease: 'power2.inOut',
-        onUpdate: () => {
-          if (counterRef.current) {
-            counterRef.current.textContent = `${Math.round(countObj.value)}%`;
-          }
-          if (progressBarRef.current) {
-            progressBarRef.current.style.transform = `scaleX(${countObj.value / 100})`;
-          }
+      // 1. Logo & Con số xuất hiện
+      tl.fromTo(
+        logoRef.current,
+        { scale: 0.75, opacity: 0 },
+        { scale: 1, opacity: 1, duration: 0.3, ease: 'back.out(1.7)' }
+      );
+
+      // 2. Đếm số % từ 0 -> 100
+      tl.to(
+        countObj,
+        {
+          value: 100,
+          duration: 1.0,
+          ease: 'power2.inOut',
+          onUpdate: () => {
+            if (counterRef.current) {
+              counterRef.current.textContent = `${Math.round(countObj.value)}%`;
+            }
+          },
         },
+        '-=0.15'
+      );
+
+      // 3. Khi đạt 100%: Số & Logo mờ dần nhanh
+      tl.to(centerContentRef.current, {
+        scale: 0.88,
+        opacity: 0,
+        duration: 0.25,
+        ease: 'power2.in',
       });
 
-      // 2. Nội dung chữ & logo fade out + slide up nhẹ
-      tl.to([textRef.current, counterRef.current?.parentElement], {
-        y: -30,
-        opacity: 0,
-        duration: 0.4,
-        ease: 'power3.in',
-        stagger: 0.05,
-      }, '+=0.1');
+      // 4. HIỆU ỨNG MỞ TOẢ TỪ TÂM (Aperture Split Open)
+      // Màn trên trượt vút lên, màn dưới trượt vút xuống đồng thời
+      tl.to(
+        topCurtainRef.current,
+        {
+          yPercent: -100,
+          duration: 0.75,
+          ease: 'power4.inOut',
+        },
+        '-=0.05'
+      );
 
-      // 3. Rèm 2 lớp trượt lên (Curtain Slide Up) tạo chiều sâu điện ảnh
-      tl.to(curtain1Ref.current, {
-        yPercent: -100,
-        duration: 0.75,
-        ease: 'power4.inOut',
-      }, '-=0.1');
+      tl.to(
+        bottomCurtainRef.current,
+        {
+          yPercent: 100,
+          duration: 0.75,
+          ease: 'power4.inOut',
+        },
+        '<'
+      );
 
-      tl.to(curtain2Ref.current, {
-        yPercent: -100,
-        duration: 0.85,
-        ease: 'power4.inOut',
-      }, '-=0.65');
-
-      // 4. Toàn bộ container ẩn đi
+      // 5. Ẩn hoàn toàn container
       tl.to(containerRef.current, {
         display: 'none',
         duration: 0,
@@ -98,69 +115,44 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       ref={containerRef}
       className="fixed inset-0 z-[9999] pointer-events-auto flex items-center justify-center select-none overflow-hidden"
     >
-      {/* Lớp rèm đệm phụ (Curtain 1 - Violet Dark) */}
+      {/* CÁNH MÀN TRÊN (Gối nhẹ 50.5% - Không có viền) */}
       <div
-        ref={curtain1Ref}
-        className="absolute inset-0 bg-primary-950/90 backdrop-blur-md z-10 will-change-transform"
+        ref={topCurtainRef}
+        className="absolute top-0 inset-x-0 h-[50.5%] bg-[#EBE6F8] dark:bg-[#0B0F19] will-change-transform"
       />
 
-      {/* Lớp rèm chính (Curtain 2 - Slate Deep Dark) */}
+      {/* CÁNH MÀN DƯỚI (Gối nhẹ 50.5% - Không có viền) */}
       <div
-        ref={curtain2Ref}
-        className="absolute inset-0 bg-[#090D16] z-20 flex flex-col justify-between p-8 sm:p-14 will-change-transform"
+        ref={bottomCurtainRef}
+        className="absolute bottom-0 inset-x-0 h-[50.5%] bg-[#EBE6F8] dark:bg-[#0B0F19] will-change-transform"
+      />
+
+      {/* KHỐI TRUNG TÂM: LOGO + % LOAD TO NỔI BẬT */}
+      <div
+        ref={centerContentRef}
+        className="relative z-30 flex flex-col items-center justify-center gap-4 sm:gap-6 will-change-transform text-center"
       >
-        {/* Header trên của Preloader */}
-        <div className="flex items-center justify-between text-xs font-mono text-slate-400">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="tracking-widest uppercase font-semibold text-slate-200">ViChat v2.0 Platform</span>
-          </div>
-          <span className="hidden sm:inline-block tracking-wider">CREATIVE AI SAAS EXPERIENCE</span>
+        {/* LOGO */}
+        <div
+          ref={logoRef}
+          className="relative w-16 h-16 sm:w-20 sm:h-20 flex items-center justify-center"
+        >
+          <div className="absolute inset-0 bg-primary/20 rounded-3xl blur-xl animate-pulse" />
+          <img
+            src="/images/logo-vichat-Photoroom.png"
+            alt="ViChat Logo"
+            className="w-full h-full object-contain relative z-10 drop-shadow-sm"
+          />
         </div>
 
-        {/* Center: Brand Name & Slogan Reveal */}
-        <div ref={textRef} className="text-center space-y-4 max-w-xl mx-auto">
-          <div className="inline-flex items-center gap-3 px-4 py-1.5 rounded-full bg-slate-900/80 border border-slate-800 text-xs font-mono text-primary-300 shadow-inner">
-            <img
-              src="/images/logo-vichat-Photoroom.png"
-              alt="ViChat Logo"
-              className="w-5 h-5 object-contain animate-spin-slow"
-            />
-            <span>Khởi tạo môi trường siêu mượt...</span>
-          </div>
-
-          <h2 className="text-3xl sm:text-5xl font-semibold tracking-tight text-white">
-            ViChat{' '}
-            <span className="bg-gradient-to-r from-primary-400 via-indigo-300 to-sky-400 bg-clip-text text-transparent">
-              Intelligence
-            </span>
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-400 font-normal max-w-md mx-auto leading-relaxed">
-            Hợp nhất đa kênh chat &amp; Trợ lý AI bán hàng tự động
-          </p>
-        </div>
-
-        {/* Bottom: Monospace Percent Counter & Slim Progress Line */}
-        <div className="space-y-4">
-          <div className="flex items-end justify-between font-mono">
-            <span className="text-[11px] uppercase tracking-widest text-slate-500">
-              Loading Core Assets
-            </span>
-            <span
-              ref={counterRef}
-              className="text-4xl sm:text-6xl font-bold font-mono tracking-tighter text-white"
-            >
-              0%
-            </span>
-          </div>
-
-          {/* Progress bar container */}
-          <div className="w-full h-[2px] bg-slate-800 rounded-full overflow-hidden">
-            <div
-              ref={progressBarRef}
-              className="h-full bg-gradient-to-r from-primary-500 via-indigo-500 to-sky-400 origin-left scale-x-0 will-change-transform"
-            />
-          </div>
+        {/* % LOAD SIÊU TO NỔI BẬT */}
+        <div className="flex items-center justify-center">
+          <span
+            ref={counterRef}
+            className="font-mono text-7xl sm:text-8xl md:text-9xl font-black tracking-tighter tabular-nums text-primary-950 dark:text-white drop-shadow-sm select-none"
+          >
+            0%
+          </span>
         </div>
       </div>
     </div>

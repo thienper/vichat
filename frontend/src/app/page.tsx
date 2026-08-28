@@ -15,7 +15,6 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import PlatformLogo from '@/components/common/PlatformLogo';
 import Preloader from '@/components/animations/Preloader';
-import CustomCursor from '@/components/animations/CustomCursor';
 import MagneticWrapper from '@/components/animations/MagneticWrapper';
 import TextReveal from '@/components/animations/TextReveal';
 
@@ -243,9 +242,8 @@ export default function ViChatLandingPage() {
   return (
     <div className="min-h-screen bg-background text-foreground font-sans relative overflow-x-hidden transition-colors duration-200">
       
-      {/* ================= AWWWARDS PRELOADER & CUSTOM CURSOR ================= */}
+      {/* ================= MINIMAL PRELOADER ================= */}
       <Preloader />
-      <CustomCursor />
 
       {/* ================= INTERACTIVE CURSOR AMBIENT SPOTLIGHT ================= */}
       {isMouseActive && (
