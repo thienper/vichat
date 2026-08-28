@@ -14,169 +14,10 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import PlatformLogo from '@/components/common/PlatformLogo';
-
-// ================= GOOGLE ANTIGRAVITY INTERACTIVE CURSOR PARTICLE CANVAS =================
-function AntigravityParticleCanvas() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    let animationFrameId: number;
-    let width = (canvas.width = window.innerWidth);
-    let height = (canvas.height = window.innerHeight);
-
-    // Color palette inspired by Google Antigravity & ViChat Brand
-    const colors = [
-      '#4285F4', // Google Blue
-      '#EA4335', // Google Red
-      '#FBBC05', // Google Yellow
-      '#34A853', // Google Green
-      '#8B5CF6', // Purple
-      '#06B6D4', // Cyan
-      '#EC4899', // Pink
-      '#6366F1', // Indigo
-      '#F97316', // Orange
-    ];
-
-    interface CursorParticle {
-      x: number;
-      y: number;
-      vx: number;
-      vy: number;
-      length: number;
-      thickness: number;
-      angle: number;
-      rotSpeed: number;
-      color: string;
-      life: number;
-      maxLife: number;
-      decay: number;
-    }
-
-    let particles: CursorParticle[] = [];
-    let lastX = -1000;
-    let lastY = -1000;
-
-    const spawnParticles = (x: number, y: number, count: number, speedMultiplier = 1) => {
-      for (let i = 0; i < count; i++) {
-        const spreadAngle = Math.random() * Math.PI * 2;
-        const speed = (1.5 + Math.random() * 4.5) * speedMultiplier;
-        const length = 7 + Math.random() * 8; // Pill length 7px - 15px
-        const thickness = 2.5 + Math.random() * 2; // Pill thickness 2.5px - 4.5px
-
-        particles.push({
-          x: x + (Math.random() - 0.5) * 12,
-          y: y + (Math.random() - 0.5) * 12,
-          vx: Math.cos(spreadAngle) * speed,
-          vy: Math.sin(spreadAngle) * speed,
-          length,
-          thickness,
-          angle: spreadAngle,
-          rotSpeed: (Math.random() - 0.5) * 0.18,
-          color: colors[Math.floor(Math.random() * colors.length)],
-          life: 1.0,
-          maxLife: 1.0,
-          decay: 0.02 + Math.random() * 0.015,
-        });
-      }
-
-      // Cap max particles to ensure 60fps buttery smoothness
-      if (particles.length > 250) {
-        particles = particles.slice(particles.length - 250);
-      }
-    };
-
-    const handleResize = () => {
-      width = canvas.width = window.innerWidth;
-      height = canvas.height = window.innerHeight;
-    };
-
-    const handleMouseMove = (e: MouseEvent) => {
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
-      const dist = Math.hypot(dx, dy);
-
-      // Only spawn when mouse is actually moving
-      if (dist > 8) {
-        const spawnCount = Math.min(Math.floor(dist / 8), 4);
-        spawnParticles(e.clientX, e.clientY, spawnCount, 0.9);
-        lastX = e.clientX;
-        lastY = e.clientY;
-      }
-    };
-
-    const handleClick = (e: MouseEvent) => {
-      // Celebratory burst on click
-      spawnParticles(e.clientX, e.clientY, 24, 1.8);
-    };
-
-    window.addEventListener('resize', handleResize);
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('click', handleClick);
-
-    const render = () => {
-      ctx.clearRect(0, 0, width, height);
-
-      for (let i = particles.length - 1; i >= 0; i--) {
-        const p = particles[i];
-
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vx *= 0.92;
-        p.vy *= 0.92;
-        p.angle += p.rotSpeed;
-        p.life -= p.decay;
-
-        if (p.life <= 0) {
-          particles.splice(i, 1);
-          continue;
-        }
-
-        const alpha = Math.max(0, p.life);
-        const currentLength = Math.max(2, p.length * (0.4 + p.life * 0.6));
-        const currentThickness = Math.max(1.5, p.thickness * (0.4 + p.life * 0.6));
-
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.angle);
-        ctx.fillStyle = p.color;
-
-        ctx.beginPath();
-        if (typeof ctx.roundRect === 'function') {
-          ctx.roundRect(-currentLength / 2, -currentThickness / 2, currentLength, currentThickness, currentThickness / 2);
-        } else {
-          ctx.rect(-currentLength / 2, -currentThickness / 2, currentLength, currentThickness);
-        }
-        ctx.fill();
-
-        ctx.restore();
-      }
-
-      animationFrameId = requestAnimationFrame(render);
-    };
-
-    render();
-
-    return () => {
-      cancelAnimationFrame(animationFrameId);
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('click', handleClick);
-    };
-  }, []);
-
-  return (
-    <canvas
-      ref={canvasRef}
-      className="fixed inset-0 pointer-events-none z-30 w-full h-full"
-    />
-  );
-}
+import Preloader from '@/components/animations/Preloader';
+import CustomCursor from '@/components/animations/CustomCursor';
+import MagneticWrapper from '@/components/animations/MagneticWrapper';
+import TextReveal from '@/components/animations/TextReveal';
 
 // ================= SPOTLIGHT CARD COMPONENT =================
 function SpotlightCard({
@@ -402,8 +243,9 @@ export default function ViChatLandingPage() {
   return (
     <div className="min-h-screen bg-background text-foreground font-sans relative overflow-x-hidden transition-colors duration-200">
       
-      {/* ================= GOOGLE ANTIGRAVITY PARTICLE CANVAS BACKGROUND ================= */}
-      <AntigravityParticleCanvas />
+      {/* ================= AWWWARDS PRELOADER & CUSTOM CURSOR ================= */}
+      <Preloader />
+      <CustomCursor />
 
       {/* ================= INTERACTIVE CURSOR AMBIENT SPOTLIGHT ================= */}
       {isMouseActive && (
@@ -474,18 +316,22 @@ export default function ViChatLandingPage() {
             <ThemeToggle />
 
             {isLoggedIn ? (
-              <Button asChild size="sm" className="rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-4 h-9 shadow-xs cursor-pointer">
-                <Link href="/dashboard" className="flex items-center gap-1.5">
-                  <LayoutDashboard className="w-4 h-4" />
-                  <span>Dashboard</span>
-                </Link>
-              </Button>
+              <MagneticWrapper strength={0.3}>
+                <Button asChild size="sm" className="rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-4 h-9 shadow-xs cursor-pointer">
+                  <Link href="/dashboard" className="flex items-center gap-1.5">
+                    <LayoutDashboard className="w-4 h-4" />
+                    <span>Dashboard</span>
+                  </Link>
+                </Button>
+              </MagneticWrapper>
             ) : (
-              <Button asChild size="sm" className="rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-4 h-9 shadow-xs cursor-pointer">
-                <Link href="/register">
-                  <span>Dùng thử miễn phí</span>
-                </Link>
-              </Button>
+              <MagneticWrapper strength={0.3}>
+                <Button asChild size="sm" className="rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-4 h-9 shadow-xs cursor-pointer">
+                  <Link href="/register">
+                    <span>Dùng thử miễn phí</span>
+                  </Link>
+                </Button>
+              </MagneticWrapper>
             )}
           </div>
         </header>
@@ -504,10 +350,12 @@ export default function ViChatLandingPage() {
         {/* 2-Column Hero Title + Subtitle */}
         <div className="max-w-[1080px] grid grid-cols-1 md:grid-cols-[1.15fr_1fr] gap-10 items-center text-left">
           <h1 className="font-medium text-[36px] sm:text-[42px] md:text-[48px] leading-[1.2] tracking-normal m-0 text-[#1D2939] dark:text-slate-100">
-            Hộp thư bán hàng đa kênh &amp;
-            <span className="bg-gradient-to-r from-primary via-indigo-500 to-sky-500 bg-clip-text text-transparent">
-              {' '}tự động hóa chốt đơn với AI
-            </span>
+            <TextReveal
+              text="Hộp thư bán hàng đa kênh & tự động hóa chốt đơn với AI"
+              highlightWords={['tự', 'động', 'hóa', 'chốt', 'đơn', 'với', 'AI']}
+              duration={1.0}
+              stagger={0.03}
+            />
           </h1>
 
           <p className="text-[14px] text-muted-foreground leading-[1.7] m-0">
@@ -515,23 +363,27 @@ export default function ViChatLandingPage() {
           </p>
         </div>
 
-        {/* CTA Buttons */}
+        {/* CTA Buttons with Magnetic Attraction */}
         <div className="flex items-center gap-3.5 flex-wrap justify-center pt-2">
-          <Button asChild size="lg" className="rounded-full bg-primary hover:bg-primary/90 text-white font-bold text-[14px] px-8 h-12 shadow-md shadow-primary/25 cursor-pointer transition-all active:scale-[0.98]">
-            <Link href={isLoggedIn ? '/dashboard' : '/register'}>
-              <span>{isLoggedIn ? 'Vào Dashboard quản trị' : 'Bắt đầu dùng thử miễn phí 30 ngày'}</span>
-            </Link>
-          </Button>
+          <MagneticWrapper strength={0.35}>
+            <Button asChild size="lg" className="rounded-full bg-primary hover:bg-primary/90 text-white font-bold text-[14px] px-8 h-12 shadow-md shadow-primary/25 cursor-pointer transition-all active:scale-[0.98]">
+              <Link href={isLoggedIn ? '/dashboard' : '/register'}>
+                <span>{isLoggedIn ? 'Vào Dashboard quản trị' : 'Bắt đầu dùng thử miễn phí 30 ngày'}</span>
+              </Link>
+            </Button>
+          </MagneticWrapper>
 
-          <Button asChild variant="outline" size="lg" className="rounded-full border-border bg-card/80 backdrop-blur-md text-foreground font-bold text-[13.5px] px-6 h-12 gap-2 shadow-xs cursor-pointer hover:border-primary/40 transition-all active:scale-[0.98]">
-            <a href="#playground">
-              <Play className="w-3.5 h-3.5 text-primary fill-primary" />
-              <span>Trải nghiệm Live Demo</span>
-            </a>
-          </Button>
+          <MagneticWrapper strength={0.35}>
+            <Button asChild variant="outline" size="lg" className="rounded-full border-border bg-card/80 backdrop-blur-md text-foreground font-bold text-[13.5px] px-6 h-12 gap-2 shadow-xs cursor-pointer hover:border-primary/40 transition-all active:scale-[0.98]">
+              <a href="#playground">
+                <Play className="w-3.5 h-3.5 text-primary fill-primary" />
+                <span>Trải nghiệm Live Demo</span>
+              </a>
+            </Button>
+          </MagneticWrapper>
         </div>
 
-        {/* Floating Platform Sync Badges with 6 Official Logos */}
+        {/* Floating Platform Sync Badges with 6 Official Logos & Magnetic Interactions */}
         <div className="flex items-center justify-center gap-3 sm:gap-4 pt-4 flex-wrap">
           <span className="text-[12px] font-semibold text-muted-foreground font-mono">
             Đồng bộ hội thoại trực tiếp từ:
@@ -545,19 +397,21 @@ export default function ViChatLandingPage() {
               { id: 'telegram', name: 'Telegram', delay: '0.5s', dur: '3.4s' },
               { id: 'tiktok', name: 'TikTok', delay: '0.8s', dur: '3.6s' },
             ].map((platform) => (
-              <div
-                key={platform.id}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-card border border-border/80 shadow-md hover:shadow-lg hover:-translate-y-1 transition-all duration-300 cursor-pointer group"
-                style={{ animation: `floatY ${platform.dur} ease-in-out ${platform.delay} infinite` }}
-              >
-                <PlatformLogo platform={platform.id} size="sm" className="group-hover:scale-110 transition-transform" />
-                <span className="text-[12px] font-bold text-foreground group-hover:text-primary transition-colors">
-                  {platform.name}
-                </span>
-              </div>
+              <MagneticWrapper key={platform.id} strength={0.25}>
+                <div
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-card border border-border/80 shadow-md hover:shadow-lg hover:-translate-y-1 transition-all duration-300 cursor-pointer group"
+                  style={{ animation: `floatY ${platform.dur} ease-in-out ${platform.delay} infinite` }}
+                >
+                  <PlatformLogo platform={platform.id} size="sm" className="group-hover:scale-110 transition-transform" />
+                  <span className="text-[12px] font-bold text-foreground group-hover:text-primary transition-colors">
+                    {platform.name}
+                  </span>
+                </div>
+              </MagneticWrapper>
             ))}
           </div>
         </div>
+
 
         {/* ================= LIVE COCKPIT PLAYGROUND (MACBOOK CHASSIS WITH SPOTLIGHT) ================= */}
         <div id="playground" className="pt-8 max-w-[1080px] w-full text-left">
@@ -763,7 +617,10 @@ export default function ViChatLandingPage() {
             Hệ sinh thái tính năng
           </Badge>
           <h2 className="font-semibold text-3xl sm:text-4xl tracking-normal text-foreground">
-            Giải pháp bán hàng &amp; tự động hóa toàn diện
+            <TextReveal
+              text="Giải pháp bán hàng & tự động hóa toàn diện"
+              highlightWords={['tự', 'động', 'hóa', 'toàn', 'diện']}
+            />
           </h2>
           <p className="text-sm text-muted-foreground leading-relaxed">
             Thiết kế chuyên sâu cho các shop bán lẻ, doanh nghiệp thương mại điện tử và đội ngũ CSKH chuyên nghiệp.
@@ -883,7 +740,11 @@ export default function ViChatLandingPage() {
               ⚡ Công nghệ Deep Intelligence
             </Badge>
             <h2 className="text-3xl sm:text-4xl md:text-5xl font-medium tracking-normal leading-tight">
-              Khách hàng nhắn tin bất kỳ lúc nào, <span className="bg-gradient-to-r from-sky-400 via-indigo-300 to-purple-400 bg-clip-text text-transparent">AI chốt đơn ngay lập tức</span>.
+              <TextReveal
+                text="Khách hàng nhắn tin bất kỳ lúc nào, AI chốt đơn ngay lập tức."
+                highlightWords={['AI', 'chốt', 'đơn', 'ngay', 'lập', 'tức.']}
+                highlightClassName="bg-gradient-to-r from-sky-400 via-indigo-300 to-purple-400 bg-clip-text text-transparent"
+              />
             </h2>
             <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
               ViChat AI không chỉ đơn thuần là chatbot trả lời mẫu có sẵn. Chúng tôi huấn luyện mô hình ngôn ngữ lớn (LLM) hiểu ngữ cảnh thương mại, đọc hiểu hình ảnh sản phẩm gửi từ khách hàng, xử lý khiếu nại và chuyển đổi khách vãng lai thành đơn hàng thực thụ.
@@ -947,7 +808,10 @@ export default function ViChatLandingPage() {
               Tính toán hiệu quả đầu tư (ROI)
             </Badge>
             <h2 className="font-semibold text-3xl sm:text-4xl tracking-normal text-[#1D2939] dark:text-slate-100">
-              ViChat giúp bạn tiết kiệm &amp; bứt phá bao nhiêu?
+              <TextReveal
+                text="ViChat giúp bạn tiết kiệm & bứt phá bao nhiêu?"
+                highlightWords={['tiết', 'kiệm', '&', 'bứt', 'phá']}
+              />
             </h2>
             <p className="text-sm text-slate-500 dark:text-slate-400 font-normal">
               Điều chỉnh các thông số kinh doanh thực tế để xem ngay giá trị tiết kiệm chi phí nhân sự và doanh số tăng thêm khi ứng dụng Trợ lý AI ViChat.
@@ -1180,7 +1044,10 @@ export default function ViChatLandingPage() {
             Bảng giá minh bạch
           </Badge>
           <h2 className="font-semibold text-3xl sm:text-4xl tracking-normal text-foreground">
-            Bảng giá minh bạch, linh hoạt
+            <TextReveal
+              text="Bảng giá minh bạch, linh hoạt"
+              highlightWords={['minh', 'bạch,', 'linh', 'hoạt']}
+            />
           </h2>
           <p className="text-sm text-muted-foreground">
             Dùng thử đầy đủ tính năng trong 30 ngày hoàn toàn miễn phí, không yêu cầu thẻ tín dụng.
@@ -1310,7 +1177,10 @@ export default function ViChatLandingPage() {
               FAQ
             </Badge>
             <h2 className="font-semibold text-3xl tracking-normal text-foreground">
-              Câu hỏi thường gặp
+              <TextReveal
+                text="Câu hỏi thường gặp"
+                highlightWords={['thường', 'gặp']}
+              />
             </h2>
           </div>
 
@@ -1364,11 +1234,11 @@ export default function ViChatLandingPage() {
 
             {/* Main Title */}
             <h2 className="font-medium text-3xl sm:text-4xl md:text-5xl tracking-normal text-white leading-tight m-0">
-              Sẵn sàng bứt phá doanh số cùng{' '}
-              <span className="bg-gradient-to-r from-sky-400 via-indigo-300 to-purple-400 bg-clip-text text-transparent">
-                ViChat
-              </span>
-              ?
+              <TextReveal
+                text="Sẵn sàng bứt phá doanh số cùng ViChat ?"
+                highlightWords={['ViChat', '?']}
+                highlightClassName="bg-gradient-to-r from-sky-400 via-indigo-300 to-purple-400 bg-clip-text text-transparent"
+              />
             </h2>
 
             {/* Description */}
@@ -1376,20 +1246,24 @@ export default function ViChatLandingPage() {
               Đăng ký dùng thử 30 ngày đầy đủ tính năng PRO hoàn toàn miễn phí. Gom trọn vẹn Zalo, Facebook, Shopee, TikTok &amp; Telegram về một nơi.
             </p>
 
-            {/* Action Buttons */}
+            {/* Action Buttons with Magnetic Attraction */}
             <div className="flex items-center gap-3.5 flex-wrap justify-center pt-2">
-              <Button asChild size="lg" className="rounded-full bg-primary hover:bg-primary/90 text-white font-bold text-sm px-8 h-12 shadow-xl shadow-primary/30 cursor-pointer transition-all hover:scale-105 active:scale-95">
-                <Link href="/register">
-                  <span>Bắt đầu dùng thử miễn phí 30 ngày</span>
-                  <ArrowRight className="w-4 h-4 ml-2" />
-                </Link>
-              </Button>
+              <MagneticWrapper strength={0.35}>
+                <Button asChild size="lg" className="rounded-full bg-primary hover:bg-primary/90 text-white font-bold text-sm px-8 h-12 shadow-xl shadow-primary/30 cursor-pointer transition-all hover:scale-105 active:scale-95">
+                  <Link href="/register">
+                    <span>Bắt đầu dùng thử miễn phí 30 ngày</span>
+                    <ArrowRight className="w-4 h-4 ml-2" />
+                  </Link>
+                </Button>
+              </MagneticWrapper>
 
-              <Button asChild variant="outline" size="lg" className="rounded-full border-slate-700 bg-slate-900/80 hover:bg-slate-800 text-slate-200 font-bold text-sm px-6 h-12 cursor-pointer transition-all">
-                <a href="#pricing">
-                  <span>Xem chi tiết bảng giá</span>
-                </a>
-              </Button>
+              <MagneticWrapper strength={0.35}>
+                <Button asChild variant="outline" size="lg" className="rounded-full border-slate-700 bg-slate-900/80 hover:bg-slate-800 text-slate-200 font-bold text-sm px-6 h-12 cursor-pointer transition-all">
+                  <a href="#pricing">
+                    <span>Xem chi tiết bảng giá</span>
+                  </a>
+                </Button>
+              </MagneticWrapper>
             </div>
 
             {/* Trust Points */}
