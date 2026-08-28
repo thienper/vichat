@@ -660,8 +660,8 @@ html.dark .bg-sky-600 {
 }
 
 /* ── Lenis Smooth Scroll Engine Standards (Awwwards / 13g.fr) ── */
-html.lenis,
-html.lenis body {
+html.lenis:not(:has([data-dashboard])),
+html.lenis:not(:has([data-dashboard])) body {
   height: auto;
 }
 
