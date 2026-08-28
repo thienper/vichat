@@ -7,6 +7,18 @@ import { AdminApiService } from '@/services/admin-api.service';
 import { AdminBanner } from '../../page';
 import toast from 'react-hot-toast';
 
+function formatToInputDateTime(dateStr?: string | null): string {
+  if (!dateStr) return '';
+  try {
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return '';
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  } catch {
+    return '';
+  }
+}
+
 export default function EditBannerPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
@@ -45,9 +57,9 @@ export default function EditBannerPage() {
             dismissCooldownMinutes: (banner as any).dismissCooldownMinutes || 1440,
             targetPagesMode: (banner as any).targetPagesMode || 'all',
             targetUrls: (banner as any).targetUrls || [],
-            startDate: banner.startDate ? banner.startDate.substring(0, 16) : '',
-            endDate: banner.endDate ? banner.endDate.substring(0, 16) : '',
-            displayTimeRange: banner.displayTimeRange || '08:00-22:00',
+            startDate: banner.startDate ? formatToInputDateTime(banner.startDate) : '',
+            endDate: banner.endDate ? formatToInputDateTime(banner.endDate) : '',
+            displayTimeRange: banner.displayTimeRange || '00:00-23:59',
             daysOfWeek: banner.daysOfWeek || [0, 1, 2, 3, 4, 5, 6],
           });
 

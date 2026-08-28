@@ -148,8 +148,8 @@ export class AdminBannerService {
         dismissCooldownMinutes: dto.dismissCooldownMinutes !== undefined ? dto.dismissCooldownMinutes : existing.dismissCooldownMinutes,
         targetPagesMode: dto.targetPagesMode ?? existing.targetPagesMode,
         targetUrls: dto.targetUrls !== undefined ? dto.targetUrls : existing.targetUrls,
-        startDate: dto.startDate ? new Date(dto.startDate) : existing.startDate,
-        endDate: dto.endDate ? new Date(dto.endDate) : existing.endDate,
+        startDate: dto.startDate !== undefined ? (dto.startDate && dto.startDate.trim() !== '' ? new Date(dto.startDate) : null) : existing.startDate,
+        endDate: dto.endDate !== undefined ? (dto.endDate && dto.endDate.trim() !== '' ? new Date(dto.endDate) : null) : existing.endDate,
         displayTimeRange: dto.displayTimeRange !== undefined ? dto.displayTimeRange : existing.displayTimeRange,
         daysOfWeek: dto.daysOfWeek !== undefined ? dto.daysOfWeek : existing.daysOfWeek,
       },
@@ -250,11 +250,29 @@ export class AdminBannerService {
         return false;
       }
 
-      // 2. Time range check e.g. "08:00-22:00"
+      // 2. Time range check e.g. "08:00-22:00", "08:00-00:00", "22:00-06:00"
       if (b.displayTimeRange && b.displayTimeRange.includes('-')) {
-        const [start, end] = b.displayTimeRange.split('-');
-        if (start && end && (currentHourMin < start || currentHourMin > end)) {
-          return false;
+        let [rawStart, rawEnd] = b.displayTimeRange.split('-');
+        const start = rawStart?.trim();
+        let end = rawEnd?.trim();
+
+        if (start && end) {
+          // Normalize midnight end marker
+          if (end === '00:00' || end === '24:00') {
+            end = '23:59';
+          }
+
+          if (start <= end) {
+            // Standard daytime interval (e.g. 08:00 - 22:00 or 08:00 - 23:59)
+            if (currentHourMin < start || currentHourMin > end) {
+              return false;
+            }
+          } else {
+            // Overnight / Cross-midnight interval (e.g. 22:00 - 06:00)
+            if (currentHourMin < start && currentHourMin > end) {
+              return false;
+            }
+          }
         }
       }
 

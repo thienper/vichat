@@ -58,6 +58,7 @@ import {
 
 import { BANNER_TEMPLATES, BannerTemplate, BannerSlideItem } from '@/lib/banner-templates';
 import { AdminApiService } from '@/services/admin-api.service';
+import BannerSchedulePicker from './BannerSchedulePicker';
 import toast from 'react-hot-toast';
 
 export interface BannerFormData {
@@ -423,7 +424,7 @@ export default function BannerForm({ initialData, bannerId }: BannerFormProps) {
           <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700">
             {[
               { id: 'editor', label: '1. Soạn Thảo & Giao Diện', icon: Sliders },
-              { id: 'targeting', label: '2. Trang Hiển Thị & Khách Hàng', icon: Globe },
+              { id: 'targeting', label: '2. Trang & Lịch Trình Hiển Thị', icon: Calendar },
               { id: 'policy', label: '3. Hành Vi Tắt [X] & Hạn Giờ', icon: Clock },
               { id: 'templates', label: '4. Kho Mẫu Có Sẵn (20+ Mẫu)', icon: Sparkles },
             ].map((tab) => {
@@ -1271,8 +1272,8 @@ export default function BannerForm({ initialData, bannerId }: BannerFormProps) {
                 </div>
               )}
 
-              {/* Target Audience & Scheduling */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800">
+              {/* Target Audience & Priority */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                     Đối Tượng Khách Hàng
@@ -1297,22 +1298,23 @@ export default function BannerForm({ initialData, bannerId }: BannerFormProps) {
                     type="number"
                     value={form.priority}
                     onChange={(e) => setForm({ ...form, priority: Number(e.target.value) })}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono font-semibold"
                   />
                 </div>
+              </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    Khung Giờ Trong Ngày
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="08:00-22:00"
-                    value={form.displayTimeRange}
-                    onChange={(e) => setForm({ ...form, displayTimeRange: e.target.value })}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono"
-                  />
-                </div>
+              {/* ── BỘ CHỌN LỊCH TRÌNH & KHUNG GIỜ VÀNG CHUYÊN NGHIỆP ── */}
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+                <BannerSchedulePicker
+                  startDate={form.startDate}
+                  endDate={form.endDate}
+                  displayTimeRange={form.displayTimeRange}
+                  daysOfWeek={form.daysOfWeek}
+                  onChangeStartDate={(val) => setForm({ ...form, startDate: val })}
+                  onChangeEndDate={(val) => setForm({ ...form, endDate: val })}
+                  onChangeDisplayTimeRange={(val) => setForm({ ...form, displayTimeRange: val })}
+                  onChangeDaysOfWeek={(val) => setForm({ ...form, daysOfWeek: val })}
+                />
               </div>
             </div>
           )}
