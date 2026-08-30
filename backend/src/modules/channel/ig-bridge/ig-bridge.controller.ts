@@ -192,6 +192,7 @@ export class IgBridgeController {
 
     // 3. Webhook POST từ Instagram (incoming messages)
     if (req.method === 'POST') {
+      this.logger.log(`[IG Controller] 📩 Nhận Webhook POST: ${JSON.stringify(req.body)}`);
       res.status(HttpStatus.OK).send('EVENT_RECEIVED');
       this.igBridgeService.handleIncomingWebhook(req.body).catch((err) => {
         this.logger.error(`Lỗi xử lý IG webhook: ${err?.message || err}`);

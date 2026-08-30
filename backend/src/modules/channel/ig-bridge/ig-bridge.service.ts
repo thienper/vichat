@@ -104,7 +104,8 @@ export class IgBridgeService {
     const longLivedData: any = await longLivedRes.json();
     const longLivedUserToken = longLivedData.access_token || shortLivedUserToken;
 
-    // DEBUG: Kiểm tra scopes được cấp
+    // DEBUG: Kiểm tra scopes và target_ids được cấp
+    const targetPageIds: string[] = [];
     try {
       const debugTokenRes = await fetch(
         `https://graph.facebook.com/v20.0/debug_token?input_token=${longLivedUserToken}&access_token=${appId}|${appSecret}`,
@@ -112,6 +113,19 @@ export class IgBridgeService {
       const debugTokenData: any = await debugTokenRes.json();
       const grantedScopes = debugTokenData?.data?.scopes || [];
       this.logger.log(`IG OAuth DEBUG — Granted scopes: ${JSON.stringify(grantedScopes)}`);
+
+      if (Array.isArray(debugTokenData?.data?.granular_scopes)) {
+        for (const gs of debugTokenData.data.granular_scopes) {
+          if (Array.isArray(gs.target_ids)) {
+            for (const tid of gs.target_ids) {
+              const strId = String(tid);
+              if (strId && !targetPageIds.includes(strId)) {
+                targetPageIds.push(strId);
+              }
+            }
+          }
+        }
+      }
 
       const hasIgBasic = grantedScopes.includes('instagram_basic');
       const hasIgMessages = grantedScopes.includes('instagram_manage_messages');
@@ -129,19 +143,40 @@ export class IgBridgeService {
     }
 
     // 3. Lấy danh sách Pages của User (mỗi Page có thể có Instagram Business Account liên kết)
-    const pagesUrl = `https://graph.facebook.com/v20.0/me/accounts?fields=id,name,access_token,picture{url},instagram_business_account{id,name,username,profile_picture_url}&access_token=${longLivedUserToken}`;
+    const pagesUrl = `https://graph.facebook.com/v20.0/me/accounts?limit=100&fields=id,name,access_token,picture{url},instagram_business_account{id,name,username,profile_picture_url}&access_token=${longLivedUserToken}`;
     const pagesRes = await fetch(pagesUrl);
     const pagesData: any = await pagesRes.json();
 
     // DEBUG: Log raw pages response
     this.logger.log(`IG OAuth DEBUG — Raw pages response: ${JSON.stringify(pagesData).substring(0, 2000)}`);
 
-    if (!pagesData.data || !Array.isArray(pagesData.data)) {
+    const rawPages: any[] = Array.isArray(pagesData?.data) ? [...pagesData.data] : [];
+    const foundPageIds = new Set(rawPages.map((p) => String(p.id)));
+
+    // Fallback: Với các target_ids đã cấp quyền nhưng /me/accounts không trả về
+    for (const targetId of targetPageIds) {
+      if (!foundPageIds.has(targetId)) {
+        try {
+          const singlePageUrl = `https://graph.facebook.com/v20.0/${targetId}?fields=id,name,access_token,picture{url},instagram_business_account{id,name,username,profile_picture_url}&access_token=${longLivedUserToken}`;
+          const singleRes = await fetch(singlePageUrl);
+          const singleData: any = await singleRes.json();
+          if (singleData?.id && singleData?.access_token) {
+            this.logger.log(`IG OAuth fallback: Đã tìm thấy Page ${singleData.name} (${singleData.id}) từ target_ids`);
+            rawPages.push(singleData);
+            foundPageIds.add(String(singleData.id));
+          }
+        } catch (err) {
+          this.logger.warn(`IG OAuth fallback lỗi khi lấy Page ${targetId}: ${err}`);
+        }
+      }
+    }
+
+    if (rawPages.length === 0) {
       throw new Error('Không lấy được danh sách Trang Facebook để tìm tài khoản Instagram Business');
     }
 
     // DEBUG: Log chi tiết từng Page
-    for (const page of pagesData.data) {
+    for (const page of rawPages) {
       const hasIg = !!page.instagram_business_account?.id;
       this.logger.log(
         `IG OAuth DEBUG — Page "${page.name}" (ID=${page.id}): instagram_business_account=${hasIg ? page.instagram_business_account.id : 'NULL/MISSING'}`,
@@ -151,7 +186,7 @@ export class IgBridgeService {
     const addedChannels: unknown[] = [];
 
     // 4. Lọc các Page có instagram_business_account → lưu vào DB
-    for (const page of pagesData.data) {
+    for (const page of rawPages) {
       const igAccount = page.instagram_business_account;
       if (!igAccount || !igAccount.id) continue;
 
@@ -302,7 +337,8 @@ export class IgBridgeService {
    * Cấu trúc payload tương tự Facebook Messenger nhưng entry chứa IG-scoped user IDs.
    */
   async handleIncomingWebhook(body: any): Promise<void> {
-    if (body.object !== 'instagram') return;
+    this.logger.log(`[IG Service] 📥 Xử lý Webhook (object=${body?.object}): ${JSON.stringify(body)}`);
+    if (body?.object !== 'instagram') return;
     const startMs = Date.now();
 
     for (const entry of body.entry || []) {

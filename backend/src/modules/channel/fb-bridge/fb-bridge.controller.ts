@@ -202,6 +202,7 @@ export class FbBridgeController {
     //    QUAN TRỌNG: Trả 200 NGAY LẬP TỨC để tránh Meta retry (timeout 5s).
     //    Xử lý payload bất đồng bộ phía sau.
     if (req.method === 'POST') {
+      this.logger.log(`[FB/IG Controller] 📩 Nhận Webhook POST (object=${req.body?.object}): ${JSON.stringify(req.body)}`);
       res.status(HttpStatus.OK).send('EVENT_RECEIVED');
 
       // Route webhook theo body.object: 'instagram' → IgBridgeService, 'page' → FbBridgeService

@@ -100,6 +100,7 @@ export class FbBridgeService {
       'pages_read_engagement',
       'pages_manage_metadata',
       'pages_manage_engagement',
+      'business_management',
       'instagram_basic',
       'instagram_manage_messages',
       'public_profile',
@@ -225,31 +226,117 @@ export class FbBridgeService {
 
     // 3. Inspect Token Permissions
     const appToken = `${appId}|${appSecret}`;
+    const targetPageIds: string[] = [];
     try {
       const debugRes = await fetch(
         `https://graph.facebook.com/v20.0/debug_token?input_token=${longLivedUserToken}&access_token=${appToken}`,
       );
-      const debugData = await debugRes.json();
+      const debugData: any = await debugRes.json();
       this.logger.log(`FB OAuth User Token Debug: ${JSON.stringify(debugData)}`);
+
+      if (Array.isArray(debugData?.data?.granular_scopes)) {
+        for (const gs of debugData.data.granular_scopes) {
+          if (Array.isArray(gs.target_ids)) {
+            for (const tid of gs.target_ids) {
+              const strId = String(tid);
+              if (strId && !targetPageIds.includes(strId)) {
+                targetPageIds.push(strId);
+              }
+            }
+          }
+        }
+      }
     } catch (e) {
       this.logger.warn(`Lỗi debug token: ${e}`);
     }
 
     // 4. Lấy danh sách Fanpage của User
-    const pagesUrl = `https://graph.facebook.com/v20.0/me/accounts?fields=id,name,access_token,picture{url}&access_token=${longLivedUserToken}`;
+    const pagesUrl = `https://graph.facebook.com/v20.0/me/accounts?limit=100&fields=id,name,access_token,picture{url}&access_token=${longLivedUserToken}`;
     const pagesRes = await fetch(pagesUrl);
     const pagesData: any = await pagesRes.json();
 
     this.logger.log(`FB OAuth callback pagesData: ${JSON.stringify(pagesData)}`);
 
-    if (!pagesData.data || !Array.isArray(pagesData.data)) {
+    const rawPages: any[] = Array.isArray(pagesData?.data) ? [...pagesData.data] : [];
+    const foundPageIds = new Set(rawPages.map((p) => String(p.id)));
+
+    // Fallback 1: Với các target_ids đã cấp quyền nhưng /me/accounts không trả về
+    for (const targetId of targetPageIds) {
+      if (!foundPageIds.has(targetId)) {
+        try {
+          const singlePageUrl = `https://graph.facebook.com/v20.0/${targetId}?fields=id,name,access_token,picture{url}&access_token=${longLivedUserToken}`;
+          const singleRes = await fetch(singlePageUrl);
+          const singleData: any = await singleRes.json();
+          if (singleData?.id && singleData?.access_token) {
+            this.logger.log(`FB OAuth fallback: Đã tìm thấy Page ${singleData.name} (${singleData.id}) từ target_ids`);
+            rawPages.push(singleData);
+            foundPageIds.add(String(singleData.id));
+          } else if (singleData?.id) {
+            this.logger.warn(`FB OAuth fallback: Page ${singleData.id} không có access_token trực tiếp: ${JSON.stringify(singleData)}`);
+          }
+        } catch (err) {
+          this.logger.warn(`FB OAuth fallback lỗi khi lấy Page ${targetId}: ${err}`);
+        }
+      }
+    }
+
+    // Fallback 2: Quét các Trang trong Trình quản lý doanh nghiệp (Meta Business Portfolio)
+    try {
+      const bizUrl = `https://graph.facebook.com/v20.0/me/businesses?fields=id,name,owned_pages{id,name,access_token,picture{url}},client_pages{id,name,access_token,picture{url}}&access_token=${longLivedUserToken}`;
+      const bizRes = await fetch(bizUrl);
+      const bizData: any = await bizRes.json();
+      this.logger.log(`FB OAuth businesses data: ${JSON.stringify(bizData)}`);
+
+      if (Array.isArray(bizData?.data)) {
+        for (const b of bizData.data) {
+          const bizPages = [...(b.owned_pages?.data || []), ...(b.client_pages?.data || [])];
+          for (const bp of bizPages) {
+            if (bp?.id && bp?.access_token && !foundPageIds.has(String(bp.id))) {
+              this.logger.log(`FB OAuth biz fallback: Đã tìm thấy Page ${bp.name} (${bp.id}) từ Business ${b.name}`);
+              rawPages.push(bp);
+              foundPageIds.add(String(bp.id));
+            }
+          }
+        }
+      }
+    } catch (bizErr) {
+      this.logger.warn(`FB OAuth businesses scan error: ${bizErr}`);
+    }
+
+    // Fallback 3: Kiểm tra các Fanpage đã từng được liên kết trước đó trong DB của tenant
+    try {
+      const existingChannels = await this.prisma.channel.findMany({
+        where: { tenantId, platform: 'fb_official' },
+        select: { uid: true, name: true },
+      });
+      for (const exCh of existingChannels) {
+        if (!foundPageIds.has(exCh.uid)) {
+          try {
+            const exPageUrl = `https://graph.facebook.com/v20.0/${exCh.uid}?fields=id,name,access_token,picture{url}&access_token=${longLivedUserToken}`;
+            const exPageRes = await fetch(exPageUrl);
+            const exPageData: any = await exPageRes.json();
+            if (exPageData?.id && exPageData?.access_token) {
+              this.logger.log(`FB OAuth DB fallback: Đã tìm thấy Page ${exPageData.name} (${exPageData.id}) từ DB cũ`);
+              rawPages.push(exPageData);
+              foundPageIds.add(String(exPageData.id));
+            }
+          } catch (exErr) {
+            this.logger.warn(`FB OAuth DB fallback lỗi khi lấy Page ${exCh.uid}: ${exErr}`);
+          }
+        }
+      }
+    } catch (dbErr) {
+      this.logger.warn(`FB OAuth DB check error: ${dbErr}`);
+    }
+
+    if (rawPages.length === 0) {
       throw new Error('Không lấy được danh sách Trang Facebook của tài khoản này');
     }
 
     const addedChannels: any[] = [];
 
-    // 4. Lưu từng Fanpage vào DB dạng Channel
-    for (const p of pagesData.data) {
+    // 5. Lưu từng Fanpage vào DB dạng Channel
+    for (const p of rawPages) {
       const pageId = p.id;
       const pageName = groupName ? `${groupName} - ${p.name}` : p.name;
       const pageAccessToken = p.access_token;
