@@ -8,8 +8,6 @@ import {
   Plus,
   RefreshCw,
   Play,
-  Pause,
-  Send,
   Trash2,
   Edit2,
   CheckCircle2,
@@ -17,18 +15,12 @@ import {
   AlertTriangle,
   Clock,
   Search,
-  ChevronLeft,
-  ChevronRight,
-  Eye,
   Layers,
-  Calendar,
-  Sparkles,
-  Users,
-  Check,
   X,
-  RotateCcw,
 } from 'lucide-react';
 import { AdminApiService } from '@/services/admin-api.service';
+import { usePaginatedList } from '@/hooks/usePaginatedList';
+import { Pagination } from '@/components/common/Pagination';
 import toast from 'react-hot-toast';
 
 interface EmailCampaign {
@@ -87,9 +79,19 @@ export default function AdminEmailCampaignsPage() {
   // Tab State
   const [activeTab, setActiveTab] = useState<'campaigns' | 'logs'>('campaigns');
 
-  // Campaigns State
-  const [campaigns, setCampaigns] = useState<EmailCampaign[]>([]);
-  const [campaignsLoading, setCampaignsLoading] = useState(true);
+  // Campaigns State (paginated via hook)
+  const {
+    items: campaigns,
+    loading: campaignsLoading,
+    page: campaignsPage,
+    totalPages: campaignsTotalPages,
+    total: campaignsTotal,
+    setPage: setCampaignsPage,
+    refresh: refreshCampaigns,
+  } = usePaginatedList<EmailCampaign>('/admin/email/campaigns', {
+    pageSize: 15,
+    errorMessage: 'Không thể tải danh sách chiến dịch',
+  });
 
   // Logs State
   const [logs, setLogs] = useState<EmailLog[]>([]);
@@ -114,19 +116,6 @@ export default function AdminEmailCampaignsPage() {
   const [sendNowCampaign, setSendNowCampaign] = useState<EmailCampaign | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [previewLog, setPreviewLog] = useState<EmailLog | null>(null);
-
-  // Load Campaigns
-  const loadCampaigns = useCallback(async () => {
-    try {
-      setCampaignsLoading(true);
-      const res = await AdminApiService.request<{ items: EmailCampaign[] }>('/admin/email/campaigns?limit=100');
-      setCampaigns(res.items || []);
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Không thể tải danh sách chiến dịch');
-    } finally {
-      setCampaignsLoading(false);
-    }
-  }, []);
 
   // Load Logs
   const loadLogs = useCallback(async () => {
@@ -156,16 +145,15 @@ export default function AdminEmailCampaignsPage() {
   }, [currentPage, logStatusFilter, logSearchQuery]);
 
   useEffect(() => {
-    loadCampaigns();
     loadLogs();
-  }, [loadCampaigns, loadLogs]);
+  }, [loadLogs]);
 
   // Actions
   const handleToggleStatus = async (id: string) => {
     try {
       await AdminApiService.request(`/admin/email/campaigns/${id}/toggle`, { method: 'PATCH' });
       toast.success('Đã cập nhật trạng thái chiến dịch');
-      loadCampaigns();
+      refreshCampaigns();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Lỗi khi cập nhật trạng thái');
     }
@@ -176,7 +164,7 @@ export default function AdminEmailCampaignsPage() {
     try {
       await AdminApiService.request(`/admin/email/campaigns/${id}`, { method: 'DELETE' });
       toast.success('Đã xóa chiến dịch');
-      loadCampaigns();
+      refreshCampaigns();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Lỗi khi xóa chiến dịch');
     }
@@ -191,7 +179,7 @@ export default function AdminEmailCampaignsPage() {
       });
       toast.success(`Đã kích hoạt gửi chiến dịch "${sendNowCampaign.name}" trong tiến trình nền!`);
       setSendNowCampaign(null);
-      loadCampaigns();
+      refreshCampaigns();
       loadLogs();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Lỗi khi kích hoạt chiến dịch');
@@ -275,8 +263,8 @@ export default function AdminEmailCampaignsPage() {
     }
   };
 
-  // Stats calculation
-  const totalCampaigns = campaigns.length;
+  // Derived counts (chỉ mang tính tham khảo trong trang hiện tại — xem ghi chú
+  // trên 2 stat-card bên dưới về lý do cần /admin/email/campaigns/stats).
   const activeCampaigns = campaigns.filter((c) => c.status === 'active').length;
   const completedCampaigns = campaigns.filter((c) => c.status === 'completed').length;
 
@@ -301,7 +289,7 @@ export default function AdminEmailCampaignsPage() {
         <div className="flex items-center gap-3">
           <button
             onClick={() => {
-              loadCampaigns();
+              refreshCampaigns();
               loadLogs();
               toast.success('Đã làm mới dữ liệu');
             }}
@@ -339,7 +327,7 @@ export default function AdminEmailCampaignsPage() {
                 : 'bg-slate-300 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
             }`}
           >
-            {totalCampaigns}
+            {campaignsTotal}
           </span>
         </button>
 
@@ -370,21 +358,24 @@ export default function AdminEmailCampaignsPage() {
         <div className="space-y-6">
           {/* 4 Stat Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {/* Card 1: Tổng Chiến Dịch */}
+            {/* Card 1: Tổng Chiến Dịch — dùng total server-side */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-5 flex items-center justify-between">
               <div>
                 <p className="text-slate-400 text-xs font-semibold uppercase tracking-wider">Tổng Chiến Dịch</p>
-                <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1.5">{totalCampaigns}</p>
+                <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1.5">{campaignsTotal}</p>
               </div>
               <div className="bg-blue-50 dark:bg-blue-950/60 p-3 rounded-2xl text-blue-600">
                 <Layers className="w-6 h-6" />
               </div>
             </div>
 
+            {/* Card 2 & 3: chỉ mang tính tham khảo trong trang hiện tại (chưa có
+                endpoint stats phân theo trạng thái — nếu cần chính xác bổ sung
+                /admin/email/campaigns/stats). */}
             {/* Card 2: Đang Hoạt Động */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-5 flex items-center justify-between">
               <div>
-                <p className="text-slate-400 text-xs font-semibold uppercase tracking-wider">Đang Hoạt Động</p>
+                <p className="text-slate-400 text-xs font-semibold uppercase tracking-wider">Đang Hoạt Động (trang này)</p>
                 <p className="text-2xl font-bold text-emerald-600 mt-1.5">{activeCampaigns}</p>
               </div>
               <div className="bg-emerald-50 dark:bg-emerald-950/60 p-3 rounded-2xl text-emerald-600">
@@ -395,7 +386,7 @@ export default function AdminEmailCampaignsPage() {
             {/* Card 3: Đã Hoàn Thành */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-5 flex items-center justify-between">
               <div>
-                <p className="text-slate-400 text-xs font-semibold uppercase tracking-wider">Đã Hoàn Thành</p>
+                <p className="text-slate-400 text-xs font-semibold uppercase tracking-wider">Đã Hoàn Thành (trang này)</p>
                 <p className="text-2xl font-bold text-blue-600 mt-1.5">{completedCampaigns}</p>
               </div>
               <div className="bg-blue-50 dark:bg-blue-950/60 p-3 rounded-2xl text-blue-600">
@@ -573,6 +564,14 @@ export default function AdminEmailCampaignsPage() {
                 </table>
               </div>
             )}
+
+            <Pagination
+              page={campaignsPage}
+              totalPages={campaignsTotalPages}
+              total={campaignsTotal}
+              onChange={setCampaignsPage}
+              label="chiến dịch"
+            />
           </div>
         </div>
       )}

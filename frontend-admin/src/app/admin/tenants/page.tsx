@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import {
   Building2,
   Search,
@@ -21,6 +21,8 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { AdminApiService } from '@/services/admin-api.service';
+import { usePaginatedList } from '@/hooks/usePaginatedList';
+import { Pagination } from '@/components/common/Pagination';
 import PlatformLogo from '@/components/common/PlatformLogo';
 import toast from 'react-hot-toast';
 
@@ -67,10 +69,23 @@ interface Tenant {
 }
 
 export default function AdminTenantsPage() {
-  const [tenants, setTenants] = useState<Tenant[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
   const [selectedPackage, setSelectedPackage] = useState<string>('all');
+
+  const {
+    items: tenants,
+    loading,
+    page,
+    totalPages,
+    total,
+    setPage,
+    search: searchQuery,
+    setSearch: setSearchQuery,
+    refresh: loadTenants,
+  } = usePaginatedList<Tenant>('/admin/tenants', {
+    pageSize: 20,
+    params: { packageId: selectedPackage !== 'all' ? selectedPackage : undefined },
+    errorMessage: 'Không thể tải danh sách doanh nghiệp',
+  });
 
   // Modals
   const [selectedTenantDetail, setSelectedTenantDetail] = useState<Tenant | null>(null);
@@ -98,25 +113,6 @@ export default function AdminTenantsPage() {
     packageId: 1,
     isActive: true,
   });
-
-  const loadTenants = useCallback(async () => {
-    try {
-      setLoading(true);
-      const pkgParam = selectedPackage !== 'all' ? `&packageId=${selectedPackage}` : '';
-      const res = await AdminApiService.request<{ items: Tenant[] }>(
-        `/admin/tenants?search=${encodeURIComponent(searchQuery)}${pkgParam}&limit=50`,
-      );
-      setTenants(res.items || []);
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Không thể tải danh sách doanh nghiệp');
-    } finally {
-      setLoading(false);
-    }
-  }, [searchQuery, selectedPackage]);
-
-  useEffect(() => {
-    loadTenants();
-  }, [loadTenants]);
 
   const handleOpenDetail = async (id: string) => {
     try {
@@ -211,7 +207,7 @@ export default function AdminTenantsPage() {
                 Quản Lý Doanh Nghiệp (Tenants)
               </h1>
               <span className="px-3 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
-                {tenants.length} Doanh nghiệp
+                {total} Doanh nghiệp
               </span>
             </div>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
@@ -377,6 +373,14 @@ export default function AdminTenantsPage() {
             </tbody>
           </table>
         </div>
+
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          onChange={setPage}
+          label="doanh nghiệp"
+        />
       </div>
 
       {/* Drawer / Modal Chi Tiết Doanh Nghiệp */}

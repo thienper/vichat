@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { SuperAdminGuard } from '../../../shared/guards/super-admin.guard';
+import { resolvePage, resolveLimit } from '../../../shared/utils/pagination.util';
 import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { AdminBannerService } from './admin-banner.service';
 import { CreateBannerDto, UpdateBannerDto } from './dto/create-banner.dto';
@@ -27,11 +28,16 @@ export class AdminBannerController {
     @Query('isActive') isActive?: string,
   ) {
     return this.bannerService.listBanners(
-      page ? parseInt(page, 10) : 1,
-      limit ? parseInt(limit, 10) : 20,
+      resolvePage(page),
+      resolveLimit(limit, 20),
       position,
       isActive !== undefined ? isActive === 'true' : undefined,
     );
+  }
+
+  @Get('stats')
+  async getBannerStats() {
+    return this.bannerService.getBannerStats();
   }
 
   @Get(':id')

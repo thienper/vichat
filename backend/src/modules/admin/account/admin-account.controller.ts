@@ -11,6 +11,7 @@ import {
 import { SuperAdminGuard } from '../../../shared/guards/super-admin.guard';
 import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { AdminAccountService, CreateAdminUserDto, UpdateAdminUserDto } from './admin-account.service';
+import { resolvePage, resolveLimit } from '../../../shared/utils/pagination.util';
 
 @Controller('admin/accounts')
 @UseGuards(SuperAdminGuard)
@@ -27,8 +28,8 @@ export class AdminAccountController {
   ) {
     const activeBool = isActive !== undefined ? isActive === 'true' : undefined;
     return this.accountService.listUsers(
-      parseInt(page, 10),
-      parseInt(limit, 10),
+      resolvePage(page),
+      resolveLimit(limit),
       search,
       role,
       activeBool,

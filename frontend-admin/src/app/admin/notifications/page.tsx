@@ -1,17 +1,16 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Bell,
   Plus,
   Trash2,
-  AlertTriangle,
-  Info,
-  CheckCircle,
   X,
   Loader2,
 } from 'lucide-react';
 import { AdminApiService } from '@/services/admin-api.service';
+import { usePaginatedList } from '@/hooks/usePaginatedList';
+import { Pagination } from '@/components/common/Pagination';
 import { formatDate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -27,8 +26,18 @@ interface SystemNotification {
 }
 
 export default function AdminNotificationsPage() {
-  const [notifications, setNotifications] = useState<SystemNotification[]>([]);
-  const [loading, setLoading] = useState(true);
+  const {
+    items: notifications,
+    loading,
+    page,
+    totalPages,
+    total,
+    setPage,
+    refresh: loadNotifications,
+  } = usePaginatedList<SystemNotification>('/admin/notifications', {
+    errorMessage: 'Lỗi tải thông báo',
+  });
+
   const [modalOpen, setModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -37,22 +46,6 @@ export default function AdminNotificationsPage() {
   const [content, setContent] = useState('');
   const [type, setType] = useState('info');
   const [displayType, setDisplayType] = useState('bell');
-
-  const loadNotifications = async () => {
-    try {
-      setLoading(true);
-      const res = await AdminApiService.get<{ items: SystemNotification[] }>('/admin/notifications');
-      setNotifications(res.items || []);
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Lỗi tải thông báo');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadNotifications();
-  }, []);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -172,6 +165,14 @@ export default function AdminNotificationsPage() {
             </div>
           ))
         )}
+
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          onChange={setPage}
+          label="thông báo"
+        />
       </div>
 
       {/* ── Create Modal ── */}

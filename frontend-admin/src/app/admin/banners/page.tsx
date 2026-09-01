@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -11,20 +11,18 @@ import {
   Eye,
   MousePointerClick,
   TrendingUp,
-  Clock,
-  Calendar,
   Layers,
   Sparkles,
   X,
   CheckCircle2,
-  ExternalLink,
   Zap,
   Maximize2,
-  Sliders,
   Play,
   PauseCircle,
 } from 'lucide-react';
 import { AdminApiService } from '@/services/admin-api.service';
+import { usePaginatedList } from '@/hooks/usePaginatedList';
+import { Pagination } from '@/components/common/Pagination';
 import toast from 'react-hot-toast';
 
 export interface AdminBanner {
@@ -62,32 +60,52 @@ export interface AdminBanner {
   createdAt: string;
 }
 
+interface BannerStats {
+  total: number;
+  active: number;
+  impressions: number;
+  clicks: number;
+  ctr: number;
+}
+
 export default function AdminBannersPage() {
   const router = useRouter();
-  const [banners, setBanners] = useState<AdminBanner[]>([]);
-  const [loading, setLoading] = useState(true);
   const [selectedPosition, setSelectedPosition] = useState<string>('all');
   const [previewPlacementBanner, setPreviewPlacementBanner] = useState<AdminBanner | null>(null);
+  const [bannerStats, setBannerStats] = useState<BannerStats | null>(null);
 
-  const loadBanners = useCallback(async () => {
-    try {
-      setLoading(true);
-      const res = await AdminApiService.get<{ items: AdminBanner[] }>('/admin/banners', { limit: 100 });
-      setBanners(res.items || []);
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Không thể tải danh sách banner');
-    } finally {
-      setLoading(false);
-    }
+  // KPI cards hiển thị số liệu toàn hệ thống — phải fetch riêng, không phụ
+  // thuộc vào trang danh sách đang phân trang (nếu không card "Tổng Banner"
+  // sẽ chỉ đếm 20 banner của trang hiện tại → sai lệch).
+  useEffect(() => {
+    let cancelled = false;
+    const loadStats = async () => {
+      try {
+        const res = await AdminApiService.get<BannerStats>('/admin/banners/stats');
+        if (!cancelled) setBannerStats(res);
+      } catch {
+        // Không làm phiền user với toast — card KPI không critical.
+      }
+    };
+    loadStats();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  useEffect(() => {
-    loadBanners();
-  }, [loadBanners]);
-
-  const filteredBanners = banners.filter(
-    (b) => selectedPosition === 'all' || b.position === selectedPosition,
-  );
+  const {
+    items: banners,
+    loading,
+    page,
+    totalPages,
+    total,
+    setPage,
+    refresh: loadBanners,
+  } = usePaginatedList<AdminBanner>('/admin/banners', {
+    pageSize: 20,
+    params: { position: selectedPosition !== 'all' ? selectedPosition : undefined },
+    errorMessage: 'Không thể tải danh sách banner',
+  });
 
   const handleToggleActive = async (banner: AdminBanner) => {
     try {
@@ -168,7 +186,9 @@ export default function AdminBannersPage() {
         <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Tổng Banner</p>
-            <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{banners.length}</p>
+            <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+              {bannerStats ? bannerStats.total.toLocaleString() : '—'}
+            </p>
             <span className="text-[11px] text-purple-600 font-medium">Toàn hệ thống</span>
           </div>
           <div className="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 flex items-center justify-center">
@@ -180,7 +200,7 @@ export default function AdminBannersPage() {
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Đang Hiển Thị</p>
             <p className="text-2xl font-black text-emerald-600 mt-1">
-              {banners.filter((b) => b.isActive).length}
+              {bannerStats ? bannerStats.active.toLocaleString() : '—'}
             </p>
             <span className="text-[11px] text-emerald-500 font-medium flex items-center gap-1">
               <CheckCircle2 className="w-3 h-3" /> Trực tiếp trên Client
@@ -195,7 +215,7 @@ export default function AdminBannersPage() {
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Lượt Hiển Thị</p>
             <p className="text-2xl font-black text-blue-600 mt-1">
-              {banners.reduce((a, b) => a + (b.impressions || 0), 0).toLocaleString()}
+              {bannerStats ? bannerStats.impressions.toLocaleString() : '—'}
             </p>
             <span className="text-[11px] text-slate-400 font-medium">Impressions</span>
           </div>
@@ -208,19 +228,11 @@ export default function AdminBannersPage() {
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Lượt Nhấp & CTR</p>
             <p className="text-2xl font-black text-amber-600 mt-1">
-              {banners.reduce((a, b) => a + (b.clicks || 0), 0).toLocaleString()}
+              {bannerStats ? bannerStats.clicks.toLocaleString() : '—'}
             </p>
             <span className="text-[11px] text-amber-500 font-semibold flex items-center gap-1">
               <TrendingUp className="w-3 h-3" />
-              CTR:{' '}
-              {banners.reduce((a, b) => a + (b.impressions || 0), 0) > 0
-                ? (
-                    (banners.reduce((a, b) => a + (b.clicks || 0), 0) /
-                      banners.reduce((a, b) => a + (b.impressions || 0), 0)) *
-                    100
-                  ).toFixed(2)
-                : '0.00'}
-              %
+              CTR: {bannerStats ? `${bannerStats.ctr.toFixed(2)}%` : '—'}
             </span>
           </div>
           <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center">
@@ -254,7 +266,7 @@ export default function AdminBannersPage() {
       {/* ── Banner Grid List ── */}
       {loading ? (
         <div className="p-16 text-center text-xs text-slate-400">Đang tải danh sách banner...</div>
-      ) : filteredBanners.length === 0 ? (
+      ) : banners.length === 0 ? (
         <div className="p-16 text-center bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 space-y-3">
           <ImageIcon className="w-12 h-12 text-slate-300 mx-auto" />
           <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300">
@@ -273,7 +285,7 @@ export default function AdminBannersPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredBanners.map((banner) => {
+          {banners.map((banner) => {
             const typeBadge = getTypeBadge(banner.type);
 
             return (
@@ -474,6 +486,14 @@ export default function AdminBannersPage() {
           })}
         </div>
       )}
+
+      <Pagination
+        page={page}
+        totalPages={totalPages}
+        total={total}
+        onChange={setPage}
+        label="banner"
+      />
 
       {/* ── PLACEMENT PREVIEW MODAL ── */}
       {previewPlacementBanner && (

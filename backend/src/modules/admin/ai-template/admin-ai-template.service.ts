@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../infra/prisma.service';
+import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE, paginated } from '../../../shared/utils/pagination.util';
 import {
   CreateAiCategoryDto,
   UpdateAiCategoryDto,
@@ -27,6 +28,9 @@ export class AdminAiTemplateService {
         _count: { select: { templates: true } },
       },
       orderBy: { sortOrder: 'asc' },
+      // Danh mục ngành là dữ liệu tham chiếu, dùng làm filter chip/dropdown nên
+      // không phân trang. Vẫn chặn trần để tránh query không giới hạn.
+      take: MAX_PAGE_SIZE,
     });
   }
 
@@ -105,12 +109,67 @@ export class AdminAiTemplateService {
 
   // ── PROMPT TEMPLATES ────────────────────────────────────────
 
-  async listTemplates(categoryId?: string, search?: string, includeInactive = true) {
+  async listTemplates(
+    categoryId?: string,
+    search?: string,
+    includeInactive = true,
+    page = 1,
+    limit = DEFAULT_PAGE_SIZE,
+  ) {
     const where: Record<string, unknown> = {};
 
     if (!includeInactive) {
       where.isActive = true;
     }
+
+    if (categoryId && categoryId !== 'all') {
+      where.categoryId = categoryId;
+    }
+
+    if (search) {
+      where.OR = [
+        { title: { contains: search, mode: 'insensitive' } },
+        { description: { contains: search, mode: 'insensitive' } },
+        { systemPrompt: { contains: search, mode: 'insensitive' } },
+      ];
+    }
+
+    const [items, total] = await Promise.all([
+      this.prisma.aiIndustryTemplate.findMany({
+        where,
+        // Không trả systemPrompt / sampleFAQs / sampleDialogues ở list: đây là các
+        // cột text & JSON lớn, nhân với mọi dòng là nguyên nhân over-fetch chính.
+        // Client cần nội dung đầy đủ thì gọi GET /admin/ai-templates/templates/:id.
+        select: {
+          id: true,
+          categoryId: true,
+          title: true,
+          icon: true,
+          description: true,
+          suggestedTone: true,
+          sortOrder: true,
+          isActive: true,
+          category: { select: { id: true, name: true, slug: true, icon: true } },
+        },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      this.prisma.aiIndustryTemplate.count({ where }),
+    ]);
+
+    return paginated(items, total, page, limit);
+  }
+
+  /**
+   * Bản dùng cho endpoint công khai `GET /ai/industry-templates`.
+   *
+   * Giữ nguyên contract cũ (mảng thuần + đủ systemPrompt/sampleFAQs/sampleDialogues)
+   * vì client cần nội dung đầy đủ để áp mẫu; chỉ thêm trần `take` để query không
+   * còn không giới hạn. Danh sách admin dùng `listTemplates` (phân trang, cắt cột).
+   */
+  async listTemplatesForClient(categoryId?: string, search?: string) {
+    const where: Record<string, unknown> = { isActive: true };
 
     if (categoryId && categoryId !== 'all') {
       where.categoryId = categoryId;
@@ -129,6 +188,7 @@ export class AdminAiTemplateService {
         category: { select: { id: true, name: true, slug: true, icon: true } },
       },
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
+      take: MAX_PAGE_SIZE,
     });
   }
 

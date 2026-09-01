@@ -9,6 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { SuperAdminGuard } from '../../../shared/guards/super-admin.guard';
+import { resolvePage, resolveLimit } from '../../../shared/utils/pagination.util';
 import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { AdminTicketService } from './admin-ticket.service';
 
@@ -25,8 +26,8 @@ export class AdminTicketController {
     @Query('priority') priority?: string,
   ) {
     return this.ticketService.listTickets(
-      page ? parseInt(page, 10) : 1,
-      limit ? parseInt(limit, 10) : 20,
+      resolvePage(page),
+      resolveLimit(limit, 20),
       status,
       priority,
     );

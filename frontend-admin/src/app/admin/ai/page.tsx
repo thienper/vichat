@@ -9,9 +9,7 @@ import {
   Trash2,
   Eye,
   FolderPlus,
-  CheckCircle2,
   X,
-  Layers,
   Heart,
   Shirt,
   Smartphone,
@@ -25,10 +23,10 @@ import {
   Laptop,
   Activity,
   Bot,
-  MessageSquare,
-  HelpCircle,
 } from 'lucide-react';
 import { AdminApiService } from '@/services/admin-api.service';
+import { usePaginatedList } from '@/hooks/usePaginatedList';
+import { Pagination } from '@/components/common/Pagination';
 import toast from 'react-hot-toast';
 
 interface Category {
@@ -41,19 +39,24 @@ interface Category {
   _count?: { templates: number };
 }
 
-interface Template {
+/** Template dạng rút gọn ở list endpoint (đã cắt cột nặng). */
+interface TemplateListItem {
   id: string;
   categoryId: string;
   category?: Category;
   title: string;
   icon?: string;
   description: string;
-  systemPrompt: string;
-  sampleFAQs?: Array<{ question: string; answer: string }>;
-  sampleDialogues?: Array<{ user: string; assistant: string }>;
   suggestedTone: string;
   sortOrder: number;
   isActive: boolean;
+}
+
+/** Template đầy đủ từ detail endpoint (có systemPrompt, sampleFAQs, sampleDialogues). */
+interface TemplateDetail extends TemplateListItem {
+  systemPrompt: string;
+  sampleFAQs?: Array<{ question: string; answer: string }>;
+  sampleDialogues?: Array<{ user: string; assistant: string }>;
 }
 
 const ICON_MAP: Record<string, typeof Sparkles> = {
@@ -75,14 +78,46 @@ const ICON_MAP: Record<string, typeof Sparkles> = {
 
 export default function AdminAiIndustryTemplatesPage() {
   const [categories, setCategories] = useState<Category[]>([]);
-  const [templates, setTemplates] = useState<Template[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [loading, setLoading] = useState(true);
 
-  // Modals
-  const [previewTemplate, setPreviewTemplate] = useState<Template | null>(null);
-  const [editTemplate, setEditTemplate] = useState<Template | null>(null);
+  // Tải danh mục một lần khi mount — dữ liệu tham chiếu, gần như không đổi.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await AdminApiService.request<Category[]>('/admin/ai-templates/categories');
+        if (!cancelled) setCategories(res || []);
+      } catch (err: unknown) {
+        if (!cancelled) {
+          toast.error(err instanceof Error ? err.message : 'Không thể tải danh mục kịch bản AI');
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const {
+    items: templates,
+    loading,
+    page,
+    totalPages,
+    total,
+    setPage,
+    search: searchQuery,
+    setSearch: setSearchQuery,
+    refresh: refreshTemplates,
+  } = usePaginatedList<TemplateListItem>('/admin/ai-templates/templates', {
+    pageSize: 12,
+    params: { categoryId: selectedCategoryId !== 'all' ? selectedCategoryId : undefined },
+    errorMessage: 'Không thể tải kho mẫu kịch bản AI',
+  });
+
+  // Modals — preview/edit cần dữ liệu đầy đủ (có systemPrompt) nên fetch detail.
+  const [previewTemplate, setPreviewTemplate] = useState<TemplateDetail | null>(null);
+  const [editTemplate, setEditTemplate] = useState<TemplateDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [isCreatingTemplate, setIsCreatingTemplate] = useState(false);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
 
@@ -105,35 +140,24 @@ export default function AdminAiIndustryTemplatesPage() {
     icon: 'Layers',
   });
 
-  const loadData = useCallback(async () => {
+  /**
+   * Lấy đầy đủ template (kèm systemPrompt) từ detail endpoint.
+   * List endpoint đã cắt cột nặng để khỏi over-fetch, nên preview/edit phải fetch thêm.
+   */
+  const fetchTemplateDetail = useCallback(async (id: string) => {
+    setDetailLoading(true);
     try {
-      setLoading(true);
-      const [cats, tpls] = await Promise.all([
-        AdminApiService.request<Category[]>('/admin/ai-templates/categories'),
-        AdminApiService.request<Template[]>('/admin/ai-templates/templates'),
-      ]);
-      setCategories(cats || []);
-      setTemplates(tpls || []);
+      const detail = await AdminApiService.request<TemplateDetail>(
+        `/admin/ai-templates/templates/${id}`,
+      );
+      return detail;
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Không thể tải kho mẫu kịch bản AI');
+      toast.error(err instanceof Error ? err.message : 'Không thể tải chi tiết mẫu');
+      return null;
     } finally {
-      setLoading(false);
+      setDetailLoading(false);
     }
   }, []);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  const filteredTemplates = templates.filter((tpl) => {
-    const matchCat = selectedCategoryId === 'all' || tpl.categoryId === selectedCategoryId;
-    const matchSearch =
-      !searchQuery.trim() ||
-      tpl.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      tpl.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      tpl.systemPrompt.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchCat && matchSearch;
-  });
 
   const handleOpenCreateTemplate = () => {
     setEditTemplate(null);
@@ -144,26 +168,42 @@ export default function AdminAiIndustryTemplatesPage() {
       description: '',
       systemPrompt: '',
       suggestedTone: 'professional',
-      sortOrder: templates.length + 1,
+      sortOrder: 0,
       isActive: true,
     });
     setIsCreatingTemplate(true);
   };
 
-  const handleOpenEditTemplate = (tpl: Template) => {
-    setEditTemplate(tpl);
+  const handleOpenEditTemplate = async (tpl: TemplateListItem) => {
+    const detail = await fetchTemplateDetail(tpl.id);
+    if (!detail) return;
+    setEditTemplate(detail);
     setFormData({
-      categoryId: tpl.categoryId,
-      title: tpl.title,
-      icon: tpl.icon || 'Sparkles',
-      description: tpl.description,
-      systemPrompt: tpl.systemPrompt,
-      suggestedTone: tpl.suggestedTone || 'professional',
-      sortOrder: tpl.sortOrder || 0,
-      isActive: tpl.isActive,
+      categoryId: detail.categoryId,
+      title: detail.title,
+      icon: detail.icon || 'Sparkles',
+      description: detail.description,
+      systemPrompt: detail.systemPrompt,
+      suggestedTone: detail.suggestedTone || 'professional',
+      sortOrder: detail.sortOrder || 0,
+      isActive: detail.isActive,
     });
     setIsCreatingTemplate(true);
   };
+
+  const handleOpenPreviewTemplate = async (tpl: TemplateListItem) => {
+    const detail = await fetchTemplateDetail(tpl.id);
+    if (detail) setPreviewTemplate(detail);
+  };
+
+  const reloadCategories = useCallback(async () => {
+    try {
+      const res = await AdminApiService.request<Category[]>('/admin/ai-templates/categories');
+      setCategories(res || []);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể tải danh mục');
+    }
+  }, []);
 
   const handleSaveTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -188,7 +228,7 @@ export default function AdminAiIndustryTemplatesPage() {
       }
       setIsCreatingTemplate(false);
       setEditTemplate(null);
-      loadData();
+      refreshTemplates();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Lỗi khi lưu kịch bản');
     }
@@ -199,7 +239,7 @@ export default function AdminAiIndustryTemplatesPage() {
     try {
       await AdminApiService.request(`/admin/ai-templates/templates/${id}`, { method: 'DELETE' });
       toast.success('Đã xóa mẫu kịch bản');
-      loadData();
+      refreshTemplates();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Lỗi khi xóa kịch bản');
     }
@@ -216,7 +256,7 @@ export default function AdminAiIndustryTemplatesPage() {
       });
       toast.success('Thêm danh mục ngành nghề thành công');
       setCategoryForm({ name: '', slug: '', icon: 'Layers' });
-      loadData();
+      reloadCategories();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Lỗi khi thêm danh mục');
     }
@@ -227,7 +267,8 @@ export default function AdminAiIndustryTemplatesPage() {
     try {
       await AdminApiService.request(`/admin/ai-templates/categories/${id}`, { method: 'DELETE' });
       toast.success('Đã xóa danh mục');
-      loadData();
+      reloadCategories();
+      refreshTemplates();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Lỗi khi xóa danh mục');
     }
@@ -247,7 +288,7 @@ export default function AdminAiIndustryTemplatesPage() {
                 Kho Mẫu Ngữ Cảnh Chuẩn Theo Ngành Nghề
               </h1>
               <span className="px-3 py-0.5 rounded-full text-xs font-semibold bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300">
-                {templates.length} mẫu có sẵn
+                {total} mẫu có sẵn
               </span>
             </div>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
@@ -297,11 +338,14 @@ export default function AdminAiIndustryTemplatesPage() {
           }`}
         >
           <Sparkles className="w-3.5 h-3.5" />
-          Tất cả ngành nghề ({templates.length})
+          Tất cả ngành nghề ({total})
         </button>
         {categories.map((cat) => {
           const CatIcon = ICON_MAP[cat.icon || 'Sparkles'] || Sparkles;
-          const count = templates.filter((t) => t.categoryId === cat.id).length;
+          // Đếm theo trang hiện tại — để hiển thị đúng tổng toàn hệ thống
+          // cần endpoint /admin/ai-templates/categories trả về _count.templates
+          // (đã có sẵn), nên có thể dùng cat._count?.templates.
+          const count = cat._count?.templates ?? 0;
           return (
             <button
               key={cat.id}
@@ -322,13 +366,13 @@ export default function AdminAiIndustryTemplatesPage() {
       {/* Grid of Templates */}
       {loading ? (
         <div className="p-12 text-center text-slate-400">Đang tải kho mẫu kịch bản AI...</div>
-      ) : filteredTemplates.length === 0 ? (
+      ) : templates.length === 0 ? (
         <div className="p-12 text-center bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 text-slate-400">
           Không tìm thấy mẫu kịch bản phù hợp.
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredTemplates.map((tpl) => {
+          {templates.map((tpl) => {
             const TemplateIcon = ICON_MAP[tpl.icon || 'Sparkles'] || Sparkles;
             return (
               <div
@@ -355,8 +399,9 @@ export default function AdminAiIndustryTemplatesPage() {
 
                 <div className="pt-4 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
                   <button
-                    onClick={() => setPreviewTemplate(tpl)}
-                    className="flex-1 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+                    onClick={() => handleOpenPreviewTemplate(tpl)}
+                    disabled={detailLoading}
+                    className="flex-1 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition disabled:opacity-50"
                   >
                     <Eye className="w-3.5 h-3.5 text-slate-400" />
                     Xem thử Prompt
@@ -383,6 +428,14 @@ export default function AdminAiIndustryTemplatesPage() {
           })}
         </div>
       )}
+
+      <Pagination
+        page={page}
+        totalPages={totalPages}
+        total={total}
+        onChange={setPage}
+        label="mẫu kịch bản"
+      />
 
       {/* Preview Prompt Modal */}
       {previewTemplate && (

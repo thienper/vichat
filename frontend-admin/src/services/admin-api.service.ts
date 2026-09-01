@@ -63,11 +63,21 @@ export class AdminApiService {
     });
 
     if (res.status === 401) {
+      const data = await res.json().catch(() => ({}));
+      const isLoginEndpoint = cleanEndpoint.includes('/auth/login');
+
+      if (isLoginEndpoint) {
+        const message = Array.isArray(data.message)
+          ? data.message.join(', ')
+          : data.message || 'Email hoặc mật khẩu không chính xác';
+        throw new Error(message);
+      }
+
       this.clearSession();
       if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
         window.location.href = '/login';
       }
-      throw new Error('Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.');
+      throw new Error(data.message || 'Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.');
     }
 
     const data = await res.json().catch(() => ({}));
@@ -83,7 +93,11 @@ export class AdminApiService {
   }
 
   // ── Convenience helpers ──
-  public static get<T = unknown>(endpoint: string, params?: Record<string, unknown>): Promise<T> {
+  public static get<T = unknown>(
+    endpoint: string,
+    params?: Record<string, unknown>,
+    init?: RequestInit,
+  ): Promise<T> {
     let url = endpoint;
     if (params) {
       const query = new URLSearchParams();
@@ -97,7 +111,7 @@ export class AdminApiService {
         url += (url.includes('?') ? '&' : '?') + queryString;
       }
     }
-    return this.request<T>(url, { method: 'GET' });
+    return this.request<T>(url, { ...init, method: 'GET' });
   }
 
   public static post<T = unknown>(endpoint: string, body?: unknown): Promise<T> {

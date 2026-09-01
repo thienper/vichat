@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { Shield, Search, Loader2 } from 'lucide-react';
-import { AdminApiService } from '@/services/admin-api.service';
+import React from 'react';
+import { Shield, Loader2 } from 'lucide-react';
+import { usePaginatedList } from '@/hooks/usePaginatedList';
+import { Pagination } from '@/components/common/Pagination';
 import { formatDate } from '@/lib/utils';
-import toast from 'react-hot-toast';
 
 interface AuditLog {
   id: string;
@@ -18,23 +18,11 @@ interface AuditLog {
 }
 
 export default function AdminAuditLogsPage() {
-  const [logs, setLogs] = useState<AuditLog[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    async function loadLogs() {
-      try {
-        setLoading(true);
-        const res = await AdminApiService.get<{ items: AuditLog[] }>('/admin/audit-logs');
-        setLogs(res.items || []);
-      } catch (err: unknown) {
-        toast.error(err instanceof Error ? err.message : 'Lỗi tải nhật ký thao tác');
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadLogs();
-  }, []);
+  const { items: logs, loading, page, totalPages, total, setPage } =
+    usePaginatedList<AuditLog>('/admin/audit-logs', {
+      pageSize: 50,
+      errorMessage: 'Lỗi tải nhật ký thao tác',
+    });
 
   return (
     <div className="space-y-6">
@@ -109,6 +97,14 @@ export default function AdminAuditLogsPage() {
             </table>
           </div>
         )}
+
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          onChange={setPage}
+          label="lượt thao tác"
+        />
       </div>
     </div>
   );

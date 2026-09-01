@@ -18,6 +18,6 @@ export class AiTemplateClientController {
     @Query('categoryId') categoryId?: string,
     @Query('search') search?: string,
   ) {
-    return this.aiService.listTemplates(categoryId, search, false);
+    return this.aiService.listTemplatesForClient(categoryId, search);
   }
 }

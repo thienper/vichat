@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { SuperAdminGuard } from '../../../shared/guards/super-admin.guard';
+import { resolvePage, resolveLimit } from '../../../shared/utils/pagination.util';
 import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { AdminAiTemplateService } from './admin-ai-template.service';
 import {
@@ -63,8 +64,16 @@ export class AdminAiTemplateController {
   async listTemplates(
     @Query('categoryId') categoryId?: string,
     @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
   ) {
-    return this.aiService.listTemplates(categoryId, search, true);
+    return this.aiService.listTemplates(
+      categoryId,
+      search,
+      true,
+      resolvePage(page),
+      resolveLimit(limit),
+    );
   }
 
   @Get('templates/:id')
