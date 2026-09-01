@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { LifeBuoy, Search, MessageSquare, CheckCircle, Clock, Loader2 } from 'lucide-react';
-import { AdminApiService } from '@/services/admin-api.service';
+import React from 'react';
+import { LifeBuoy, Loader2 } from 'lucide-react';
+import { usePaginatedList } from '@/hooks/usePaginatedList';
+import { Pagination } from '@/components/common/Pagination';
 import { formatDate } from '@/lib/utils';
-import toast from 'react-hot-toast';
 
 interface SupportTicket {
   id: string;
@@ -20,23 +20,10 @@ interface SupportTicket {
 }
 
 export default function AdminTicketsPage() {
-  const [tickets, setTickets] = useState<SupportTicket[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    async function loadTickets() {
-      try {
-        setLoading(true);
-        const res = await AdminApiService.get<{ items: SupportTicket[] }>('/admin/tickets');
-        setTickets(res.items || []);
-      } catch (err: unknown) {
-        toast.error(err instanceof Error ? err.message : 'Lỗi tải danh sách tickets');
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadTickets();
-  }, []);
+  const { items: tickets, loading, page, totalPages, total, setPage } =
+    usePaginatedList<SupportTicket>('/admin/tickets', {
+      errorMessage: 'Lỗi tải danh sách tickets',
+    });
 
   return (
     <div className="space-y-6">
@@ -127,6 +114,14 @@ export default function AdminTicketsPage() {
             </table>
           </div>
         )}
+
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          onChange={setPage}
+          label="ticket"
+        />
       </div>
     </div>
   );

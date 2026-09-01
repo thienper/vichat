@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../infra/prisma.service';
+import { MAX_PAGE_SIZE } from '../../../shared/utils/pagination.util';
 import { AdminAuditLogService } from '../audit-log/admin-audit-log.service';
 
 @Injectable()
@@ -19,6 +20,10 @@ export class AdminBillingService {
         _count: { select: { tenants: true } },
       },
       orderBy: { id: 'asc' },
+      // Bảng gói dịch vụ là dữ liệu tham chiếu (vài bậc giá) và được render dạng
+      // card/dropdown nên không phân trang. Vẫn chặn trần để findMany không bao giờ
+      // là một query không giới hạn.
+      take: MAX_PAGE_SIZE,
     });
   }
 

@@ -192,6 +192,31 @@ export class AdminBannerService {
     return updated;
   }
 
+  /**
+   * Aggregate stats toàn hệ thống, dùng cho KPI cards.
+   * Tách riêng khỏi listBanners để không bị ảnh hưởng bởi phân trang.
+   */
+  async getBannerStats() {
+    const [total, active, agg] = await Promise.all([
+      this.prisma.adminBanner.count(),
+      this.prisma.adminBanner.count({ where: { isActive: true } }),
+      this.prisma.adminBanner.aggregate({
+        _sum: { impressions: true, clicks: true },
+      }),
+    ]);
+
+    const impressions = agg._sum.impressions ?? 0;
+    const clicks = agg._sum.clicks ?? 0;
+
+    return {
+      total,
+      active,
+      impressions,
+      clicks,
+      ctr: impressions > 0 ? Number(((clicks / impressions) * 100).toFixed(2)) : 0,
+    };
+  }
+
   async deleteBanner(id: string, adminId: string, adminEmail?: string) {
     const existing = await this.prisma.adminBanner.findUnique({ where: { id } });
     if (!existing) {

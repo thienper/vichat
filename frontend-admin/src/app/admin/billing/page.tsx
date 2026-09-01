@@ -3,18 +3,11 @@
 import React, { useEffect, useState } from 'react';
 import {
   CreditCard,
-  CheckCircle2,
-  Clock,
-  Search,
-  Filter,
-  Package,
-  Edit2,
-  Check,
-  X,
   Loader2,
-  TrendingUp,
 } from 'lucide-react';
 import { AdminApiService } from '@/services/admin-api.service';
+import { usePaginatedList } from '@/hooks/usePaginatedList';
+import { Pagination } from '@/components/common/Pagination';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -43,33 +36,43 @@ interface PaymentOrder {
 
 export default function AdminBillingPage() {
   const [packages, setPackages] = useState<PricingPackage[]>([]);
-  const [orders, setOrders] = useState<PaymentOrder[]>([]);
-  const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('');
-  const [orderCodeSearch, setOrderCodeSearch] = useState('');
 
-  const loadData = async () => {
-    try {
-      setLoading(true);
-      const [pkgsRes, ordersRes] = await Promise.all([
-        AdminApiService.get<PricingPackage[]>('/admin/billing/packages'),
-        AdminApiService.get<{ items: PaymentOrder[] }>('/admin/billing/orders', {
-          status: statusFilter,
-          orderCode: orderCodeSearch,
-        }),
-      ]);
-      setPackages(pkgsRes || []);
-      setOrders(ordersRes.items || []);
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Lỗi tải dữ liệu thanh toán');
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  // Packages là dữ liệu tham chiếu gần như không đổi (chỉ có admin chỉnh
+  // tay) — tách hẳn ra fetch 1 lần lúc mount, không kéo theo mỗi lần search.
   useEffect(() => {
-    loadData();
-  }, [statusFilter, orderCodeSearch]);
+    let cancelled = false;
+    const loadPackages = async () => {
+      try {
+        const res = await AdminApiService.get<PricingPackage[]>('/admin/billing/packages');
+        if (!cancelled) setPackages(res || []);
+      } catch (err: unknown) {
+        if (!cancelled) {
+          toast.error(err instanceof Error ? err.message : 'Lỗi tải danh sách gói cước');
+        }
+      }
+    };
+    loadPackages();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const {
+    items: orders,
+    loading,
+    page,
+    totalPages,
+    total,
+    setPage,
+    search: orderCodeSearch,
+    setSearch: setOrderCodeSearch,
+    refresh: refreshOrders,
+  } = usePaginatedList<PaymentOrder>('/admin/billing/orders', {
+    pageSize: 20,
+    params: { status: statusFilter || undefined },
+    errorMessage: 'Lỗi tải danh sách đơn hàng',
+  });
 
   const handleConfirmOrder = async (order: PaymentOrder) => {
     if (!confirm(`Xác nhận đã nhận thanh toán ${formatCurrency(order.amount)} cho đơn ${order.orderCode}?`)) return;
@@ -77,7 +80,7 @@ export default function AdminBillingPage() {
     try {
       await AdminApiService.post(`/admin/billing/orders/${order.id}/confirm`);
       toast.success(`Đã xác nhận thanh toán đơn ${order.orderCode}`);
-      loadData();
+      refreshOrders();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Xác nhận đơn thất bại');
     }
@@ -237,6 +240,14 @@ export default function AdminBillingPage() {
             </div>
           )}
         </div>
+
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          onChange={setPage}
+          label="giao dịch"
+        />
       </div>
     </div>
   );

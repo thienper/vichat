@@ -1,5 +1,6 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { SuperAdminGuard } from '../../../shared/guards/super-admin.guard';
+import { resolvePage, resolveLimit } from '../../../shared/utils/pagination.util';
 import { AdminAuditLogService } from './admin-audit-log.service';
 
 @Controller('admin/audit-logs')
@@ -15,8 +16,8 @@ export class AdminAuditLogController {
     @Query('entityType') entityType?: string,
   ) {
     return this.auditLogService.getLogs(
-      page ? parseInt(page, 10) : 1,
-      limit ? parseInt(limit, 10) : 50,
+      resolvePage(page),
+      resolveLimit(limit, 50),
       action,
       entityType,
     );

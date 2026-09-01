@@ -9,6 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { SuperAdminGuard } from '../../../shared/guards/super-admin.guard';
+import { resolvePage, resolveLimit } from '../../../shared/utils/pagination.util';
 import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { AdminTenantService, CreateAdminTenantDto } from './admin-tenant.service';
 import { UpdateTenantDto, ChangeTenantPackageDto, ExtendSubscriptionDto } from './dto/update-tenant.dto';
@@ -20,17 +21,18 @@ export class AdminTenantController {
 
   @Get()
   async listTenants(
-    @Query('page') page = '1',
-    @Query('limit') limit = '20',
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
     @Query('search') search?: string,
     @Query('packageId') packageId?: string,
     @Query('isActive') isActive?: string,
   ) {
-    const pkgId = packageId ? parseInt(packageId, 10) : undefined;
+    const parsedPkgId = packageId ? parseInt(packageId, 10) : undefined;
+    const pkgId = Number.isFinite(parsedPkgId as number) ? parsedPkgId : undefined;
     const activeBool = isActive !== undefined ? isActive === 'true' : undefined;
     return this.tenantService.listTenants(
-      parseInt(page, 10),
-      parseInt(limit, 10),
+      resolvePage(page),
+      resolveLimit(limit),
       search,
       pkgId,
       activeBool,

@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { SuperAdminGuard } from '../../../shared/guards/super-admin.guard';
+import { resolvePage, resolveLimit } from '../../../shared/utils/pagination.util';
 import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { AdminEmailService } from './admin-email.service';
 import {
@@ -83,11 +84,11 @@ export class AdminEmailController {
   // ── Campaigns ──
   @Get('campaigns')
   async listCampaigns(
-    @Query('page') page = '1',
-    @Query('limit') limit = '50',
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
     @Query('status') status?: string,
   ) {
-    return this.emailService.listCampaigns(parseInt(page, 10), parseInt(limit, 10), status);
+    return this.emailService.listCampaigns(resolvePage(page), resolveLimit(limit, 50), status);
   }
 
   @Get('campaigns/:id')
@@ -152,15 +153,15 @@ export class AdminEmailController {
   // ── Logs & Stats ──
   @Get('logs')
   async getLogs(
-    @Query('page') page = '1',
-    @Query('limit') limit = '15',
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
     @Query('status') status?: string,
     @Query('campaignId') campaignId?: string,
     @Query('search') search?: string,
   ) {
     return this.emailService.getEmailLogs({
-      page: parseInt(page, 10),
-      limit: parseInt(limit, 10),
+      page: resolvePage(page),
+      limit: resolveLimit(limit, 15),
       status,
       campaignId,
       search,

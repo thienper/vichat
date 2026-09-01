@@ -1,23 +1,19 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Users,
   Search,
   Plus,
   Edit2,
   KeyRound,
-  Shield,
   UserCheck,
   UserX,
   Building2,
-  CheckCircle2,
-  X,
-  Phone,
-  Mail,
-  Lock,
 } from 'lucide-react';
 import { AdminApiService } from '@/services/admin-api.service';
+import { usePaginatedList } from '@/hooks/usePaginatedList';
+import { Pagination } from '@/components/common/Pagination';
 import toast from 'react-hot-toast';
 
 interface UserAccount {
@@ -37,11 +33,24 @@ interface TenantOption {
 }
 
 export default function AdminAccountsPage() {
-  const [users, setUsers] = useState<UserAccount[]>([]);
   const [tenants, setTenants] = useState<TenantOption[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
   const [selectedRole, setSelectedRole] = useState<string>('all');
+
+  const {
+    items: users,
+    loading,
+    page,
+    totalPages,
+    total,
+    setPage,
+    search: searchQuery,
+    setSearch: setSearchQuery,
+    refresh,
+  } = usePaginatedList<UserAccount>('/admin/accounts', {
+    pageSize: 20,
+    params: { role: selectedRole !== 'all' ? selectedRole : undefined },
+    errorMessage: 'Không thể tải danh sách tài khoản',
+  });
 
   // Modals
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -68,28 +77,31 @@ export default function AdminAccountsPage() {
     isActive: true,
   });
 
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const roleParam = selectedRole !== 'all' ? `&role=${selectedRole}` : '';
-      const [resUsers, resTenants] = await Promise.all([
-        AdminApiService.request<{ items: UserAccount[] }>(
-          `/admin/accounts?search=${encodeURIComponent(searchQuery)}${roleParam}&limit=50`,
-        ),
-        AdminApiService.request<{ items: TenantOption[] }>('/admin/tenants?limit=100'),
-      ]);
-      setUsers(resUsers.items || []);
-      setTenants(resTenants.items || []);
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Không thể tải danh sách tài khoản');
-    } finally {
-      setLoading(false);
-    }
-  }, [searchQuery, selectedRole]);
-
+  // Danh sách doanh nghiệp chỉ dùng cho dropdown → tải một lần khi mount.
+  // Dropdown chỉ hiển thị tối đa 200 — khi vượt số này cần đổi sang combobox
+  // async có search (TODO). Hiện chưa làm vì superadmin chưa có luồng > 200.
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await AdminApiService.get<{ items: TenantOption[] }>('/admin/tenants', {
+          limit: 200,
+        });
+        if (!cancelled) setTenants(res.items || []);
+      } catch (err: unknown) {
+        if (!cancelled) {
+          toast.error(err instanceof Error ? err.message : 'Không thể tải danh sách doanh nghiệp');
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleRoleChange = (role: string) => {
+    setSelectedRole(role);
+  };
 
   const handleOpenCreate = () => {
     setCreateForm({
@@ -118,7 +130,7 @@ export default function AdminAccountsPage() {
       });
       toast.success('Khởi tạo người dùng mới thành công');
       setIsCreateModalOpen(false);
-      loadData();
+      refresh();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Lỗi khi tạo người dùng');
     }
@@ -146,7 +158,7 @@ export default function AdminAccountsPage() {
       });
       toast.success('Cập nhật người dùng thành công');
       setEditUser(null);
-      loadData();
+      refresh();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Lỗi khi cập nhật người dùng');
     }
@@ -159,7 +171,7 @@ export default function AdminAccountsPage() {
         body: JSON.stringify({ isActive: !u.isActive }),
       });
       toast.success(`Đã ${!u.isActive ? 'mở khóa' : 'tạm khóa'} tài khoản ${u.email}`);
-      loadData();
+      refresh();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Lỗi khi cập nhật trạng thái');
     }
@@ -209,7 +221,7 @@ export default function AdminAccountsPage() {
                 Quản Lý Tài Khoản Toàn Sàn (Accounts)
               </h1>
               <span className="px-3 py-0.5 rounded-full text-xs font-semibold bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300">
-                {users.length} Tài khoản
+                {total} Tài khoản
               </span>
             </div>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
@@ -244,7 +256,7 @@ export default function AdminAccountsPage() {
           {['all', 'superadmin', 'orgadmin', 'manager', 'staff'].map((r) => (
             <button
               key={r}
-              onClick={() => setSelectedRole(r)}
+              onClick={() => handleRoleChange(r)}
               className={`px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
                 selectedRole === r
                   ? 'bg-purple-600 text-white shadow-sm'
@@ -353,6 +365,14 @@ export default function AdminAccountsPage() {
             </tbody>
           </table>
         </div>
+
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          onChange={setPage}
+          label="tài khoản"
+        />
       </div>
 
       {/* Modal Thêm Người Dùng */}

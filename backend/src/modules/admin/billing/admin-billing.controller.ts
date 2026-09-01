@@ -9,6 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { SuperAdminGuard } from '../../../shared/guards/super-admin.guard';
+import { resolvePage, resolveLimit } from '../../../shared/utils/pagination.util';
 import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { AdminBillingService } from './admin-billing.service';
 
@@ -47,8 +48,8 @@ export class AdminBillingController {
     @Query('orderCode') orderCode?: string,
   ) {
     return this.billingService.listOrders(
-      page ? parseInt(page, 10) : 1,
-      limit ? parseInt(limit, 10) : 20,
+      resolvePage(page),
+      resolveLimit(limit, 20),
       status,
       orderCode,
     );
