@@ -328,8 +328,13 @@ export class CommentAutoReplyService {
     message: string,
   ): Promise<boolean> {
     try {
-      const res = await fetch(
-        `https://graph.facebook.com/v20.0/${commentId}/replies?access_token=${encodeURIComponent(pageAccessToken)}`,
+      const isIgUserToken =
+        pageAccessToken.startsWith('IGAA') ||
+        pageAccessToken.startsWith('IGQ') ||
+        pageAccessToken.startsWith('IG');
+      const host = isIgUserToken ? 'https://graph.instagram.com' : 'https://graph.facebook.com';
+      let res = await fetch(
+        `${host}/v20.0/${commentId}/replies?access_token=${encodeURIComponent(pageAccessToken)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -338,7 +343,24 @@ export class CommentAutoReplyService {
           }),
         },
       );
-      const data: any = await res.json();
+      let data: any = await res.json();
+      if (data.error && isIgUserToken) {
+        // Fallback sang graph.facebook.com nếu graph.instagram.com từ chối
+        const fallbackRes = await fetch(
+          `https://graph.facebook.com/v20.0/${commentId}/replies?access_token=${encodeURIComponent(pageAccessToken)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              message,
+            }),
+          },
+        );
+        const fallbackData: any = await fallbackRes.json();
+        if (!fallbackData.error) {
+          data = fallbackData;
+        }
+      }
       if (data.error) {
         this.logger.error(`IG Reply Comment error: ${JSON.stringify(data.error)}`);
         return false;
@@ -362,8 +384,13 @@ export class CommentAutoReplyService {
     message: string,
   ): Promise<boolean> {
     try {
-      const res = await fetch(
-        `https://graph.facebook.com/v20.0/me/messages?access_token=${encodeURIComponent(pageAccessToken)}`,
+      const isIgUserToken =
+        pageAccessToken.startsWith('IGAA') ||
+        pageAccessToken.startsWith('IGQ') ||
+        pageAccessToken.startsWith('IG');
+      const host = isIgUserToken ? 'https://graph.instagram.com' : 'https://graph.facebook.com';
+      let res = await fetch(
+        `${host}/v20.0/me/messages?access_token=${encodeURIComponent(pageAccessToken)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -373,7 +400,25 @@ export class CommentAutoReplyService {
           }),
         },
       );
-      const data: any = await res.json();
+      let data: any = await res.json();
+      if (data.error && isIgUserToken) {
+        // Fallback sang graph.facebook.com nếu graph.instagram.com từ chối
+        const fallbackRes = await fetch(
+          `https://graph.facebook.com/v20.0/me/messages?access_token=${encodeURIComponent(pageAccessToken)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              recipient: { comment_id: commentId },
+              message: { text: message },
+            }),
+          },
+        );
+        const fallbackData: any = await fallbackRes.json();
+        if (!fallbackData.error) {
+          data = fallbackData;
+        }
+      }
       if (data.error) {
         this.logger.error(`IG Private Reply error: ${JSON.stringify(data.error)}`);
         return false;

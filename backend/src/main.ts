@@ -21,7 +21,11 @@ async function bootstrap() {
 
   // Global prefix (ngoại trừ đường dẫn callback Webhook / OAuth của Facebook + Instagram)
   app.setGlobalPrefix('api/v1', {
-    exclude: ['channels/fb-bridge/callback', 'channels/ig-bridge/callback'],
+    exclude: [
+      'channels/fb-bridge/callback',
+      'channels/ig-bridge/callback',
+      'channels/ig-bridge/direct-callback',
+    ],
   });
 
   // CORS — Whitelist origins từ env để tránh bất kỳ website nào cũng gọi được API.

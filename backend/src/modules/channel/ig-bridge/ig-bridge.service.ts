@@ -98,7 +98,7 @@ export class IgBridgeService {
       'instagram_business_manage_comments',
     ].join(',');
 
-    return `https://www.instagram.com/oauth/authorize?enable_fb_login=0&force_authentication=1&client_id=${igAppId}&redirect_uri=${encodeURIComponent(
+    return `https://www.instagram.com/oauth/authorize?enable_fb_login=0&force_reauth=true&client_id=${igAppId}&redirect_uri=${encodeURIComponent(
       directRedirectUri,
     )}&response_type=code&scope=${scopes}&state=${encodeURIComponent(stateStr)}`;
   }
@@ -166,33 +166,35 @@ export class IgBridgeService {
     let igUsername = 'instagram_user';
     let avatarUrl: string | null = null;
     let accountName = groupName || '';
+    let actorId = igUserId;
 
     try {
-      const profileUrl = `https://graph.instagram.com/v20.0/me?fields=id,username,name,profile_picture_url,account_type&access_token=${longLivedToken}`;
+      const profileUrl = `https://graph.instagram.com/v20.0/me?fields=id,user_id,username,name,profile_picture_url,account_type&access_token=${longLivedToken}`;
       const profileRes = await fetch(profileUrl);
       const profileData: any = await profileRes.json();
       if (profileData && !profileData.error) {
         igUsername = profileData.username || igUsername;
         avatarUrl = profileData.profile_picture_url || null;
         accountName = groupName ? `${groupName} - @${igUsername}` : `@${igUsername}`;
+        actorId = String(profileData.user_id || profileData.id || igUserId);
       }
     } catch (profileErr) {
       this.logger.warn(`Lỗi lấy profile trực tiếp từ Instagram: ${profileErr}`);
     }
 
-    // 4. Lưu / Cập nhật channel trong DB
+    // 4. Lưu / Cập nhật channel trong DB với UID nhận Webhook
     const channel = await this.prisma.channel.upsert({
       where: {
         tenantId_platform_uid: {
           tenantId,
           platform: 'instagram',
-          uid: igUserId,
+          uid: actorId,
         },
       },
       create: {
         tenantId,
         platform: 'instagram',
-        uid: igUserId,
+        uid: actorId,
         name: accountName || `@${igUsername}`,
         avatarUrl,
         encryptedToken: longLivedToken,
@@ -207,7 +209,7 @@ export class IgBridgeService {
       },
     });
 
-    this.logger.log(`Direct IG OAuth: Đã liên kết thành công @${igUsername} (UID: ${igUserId})`);
+    this.logger.log(`Direct IG OAuth: Đã liên kết thành công @${igUsername} (UID: ${actorId})`);
 
     return {
       success: true,
@@ -221,13 +223,19 @@ export class IgBridgeService {
    * Xử lý OAuth callback từ Facebook Login cho Instagram.
    * Flow: code → short-lived token → long-lived token → lấy Pages → lấy IG Business Account từ mỗi Page → lưu Channel.
    */
-  async handleOAuthCallback(code: string, stateStr: string): Promise<{
+  async handleOAuthCallback(
+    code: string,
+    stateStr: string,
+    redirectUriOverride?: string,
+  ): Promise<{
     success: boolean;
     addedAccountsCount: number;
     channels: unknown[];
     message: string;
   }> {
     const { appId, appSecret, redirectUri } = this.getAppConfig();
+    const effectiveRedirectUri = redirectUriOverride || redirectUri;
+    const cleanCode = code.replace(/#_$/, '');
 
     let stateObj: { tenantId?: string; displayName?: string } = {};
     try {
@@ -241,8 +249,8 @@ export class IgBridgeService {
 
     // 1. Đổi Code → Short-lived User Token
     const tokenUrl = `https://graph.facebook.com/v20.0/oauth/access_token?client_id=${appId}&client_secret=${appSecret}&redirect_uri=${encodeURIComponent(
-      redirectUri,
-    )}&code=${code}`;
+      effectiveRedirectUri,
+    )}&code=${cleanCode}`;
 
     const tokenRes = await fetch(tokenUrl);
     const tokenData: any = await tokenRes.json();
@@ -422,8 +430,13 @@ export class IgBridgeService {
     mediaUrl?: string,
   ): Promise<boolean> {
     try {
-      const url = `https://graph.facebook.com/v20.0/me/messages?access_token=${pageAccessToken}`;
-      this.logger.log(`IG Send: recipientIgsid=${recipientIgsid}, text="${text?.substring(0, 50)}", mediaUrl=${!!mediaUrl}, token=${pageAccessToken?.substring(0, 20)}...`);
+      const isIgUserToken =
+        pageAccessToken.startsWith('IGAA') ||
+        pageAccessToken.startsWith('IGQ') ||
+        pageAccessToken.startsWith('IG');
+      const host = isIgUserToken ? 'https://graph.instagram.com' : 'https://graph.facebook.com';
+      const url = `${host}/v20.0/me/messages?access_token=${pageAccessToken}`;
+      this.logger.log(`IG Send (${host}): recipientIgsid=${recipientIgsid}, text="${text?.substring(0, 50)}", mediaUrl=${!!mediaUrl}`);
 
       // Instagram Send API cũng không hỗ trợ text + attachment cùng 1 payload → gửi riêng
       if (mediaUrl) {
@@ -641,8 +654,13 @@ export class IgBridgeService {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 2500);
     try {
-      const profileUrl = `https://graph.facebook.com/v20.0/${senderId}?fields=name,profile_pic&access_token=${channel.encryptedToken}`;
-      this.logger.log(`IG Profile query: ${senderId}`);
+      const isIgUserToken =
+        channel.encryptedToken.startsWith('IGAA') ||
+        channel.encryptedToken.startsWith('IGQ') ||
+        channel.encryptedToken.startsWith('IG');
+      const host = isIgUserToken ? 'https://graph.instagram.com' : 'https://graph.facebook.com';
+      const profileUrl = `${host}/v20.0/${senderId}?fields=name,profile_pic,username&access_token=${channel.encryptedToken}`;
+      this.logger.log(`IG Profile query (${host}): ${senderId}`);
       const res = await fetch(profileUrl, { signal: controller.signal });
       clearTimeout(timeout);
       const data: any = await res.json();
