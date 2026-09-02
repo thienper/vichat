@@ -70,6 +70,30 @@ export class CommentAutoReplyService {
     return config;
   }
 
+  private readonly repliedCommentIds = new Set<string>();
+
+  /**
+   * Lưu trữ comment ID đã reply để tránh double-reply khi Meta retry webhook.
+   * Giữ tối đa 2000 IDs gần nhất.
+   */
+  private markCommentReplied(commentId: string): boolean {
+    if (this.repliedCommentIds.has(commentId)) {
+      return false; // Đã reply rồi
+    }
+    if (this.repliedCommentIds.size >= 2000) {
+      const firstKey = this.repliedCommentIds.values().next().value;
+      if (firstKey) this.repliedCommentIds.delete(firstKey);
+    }
+    this.repliedCommentIds.add(commentId);
+    return true;
+  }
+
+  private replacePlaceholders(template: string, senderName: string): string {
+    return template
+      .replace(/{{name}}/gi, senderName)
+      .replace(/{{username}}/gi, senderName);
+  }
+
   // ── Facebook Comment Webhook Handler ──────────────────────────────
 
   /**
@@ -80,8 +104,7 @@ export class CommentAutoReplyService {
     channel: { id: string; tenantId: string; uid: string; encryptedToken?: string | null },
     change: any,
   ): Promise<void> {
-    this.logger.log(`FB Feed change raw: ${JSON.stringify(change)}`);
-    const value = change.value;
+    const value = change?.value;
     if (!value) return;
 
     // Chỉ xử lý comment mới
@@ -96,8 +119,14 @@ export class CommentAutoReplyService {
       return;
     }
 
+    // Kiểm tra deduplication
+    if (!this.markCommentReplied(commentId)) {
+      this.logger.log(`FB Comment: Comment ${commentId} đã được xử lý trước đó, bỏ qua duplicate`);
+      return;
+    }
+
     const commentMessage = value.message || value.text || '';
-    const senderName = value.from?.name || value.sender_name || 'Người dùng';
+    const senderName = value.from?.name || value.sender_name || 'Khách hàng';
     const senderId = value.from?.id || value.sender_id;
 
     this.logger.log(
@@ -132,12 +161,14 @@ export class CommentAutoReplyService {
 
     // Reply công khai
     if (config.publicReply && config.publicReply.trim() && channel.encryptedToken) {
-      await this.replyFbComment(channel.encryptedToken, commentId, config.publicReply);
+      const publicMsg = this.replacePlaceholders(config.publicReply, senderName);
+      await this.replyFbComment(channel.encryptedToken, commentId, publicMsg);
     }
 
     // Reply riêng (DM) — chỉ hoạt động trong 7 ngày sau comment
     if (config.privateReply && config.privateReply.trim() && senderId && channel.encryptedToken) {
-      await this.sendFbPrivateReply(channel.encryptedToken, commentId, config.privateReply);
+      const privateMsg = this.replacePlaceholders(config.privateReply, senderName);
+      await this.sendFbPrivateReply(channel.encryptedToken, commentId, privateMsg);
     }
   }
 
@@ -217,20 +248,32 @@ export class CommentAutoReplyService {
    * IG webhook gửi comments qua entry.changes với field='comments'.
    */
   async handleIgCommentChange(
-    channel: { id: string; tenantId: string; uid: string; encryptedToken?: string | null },
+    channel: { id: string; tenantId: string; uid: string; name?: string; encryptedToken?: string | null },
     change: any,
   ): Promise<void> {
-    const value = change.value;
+    const value = change?.value;
     if (!value) return;
 
     const commentId = value.id;
+    if (!commentId) {
+      this.logger.warn('IG Comment: Không tìm thấy commentId trong payload');
+      return;
+    }
+
+    // Bỏ qua comment do chính IG Account tạo (tránh loop)
+    if (value.from?.id === channel.uid) {
+      this.logger.log(`IG Comment: Bỏ qua comment từ chính tài khoản shop (${channel.uid})`);
+      return;
+    }
+
+    // Kiểm tra deduplication
+    if (!this.markCommentReplied(commentId)) {
+      this.logger.log(`IG Comment: Comment ${commentId} đã được xử lý trước đó, bỏ qua duplicate`);
+      return;
+    }
+
     const commentText = value.text || '';
-    const mediaId = value.media?.id;
-
-    // Bỏ qua comment do chính IG Account tạo
-    if (value.from?.id === channel.uid) return;
-
-    const senderName = value.from?.username || 'Người dùng';
+    const senderName = value.from?.username || 'Bạn';
 
     this.logger.log(
       `IG Comment: @${senderName} commented "${commentText?.substring(0, 50)}" (commentId=${commentId})`,
@@ -241,28 +284,37 @@ export class CommentAutoReplyService {
       where: { channelId: channel.id },
     });
 
-    if (!config || !config.enabled) return;
+    if (!config) {
+      this.logger.log(`IG Comment: Kênh "${channel.name || channel.id}" chưa bật/tạo cấu hình Auto-reply Comment`);
+      return;
+    }
+    if (!config.enabled) {
+      this.logger.log(`IG Comment: Cấu hình Auto-reply đang TẮT (enabled=false) cho kênh "${channel.name || channel.id}"`);
+      return;
+    }
 
-    // Kiểm tra keyword
+    // Kiểm tra keyword (nếu có cấu hình keywords)
     if (config.keywords.length > 0) {
       const lowerMsg = commentText.toLowerCase();
       const matched = config.keywords.some((kw: string) =>
         lowerMsg.includes(kw.toLowerCase()),
       );
       if (!matched) {
-        this.logger.log(`IG Comment: Không khớp keyword → bỏ qua`);
+        this.logger.log(`IG Comment: Nội dung "${commentText}" không khớp từ khóa [${config.keywords.join(', ')}] → bỏ qua`);
         return;
       }
     }
 
-    // Reply công khai trên Instagram
+    // 1. Reply công khai trên Instagram
     if (config.publicReply && config.publicReply.trim() && channel.encryptedToken) {
-      await this.replyIgComment(channel.encryptedToken, commentId, config.publicReply);
+      const publicMsg = this.replacePlaceholders(config.publicReply, senderName);
+      await this.replyIgComment(channel.encryptedToken, commentId, publicMsg);
     }
 
-    // Instagram Private Reply (DM) qua Messenger API
+    // 2. Instagram Private Reply (DM) qua Messenger API
     if (config.privateReply && config.privateReply.trim() && channel.encryptedToken && commentId) {
-      await this.sendIgPrivateReply(channel.encryptedToken, commentId, config.privateReply);
+      const privateMsg = this.replacePlaceholders(config.privateReply, senderName);
+      await this.sendIgPrivateReply(channel.encryptedToken, commentId, privateMsg);
     }
   }
 
@@ -311,7 +363,7 @@ export class CommentAutoReplyService {
   ): Promise<boolean> {
     try {
       const res = await fetch(
-        `https://graph.facebook.com/v20.0/me/messages?access_token=${pageAccessToken}`,
+        `https://graph.facebook.com/v20.0/me/messages?access_token=${encodeURIComponent(pageAccessToken)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -326,7 +378,7 @@ export class CommentAutoReplyService {
         this.logger.error(`IG Private Reply error: ${JSON.stringify(data.error)}`);
         return false;
       }
-      this.logger.log(`IG Private Reply OK`);
+      this.logger.log(`IG Private Reply OK: messageId=${data.message_id || data.recipient_id}`);
       return true;
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : String(err);
