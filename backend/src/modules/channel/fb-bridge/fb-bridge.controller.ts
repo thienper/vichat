@@ -11,9 +11,12 @@ import {
   All,
   Logger,
   UnauthorizedException,
+  Optional,
+  Inject,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { FbBridgeService } from './fb-bridge.service';
+import { IgBridgeService } from '../ig-bridge/ig-bridge.service';
 import { Public } from '../../../shared/decorators/public.decorator';
 
 @Public()
@@ -23,6 +26,8 @@ export class FbBridgeController {
 
   constructor(
     private readonly fbBridgeService: FbBridgeService,
+    @Optional() @Inject(IgBridgeService)
+    private readonly igBridgeService?: IgBridgeService,
   ) {}
 
   /**
@@ -193,14 +198,23 @@ export class FbBridgeController {
       }
     }
 
-    // 3. Xử lý tin nhắn đến (Webhook POST từ Facebook)
-    //    QUAN TRỌNG: Trả 200 NGAY LẬP TỨC để tránh Facebook retry (timeout 5s).
+    // 3. Xử lý tin nhắn đến (Webhook POST từ Facebook / Instagram)
+    //    QUAN TRỌNG: Trả 200 NGAY LẬP TỨC để tránh Meta retry (timeout 5s).
     //    Xử lý payload bất đồng bộ phía sau.
     if (req.method === 'POST') {
+      this.logger.log(`[FB/IG Controller] 📩 Nhận Webhook POST (object=${req.body?.object}): ${JSON.stringify(req.body)}`);
       res.status(HttpStatus.OK).send('EVENT_RECEIVED');
-      this.fbBridgeService.handleIncomingWebhook(req.body).catch((err) => {
-        this.logger.error(`Lỗi xử lý webhook: ${err?.message || err}`);
-      });
+
+      // Route webhook theo body.object: 'instagram' → IgBridgeService, 'page' → FbBridgeService
+      if (req.body?.object === 'instagram' && this.igBridgeService) {
+        this.igBridgeService.handleIncomingWebhook(req.body).catch((err) => {
+          this.logger.error(`Lỗi xử lý IG webhook: ${err?.message || err}`);
+        });
+      } else {
+        this.fbBridgeService.handleIncomingWebhook(req.body).catch((err) => {
+          this.logger.error(`Lỗi xử lý FB webhook: ${err?.message || err}`);
+        });
+      }
       return;
     }
 

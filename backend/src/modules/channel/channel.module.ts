@@ -10,10 +10,13 @@ import { TelegramBridgeModule } from './telegram-bridge/telegram-bridge.module';
 import { TelegramChannelBridge } from './telegram-bridge/telegram-channel.bridge';
 import { FbBridgeModule } from './fb-bridge/fb-bridge.module';
 import { FbChannelBridge } from './fb-bridge/fb-channel.bridge';
+import { IgBridgeModule } from './ig-bridge/ig-bridge.module';
+import { IgChannelBridge } from './ig-bridge/ig-channel.bridge';
 import { PrismaService } from '../../infra/prisma.service';
 import { MediaSignService } from '../../infra/media-sign.service';
 import { InboxModule } from '../inbox/inbox.module';
 import { StaffModule } from '../staff/staff.module';
+import { CommentAutoReplyModule } from './comment-auto-reply/comment-auto-reply.module';
 
 /**
  * Danh sách platform được kích hoạt trên hệ thống — nguồn duy nhất quyết định
@@ -21,15 +24,15 @@ import { StaffModule } from '../staff/staff.module';
  * Bật/tắt 1 platform = sửa biến môi trường này, KHÔNG cần sửa code domain.
  */
 const ENABLED_CHANNEL_PLATFORMS = (
-  process.env.ENABLED_CHANNEL_PLATFORMS ?? 'zalo,telegram,facebook'
+  process.env.ENABLED_CHANNEL_PLATFORMS ?? 'zalo,telegram,facebook,instagram'
 )
   .split(',')
   .map((p) => p.trim().toLowerCase())
   .filter(Boolean);
 
 /**
- * Quản lý kênh chat (Zalo, Telegram, Facebook).
- * Mỗi platform là 1 Dynamic Module riêng (ZaloBridgeModule/TelegramBridgeModule/FbBridgeModule),
+ * Quản lý kênh chat (Zalo, Telegram, Facebook, Instagram).
+ * Mỗi platform là 1 Dynamic Module riêng (ZaloBridgeModule/TelegramBridgeModule/FbBridgeModule/IgBridgeModule),
  * đăng ký adapter ChannelBridge của mình vào BridgeRegistry (Strategy). Domain
  * (ChannelService/InboxService) chỉ gọi qua BridgeRegistry, không phụ thuộc platform cụ thể.
  */
@@ -38,6 +41,8 @@ const ENABLED_CHANNEL_PLATFORMS = (
     ...(ENABLED_CHANNEL_PLATFORMS.includes('zalo') ? [ZaloBridgeModule] : []),
     ...(ENABLED_CHANNEL_PLATFORMS.includes('telegram') ? [TelegramBridgeModule] : []),
     ...(ENABLED_CHANNEL_PLATFORMS.includes('facebook') ? [FbBridgeModule] : []),
+    ...(ENABLED_CHANNEL_PLATFORMS.includes('instagram') ? [IgBridgeModule] : []),
+    CommentAutoReplyModule,
     forwardRef(() => InboxModule),
     StaffModule,
   ],
@@ -49,17 +54,19 @@ const ENABLED_CHANNEL_PLATFORMS = (
     MediaSignService,
     {
       provide: BridgeRegistry,
-      useFactory: (zalo?: ZaloChannelBridge, telegram?: TelegramChannelBridge, facebook?: FbChannelBridge) => {
-        const candidates: (ChannelBridge | undefined)[] = [zalo, telegram, facebook];
+      useFactory: (zalo?: ZaloChannelBridge, telegram?: TelegramChannelBridge, facebook?: FbChannelBridge, instagram?: IgChannelBridge) => {
+        const candidates: (ChannelBridge | undefined)[] = [zalo, telegram, facebook, instagram];
         return new BridgeRegistry(candidates.filter((b): b is ChannelBridge => !!b));
       },
       inject: [
         { token: ZaloChannelBridge, optional: true },
         { token: TelegramChannelBridge, optional: true },
         { token: FbChannelBridge, optional: true },
+        { token: IgChannelBridge, optional: true },
       ],
     },
   ],
   exports: [ChannelService, BridgeRegistry, MediaSignService],
 })
 export class ChannelModule {}
+

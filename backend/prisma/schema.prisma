@@ -203,7 +203,7 @@ model Subscription {
 model Channel {
   id                   String   @id @default(uuid())
   tenantId             String
-  platform             String // zalo, fb_official, fb_cookie, telegram
+  platform             String // zalo, fb_official, fb_cookie, telegram, instagram
   name                 String
   uid                  String // Platform-specific UID
   avatarUrl            String?
@@ -970,6 +970,25 @@ model BirthdayLog {
   @@index([tenantId, year])
 }
 
+// ── Comment Auto-reply Config ────────────────────────────
+// Cấu hình tự động rep comment bài viết (Facebook Page / Instagram Business).
+// Mỗi channel (Page / IG Account) có 1 config riêng.
+
+model CommentAutoReplyConfig {
+  id           String   @id @default(uuid())
+  tenantId     String
+  channelId    String   @unique // 1 channel → 1 config
+  platform     String   // 'facebook' | 'instagram'
+  enabled      Boolean  @default(false)
+  keywords     String[] @default([]) // Empty = tất cả comment
+  publicReply  String   @default("") // Nội dung rep công khai dưới comment
+  privateReply String?  // (Tùy chọn) Gửi DM riêng cho người comment
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([tenantId, platform])
+}
+
 // ── SuperAdmin & Platform Management ──────────────────────
 
 model AdminBanner {
@@ -1238,4 +1257,3 @@ model SystemConfig {
 
   @@index([category])
 }
-

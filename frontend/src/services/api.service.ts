@@ -38,7 +38,10 @@ export class ApiService {
     body?: unknown,
   ): Promise<T> {
     const doFetch = (token: string | null): Promise<Response> => {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'ngrok-skip-browser-warning': 'true',
+      };
       if (token) headers['Authorization'] = `Bearer ${token}`;
       return fetch(`${API_BASE_URL}${endpoint}`, {
         method,
@@ -84,7 +87,10 @@ export class ApiService {
       try {
         const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'ngrok-skip-browser-warning': 'true',
+          },
           credentials: 'include', // sends the refresh cookie
         });
         if (!res.ok) return null;
