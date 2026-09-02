@@ -32,8 +32,12 @@ export class IgBridgeService {
     const rawAppSecret = process.env.FB_APP_SECRET || '';
     const rawIgAppId = process.env.IG_APP_ID || '';
     const rawIgAppSecret = process.env.IG_APP_SECRET || '';
-    const rawRedirectUri = process.env.IG_REDIRECT_URI || process.env.FB_REDIRECT_URI || '';
-    const rawDirectRedirectUri = process.env.IG_DIRECT_REDIRECT_URI || rawRedirectUri.replace(/\/callback$/, '/direct-callback');
+    const rawRedirectUri =
+      process.env.IG_REDIRECT_URI ||
+      (process.env.FB_REDIRECT_URI ? process.env.FB_REDIRECT_URI.replace(/\/fb-bridge\//, '/ig-bridge/') : '');
+    const rawDirectRedirectUri =
+      process.env.IG_DIRECT_REDIRECT_URI ||
+      rawRedirectUri.replace(/\/callback$/, '/direct-callback');
     const appId = rawAppId.split('#')[0].trim();
     const appSecret = rawAppSecret.split('#')[0].trim();
     const igAppId = (rawIgAppId || appId).split('#')[0].trim();
