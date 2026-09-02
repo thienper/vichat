@@ -20,18 +20,28 @@ export class IgBridgeService {
    * Lấy config Meta App (dùng chung FB_APP_ID / FB_APP_SECRET).
    * Instagram Messaging API chạy trên cùng hạ tầng Messenger Platform.
    */
-  private getAppConfig(): { appId: string; appSecret: string; redirectUri: string; directRedirectUri: string } {
+  private getAppConfig(): {
+    appId: string;
+    appSecret: string;
+    igAppId: string;
+    igAppSecret: string;
+    redirectUri: string;
+    directRedirectUri: string;
+  } {
     const rawAppId = process.env.FB_APP_ID || '';
     const rawAppSecret = process.env.FB_APP_SECRET || '';
+    const rawIgAppId = process.env.IG_APP_ID || '';
+    const rawIgAppSecret = process.env.IG_APP_SECRET || '';
     const rawRedirectUri = process.env.IG_REDIRECT_URI || process.env.FB_REDIRECT_URI || '';
     const rawDirectRedirectUri = process.env.IG_DIRECT_REDIRECT_URI || rawRedirectUri.replace(/\/callback$/, '/direct-callback');
-
     const appId = rawAppId.split('#')[0].trim();
     const appSecret = rawAppSecret.split('#')[0].trim();
+    const igAppId = (rawIgAppId || appId).split('#')[0].trim();
+    const igAppSecret = (rawIgAppSecret || appSecret).split('#')[0].trim();
     const redirectUri = rawRedirectUri.split('#')[0].trim();
     const directRedirectUri = rawDirectRedirectUri.split('#')[0].trim();
 
-    return { appId, appSecret, redirectUri, directRedirectUri };
+    return { appId, appSecret, igAppId, igAppSecret, redirectUri, directRedirectUri };
   }
 
   /**
@@ -65,10 +75,10 @@ export class IgBridgeService {
 
   /**
    * Tạo OAuth URL cho Instagram Login trực tiếp (Instagram Login for Business).
-   * Mở trực tiếp màn hình đăng nhập instagram.com (enable_fb_login=0).
+   * Mở trực tiếp màn hình đăng nhập instagram.com (enable_fb_login=0) với Instagram App ID.
    */
   async getDirectAuthUrl(tenantId: string, displayName?: string): Promise<string> {
-    const { appId, directRedirectUri } = this.getAppConfig();
+    const { igAppId, directRedirectUri } = this.getAppConfig();
 
     const stateObj = {
       tenantId,
@@ -84,7 +94,7 @@ export class IgBridgeService {
       'instagram_business_manage_comments',
     ].join(',');
 
-    return `https://www.instagram.com/oauth/authorize?enable_fb_login=0&force_authentication=1&client_id=${appId}&redirect_uri=${encodeURIComponent(
+    return `https://www.instagram.com/oauth/authorize?enable_fb_login=0&force_authentication=1&client_id=${igAppId}&redirect_uri=${encodeURIComponent(
       directRedirectUri,
     )}&response_type=code&scope=${scopes}&state=${encodeURIComponent(stateStr)}`;
   }
@@ -99,7 +109,7 @@ export class IgBridgeService {
     channels: unknown[];
     message: string;
   }> {
-    const { appId, appSecret, directRedirectUri } = this.getAppConfig();
+    const { igAppId, igAppSecret, directRedirectUri } = this.getAppConfig();
     const cleanCode = code.replace(/#_$/, '');
 
     let stateObj: { tenantId?: string; displayName?: string } = {};
@@ -114,8 +124,8 @@ export class IgBridgeService {
 
     // 1. Đổi Code → Short-lived Token qua api.instagram.com
     const formData = new URLSearchParams();
-    formData.append('client_id', appId);
-    formData.append('client_secret', appSecret);
+    formData.append('client_id', igAppId);
+    formData.append('client_secret', igAppSecret);
     formData.append('grant_type', 'authorization_code');
     formData.append('redirect_uri', directRedirectUri);
     formData.append('code', cleanCode);
@@ -138,7 +148,7 @@ export class IgBridgeService {
     // 2. Đổi Short-lived Token → Long-lived Token (60 ngày)
     let longLivedToken = shortLivedToken;
     try {
-      const longLivedUrl = `https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret=${appSecret}&access_token=${shortLivedToken}`;
+      const longLivedUrl = `https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret=${igAppSecret}&access_token=${shortLivedToken}`;
       const longLivedRes = await fetch(longLivedUrl);
       const longLivedData: any = await longLivedRes.json();
       if (longLivedData.access_token) {
