@@ -1189,28 +1189,52 @@ export default function ChannelsPage() {
 
                       {/* Public reply */}
                       <div className="space-y-1.5">
-                        <label className="text-xs font-bold text-slate-700 block">
-                          Nội dung rep công khai dưới comment <span className="text-rose-500">*</span>
-                        </label>
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-bold text-slate-700 block">
+                            Nội dung rep công khai dưới comment <span className="text-rose-500">*</span>
+                          </label>
+                          <div className="flex items-center gap-1.5 text-[11px]">
+                            <span className="text-slate-400">Chèn biến:</span>
+                            <button
+                              type="button"
+                              onClick={() => setFbPublicReply((prev) => `${prev ? prev + ' ' : ''}{{name}}`)}
+                              className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 hover:bg-blue-100 font-semibold transition cursor-pointer border border-blue-200/60"
+                            >
+                              + {'{{name}}'}
+                            </button>
+                          </div>
+                        </div>
                         <textarea
                           rows={3}
                           value={fbPublicReply}
                           onChange={(e) => setFbPublicReply(e.target.value)}
-                          placeholder="VD: Dạ bạn check inbox để shop hỗ trợ tư vấn chi tiết nhé ạ! ❤️"
+                          placeholder="VD: Dạ shop chào {{name}}! Bạn check inbox để shop hỗ trợ tư vấn chi tiết nhé ạ! ❤️"
                           className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-blue-500 resize-none"
                         />
                       </div>
 
                       {/* Private reply DM */}
                       <div className="space-y-1.5">
-                        <label className="text-xs font-bold text-slate-700 block">
-                          (Tùy chọn) Gửi kèm tin nhắn riêng (Messenger DM) cho người comment
-                        </label>
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-bold text-slate-700 block">
+                            (Tùy chọn) Gửi kèm tin nhắn riêng (Messenger DM) cho người comment
+                          </label>
+                          <div className="flex items-center gap-1.5 text-[11px]">
+                            <span className="text-slate-400">Chèn biến:</span>
+                            <button
+                              type="button"
+                              onClick={() => setFbPrivateReply((prev) => `${prev ? prev + ' ' : ''}{{name}}`)}
+                              className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 hover:bg-blue-100 font-semibold transition cursor-pointer border border-blue-200/60"
+                            >
+                              + {'{{name}}'}
+                            </button>
+                          </div>
+                        </div>
                         <textarea
                           rows={2}
                           value={fbPrivateReply}
                           onChange={(e) => setFbPrivateReply(e.target.value)}
-                          placeholder="VD: Chào bạn, shop đã nhận được yêu cầu của bạn qua comment..."
+                          placeholder="VD: Chào bạn {{name}}, shop đã nhận được yêu cầu của bạn qua comment..."
                           className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-blue-500 resize-none"
                         />
                         <p className="text-[11px] text-slate-400">Meta hỗ trợ gửi tin nhắn riêng cho người comment trong vòng 7 ngày kể từ lúc comment.</p>
@@ -1481,28 +1505,59 @@ export default function ChannelsPage() {
 
                       {/* Public reply */}
                       <div className="space-y-1.5">
-                        <label className="text-xs font-bold text-slate-700 block">
-                          Nội dung rep công khai dưới comment Instagram <span className="text-rose-500">*</span>
-                        </label>
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-bold text-slate-700 block">
+                            Nội dung rep công khai dưới comment Instagram <span className="text-rose-500">*</span>
+                          </label>
+                          <div className="flex items-center gap-1.5 text-[11px]">
+                            <span className="text-slate-400">Chèn biến:</span>
+                            <button
+                              type="button"
+                              onClick={() => setIgPublicReply((prev) => `${prev ? prev + ' ' : ''}{{name}}`)}
+                              className="px-2 py-0.5 rounded-md bg-pink-50 text-pink-700 hover:bg-pink-100 font-semibold transition cursor-pointer border border-pink-200/60"
+                            >
+                              + {'{{name}}'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setIgPublicReply((prev) => `${prev ? prev + ' ' : ''}@{{username}}`)}
+                              className="px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 hover:bg-purple-100 font-semibold transition cursor-pointer border border-purple-200/60"
+                            >
+                              + {'@{{username}}'}
+                            </button>
+                          </div>
+                        </div>
                         <textarea
                           rows={3}
                           value={igPublicReply}
                           onChange={(e) => setIgPublicReply(e.target.value)}
-                          placeholder="VD: Dạ bạn check direct message (DM) để shop hỗ trợ tư vấn nhé! ✨"
+                          placeholder="VD: Dạ shop chào {{name}}! Bạn check direct message (DM) để shop hỗ trợ tư vấn nhé! ✨"
                           className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-pink-500 resize-none"
                         />
                       </div>
 
                       {/* Private reply DM */}
                       <div className="space-y-1.5">
-                        <label className="text-xs font-bold text-slate-700 block">
-                          (Tùy chọn) Gửi kèm tin nhắn riêng (Instagram DM) cho người comment
-                        </label>
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-bold text-slate-700 block">
+                            (Tùy chọn) Gửi kèm tin nhắn riêng (Instagram DM) cho người comment
+                          </label>
+                          <div className="flex items-center gap-1.5 text-[11px]">
+                            <span className="text-slate-400">Chèn biến:</span>
+                            <button
+                              type="button"
+                              onClick={() => setIgPrivateReply((prev) => `${prev ? prev + ' ' : ''}{{name}}`)}
+                              className="px-2 py-0.5 rounded-md bg-pink-50 text-pink-700 hover:bg-pink-100 font-semibold transition cursor-pointer border border-pink-200/60"
+                            >
+                              + {'{{name}}'}
+                            </button>
+                          </div>
+                        </div>
                         <textarea
                           rows={2}
                           value={igPrivateReply}
                           onChange={(e) => setIgPrivateReply(e.target.value)}
-                          placeholder="VD: Chào bạn! Cảm ơn bạn đã quan tâm đến sản phẩm của shop trên Instagram..."
+                          placeholder="VD: Chào bạn {{name}}! Cảm ơn bạn đã quan tâm đến sản phẩm của shop trên Instagram..."
                           className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-pink-500 resize-none"
                         />
                         <p className="text-[11px] text-slate-400">Gửi tự động tin nhắn DM trực tiếp đến Instagram của khách hàng khi họ comment.</p>

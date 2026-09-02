@@ -89,9 +89,9 @@ export class CommentAutoReplyService {
   }
 
   private replacePlaceholders(template: string, senderName: string): string {
+    if (!template) return '';
     return template
-      .replace(/{{name}}/gi, senderName)
-      .replace(/{{username}}/gi, senderName);
+      .replace(/{{name}}|{name}|{{ten}}|{ten}|{{username}}|{username}|{{khach_hang}}|{khach_hang}/gi, senderName);
   }
 
   // ── Facebook Comment Webhook Handler ──────────────────────────────
