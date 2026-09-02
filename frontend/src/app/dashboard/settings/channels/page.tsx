@@ -35,6 +35,7 @@ import {
   Bell,
   AlertTriangle,
   Settings,
+  Sparkles,
 } from 'lucide-react';
 import {
   ChannelService,
@@ -100,6 +101,7 @@ export default function ChannelsPage() {
 
   // Modal State for Facebook OAuth Connect
   const [isFbConnectModalOpen, setIsFbConnectModalOpen] = useState(false);
+  const [isIgDirectConnectModalOpen, setIsIgDirectConnectModalOpen] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [purpose, setPurpose] = useState('');
   const [note, setNote] = useState('');
@@ -170,7 +172,7 @@ export default function ChannelsPage() {
     loadChannels();
   }, [loadChannels]);
 
-  // Lắng nghe sự kiện thông báo kết nối thành công từ cửa sổ Popup OAuth Facebook
+  // Lắng nghe sự kiện thông báo kết nối thành công từ cửa sổ Popup OAuth Facebook / Instagram
   useEffect(() => {
     const handleWindowMessage = (event: MessageEvent) => {
       if (event.data && event.data.type === 'FB_AUTH_SUCCESS') {
@@ -184,6 +186,16 @@ export default function ChannelsPage() {
         setDisplayName('');
         setPurpose('');
         setNote('');
+        loadChannels();
+      } else if (event.data && event.data.type === 'IG_AUTH_SUCCESS') {
+        const count = event.data.count ?? 0;
+        if (count > 0) {
+          toast.success(`✓ Kết nối Instagram thành công! Đã thêm ${count} tài khoản vào hệ thống.`);
+        } else {
+          toast('Kết nối Instagram hoàn tất.');
+        }
+        setIsIgDirectConnectModalOpen(false);
+        setDisplayName('');
         loadChannels();
       }
     };
@@ -426,6 +438,34 @@ export default function ChannelsPage() {
       }
     } catch (err: any) {
       toast.error(err?.message || 'Lỗi khi tạo liên kết Facebook');
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  /**
+   * Bắt đầu phiên đăng nhập trực tiếp Instagram (Instagram Login for Business)
+   */
+  const handleStartIgDirectConnect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setConnecting(true);
+    try {
+      const res = await ChannelService.getIgDirectAuthUrl(displayName);
+      if (res?.authUrl) {
+        const width = 600;
+        const height = 750;
+        const left = window.screen.width / 2 - width / 2;
+        const top = window.screen.height / 2 - height / 2;
+        window.open(
+          res.authUrl,
+          'InstagramDirectOAuthPopup',
+          `width=${width},height=${height},top=${top},left=${left},scrollbars=yes,status=yes`,
+        );
+      } else {
+        toast.error('Không sinh được URL đăng nhập Instagram');
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Lỗi khi tạo liên kết Instagram trực tiếp');
     } finally {
       setConnecting(false);
     }
@@ -1294,81 +1334,86 @@ export default function ChannelsPage() {
             {/* IG SUB-TAB 1: TÀI KHOẢN INSTAGRAM */}
             {igSubTab === 'accounts' && (
               <div className="space-y-5 animate-in fade-in duration-150">
-                {/* Trường hợp chưa liên kết Facebook Page */}
-                {fbChannelsList.length === 0 ? (
-                  <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 shadow-xs space-y-4">
-                    <div className="flex items-start gap-3">
-                      <AlertTriangle className="w-6 h-6 text-amber-600 flex-shrink-0 mt-0.5" />
-                      <div className="space-y-1">
-                        <h4 className="font-bold text-sm text-amber-900">
-                          Bạn cần liên kết Facebook Fanpage trước khi kết nối Instagram
-                        </h4>
-                        <p className="text-xs text-amber-700 leading-relaxed font-medium">
-                          Theo kiến trúc của Meta, tài khoản Instagram Professional/Business được quản lý thông qua Facebook Page liên kết. Để hệ thống có thể kết nối và đồng bộ tin nhắn Instagram DM, bạn cần liên kết ít nhất 1 Facebook Page trước.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="pt-2 flex gap-3">
-                      <button
-                        onClick={() => {
-                          setMainTab('facebook');
-                          setFbSubTab('pages');
-                        }}
-                        className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition cursor-pointer shadow-sm flex items-center gap-1.5"
-                      >
-                        <ExternalLink className="w-4 h-4" /> Chuyển sang Liên kết Facebook Page
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-3 flex-wrap gap-2">
-                      <div>
-                        <h4 className="font-bold text-sm text-slate-800 flex items-center gap-2">
-                          <InstagramIcon className="w-4 h-4 text-pink-600" /> Danh sách tài khoản Instagram Business
-                        </h4>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Tự động nhận diện từ các Facebook Fanpage ({fbChannelsList.length} Page) đã cấp quyền.
-                        </p>
-                      </div>
-                      <button
-                        onClick={async () => {
-                          try {
-                            toast.loading('Đang quét Facebook Pages để tìm Instagram...', { id: 'ig-discover' });
-                            const result = await ChannelService.discoverIgFromFbPages();
-                            toast.dismiss('ig-discover');
-                            if (result.success) {
-                              toast.success(result.message);
-                              loadChannels();
-                            } else {
-                              toast.error(result.message);
-                            }
-                          } catch (err: any) {
-                            toast.dismiss('ig-discover');
-                            toast.error(err?.message || 'Lỗi khi dò Instagram từ Facebook Pages');
-                          }
-                        }}
-                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 text-white text-xs font-bold hover:from-purple-700 hover:to-pink-700 cursor-pointer shadow-md shadow-pink-600/20 transition-all"
-                      >
-                        <Search className="w-3.5 h-3.5" /> Quét & Liên kết Instagram
-                      </button>
+                <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-4 flex-wrap gap-3">
+                    <div>
+                      <h4 className="font-bold text-sm text-slate-800 flex items-center gap-2">
+                        <InstagramIcon className="w-4 h-4 text-pink-600" /> Tài khoản Instagram đã kết nối ({igChannelsList.length})
+                      </h4>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Hỗ trợ đăng nhập trực tiếp qua Instagram hoặc tự dò từ Facebook Pages đã liên kết.
+                      </p>
                     </div>
 
-                    {/* Danh sách IG Accounts đã kết nối */}
-                    {igChannelsList.length === 0 ? (
-                      <div className="text-center py-8 text-slate-400">
-                        <InstagramIcon className="w-10 h-10 mx-auto mb-2 text-slate-300 stroke-[1.5]" />
-                        <p className="text-xs font-bold text-slate-600">Chưa có tài khoản Instagram nào được liên kết</p>
-                        <p className="text-[11px] mt-1 text-slate-400">
-                          Nhấn nút <strong>"Quét &amp; Liên kết Instagram"</strong> ở góc phải để tự động phát hiện tài khoản IG từ {fbChannelsList.length} Facebook Page của bạn.
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      {/* Nút 1: Đăng nhập trực tiếp Instagram */}
+                      <button
+                        onClick={() => {
+                          setDisplayName('');
+                          setIsIgDirectConnectModalOpen(true);
+                        }}
+                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white text-xs font-bold cursor-pointer shadow-md shadow-pink-600/20 transition-all"
+                      >
+                        <InstagramIcon className="w-3.5 h-3.5" /> + Đăng nhập trực tiếp Instagram
+                      </button>
+
+                      {/* Nút 2: Tự dò từ FB Pages */}
+                      {fbChannelsList.length > 0 && (
+                        <button
+                          onClick={async () => {
+                            try {
+                              toast.loading('Đang quét Facebook Pages để tìm Instagram...', { id: 'ig-discover' });
+                              const result = await ChannelService.discoverIgFromFbPages();
+                              toast.dismiss('ig-discover');
+                              if (result.success) {
+                                toast.success(result.message);
+                                loadChannels();
+                              } else {
+                                toast.error(result.message);
+                              }
+                            } catch (err: any) {
+                              toast.dismiss('ig-discover');
+                              toast.error(err?.message || 'Lỗi khi dò Instagram từ Facebook Pages');
+                            }
+                          }}
+                          className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold cursor-pointer transition-all"
+                        >
+                          <Search className="w-3.5 h-3.5 text-slate-500" /> Tự dò từ Fanpage FB ({fbChannelsList.length})
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Danh sách IG Accounts đã kết nối */}
+                  {igChannelsList.length === 0 ? (
+                    <div className="text-center py-10 text-slate-400 space-y-4">
+                      <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-purple-500/10 to-pink-500/10 border border-pink-200/50 flex items-center justify-center mx-auto text-pink-600">
+                        <InstagramIcon className="w-8 h-8 stroke-[1.75]" />
+                      </div>
+                      <div className="max-w-md mx-auto space-y-1">
+                        <p className="text-sm font-bold text-slate-700">Chưa có tài khoản Instagram nào được liên kết</p>
+                        <p className="text-xs text-slate-400 leading-relaxed font-medium">
+                          Bạn có thể bấm <strong>"+ Đăng nhập trực tiếp Instagram"</strong> để đăng nhập bằng tài khoản Instagram của shop, hoặc bấm <strong>"Tự dò từ Fanpage FB"</strong> nếu Instagram đã liên kết với Page.
                         </p>
                       </div>
-                    ) : (
-                      <div className="space-y-3">
-                        <p className="text-xs font-bold text-slate-700">
-                          Tài khoản Instagram đang hoạt động ({igChannelsList.length})
-                        </p>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="pt-2 flex justify-center gap-3">
+                        <button
+                          onClick={() => {
+                            setDisplayName('');
+                            setIsIgDirectConnectModalOpen(true);
+                          }}
+                          className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white text-xs font-bold transition cursor-pointer shadow-md shadow-pink-600/20 flex items-center gap-2"
+                        >
+                          <InstagramIcon className="w-4 h-4" /> Đăng nhập bằng Instagram
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <p className="text-xs font-bold text-slate-700">
+                        Tài khoản Instagram đang hoạt động ({igChannelsList.length})
+                      </p>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           {igChannelsList.map((ch) => (
                             <div key={ch.id} className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-2xl p-4 hover:border-slate-300 transition">
                               <div className="flex items-center gap-3 min-w-0">
@@ -1424,9 +1469,8 @@ export default function ChannelsPage() {
                       </div>
                     )}
                   </div>
-                )}
 
-                {/* Hướng dẫn setup Instagram Professional */}
+                  {/* Hướng dẫn setup Instagram Professional */}
                 <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 space-y-3">
                   <h5 className="text-xs font-bold text-amber-800 flex items-center gap-2">
                     <AlertTriangle className="w-3.5 h-3.5" /> Hướng dẫn thiết lập tài khoản Instagram Business
@@ -1667,6 +1711,78 @@ export default function ChannelsPage() {
                   ) : (
                     <>
                       <ExternalLink className="w-4 h-4" /> Liên kết Facebook
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL: LIÊN KẾT INSTAGRAM TRỰC TIẾP ================= */}
+      {isIgDirectConnectModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150 select-none">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-[480px] w-full p-6 space-y-5 animate-in zoom-in-95 duration-150 relative">
+            <button
+              onClick={() => setIsIgDirectConnectModalOpen(false)}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-600 transition cursor-pointer"
+            >
+              <X className="w-4.5 h-4.5" />
+            </button>
+
+            <div className="space-y-1.5 pr-6">
+              <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                <InstagramIcon className="w-5 h-5 text-pink-600" /> Đăng nhập trực tiếp Instagram
+              </h3>
+              <p className="text-xs text-slate-500 leading-relaxed font-medium">
+                Kết nối nhanh bằng tài khoản Instagram Professional/Business mà không cần liên kết qua Facebook Page.
+              </p>
+            </div>
+
+            <form onSubmit={handleStartIgDirectConnect} className="space-y-4 pt-1">
+              <div className="bg-purple-50/70 border border-purple-100 rounded-2xl p-4 text-xs text-purple-900 space-y-1.5">
+                <p className="font-bold flex items-center gap-1.5 text-purple-800">
+                  <Sparkles className="w-4 h-4 text-pink-600" /> Instagram Login for Business
+                </p>
+                <p className="text-[11px] text-purple-700 leading-relaxed font-medium">
+                  Cửa sổ đăng nhập chính thức của Instagram sẽ xuất hiện. Sau khi đăng nhập và cấp quyền, ViChat sẽ tự động kết nối và đồng bộ tin nhắn &amp; comment.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-800 block">
+                  Tên hiển thị / Tên gợi nhớ (Tùy chọn)
+                </label>
+                <input
+                  type="text"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="VD: Shop Thời Trang Instagram, Kênh IG Chính..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-pink-500 transition"
+                />
+              </div>
+
+              <div className="pt-2 flex justify-end gap-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsIgDirectConnectModalOpen(false)}
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={connecting}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white text-xs font-bold transition cursor-pointer shadow-md shadow-pink-600/20 flex items-center gap-2 disabled:opacity-50"
+                >
+                  {connecting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" /> Đang chuyển đến Instagram...
+                    </>
+                  ) : (
+                    <>
+                      <ExternalLink className="w-4 h-4" /> Mở đăng nhập Instagram
                     </>
                   )}
                 </button>

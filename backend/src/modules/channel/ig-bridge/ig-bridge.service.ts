@@ -20,20 +20,22 @@ export class IgBridgeService {
    * Lấy config Meta App (dùng chung FB_APP_ID / FB_APP_SECRET).
    * Instagram Messaging API chạy trên cùng hạ tầng Messenger Platform.
    */
-  private getAppConfig(): { appId: string; appSecret: string; redirectUri: string } {
+  private getAppConfig(): { appId: string; appSecret: string; redirectUri: string; directRedirectUri: string } {
     const rawAppId = process.env.FB_APP_ID || '';
     const rawAppSecret = process.env.FB_APP_SECRET || '';
     const rawRedirectUri = process.env.IG_REDIRECT_URI || process.env.FB_REDIRECT_URI || '';
+    const rawDirectRedirectUri = process.env.IG_DIRECT_REDIRECT_URI || rawRedirectUri.replace(/\/callback$/, '/direct-callback');
 
     const appId = rawAppId.split('#')[0].trim();
     const appSecret = rawAppSecret.split('#')[0].trim();
     const redirectUri = rawRedirectUri.split('#')[0].trim();
+    const directRedirectUri = rawDirectRedirectUri.split('#')[0].trim();
 
-    return { appId, appSecret, redirectUri };
+    return { appId, appSecret, redirectUri, directRedirectUri };
   }
 
   /**
-   * Tạo OAuth URL cho Instagram Business.
+   * Tạo OAuth URL cho Instagram Business (qua Facebook Login).
    * Sử dụng cùng Facebook Login nhưng bổ sung scope instagram_basic, instagram_manage_messages.
    */
   async getAuthUrl(tenantId: string, displayName?: string): Promise<string> {
@@ -59,6 +61,146 @@ export class IgBridgeService {
     return `https://www.facebook.com/v20.0/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(
       redirectUri,
     )}&state=${encodeURIComponent(stateStr)}&scope=${scopes}&auth_type=rerequest`;
+  }
+
+  /**
+   * Tạo OAuth URL cho Instagram Login trực tiếp (Instagram Login for Business).
+   * Mở trực tiếp màn hình đăng nhập instagram.com (enable_fb_login=0).
+   */
+  async getDirectAuthUrl(tenantId: string, displayName?: string): Promise<string> {
+    const { appId, directRedirectUri } = this.getAppConfig();
+
+    const stateObj = {
+      tenantId,
+      displayName: displayName || '',
+      platform: 'instagram_direct',
+      ts: Date.now(),
+    };
+    const stateStr = Buffer.from(JSON.stringify(stateObj)).toString('base64url');
+
+    const scopes = [
+      'instagram_business_basic',
+      'instagram_business_manage_messages',
+      'instagram_business_manage_comments',
+    ].join(',');
+
+    return `https://www.instagram.com/oauth/authorize?enable_fb_login=0&force_authentication=1&client_id=${appId}&redirect_uri=${encodeURIComponent(
+      directRedirectUri,
+    )}&response_type=code&scope=${scopes}&state=${encodeURIComponent(stateStr)}`;
+  }
+
+  /**
+   * Xử lý OAuth callback trực tiếp từ Instagram Login.
+   * Flow: code → short-lived token (api.instagram.com) → long-lived token (graph.instagram.com) → lấy profile IG → lưu Channel.
+   */
+  async handleDirectOAuthCallback(code: string, stateStr: string): Promise<{
+    success: boolean;
+    addedAccountsCount: number;
+    channels: unknown[];
+    message: string;
+  }> {
+    const { appId, appSecret, directRedirectUri } = this.getAppConfig();
+    const cleanCode = code.replace(/#_$/, '');
+
+    let stateObj: { tenantId?: string; displayName?: string } = {};
+    try {
+      stateObj = JSON.parse(Buffer.from(stateStr, 'base64url').toString('utf-8'));
+    } catch {
+      this.logger.error('Invalid state parameter in Direct Instagram OAuth callback');
+    }
+
+    const tenantId = stateObj.tenantId || (await this.getDefaultTenantId());
+    const groupName = stateObj.displayName || '';
+
+    // 1. Đổi Code → Short-lived Token qua api.instagram.com
+    const formData = new URLSearchParams();
+    formData.append('client_id', appId);
+    formData.append('client_secret', appSecret);
+    formData.append('grant_type', 'authorization_code');
+    formData.append('redirect_uri', directRedirectUri);
+    formData.append('code', cleanCode);
+
+    const tokenRes = await fetch('https://api.instagram.com/oauth/access_token', {
+      method: 'POST',
+      body: formData,
+    });
+    const tokenData: any = await tokenRes.json();
+
+    if (tokenData.error_type || tokenData.error_message || tokenData.error) {
+      const errMsg = tokenData.error_message || tokenData.error?.message || 'Lỗi đổi token với Instagram';
+      this.logger.error(`Direct IG OAuth token error: ${JSON.stringify(tokenData)}`);
+      throw new Error(errMsg);
+    }
+
+    const shortLivedToken = tokenData.access_token;
+    const igUserId = String(tokenData.user_id || '');
+
+    // 2. Đổi Short-lived Token → Long-lived Token (60 ngày)
+    let longLivedToken = shortLivedToken;
+    try {
+      const longLivedUrl = `https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret=${appSecret}&access_token=${shortLivedToken}`;
+      const longLivedRes = await fetch(longLivedUrl);
+      const longLivedData: any = await longLivedRes.json();
+      if (longLivedData.access_token) {
+        longLivedToken = longLivedData.access_token;
+      }
+    } catch (e) {
+      this.logger.warn(`Lỗi đổi long-lived token Instagram: ${e}`);
+    }
+
+    // 3. Lấy thông tin tài khoản Instagram
+    let igUsername = 'instagram_user';
+    let avatarUrl: string | null = null;
+    let accountName = groupName || '';
+
+    try {
+      const profileUrl = `https://graph.instagram.com/v20.0/me?fields=id,username,name,profile_picture_url,account_type&access_token=${longLivedToken}`;
+      const profileRes = await fetch(profileUrl);
+      const profileData: any = await profileRes.json();
+      if (profileData && !profileData.error) {
+        igUsername = profileData.username || igUsername;
+        avatarUrl = profileData.profile_picture_url || null;
+        accountName = groupName ? `${groupName} - @${igUsername}` : `@${igUsername}`;
+      }
+    } catch (profileErr) {
+      this.logger.warn(`Lỗi lấy profile trực tiếp từ Instagram: ${profileErr}`);
+    }
+
+    // 4. Lưu / Cập nhật channel trong DB
+    const channel = await this.prisma.channel.upsert({
+      where: {
+        tenantId_platform_uid: {
+          tenantId,
+          platform: 'instagram',
+          uid: igUserId,
+        },
+      },
+      create: {
+        tenantId,
+        platform: 'instagram',
+        uid: igUserId,
+        name: accountName || `@${igUsername}`,
+        avatarUrl,
+        encryptedToken: longLivedToken,
+        isConnected: true,
+        receiveMessages: true,
+      },
+      update: {
+        name: accountName || `@${igUsername}`,
+        avatarUrl: avatarUrl || undefined,
+        encryptedToken: longLivedToken,
+        isConnected: true,
+      },
+    });
+
+    this.logger.log(`Direct IG OAuth: Đã liên kết thành công @${igUsername} (UID: ${igUserId})`);
+
+    return {
+      success: true,
+      addedAccountsCount: 1,
+      channels: [channel],
+      message: `Đã liên kết thành công tài khoản Instagram @${igUsername}!`,
+    };
   }
 
   /**

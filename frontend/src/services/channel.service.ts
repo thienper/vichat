@@ -175,6 +175,15 @@ export class ChannelService {
   // ── Instagram ──────────────────────────────
 
   /**
+   * Lấy OAuth URL đăng nhập trực tiếp từ Instagram (Instagram Login for Business)
+   */
+  static async getIgDirectAuthUrl(displayName?: string): Promise<{ authUrl: string }> {
+    return ApiService.post<{ authUrl: string }>('/channels/ig-bridge/direct-auth-url', {
+      displayName,
+    });
+  }
+
+  /**
    * Tự dò Instagram Business Account từ các Facebook Pages đã kết nối.
    * Không cần OAuth mới — dùng Page Token đã lưu sẵn.
    */

@@ -52,7 +52,7 @@ export class IgBridgeController {
 
   /**
    * GET /channels/ig-bridge/auth-url
-   * Sinh OAuth URL kết nối Instagram Business
+   * Sinh OAuth URL kết nối Instagram Business (qua Facebook Login)
    */
   @Get('auth-url')
   async getAuthUrl(
@@ -78,6 +78,33 @@ export class IgBridgeController {
   }
 
   /**
+   * GET /channels/ig-bridge/direct-auth-url
+   * Sinh OAuth URL đăng nhập trực tiếp từ Instagram (Instagram Login for Business)
+   */
+  @Get('direct-auth-url')
+  async getDirectAuthUrl(
+    @Req() req: Request,
+    @Query('displayName') displayName?: string,
+  ): Promise<{ authUrl: string }> {
+    const tenantId = await this.getTenantId(req);
+    const authUrl = await this.igBridgeService.getDirectAuthUrl(tenantId, displayName);
+    return { authUrl };
+  }
+
+  /**
+   * POST /channels/ig-bridge/direct-auth-url
+   */
+  @Post('direct-auth-url')
+  async postDirectAuthUrl(
+    @Req() req: Request,
+    @Body() body: { displayName?: string },
+  ): Promise<{ authUrl: string }> {
+    const tenantId = await this.getTenantId(req);
+    const authUrl = await this.igBridgeService.getDirectAuthUrl(tenantId, body?.displayName);
+    return { authUrl };
+  }
+
+  /**
    * GET /channels/ig-bridge/test/:id
    * Test trạng thái kết nối IG Business Account cụ thể
    */
@@ -97,6 +124,82 @@ export class IgBridgeController {
   async discoverFromExistingPages(@Req() req: Request): Promise<unknown> {
     const tenantId = await this.getTenantId(req);
     return this.igBridgeService.discoverFromExistingPages(tenantId);
+  }
+
+  /**
+   * ALL /channels/ig-bridge/direct-callback
+   * Xử lý OAuth Callback khi người dùng đăng nhập trực tiếp bằng Instagram.
+   */
+  @All('direct-callback')
+  async handleDirectCallback(@Req() req: Request, @Res() res: Response): Promise<void> {
+    const code = req.query.code as string;
+    const state = req.query.state as string;
+
+    if (code) {
+      try {
+        const result = await this.igBridgeService.handleDirectOAuthCallback(code, state || '');
+        const html = `
+          <!DOCTYPE html>
+          <html>
+            <head>
+              <meta charset="utf-8" />
+              <title>Liên kết Instagram thành công</title>
+              <style>
+                body { font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #f8fafc; color: #0f172a; }
+                .card { background: white; padding: 2rem; border-radius: 1rem; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1); text-align: center; max-width: 400px; }
+                h2 { color: #16a34a; margin-top: 0; }
+                p { color: #475569; font-size: 14px; }
+              </style>
+            </head>
+            <body>
+              <div class="card">
+                <h2>✓ Kết nối Instagram thành công!</h2>
+                <p>${result.message}</p>
+                <p>Cửa sổ này sẽ tự động đóng trong giây lát...</p>
+              </div>
+              <script>
+                try {
+                  if (window.opener) {
+                    window.opener.postMessage({ type: 'IG_AUTH_SUCCESS', count: ${result.addedAccountsCount} }, '*');
+                  }
+                } catch(e) {}
+                setTimeout(function() {
+                  window.close();
+                }, 1500);
+              </script>
+            </body>
+          </html>
+        `;
+        res.status(HttpStatus.OK).send(html);
+        return;
+      } catch (err: any) {
+        const errorHtml = `
+          <!DOCTYPE html>
+          <html>
+            <head>
+              <meta charset="utf-8" />
+              <title>Lỗi kết nối Instagram</title>
+              <style>
+                body { font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #f8fafc; color: #0f172a; }
+                .card { background: white; padding: 2rem; border-radius: 1rem; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1); text-align: center; max-width: 400px; }
+                h2 { color: #dc2626; margin-top: 0; }
+                p { color: #475569; font-size: 14px; }
+              </style>
+            </head>
+            <body>
+              <div class="card">
+                <h2>❌ Kết nối Instagram thất bại</h2>
+                <p>${err?.message || 'Có lỗi xảy ra khi xác thực trực tiếp Instagram'}</p>
+              </div>
+            </body>
+          </html>
+        `;
+        res.status(HttpStatus.BAD_REQUEST).send(errorHtml);
+        return;
+      }
+    }
+
+    res.status(HttpStatus.OK).send('OK');
   }
 
   /**
