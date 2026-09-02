@@ -32,7 +32,9 @@ async function bootstrap() {
   const defaultOrigins = [
     'http://localhost:3000',
     'http://localhost:3001',
+    'http://localhost:3002',
     'https://vichat.click',
+    'https://admin.vichat.click',
     'https://api.vichat.click',
   ];
   if (process.env.FRONTEND_URL) {
@@ -65,8 +67,16 @@ async function bootstrap() {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'ngrok-skip-browser-warning'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'Accept',
+      'ngrok-skip-browser-warning',
+      'x-requested-with',
+      'Origin',
+    ],
   });
+
 
   // Global validation pipe
   app.useGlobalPipes(

@@ -2,9 +2,13 @@ import type { Metadata } from "next";
 import { Be_Vietnam_Pro, Plus_Jakarta_Sans, Geist } from "next/font/google";
 import { ThemeProvider } from "@/components/theme/ThemeProvider";
 import { ToastProvider } from "@/components/providers/ToastProvider";
+import { SmoothScrollProvider } from "@/components/providers/SmoothScrollProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import TopHeaderBanner from "@/components/banners/TopHeaderBanner";
+import PopupModalBanner from "@/components/banners/PopupModalBanner";
 import "./globals.css";
 import { cn } from "@/lib/utils";
+
 
 const beVietnamPro = Be_Vietnam_Pro({
   weight: ["300", "400", "500", "600", "700", "800"],
@@ -56,14 +60,19 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-primary/20 selection:text-primary transition-colors duration-200 font-sans">
+      <body className="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-primary/20 selection:text-primary transition-colors duration-200 font-sans flex flex-col min-h-screen">
+        <TopHeaderBanner />
         <ThemeProvider>
           <TooltipProvider delayDuration={200}>
-            {children}
-            <ToastProvider />
+            <SmoothScrollProvider>
+              {children}
+              <ToastProvider />
+              <PopupModalBanner />
+            </SmoothScrollProvider>
           </TooltipProvider>
         </ThemeProvider>
       </body>
     </html>
   );
 }
+

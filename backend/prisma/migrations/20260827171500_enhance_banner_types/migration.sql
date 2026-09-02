@@ -1,0 +1,13 @@
+-- AlterTable AdminBanner to support diverse banner types (GIF/Image, Marquee Running Text, Rich Promo Content)
+ALTER TABLE "AdminBanner" 
+ADD COLUMN IF NOT EXISTS "type" TEXT NOT NULL DEFAULT 'image_gif',
+ADD COLUMN IF NOT EXISTS "marqueeText" TEXT,
+ADD COLUMN IF NOT EXISTS "marqueeSpeed" INTEGER DEFAULT 25,
+ADD COLUMN IF NOT EXISTS "backgroundColor" TEXT DEFAULT '#1E1B4B',
+ADD COLUMN IF NOT EXISTS "textColor" TEXT DEFAULT '#FFFFFF',
+ADD COLUMN IF NOT EXISTS "ctaText" TEXT,
+ADD COLUMN IF NOT EXISTS "ctaLink" TEXT,
+ADD COLUMN IF NOT EXISTS "closeable" BOOLEAN NOT NULL DEFAULT true,
+ADD COLUMN IF NOT EXISTS "autoCloseSeconds" INTEGER DEFAULT 0;
+
+ALTER TABLE "AdminBanner" ALTER COLUMN "imageUrl" DROP NOT NULL;

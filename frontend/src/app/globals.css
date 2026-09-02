@@ -638,4 +638,47 @@ html.dark .bg-sky-600 {
 .btn-lift:active {
   transform: scale(0.98);
 }
+
+/* ── Banner Marquee Running Text Animation ── */
+@keyframes marquee {
+  0% {
+    transform: translateX(100%);
+  }
+  100% {
+    transform: translateX(-100%);
+  }
+}
+
+.animate-marquee {
+  display: inline-block;
+  white-space: nowrap;
+  animation: marquee 22s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* ── Lenis Smooth Scroll Engine Standards (Awwwards / 13g.fr) ── */
+html.lenis:not(:has([data-dashboard])),
+html.lenis:not(:has([data-dashboard])) body {
+  height: auto;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+
+.lenis.lenis-smooth iframe {
+  pointer-events: none;
+}
+
 

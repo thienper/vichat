@@ -53,8 +53,8 @@ export class ApiService {
 
     let res = await doFetch(this.getToken());
 
-    // On 401, attempt a single refresh (deduped) then retry the original call.
-    if (res.status === 401 && !endpoint.startsWith('/auth/refresh')) {
+    // On 401, attempt a single refresh (deduped) then retry the original call (except for auth endpoints).
+    if (res.status === 401 && !endpoint.startsWith('/auth/refresh') && !endpoint.startsWith('/auth/login')) {
       const newToken = await this.refreshAccessToken();
       if (newToken) {
         res = await doFetch(newToken);

@@ -34,6 +34,7 @@ import { StaffModule } from './modules/staff/staff.module';
 import { BusinessHoursModule } from './modules/business-hours/business-hours.module';
 import { SlaModule } from './modules/sla/sla.module';
 import { ReminderModule } from './modules/reminder/reminder.module';
+import { AdminModule } from './modules/admin/admin.module';
 
 import { ScheduleModule } from '@nestjs/schedule';
 import { ScheduledMessageModule } from './modules/scheduled-message/scheduled-message.module';
@@ -76,6 +77,7 @@ import { ScheduledMessageModule } from './modules/scheduled-message/scheduled-me
     LandingModule,
     ArticleModule,
     ScheduledMessageModule,
+    AdminModule,
   ],
   providers: [
     // Global JWT auth — every route requires a valid token unless marked @Public()
@@ -83,3 +85,4 @@ import { ScheduledMessageModule } from './modules/scheduled-message/scheduled-me
   ],
 })
 export class AppModule {}
+
