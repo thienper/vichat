@@ -30,6 +30,10 @@ import { PackageCard } from './_components/PackageCard';
 import { PackageFormModal } from './_components/PackageFormModal';
 import { PackageTenantsModal } from './_components/PackageTenantsModal';
 import { OrderDetailModal } from './_components/OrderDetailModal';
+import {
+  BillingTimeRangeSelector,
+  StatsPeriod,
+} from './_components/BillingTimeRangeSelector';
 
 type Tab = 'packages' | 'orders';
 type OrderMethodFilter = '' | 'sepay_vietqr' | 'bank_transfer' | 'momo';
@@ -54,15 +58,22 @@ const METHOD_OPTIONS: { value: OrderMethodFilter; label: string }[] = [
 export default function AdminBillingPage() {
   const [tab, setTab] = useState<Tab>('packages');
 
-  // ── KPI stats (refresh on tab change + after mutations) ──
+  // ── KPI stats & period filter (refresh on tab change + after mutations) ──
   const [stats, setStats] = useState<BillingStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
   const [statsKey, setStatsKey] = useState(0);
+  const [statsPeriod, setStatsPeriod] = useState<StatsPeriod>('all');
+  const [statsFromDate, setStatsFromDate] = useState('');
+  const [statsToDate, setStatsToDate] = useState('');
 
   useEffect(() => {
     let cancelled = false;
     setStatsLoading(true);
-    AdminBillingService.getStats()
+    AdminBillingService.getStats({
+      period: statsPeriod,
+      from: statsPeriod === 'custom' && statsFromDate ? statsFromDate : undefined,
+      to: statsPeriod === 'custom' && statsToDate ? statsToDate : undefined,
+    })
       .then((res) => {
         if (!cancelled) setStats(res);
       })
@@ -77,7 +88,7 @@ export default function AdminBillingPage() {
     return () => {
       cancelled = true;
     };
-  }, [statsKey, tab]);
+  }, [statsKey, tab, statsPeriod, statsFromDate, statsToDate]);
 
   // ── Packages (mount-only fetch, refresh sau mutation) ──
   const [packages, setPackages] = useState<AdminPackage[]>([]);
@@ -185,35 +196,50 @@ export default function AdminBillingPage() {
         </p>
       </div>
 
+      {/* ── Time Range Selector ── */}
+      <BillingTimeRangeSelector
+        period={statsPeriod}
+        onPeriodChange={setStatsPeriod}
+        fromDate={statsFromDate}
+        toDate={statsToDate}
+        onFromDateChange={setStatsFromDate}
+        onToDateChange={setStatsToDate}
+        loading={statsLoading}
+      />
+
       {/* ── KPI Bar ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
-          label="Doanh thu tháng này"
+          label={`Doanh thu (${stats?.periodLabel || 'Toàn thời gian'})`}
           icon={Banknote}
           accent="emerald"
           loading={statsLoading}
-          value={formatCurrency(stats?.revenueThisMonth ?? 0)}
-          subLabel={`${stats?.paidOrdersThisMonth ?? 0} đơn thành công`}
-          footnote={`Đơn chờ: ${stats?.pendingOrders ?? 0}`}
+          value={formatCurrency(stats?.revenue ?? stats?.revenueThisMonth ?? 0)}
+          subLabel={`${stats?.paidOrdersCount ?? stats?.paidOrdersThisMonth ?? 0} đơn thành công`}
+          footnote={`Đơn chờ: ${stats?.pendingOrdersCount ?? stats?.pendingOrders ?? 0}`}
         />
         <StatCard
-          label="Tổng đơn hàng đã xử lý"
+          label={`Đơn thành công (${stats?.periodLabel || 'Toàn thời gian'})`}
           icon={ShoppingCart}
           accent="violet"
           loading={statsLoading}
-          value={stats?.paidOrdersThisMonth ?? 0}
-          footnote="Tính trong tháng hiện tại"
+          value={stats?.paidOrdersCount ?? stats?.paidOrdersThisMonth ?? 0}
+          footnote={
+            stats?.totalOrdersCount !== undefined
+              ? `Tổng đơn tạo: ${stats.totalOrdersCount}`
+              : 'Đã thanh toán'
+          }
         />
         <StatCard
           label="Đơn đang chờ (Pending)"
           icon={Boxes}
           accent="amber"
           loading={statsLoading}
-          value={stats?.pendingOrders ?? 0}
+          value={stats?.pendingOrdersCount ?? stats?.pendingOrders ?? 0}
           footnote="Cần sale liên hệ hỗ trợ khách"
         />
         <StatCard
-          label="Gói bán chạy nhất (30 ngày)"
+          label={`Gói bán chạy (${stats?.periodLabel || 'Toàn thời gian'})`}
           icon={Star}
           accent="blue"
           loading={statsLoading}

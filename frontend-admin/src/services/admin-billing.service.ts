@@ -85,6 +85,19 @@ export interface BillingStats {
     slug: string | null;
     revenue: number;
   } | null;
+
+  revenue?: number;
+  paidOrdersCount?: number;
+  pendingOrdersCount?: number;
+  totalOrdersCount?: number;
+  period?: string;
+  periodLabel?: string;
+}
+
+export interface BillingStatsParams {
+  period?: string;
+  from?: string;
+  to?: string;
 }
 
 /** ── Registry metadata (mirror của backend feature-registry.ts) ── */
@@ -187,7 +200,8 @@ export interface CreatePackageInput {
 
 export const AdminBillingService = {
   // ── Stats ──
-  getStats: () => AdminApiService.get<BillingStats>('/admin/billing/stats'),
+  getStats: (params?: BillingStatsParams) =>
+    AdminApiService.get<BillingStats>('/admin/billing/stats', params as Record<string, unknown>),
 
   // ── Packages ──
   listPackages: () => AdminApiService.get<AdminPackage[]>('/admin/billing/packages'),

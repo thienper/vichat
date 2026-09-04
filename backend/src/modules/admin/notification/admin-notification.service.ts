@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, Logger, Inject, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../../../infra/prisma.service';
 import { AdminAuditLogService } from '../audit-log/admin-audit-log.service';
+import { InboxGateway } from '../../inbox/inbox.gateway';
 
 export interface CreateSystemNotificationParams {
   title: string;
@@ -21,6 +22,8 @@ export class AdminNotificationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLogService: AdminAuditLogService,
+    @Inject(forwardRef(() => InboxGateway))
+    private readonly inboxGateway: InboxGateway,
   ) {}
 
   async listNotifications(page = 1, limit = 20) {
@@ -72,6 +75,12 @@ export class AdminNotificationService {
       entityId: notif.id,
       newValue: notif as unknown as Record<string, unknown>,
     });
+
+    // Phát socket realtime tới client
+    this.inboxGateway.emitSystemNotification(
+      notif as unknown as Record<string, unknown>,
+      dto.targetType === 'specific_tenants' ? (dto.targetFilter as any)?.tenantIds?.[0] : undefined,
+    );
 
     return notif;
   }

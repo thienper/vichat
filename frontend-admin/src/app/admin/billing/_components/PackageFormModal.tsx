@@ -142,11 +142,34 @@ export function PackageFormModal({ editing, onClose, onSaved }: PackageFormModal
     }
     setSaving(true);
     try {
+      const toInt = (val: unknown, fallback: number) => {
+        const n = parseInt(String(val), 10);
+        return Number.isNaN(n) ? fallback : n;
+      };
+
+      const cleanedFeatureFlags = { ...(form.featureFlags ?? {}) };
+      delete (cleanedFeatureFlags as Record<string, unknown>).aiMessagesLimit;
+
+      const sanitizedForm: CreatePackageInput = {
+        ...form,
+        maxStaff: toInt(form.maxStaff, 1),
+        maxZaloAccounts: toInt(form.maxZaloAccounts, 1),
+        maxFacebookAccounts: toInt(form.maxFacebookAccounts, 0),
+        maxTelegramAccounts: toInt(form.maxTelegramAccounts, 0),
+        maxTiktokAccounts: toInt(form.maxTiktokAccounts, 0),
+        aiMonthlyQuota: toInt(form.aiMonthlyQuota, 0),
+        priceMonthly: toInt(form.priceMonthly, 0),
+        discount6mPercent: toInt(form.discount6mPercent, 0),
+        discount12mPercent: toInt(form.discount12mPercent, 0),
+        sortOrder: toInt(form.sortOrder, 0),
+        featureFlags: cleanedFeatureFlags,
+      };
+
       if (editing) {
-        await AdminBillingService.updatePackage(editing.id, form);
+        await AdminBillingService.updatePackage(editing.id, sanitizedForm);
         toast.success(`Đã cập nhật gói "${form.name}"`);
       } else {
-        await AdminBillingService.createPackage(form);
+        await AdminBillingService.createPackage(sanitizedForm);
         toast.success(`Đã tạo gói "${form.name}"`);
       }
       onSaved();
@@ -427,27 +450,57 @@ function QuotasSection({ registry, loading, form, update, setFeatureFlag }: Quot
             <div className="grid grid-cols-2 gap-3">
               {items.map((q) => {
                 const current = (form as unknown as Record<string, unknown>)[q.key];
+                const minVal = q.unlimitedValue === -1 ? -1 : (q.min ?? 0);
+                const isUnlimited = current === -1;
                 return (
-                  <Field
-                    key={q.key}
-                    label={`${q.label} (${q.unlimitedValue === -1 ? `${q.unlimitedValue} = unlimited` : `min ${q.min}`})`}
-                  >
+                  <div key={q.key} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
+                        {q.label}
+                      </span>
+                      {q.unlimitedValue === -1 && !q.readOnly && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            update(
+                              q.key as keyof CreatePackageInput,
+                              (isUnlimited ? q.defaultValue : -1) as never,
+                            )
+                          }
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded transition-colors whitespace-nowrap shrink-0 ${
+                            isUnlimited
+                              ? 'bg-violet-600 text-white dark:bg-violet-500'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-violet-50 dark:hover:bg-violet-950/40 hover:text-violet-600'
+                          }`}
+                        >
+                          {isUnlimited ? '✓ Vô hạn (-1)' : 'Đặt -1'}
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="number"
-                      min={q.min}
-                      value={typeof current === 'number' ? current : q.defaultValue}
+                      min={minVal}
+                      step="1"
+                      value={typeof current === 'number' || typeof current === 'string' ? current : q.defaultValue}
                       onChange={(e) => {
-                        const n = parseInt(e.target.value, 10);
+                        const raw = e.target.value;
+                        if (raw === '' || raw === '-') {
+                          update(q.key as keyof CreatePackageInput, (raw === '' ? 0 : -1) as never);
+                          return;
+                        }
+                        const n = parseInt(raw, 10);
                         update(q.key as keyof CreatePackageInput, (Number.isNaN(n) ? q.defaultValue : n) as never);
                       }}
                       disabled={q.readOnly}
-                      className={`${inputCls} ${q.readOnly ? 'opacity-60 cursor-not-allowed' : ''}`}
+                      className={`${inputCls} ${q.readOnly ? 'opacity-60 cursor-not-allowed' : ''} ${
+                        isUnlimited ? 'border-violet-500 ring-1 ring-violet-500/30' : ''
+                      }`}
                       title={q.description}
                     />
                     {q.hint && (
-                      <span className="text-[10px] text-slate-400">{q.hint}</span>
+                      <span className="text-[10px] text-slate-400 block">{q.hint}</span>
                     )}
-                  </Field>
+                  </div>
                 );
               })}
             </div>

@@ -36,6 +36,7 @@ import { BusinessHoursModule } from './modules/business-hours/business-hours.mod
 import { SlaModule } from './modules/sla/sla.module';
 import { ReminderModule } from './modules/reminder/reminder.module';
 import { AdminModule } from './modules/admin/admin.module';
+import { TicketModule } from './modules/ticket/ticket.module';
 
 import { ScheduleModule } from '@nestjs/schedule';
 import { ScheduledMessageModule } from './modules/scheduled-message/scheduled-message.module';
@@ -83,6 +84,7 @@ import { PackageFeaturesModule } from './modules/package-features/package-featur
     ScheduledMessageModule,
     // Global registry — single source of truth cho feature flags & quotas
     PackageFeaturesModule,
+    TicketModule,
     AdminModule,
   ],
   providers: [

@@ -26,8 +26,10 @@ import { FEATURES, FeatureDefinition } from './feature-registry';
  * không render trong UI (PackageFormModal đã có "Unknown keys" section).
  */
 const LEGACY_FLAG_KEYS = new Set<string>([
-  // 'order', 'inventory_sync', ... — bổ sung khi phát hiện key cũ còn trong DB.
-  // Hiện tại chưa có — thêm khi cần.
+  'aiMessagesLimit',
+  'custom',
+  'order',
+  'inventory_sync',
 ]);
 
 export interface FeatureFlagsValidationOptions {

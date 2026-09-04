@@ -62,6 +62,7 @@ export interface OrderStatusResponse {
 
 export interface CurrentSubscription {
   planName: string;
+  packageName?: string;
   description: string;
   expiresAt: string;
   daysRemaining: number;

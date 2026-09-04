@@ -36,6 +36,7 @@ import {
   ListChecks,
   Lock,
   Sparkles,
+  LifeBuoy,
 } from 'lucide-react';
 import { FrontendInboxService } from '@/services/inbox.service';
 import { getInboxSocket } from '@/lib/socket';
@@ -74,6 +75,7 @@ const initialMenuGroups: MenuGroup[] = [
       { icon: Inbox, label: 'Hộp thư', href: '/dashboard/inbox', featureKey: 'inbox' },
       { icon: ListChecks, label: 'Nhắc việc', href: '/dashboard/reminders', featureKey: 'reminders' },
       { icon: BarChart3, label: 'Báo cáo', href: '/dashboard/reports', featureKey: 'analytics' },
+      { icon: LifeBuoy, label: 'Hỗ trợ & Ticket', href: '/dashboard/tickets' },
     ],
   },
   {

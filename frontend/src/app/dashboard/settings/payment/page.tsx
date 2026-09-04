@@ -249,10 +249,21 @@ function PaymentSettingsContent(): React.ReactElement {
 
   // ── Derived ──
   const planStatusBadge = PLAN_STATUS_BADGE[subscription?.status || 'free'];
-  const proPkg = packages.find((p) => p.name?.toLowerCase() === 'pro') || DEFAULT_PRO_PACKAGE;
+  const proPkg =
+    packages.find(
+      (p) =>
+        p.slug === 'pro' ||
+        p.name?.toLowerCase() === 'pro' ||
+        p.name?.toLowerCase().includes('pro'),
+    ) || DEFAULT_PRO_PACKAGE;
 
   const isTrial = subscription?.status === 'trial';
-  const isActivePro = subscription?.planName === 'pro' && subscription?.status === 'active';
+  const isActivePro =
+    (subscription?.planName?.toLowerCase() === 'pro' ||
+      subscription?.planName?.toLowerCase().includes('pro') ||
+      subscription?.planName?.toLowerCase().includes('starter') ||
+      subscription?.packageName?.toLowerCase().includes('pro')) &&
+    subscription?.status === 'active';
   const isExpired = subscription?.status === 'expired';
   const isFree = subscription?.status === 'free' || !subscription?.status;
 
@@ -264,8 +275,11 @@ function PaymentSettingsContent(): React.ReactElement {
   const planTitle = isTrial
     ? 'Gói Dùng Thử PRO'
     : isActivePro
-      ? 'Gói PRO Doanh Nghiệp'
-      : PLAN_LABELS[subscription?.planName || 'free'] || subscription?.planName || 'Gói Miễn Phí';
+      ? (subscription?.packageName || 'Gói PRO Doanh Nghiệp')
+      : PLAN_LABELS[subscription?.planName || 'free'] ||
+        subscription?.packageName ||
+        subscription?.planName ||
+        'Gói Miễn Phí';
 
   const planDesc = isTrial
     ? 'Đang trải nghiệm đầy đủ tính năng PRO miễn phí'

@@ -15,6 +15,7 @@ import { resolvePage, resolveLimit } from '../../../shared/utils/pagination.util
 import { AdminBillingService } from './admin-billing.service';
 import { CreatePackageDto, UpdatePackageDto } from './dto/create-package.dto';
 import { CancelOrderDto, ListOrdersDto } from './dto/list-orders.dto';
+import { QueryBillingStatsDto } from './dto/query-billing-stats.dto';
 
 @Controller('admin/billing')
 @UseGuards(SuperAdminGuard)
@@ -82,8 +83,8 @@ export class AdminBillingController {
   // ── STATS ─────────────────────────────────────────────
 
   @Get('stats')
-  getStats() {
-    return this.billingService.getStats();
+  getStats(@Query() query: QueryBillingStatsDto) {
+    return this.billingService.getStats(query);
   }
 
   // ── PAYMENT ORDERS ────────────────────────────────────
