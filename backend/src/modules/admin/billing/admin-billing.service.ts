@@ -22,6 +22,7 @@ import {
   ORDER_STATUSES,
 } from './dto/list-orders.dto';
 import { BillingStatsDto } from './dto/billing-stats.dto';
+import { QueryBillingStatsDto } from './dto/query-billing-stats.dto';
 
 @Injectable()
 export class AdminBillingService {
@@ -294,23 +295,131 @@ export class AdminBillingService {
   //  STATS (4 KPI cards)
   // ════════════════════════════════════════════════════════
 
-  async getStats(): Promise<BillingStatsDto> {
-    const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  async getStats(query?: QueryBillingStatsDto): Promise<BillingStatsDto> {
+    const period = query?.period || 'all';
+    let startDate: Date | undefined;
+    let endDate: Date | undefined;
+    let periodLabel = 'Toàn thời gian';
 
-    const [monthlyAgg, paidCount, pendingCount, bestSeller] = await Promise.all([
+    const now = new Date();
+
+    switch (period) {
+      case 'today': {
+        startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+        endDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+        periodLabel = 'Hôm nay';
+        break;
+      }
+      case 'yesterday': {
+        const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+        startDate = new Date(
+          yesterday.getFullYear(),
+          yesterday.getMonth(),
+          yesterday.getDate(),
+          0,
+          0,
+          0,
+          0,
+        );
+        endDate = new Date(
+          yesterday.getFullYear(),
+          yesterday.getMonth(),
+          yesterday.getDate(),
+          23,
+          59,
+          59,
+          999,
+        );
+        periodLabel = 'Hôm qua';
+        break;
+      }
+      case '7_days': {
+        startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+        endDate = now;
+        periodLabel = '7 ngày qua';
+        break;
+      }
+      case '30_days': {
+        startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+        endDate = now;
+        periodLabel = '30 ngày qua';
+        break;
+      }
+      case 'this_month': {
+        startDate = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+        endDate = now;
+        periodLabel = `Tháng ${now.getMonth() + 1}/${now.getFullYear()}`;
+        break;
+      }
+      case 'last_month': {
+        startDate = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0);
+        endDate = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+        periodLabel = `Tháng ${startDate.getMonth() + 1}/${startDate.getFullYear()}`;
+        break;
+      }
+      case 'custom': {
+        if (query?.from) {
+          startDate = new Date(query.from);
+        }
+        if (query?.to) {
+          const toDate = new Date(query.to);
+          toDate.setHours(23, 59, 59, 999);
+          endDate = toDate;
+        }
+        const fromStr = query?.from ? new Date(query.from).toLocaleDateString('vi-VN') : '...';
+        const toStr = query?.to ? new Date(query.to).toLocaleDateString('vi-VN') : '...';
+        periodLabel = `Từ ${fromStr} đến ${toStr}`;
+        break;
+      }
+      case 'all':
+      default: {
+        startDate = undefined;
+        endDate = undefined;
+        periodLabel = 'Toàn thời gian';
+        break;
+      }
+    }
+
+    const paidWhere: Prisma.PaymentOrderWhereInput = {
+      status: 'paid',
+      ...(startDate || endDate
+        ? {
+            paidAt: {
+              ...(startDate ? { gte: startDate } : {}),
+              ...(endDate ? { lte: endDate } : {}),
+            },
+          }
+        : {}),
+    };
+
+    const totalOrdersWhere: Prisma.PaymentOrderWhereInput = {
+      ...(startDate || endDate
+        ? {
+            createdAt: {
+              ...(startDate ? { gte: startDate } : {}),
+              ...(endDate ? { lte: endDate } : {}),
+            },
+          }
+        : {}),
+    };
+
+    const [periodAgg, paidCount, pendingCount, totalOrdersCount, bestSeller] = await Promise.all([
       this.prisma.paymentOrder.aggregate({
         _sum: { amount: true },
-        where: { status: 'paid', paidAt: { gte: monthStart } },
+        where: paidWhere,
       }),
       this.prisma.paymentOrder.count({
-        where: { status: 'paid', paidAt: { gte: monthStart } },
+        where: paidWhere,
       }),
-      this.prisma.paymentOrder.count({ where: { status: 'pending' } }),
+      this.prisma.paymentOrder.count({
+        where: { status: 'pending' },
+      }),
+      this.prisma.paymentOrder.count({
+        where: totalOrdersWhere,
+      }),
       this.prisma.paymentOrder.groupBy({
         by: ['packageId'],
-        where: { status: 'paid', paidAt: { gte: thirtyDaysAgo } },
+        where: paidWhere,
         _sum: { amount: true },
         orderBy: { _sum: { amount: 'desc' } },
         take: 1,
@@ -334,11 +443,20 @@ export class AdminBillingService {
       }
     }
 
+    const revenue = periodAgg._sum.amount ?? 0;
+
     return {
-      revenueThisMonth: monthlyAgg._sum.amount ?? 0,
+      revenueThisMonth: revenue,
       paidOrdersThisMonth: paidCount,
       pendingOrders: pendingCount,
       bestSellerPackage,
+
+      revenue,
+      paidOrdersCount: paidCount,
+      pendingOrdersCount: pendingCount,
+      totalOrdersCount,
+      period,
+      periodLabel,
     };
   }
 
