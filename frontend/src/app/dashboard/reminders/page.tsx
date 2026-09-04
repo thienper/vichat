@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import Topbar from '@/components/layout/Topbar';
+import { FeatureGate } from '@/components/common/FeatureGate';
 import toast from 'react-hot-toast';
 import { ReminderService, TaskItem } from '@/services/reminder.service';
 import { StaffService, StaffMember } from '@/services/staff.service';
@@ -255,7 +256,8 @@ export default function RemindersPage() {
   return (
     <>
       <Topbar title="Nhắc việc" />
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
+      <FeatureGate featureKey="reminders">
+        <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
         
         {/* Notice Info Banner */}
         <div className="flex items-center justify-between gap-4 p-4 rounded-xl border border-border bg-muted/40 flex-wrap">
@@ -757,6 +759,8 @@ export default function RemindersPage() {
           </div>
 
         </div>
+      </div>
+      </FeatureGate>
 
         {/* Create Modal Dialog */}
         <Dialog open={showForm} onOpenChange={setShowForm}>
@@ -893,8 +897,6 @@ export default function RemindersPage() {
             </form>
           </DialogContent>
         </Dialog>
-
-      </div>
     </>
   );
 }

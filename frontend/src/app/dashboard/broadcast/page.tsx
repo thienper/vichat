@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Topbar from '@/components/layout/Topbar';
+import { FeatureGate } from '@/components/common/FeatureGate';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
 import {
@@ -464,7 +465,8 @@ export default function BroadcastAutomationPage() {
   return (
     <>
       <Topbar title="Gửi hàng loạt & Khuyến mại (Broadcast & Automation)" />
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
+      <FeatureGate featureKey="broadcast">
+        <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
         
         {/* Navigation Sub-Tabs Bar */}
         <div className="flex items-center justify-between border-b border-border pb-3 flex-wrap gap-3">
@@ -1029,6 +1031,7 @@ export default function BroadcastAutomationPage() {
           </div>
         )}
       </div>
+      </FeatureGate>
 
       {/* ================= MODAL: TẠO CHIẾN DỊCH GỬI HÀNG LOẠT (4 BƯỚC) ================= */}
       <Dialog open={isCampaignModalOpen} onOpenChange={setIsCampaignModalOpen}>

@@ -1068,6 +1068,38 @@ export default function ViChatLandingPage() {
             ? `${enterprisePkg.priceMonthly.toLocaleString('vi-VN')}đ`
             : 'Liên hệ';
 
+          // Helper format số quota (nếu -1 → "Không giới hạn", nếu 0 → "Không hỗ trợ")
+          const fmtQuota = (n: number | undefined, fallback: string): string => {
+            if (n === undefined) return fallback;
+            if (n === -1) return 'Không giới hạn';
+            if (n === 0) return 'Không hỗ trợ';
+            return n.toLocaleString('vi-VN');
+          };
+
+          // Helper tính tổng số kênh
+          const totalChannels = (p: PackageInfo | undefined) => {
+            if (!p) return '—';
+            const zalo = p.maxZaloAccounts > 0 ? p.maxZaloAccounts : 0;
+            const fb = (p.maxFacebookAccounts ?? 0) > 0 ? (p.maxFacebookAccounts ?? 0) : 0;
+            const tg = (p.maxTelegramAccounts ?? 0) > 0 ? (p.maxTelegramAccounts ?? 0) : 0;
+            const tt = (p.maxTiktokAccounts ?? 0) > 0 ? (p.maxTiktokAccounts ?? 0) : 0;
+            if (zalo === -1 || fb === -1 || tg === -1 || tt === -1) return 'Không giới hạn';
+            return String(zalo + fb + tg + tt);
+          };
+
+          // Helper format anti-ban level
+          const antibanLabel = (p: PackageInfo | undefined) => {
+            const level = (p?.featureFlags as Record<string, unknown> | undefined)?.antiban;
+            if (level === 'advanced') return 'Adaptive 24/7';
+            if (level === 'basic') return 'Cơ bản';
+            return 'Không hỗ trợ';
+          };
+
+          // Helper check AI có bật không
+          const aiEnabled = (p: PackageInfo | undefined) => {
+            return Boolean((p?.featureFlags as Record<string, unknown> | undefined)?.ai);
+          };
+
           return (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
               {/* Plan 1: Free */}
@@ -1084,14 +1116,12 @@ export default function ViChatLandingPage() {
                     {freePriceText} <span className="text-xs font-normal text-muted-foreground">/ tháng</span>
                   </div>
                   <ul className="list-none m-0 p-0 space-y-3 text-xs text-foreground">
-                    <li className="flex items-center gap-2">✓ {freePkg ? freePkg.maxZaloAccounts : 1} Tài khoản Zalo / Facebook / Telegram</li>
+                    <li className="flex items-center gap-2">✓ {totalChannels(freePkg)} kênh kết nối (Zalo / Facebook / Telegram / TikTok)</li>
                     <li className="flex items-center gap-2">✓ Hộp thư hội thoại đa kênh</li>
                     <li className="flex items-center gap-2">
-                      ✓ {freePkg && typeof freePkg.featureFlags === 'object' && (freePkg.featureFlags as Record<string, unknown>)?.aiMessagesLimit
-                        ? String((freePkg.featureFlags as Record<string, unknown>).aiMessagesLimit)
-                        : '100'} tin nhắn AI tư vấn / tháng
+                      ✓ {aiEnabled(freePkg) ? `${fmtQuota(freePkg?.aiMonthlyQuota, '100')} tin nhắn AI / tháng` : 'Không hỗ trợ Trợ lý AI'}
                     </li>
-                    <li className="flex items-center gap-2">✓ Thuật toán Anti-ban cơ bản</li>
+                    <li className="flex items-center gap-2">✓ Anti-ban: {antibanLabel(freePkg)}</li>
                   </ul>
                 </div>
                 <Button asChild variant="outline" className="w-full rounded-xl font-bold text-xs h-10 mt-6 border-slate-200 dark:border-slate-800">
@@ -1117,16 +1147,14 @@ export default function ViChatLandingPage() {
                   </div>
                   <ul className="list-none m-0 p-0 space-y-3 text-xs text-foreground font-medium">
                     <li className="flex items-center gap-2">
-                      ✓ {proPkg && proPkg.maxZaloAccounts > 0 ? proPkg.maxZaloAccounts : 5} Tài khoản Zalo, Facebook &amp; Telegram
+                      ✓ {totalChannels(proPkg)} kênh kết nối (Zalo / Facebook / Telegram / TikTok)
                     </li>
                     <li className="flex items-center gap-2">✓ Không giới hạn hội thoại khách hàng</li>
                     <li className="flex items-center gap-2">
-                      ✓ {proPkg && typeof proPkg.featureFlags === 'object' && (proPkg.featureFlags as Record<string, unknown>)?.aiMessagesLimit
-                        ? Number((proPkg.featureFlags as Record<string, unknown>).aiMessagesLimit).toLocaleString('vi-VN')
-                        : '5.000'} tin nhắn Trợ lý AI Persona / tháng
+                      ✓ {aiEnabled(proPkg) ? `${fmtQuota(proPkg?.aiMonthlyQuota, '5.000')} tin nhắn Trợ lý AI Persona / tháng` : 'Không hỗ trợ Trợ lý AI'}
                     </li>
                     <li className="flex items-center gap-2">
-                      ✓ Thuật toán Anti-ban {proPkg && typeof proPkg.featureFlags === 'object' && (proPkg.featureFlags as Record<string, unknown>)?.antiban === 'basic' ? 'cơ bản' : 'cao cấp 24/7'}
+                      ✓ Thuật toán Anti-ban: {antibanLabel(proPkg)}
                     </li>
                     <li className="flex items-center gap-2">✓ Đẩy đơn tự động Google Sheets &amp; CRM</li>
                   </ul>
@@ -1152,7 +1180,7 @@ export default function ViChatLandingPage() {
                     {enterprisePriceText} <span className="text-xs font-normal text-muted-foreground">/ tùy chỉnh</span>
                   </div>
                   <ul className="list-none m-0 p-0 space-y-3 text-xs text-foreground">
-                    <li className="flex items-center gap-2">✓ Không giới hạn kết nối kênh</li>
+                    <li className="flex items-center gap-2">✓ {totalChannels(enterprisePkg)} kênh kết nối (Zalo / Facebook / Telegram / TikTok)</li>
                     <li className="flex items-center gap-2">✓ AI Custom Model học dữ liệu riêng</li>
                     <li className="flex items-center gap-2">✓ Hỗ trợ kỹ thuật 1:1 chuyên biệt</li>
                     <li className="flex items-center gap-2">✓ Cam kết SLA 99.9% Uptime</li>

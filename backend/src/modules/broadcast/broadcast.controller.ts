@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  UseGuards,
 } from '@nestjs/common';
 import { BroadcastService, CampaignWithStats } from './broadcast.service';
 import { CreateCampaignDto } from './dto/create-campaign.dto';
@@ -15,8 +16,12 @@ import { UpdateCampaignDto } from './dto/update-campaign.dto';
 import { EstimateAudienceDto } from './dto/estimate-audience.dto';
 import { CurrentUser } from '../../shared/decorators/current-user.decorator';
 import { BroadcastCampaign } from '@prisma/client';
+import { PackageFeatureGuard } from '../package-features/guards/package-feature.guard';
+import { RequireFeature } from '../package-features/decorators/require-feature.decorator';
 
 @Controller('broadcast')
+@UseGuards(PackageFeatureGuard)
+@RequireFeature('broadcast')
 export class BroadcastController {
   constructor(private readonly broadcastService: BroadcastService) {}
 

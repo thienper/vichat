@@ -5,6 +5,7 @@ import { ConfigModule } from '@nestjs/config';
 // Shared kernel
 import { SharedModule } from './shared/shared.module';
 import { JwtAuthGuard } from './shared/guards/jwt-auth.guard';
+import { PrismaModule } from './infra/prisma.module';
 
 // Module imports
 import { AuthModule } from './modules/auth/auth.module';
@@ -38,6 +39,7 @@ import { AdminModule } from './modules/admin/admin.module';
 
 import { ScheduleModule } from '@nestjs/schedule';
 import { ScheduledMessageModule } from './modules/scheduled-message/scheduled-message.module';
+import { PackageFeaturesModule } from './modules/package-features/package-features.module';
 
 @Module({
   imports: [
@@ -47,6 +49,8 @@ import { ScheduledMessageModule } from './modules/scheduled-message/scheduled-me
 
     // Shared kernel (JWT passport strategy, guards)
     SharedModule,
+    // PrismaService global — mọi module đều inject được (singleton)
+    PrismaModule,
 
     // Feature modules
     AuthModule,
@@ -77,6 +81,8 @@ import { ScheduledMessageModule } from './modules/scheduled-message/scheduled-me
     LandingModule,
     ArticleModule,
     ScheduledMessageModule,
+    // Global registry — single source of truth cho feature flags & quotas
+    PackageFeaturesModule,
     AdminModule,
   ],
   providers: [

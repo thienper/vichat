@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Sidebar from '@/components/layout/Sidebar';
 import { AuthService } from '@/services/auth.service';
+import { PackageFeaturesProvider } from '@/components/providers/PackageFeaturesProvider';
 import { Loader2 } from 'lucide-react';
 
 export default function DashboardLayout({
@@ -33,15 +34,17 @@ export default function DashboardLayout({
   }
 
   return (
-    <div
-      data-dashboard="true"
-      data-lenis-prevent="true"
-      className="flex h-[calc(100vh-var(--banner-top-offset,0px))] max-h-[calc(100vh-var(--banner-top-offset,0px))] min-h-0 flex-1 overflow-hidden bg-background text-foreground transition-colors duration-200 font-sans"
-    >
-      <Sidebar />
-      <div className="flex-1 min-h-0 flex flex-col min-w-0 overflow-hidden bg-background font-sans">
-        {children}
+    <PackageFeaturesProvider>
+      <div
+        data-dashboard="true"
+        data-lenis-prevent="true"
+        className="flex h-[calc(100vh-var(--banner-top-offset,0px))] max-h-[calc(100vh-var(--banner-top-offset,0px))] min-h-0 flex-1 overflow-hidden bg-background text-foreground transition-colors duration-200 font-sans"
+      >
+        <Sidebar />
+        <div className="flex-1 min-h-0 flex flex-col min-w-0 overflow-hidden bg-background font-sans">
+          {children}
+        </div>
       </div>
-    </div>
+    </PackageFeaturesProvider>
   );
 }

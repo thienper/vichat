@@ -27,6 +27,7 @@ import {
   StaffResponseDto,
 } from './dto/staff-response.dto';
 import { SetChannelAccessDto, ChannelSummaryDto } from './dto/channel-access.dto';
+import { PackageFeaturesService } from '../package-features/package-features.service';
 import {
   ActivateStaffDto,
   ActivationInfoDto,
@@ -62,6 +63,7 @@ export class StaffService {
     private readonly configService: ConfigService,
     @Inject(forwardRef(() => InboxGateway))
     private readonly inboxGateway: InboxGateway,
+    private readonly packageFeatures: PackageFeaturesService,
   ) {}
 
   /**
@@ -152,23 +154,14 @@ export class StaffService {
   }
 
   async getQuota(actor: ActorContext): Promise<StaffQuotaDto> {
-    const [current, tenant] = await Promise.all([
-      this.prisma.user.count({
-        where: { tenantId: actor.tenantId, isActive: true },
-      }),
-      this.prisma.tenant.findUnique({
-        where: { id: actor.tenantId },
-        include: { package: true },
-      }),
-    ]);
-
-    const max = tenant?.package?.maxStaff ?? 0;
-    const percent = max > 0 ? Math.min(100, Math.round((current / max) * 100)) : 0;
+    // Delegate cho PackageFeaturesService — đảm bảo đếm và giá trị max luôn
+    // đồng bộ với mọi nơi khác (Admin UI, mobile, cron...).
+    const usage = await this.packageFeatures.getQuotaUsage(actor.tenantId, 'maxStaff');
     return {
-      current,
-      max,
-      percent,
-      remaining: Math.max(0, max - current),
+      current: usage.current,
+      max: usage.max,
+      percent: usage.percent,
+      remaining: usage.unlimited ? Number.POSITIVE_INFINITY : usage.remaining,
     };
   }
 
@@ -1156,19 +1149,9 @@ export class StaffService {
   }
 
   private async assertQuotaAvailable(tenantId: string): Promise<void> {
-    const quota = await this.getQuota({
-      id: 'system',
-      tenantId,
-      role: 'orgadmin',
-    });
-    if (quota.max > 0 && quota.current >= quota.max) {
-      throw new ConflictException({
-        code: 'quota_exceeded',
-        message:
-          'Doanh nghiệp đã đạt giới hạn nhân viên tối đa của gói cước. Vui lòng nâng cấp gói cước để thêm nhân viên mới.',
-        quota,
-      });
-    }
+    // BR-03 — kiểm tra quota thông qua registry. Throw 403 PACKAGE_QUOTA_EXCEEDED
+    // với shape chuẩn (code/message/quota) cho cả FE + mobile.
+    await this.packageFeatures.assertQuota(tenantId, 'maxStaff');
   }
 
   private async assertUsernameEmailAvailable(

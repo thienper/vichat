@@ -3,6 +3,7 @@ import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../../infra/prisma.service';
 import { UpdateTenantDto, ChangeTenantPackageDto, ExtendSubscriptionDto } from './dto/update-tenant.dto';
 import { AdminAuditLogService } from '../audit-log/admin-audit-log.service';
+import { PackageFeaturesService } from '../../package-features/package-features.service';
 
 export interface CreateAdminTenantDto {
   name: string;
@@ -22,6 +23,7 @@ export class AdminTenantService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLogService: AdminAuditLogService,
+    private readonly packageFeatures: PackageFeaturesService,
   ) {}
 
   async listTenants(
@@ -228,6 +230,18 @@ export class AdminTenantService {
       newValue: { name: updated.name, isActive: updated.isActive, packageId: updated.packageId },
     });
 
+    // Nếu admin vừa đổi package / paidUntil / trialEndsAt / isActive → drop cache
+    // feature/quota cho tenant này. Nếu không, shop FE tiếp tục thấy flag cũ
+    // trong 60s TTL và sidebar vẫn lock các feature đã được mở khoá.
+    const packageChanged =
+      dataToUpdate.packageId !== undefined ||
+      dataToUpdate.paidUntil !== undefined ||
+      dataToUpdate.trialEndsAt !== undefined ||
+      dataToUpdate.isActive !== undefined;
+    if (packageChanged) {
+      this.packageFeatures.invalidateTenant(id);
+    }
+
     return updated;
   }
 
@@ -272,6 +286,10 @@ export class AdminTenantService {
       },
     });
 
+    // Tenant vừa đổi package / paidUntil → cache phải drop ngay để shop FE
+    // thấy featureFlags mới từ request tiếp theo.
+    this.packageFeatures.invalidateTenant(id);
+
     return updated;
   }
 
@@ -311,6 +329,11 @@ export class AdminTenantService {
       oldValue: { paidUntil: tenant.paidUntil },
       newValue: { paidUntil: updated.paidUntil, extendedMonths: months },
     });
+
+    // Extend paidUntil → đặc biệt nếu paidUntil trước đó đã hết hạn, cache
+    // đang fall back về free pkg. Sau khi extend, phải drop cache để load lại
+    // đúng package đã trả phí.
+    this.packageFeatures.invalidateTenant(id);
 
     return updated;
   }
