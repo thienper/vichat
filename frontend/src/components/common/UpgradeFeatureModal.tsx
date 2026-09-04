@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Sparkles, CheckCircle2, Lock, ArrowRight, ShieldCheck, Zap } from 'lucide-react';
+import { Sparkles, CheckCircle2, Lock, ArrowRight, Zap } from 'lucide-react';
 import { RegistryFeatureFE } from '@/services/package-features.service';
 
 interface UpgradeFeatureModalProps {
@@ -34,18 +34,18 @@ export function UpgradeFeatureModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md p-0 overflow-hidden border border-amber-500/30 bg-slate-950 text-slate-100 shadow-2xl rounded-2xl">
-        {/* Decorative Top Glow */}
-        <div className="absolute top-0 inset-x-0 h-32 bg-gradient-to-b from-amber-500/20 via-orange-500/10 to-transparent pointer-events-none" />
+      <DialogContent className="max-w-md p-0 overflow-hidden border border-violet-500/30 bg-slate-950 text-slate-100 shadow-2xl rounded-2xl">
+        {/* Decorative Top Glow — purple gradient */}
+        <div className="absolute top-0 inset-x-0 h-32 bg-gradient-to-b from-violet-500/20 via-purple-500/10 to-transparent pointer-events-none" />
 
         <div className="p-6 relative z-10 space-y-5">
           {/* Header Icon & Badge */}
           <div className="flex items-center justify-between">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-500/20 to-orange-500/30 border border-amber-500/40 text-amber-400 flex items-center justify-center shadow-lg shadow-amber-500/10">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-violet-500/20 to-purple-500/30 border border-violet-500/40 text-violet-400 flex items-center justify-center shadow-lg shadow-violet-500/10">
               <Lock className="w-6 h-6" strokeWidth={2.2} />
             </div>
-            <Badge className="bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-amber-300 border border-amber-500/40 px-3 py-1 font-semibold flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <Badge className="bg-gradient-to-r from-violet-500/20 to-purple-500/20 text-violet-300 border border-violet-500/40 px-3 py-1 font-semibold flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-violet-400" />
               GÓI TRẢ PHÍ (PRO / ENTERPRISE)
             </Badge>
           </div>
@@ -53,7 +53,7 @@ export function UpgradeFeatureModal({
           {/* Title & Description */}
           <DialogHeader className="text-left space-y-2">
             <DialogTitle className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
-              Mở khóa <span className="text-amber-400">{featureTitle}</span>
+              Mở khóa <span className="text-violet-400">{featureTitle}</span>
             </DialogTitle>
             <DialogDescription className="text-sm text-slate-300 leading-relaxed">
               {featureDesc}
@@ -63,7 +63,7 @@ export function UpgradeFeatureModal({
           {/* Value Proposition Checklist */}
           <div className="bg-slate-900/80 border border-slate-800/80 rounded-xl p-4 space-y-2.5">
             <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-              <Zap className="w-3.5 h-3.5 text-amber-400" /> Quyền lợi khi nâng cấp:
+              <Zap className="w-3.5 h-3.5 text-violet-400" /> Quyền lợi khi nâng cấp:
             </div>
             <ul className="text-xs text-slate-200 space-y-2">
               <li className="flex items-start gap-2">
@@ -82,9 +82,9 @@ export function UpgradeFeatureModal({
           </div>
 
           {/* Package Status Banner */}
-          <div className="flex items-center justify-between px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/20 rounded-xl text-xs">
+          <div className="flex items-center justify-between px-3.5 py-2.5 bg-violet-500/10 border border-violet-500/20 rounded-xl text-xs">
             <span className="text-slate-400">Gói hiện tại của bạn:</span>
-            <span className="font-bold text-amber-300 uppercase tracking-wide">
+            <span className="font-bold text-violet-300 uppercase tracking-wide">
               {currentPackageName}
             </span>
           </div>
@@ -93,7 +93,7 @@ export function UpgradeFeatureModal({
           <div className="flex flex-col gap-2.5 pt-2">
             <Button
               asChild
-              className="w-full bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-bold py-5 rounded-xl shadow-lg shadow-amber-500/25 border border-amber-400/40 text-sm transition-all duration-200 hover:scale-[1.01]"
+              className="w-full bg-gradient-to-r from-violet-500 via-purple-600 to-violet-700 hover:from-violet-600 hover:to-purple-700 text-white font-bold py-5 rounded-xl shadow-lg shadow-violet-500/25 border border-violet-400/40 text-sm transition-all duration-200 hover:scale-[1.01]"
             >
               <Link
                 href="/dashboard/settings/payment"
@@ -124,3 +124,4 @@ export function UpgradeFeatureModal({
     </Dialog>
   );
 }
+
