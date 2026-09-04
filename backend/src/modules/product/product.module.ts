@@ -1,7 +1,6 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { ProductController } from './product.controller';
 import { ProductService } from './product.service';
-import { PrismaService } from '../../infra/prisma.service';
 import { AiModule } from '../ai/ai.module';
 
 /**
@@ -10,7 +9,7 @@ import { AiModule } from '../ai/ai.module';
 @Module({
   imports: [forwardRef(() => AiModule)],
   controllers: [ProductController],
-  providers: [ProductService, PrismaService],
+  providers: [ProductService],
   exports: [ProductService],
 })
 export class ProductModule {}

@@ -2,17 +2,14 @@ import { Global, Module } from '@nestjs/common';
 import { PrismaService } from './prisma.service';
 
 /**
- * Module global cung cấp `PrismaService` cho mọi module khác.
+ * Module global cung cấp `PrismaService` duy nhất (Singleton) cho toàn bộ ứng dụng.
  *
- * Trước đây mỗi module (broadcast, staff, payment, ...) đều khai báo
- * `providers: [..., PrismaService]` riêng → Nest tạo một instance PrismaService
- * MỖI module (waste connection pool + khó share logic).
- *
- * Sau khi có module này:
- *  - Mọi module có inject `PrismaService` đều nhận CÙNG 1 instance (singleton).
- *  - Tương thích ngược 100%: các module cũ vẫn declare `providers: [PrismaService]`
- *    cục bộ, Nest cho phép đăng ký trùng class provider → vẫn hoạt động bình thường.
- *  - Module mới (PackageFeaturesModule) chỉ cần import PrismaModule rồi dùng.
+ * QUY TẮC BẮT BUỘC:
+ * - PrismaModule được import ở AppModule và đánh dấu @Global().
+ * - Mọi service/controller chỉ cần inject `PrismaService` vào constructor.
+ * - TUYỆT ĐỐI KHÔNG khai báo `PrismaService` trong mảng `providers` của bất kỳ feature
+ *   module nào khác. Việc khai báo trùng sẽ khiến NestJS tạo thêm instance PrismaClient
+ *   mới, làm cạn kiệt Connection Pool của Supabase và làm chậm quá trình khởi động.
  */
 @Global()
 @Module({

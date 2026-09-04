@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ReminderController } from './reminder.controller';
 import { ReminderService } from './reminder.service';
-import { PrismaService } from '../../infra/prisma.service';
 
 /**
  * P2 (Task CRM độc lập — "Nhắc việc"). Độc lập hoàn toàn, không phụ thuộc
@@ -10,7 +9,7 @@ import { PrismaService } from '../../infra/prisma.service';
  */
 @Module({
   controllers: [ReminderController],
-  providers: [ReminderService, PrismaService],
+  providers: [ReminderService],
   exports: [ReminderService],
 })
 export class ReminderModule {}

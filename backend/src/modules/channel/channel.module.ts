@@ -12,7 +12,6 @@ import { FbBridgeModule } from './fb-bridge/fb-bridge.module';
 import { FbChannelBridge } from './fb-bridge/fb-channel.bridge';
 import { IgBridgeModule } from './ig-bridge/ig-bridge.module';
 import { IgChannelBridge } from './ig-bridge/ig-channel.bridge';
-import { PrismaService } from '../../infra/prisma.service';
 import { MediaSignService } from '../../infra/media-sign.service';
 import { InboxModule } from '../inbox/inbox.module';
 import { StaffModule } from '../staff/staff.module';
@@ -50,7 +49,6 @@ const ENABLED_CHANNEL_PLATFORMS = (
   providers: [
     ChannelService,
     ChannelBootstrapService,
-    PrismaService,
     MediaSignService,
     {
       provide: BridgeRegistry,

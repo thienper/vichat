@@ -8,8 +8,6 @@ import { OpenAIProvider } from './engine/providers/openai.provider';
 import { ClaudeProvider } from './engine/providers/claude.provider';
 import { DeepSeekProvider } from './engine/providers/deepseek.provider';
 import { AiRateLimiterService } from './engine/ai-rate-limiter.service';
-import { PrismaService } from '../../infra/prisma.service';
-
 import { EmbeddingService } from './engine/providers/embedding.service';
 
 /**
@@ -27,7 +25,6 @@ import { EmbeddingService } from './engine/providers/embedding.service';
     OpenAIProvider,
     ClaudeProvider,
     DeepSeekProvider,
-    PrismaService,
   ],
   exports: [AiService, AiEngineService, AiRateLimiterService, ProductSearchTool, EmbeddingService],
 })

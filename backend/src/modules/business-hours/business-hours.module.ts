@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { BusinessHoursController } from './business-hours.controller';
 import { BusinessHoursService } from './business-hours.service';
-import { PrismaService } from '../../infra/prisma.service';
 
 /**
  * P2 (Ca làm việc / Giờ hành chính) — cấu hình giờ hành chính chung cho
@@ -10,7 +9,7 @@ import { PrismaService } from '../../infra/prisma.service';
  */
 @Module({
   controllers: [BusinessHoursController],
-  providers: [BusinessHoursService, PrismaService],
+  providers: [BusinessHoursService],
   exports: [BusinessHoursService],
 })
 export class BusinessHoursModule {}

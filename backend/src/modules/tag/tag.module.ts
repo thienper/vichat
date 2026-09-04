@@ -5,7 +5,6 @@ import { TagService } from './tag.service';
 import { TagGroupService } from './tag-group.service';
 import { TagAssignService } from './tag-assign.service';
 import { TagPolicy } from './tag.policy';
-import { PrismaService } from '../../infra/prisma.service';
 
 /**
  * Tag Module — Production
@@ -28,7 +27,6 @@ import { PrismaService } from '../../infra/prisma.service';
     TagGroupService,
     TagAssignService,
     TagPolicy,
-    PrismaService,
   ],
   exports: [TagService, TagAssignService, TagGroupService, TagPolicy],
 })

@@ -3,7 +3,6 @@ import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
-import { PrismaService } from '../../infra/prisma.service';
 import { MailerService } from '../../infra/mailer.service';
 import { QuickReplyModule } from '../quick-reply/quick-reply.module';
 
@@ -31,7 +30,7 @@ import { QuickReplyModule } from '../quick-reply/quick-reply.module';
     QuickReplyModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, PrismaService, MailerService],
+  providers: [AuthService, MailerService],
   exports: [AuthService],
 })
 export class AuthModule {}

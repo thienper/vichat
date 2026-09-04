@@ -2,7 +2,6 @@ import { Module, forwardRef } from '@nestjs/common';
 import { CustomerController } from './customer.controller';
 import { TaskController } from './task.controller';
 import { CustomerService } from './customer.service';
-import { PrismaService } from '../../infra/prisma.service';
 import { StaffModule } from '../staff/staff.module';
 import { TagModule } from '../tag/tag.module';
 
@@ -14,7 +13,7 @@ import { TagModule } from '../tag/tag.module';
 @Module({
   imports: [StaffModule, forwardRef(() => TagModule)],
   controllers: [CustomerController, TaskController],
-  providers: [CustomerService, PrismaService],
+  providers: [CustomerService],
   exports: [CustomerService],
 })
 export class CustomerModule {}

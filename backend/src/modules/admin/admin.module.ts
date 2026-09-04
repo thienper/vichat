@@ -2,7 +2,6 @@ import { Module, forwardRef } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 
-import { PrismaService } from '../../infra/prisma.service';
 import { MailerService } from '../../infra/mailer.service';
 import { InboxModule } from '../inbox/inbox.module';
 
@@ -74,7 +73,6 @@ import {
     AiTemplateClientController,
   ],
   providers: [
-    PrismaService,
     MailerService,
     AdminAuditLogService,
     AdminAuthService,

@@ -2,7 +2,6 @@ import { Module, forwardRef } from '@nestjs/common';
 import { NotificationController } from './notification.controller';
 import { NotificationService } from './notification.service';
 import { InboxModule } from '../inbox/inbox.module';
-import { PrismaService } from '../../infra/prisma.service';
 
 /**
  * Thông báo hệ thống, browser push
@@ -10,7 +9,7 @@ import { PrismaService } from '../../infra/prisma.service';
 @Module({
   imports: [forwardRef(() => InboxModule)],
   controllers: [NotificationController],
-  providers: [NotificationService, PrismaService],
+  providers: [NotificationService],
   exports: [NotificationService],
 })
 export class NotificationModule {}

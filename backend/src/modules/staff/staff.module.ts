@@ -1,6 +1,5 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { PrismaService } from '../../infra/prisma.service';
 import { MailerService } from '../../infra/mailer.service';
 import { StaffController } from './staff.controller';
 import { StaffService } from './staff.service';
@@ -21,7 +20,7 @@ import { InboxModule } from '../inbox/inbox.module';
 @Module({
   imports: [ConfigModule, forwardRef(() => InboxModule)],
   controllers: [StaffController],
-  providers: [StaffService, StaffRolesGuard, StaffRateLimitGuard, PrismaService, MailerService],
+  providers: [StaffService, StaffRolesGuard, StaffRateLimitGuard, MailerService],
   exports: [StaffService],
 })
 export class StaffModule {}

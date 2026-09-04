@@ -1,7 +1,6 @@
 import { forwardRef, Module } from '@nestjs/common';
 import { SlaController } from './sla.controller';
 import { SlaService } from './sla.service';
-import { PrismaService } from '../../infra/prisma.service';
 import { InboxModule } from '../inbox/inbox.module';
 
 /**
@@ -13,7 +12,7 @@ import { InboxModule } from '../inbox/inbox.module';
 @Module({
   imports: [forwardRef(() => InboxModule)],
   controllers: [SlaController],
-  providers: [SlaService, PrismaService],
+  providers: [SlaService],
   exports: [SlaService],
 })
 export class SlaModule {}
