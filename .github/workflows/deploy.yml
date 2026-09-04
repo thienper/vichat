@@ -11,6 +11,7 @@ jobs:
   deploy:
     name: Deploy Backend & Frontend to VPS via PM2
     runs-on: ubuntu-latest
+    timeout-minutes: 40
 
     steps:
       - name: Checkout Code
@@ -23,6 +24,8 @@ jobs:
           port: ${{ secrets.VPS_PORT }}
           username: ${{ secrets.VPS_USERNAME }}
           key: ${{ secrets.VPS_SSH_KEY }}
+          timeout: 60s
+          command_timeout: 30m
           script: |
             set -e
             echo "🚀 Starting CI/CD Deployment for ViChat..."
@@ -36,7 +39,7 @@ jobs:
             git reset --hard origin/$(git rev-parse --abbrev-ref HEAD)
 
             # -------------------------------------------------------------
-            # 1. BUILD & RESTART BACKEND (vichat-backend)
+            # 1. BUILD BACKEND (NestJS)
             # -------------------------------------------------------------
             echo "⚙️ Building Backend..."
             cd backend
@@ -46,19 +49,13 @@ jobs:
             npx prisma generate
             npx prisma migrate deploy || true
 
-            echo "📦 Compiling NestJS Code..."
+            echo "📦 Compiling NestJS Code (Clean Build)..."
+            rm -rf dist tsconfig.build.tsbuildinfo tsconfig.tsbuildinfo
             npm run build
-
-            echo "🔄 Reloading PM2 backend process (vichat-backend)..."
-            if pm2 describe vichat-backend > /dev/null 2>&1; then
-              pm2 reload vichat-backend --update-env
-            else
-              pm2 start dist/main.js --name "vichat-backend"
-            fi
             cd ..
 
             # -------------------------------------------------------------
-            # 2. BUILD & RESTART FRONTEND (vichat-frontend)
+            # 2. BUILD FRONTEND (Next.js)
             # -------------------------------------------------------------
             echo "⚙️ Building Frontend (Next.js)..."
             cd frontend
@@ -66,17 +63,10 @@ jobs:
 
             echo "📦 Compiling Next.js Application..."
             npm run build
-
-            echo "🔄 Reloading PM2 frontend process (vichat-frontend)..."
-            if pm2 describe vichat-frontend > /dev/null 2>&1; then
-              pm2 reload vichat-frontend --update-env
-            else
-              pm2 start npm --name "vichat-frontend" -- start
-            fi
             cd ..
 
             # -------------------------------------------------------------
-            # 3. BUILD & RESTART FRONTEND ADMIN (vichat-frontend-admin)
+            # 3. BUILD FRONTEND ADMIN (Next.js)
             # -------------------------------------------------------------
             echo "⚙️ Building Frontend Admin (Next.js)..."
             cd frontend-admin
@@ -84,16 +74,34 @@ jobs:
 
             echo "📦 Compiling Next.js Admin Application..."
             npm run build
+            cd ..
 
-            echo "🔄 Reloading PM2 frontend admin process (vichat-frontend-admin)..."
+            # -------------------------------------------------------------
+            # 4. RELOAD PM2 SERVICES
+            # -------------------------------------------------------------
+            echo "🔄 Reloading PM2 services..."
+            if pm2 describe vichat-backend > /dev/null 2>&1; then
+              pm2 reload vichat-backend --update-env
+            else
+              pm2 start backend/dist/main.js --name "vichat-backend"
+            fi
+
+            if pm2 describe vichat-frontend > /dev/null 2>&1; then
+              pm2 reload vichat-frontend --update-env
+            else
+              (cd frontend && pm2 start npm --name "vichat-frontend" -- start)
+            fi
+
             if pm2 describe vichat-frontend-admin > /dev/null 2>&1; then
               pm2 reload vichat-frontend-admin --update-env
             else
-              pm2 start npm --name "vichat-frontend-admin" -- start -- -p 3002
+              (cd frontend-admin && pm2 start npm --name "vichat-frontend-admin" -- start -- -p 3002)
             fi
-            cd ..
 
             # Save PM2 process list
             pm2 save
+
+            echo "📊 PM2 Current Status:"
+            pm2 status
 
             echo "🎉 Deployment completed successfully!"
