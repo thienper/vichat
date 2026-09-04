@@ -90,9 +90,9 @@ export class PaymentService implements OnModuleInit {
       },
       {
         id: 2,
-        name: 'Gói Khởi Nghiệp (Starter)',
+        name: 'Gói PRO Doanh Nghiệp',
         slug: 'pro',
-        description: 'Phù hợp cho shop nhỏ muốn bắt đầu bán hàng đa kênh.',
+        description: 'Tối ưu cho đội bán hàng & CSKH đa kênh tăng trưởng doanh số.',
         sortOrder: 2,
         isActive: true,
         badge: 'recommended',
@@ -113,7 +113,7 @@ export class PaymentService implements OnModuleInit {
           quickReplies: true,
           tags: true,
           customers: true,
-          // Non-core — Starter bật hầu hết, trừ enterprise-only
+          // Non-core — Gói PRO bật đầy đủ tất cả tính năng
           ai: true,
           aiMessagesLimit: 5000,
           antiban: 'advanced',
@@ -472,6 +472,7 @@ export class PaymentService implements OnModuleInit {
   // ── Subscription hiện tại ───────────────────────
   async getSubscription(tenantId: string): Promise<{
     planName: string;
+    packageName: string;
     description: string;
     expiresAt: string;
     daysRemaining: number;
@@ -518,9 +519,12 @@ export class PaymentService implements OnModuleInit {
       enterprise: 'Doanh nghiệp quy mô lớn',
     };
 
+    const planKey = pkg?.slug || pkg?.name || 'free';
+
     return {
-      planName: pkg?.name || 'free',
-      description: planDescriptions[pkg?.name || 'free'] || 'Gói dịch vụ',
+      planName: planKey,
+      packageName: pkg?.name || 'Gói dịch vụ',
+      description: pkg?.description || planDescriptions[planKey] || 'Gói dịch vụ',
       expiresAt,
       daysRemaining,
       monthlyPrice: pkg?.priceMonthly || 0,

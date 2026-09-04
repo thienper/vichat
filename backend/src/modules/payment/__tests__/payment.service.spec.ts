@@ -92,7 +92,7 @@ describe('PaymentService (Subscription & Upgrade Flow)', () => {
           where: { id: 2 },
           create: expect.objectContaining({
             slug: 'pro',
-            name: 'Gói Khởi Nghiệp (Starter)',
+            name: 'Gói PRO Doanh Nghiệp',
             priceMonthly: 2000,
             isActive: true,
             badge: 'recommended',
