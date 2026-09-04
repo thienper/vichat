@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 import { ConfigService } from '@nestjs/config';
 import { PaymentService } from '../payment.service';
 import { PrismaService } from '../../../infra/prisma.service';
+import { PackageFeaturesService } from '../../package-features/package-features.service';
 
 describe('PaymentService (Subscription & Upgrade Flow)', () => {
   let service: PaymentService;
@@ -33,7 +34,17 @@ describe('PaymentService (Subscription & Upgrade Flow)', () => {
     user: {
       findFirst: jest.fn(),
     },
-    $transaction: jest.fn((callback) => callback(mockPrismaService)),
+    $transaction: jest.fn((callback) => {
+      // Helper `applyPaidOrder` cần `tenant.update` trả về object có id/paidUntil.
+      // Ghi đè `tenant.update` để chia sẻ cùng jest.fn với mock ngoài (test assert
+      // trên mockPrismaService.tenant.update).
+      mockPrismaService.tenant.update.mockImplementation(({ data }: any) => ({
+        id: 'tenant-x',
+        paidUntil: data?.paidUntil ?? null,
+        packageId: data?.packageId ?? null,
+      }));
+      return callback(mockPrismaService);
+    }),
   };
 
   const mockConfigService: any = {
@@ -47,12 +58,21 @@ describe('PaymentService (Subscription & Upgrade Flow)', () => {
     }),
   };
 
+  // PackageFeaturesService là global module — test chỉ cần stub no-op.
+  const mockPackageFeatures: any = {
+    invalidateTenant: jest.fn(),
+    invalidateAll: jest.fn(),
+    assertQuota: jest.fn().mockResolvedValue(undefined),
+    assertFeature: jest.fn().mockResolvedValue(undefined),
+  };
+
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         PaymentService,
         { provide: PrismaService, useValue: mockPrismaService },
         { provide: ConfigService, useValue: mockConfigService },
+        { provide: PackageFeaturesService, useValue: mockPackageFeatures },
       ],
     }).compile();
 
@@ -70,14 +90,20 @@ describe('PaymentService (Subscription & Upgrade Flow)', () => {
       expect(mockPrismaService.package.upsert).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: 2 },
-          create: expect.objectContaining({ name: 'pro', priceMonthly: 2000 }),
+          create: expect.objectContaining({
+            slug: 'pro',
+            name: 'Gói Khởi Nghiệp (Starter)',
+            priceMonthly: 2000,
+            isActive: true,
+            badge: 'recommended',
+          }),
         }),
       );
     });
   });
 
   describe('getPackages', () => {
-    it('returns packages ordered by price asc', async () => {
+    it('returns active packages ordered by sortOrder then price asc', async () => {
       const mockPkgs = [
         { id: 1, name: 'free', priceMonthly: 0, maxZaloAccounts: 1, maxStaff: 1, featureFlags: {} },
         { id: 2, name: 'pro', priceMonthly: 2000, maxZaloAccounts: 5, maxStaff: -1, featureFlags: {} },
@@ -87,17 +113,26 @@ describe('PaymentService (Subscription & Upgrade Flow)', () => {
       const result = await service.getPackages();
 
       expect(result).toEqual(mockPkgs);
-      expect(mockPrismaService.package.findMany).toHaveBeenCalledWith({
-        select: {
-          id: true,
-          name: true,
-          priceMonthly: true,
-          maxZaloAccounts: true,
-          maxStaff: true,
-          featureFlags: true,
-        },
-        orderBy: { priceMonthly: 'asc' },
-      });
+      expect(mockPrismaService.package.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { isActive: true },
+          select: expect.objectContaining({
+            slug: true,
+            description: true,
+            badge: true,
+            discount6mPercent: true,
+            discount12mPercent: true,
+            maxFacebookAccounts: true,
+            maxTelegramAccounts: true,
+            maxTiktokAccounts: true,
+            aiMonthlyQuota: true,
+          }),
+          orderBy: expect.arrayContaining([
+            expect.objectContaining({ sortOrder: 'asc' }),
+            expect.objectContaining({ priceMonthly: 'asc' }),
+          ]),
+        }),
+      );
     });
   });
 

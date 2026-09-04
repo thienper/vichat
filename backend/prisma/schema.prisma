@@ -139,14 +139,25 @@ model Tenant {
 }
 
 model Package {
-  id              Int            @id @default(autoincrement())
-  name            String // free, pro, enterprise
-  priceMonthly    Int // VND
-  maxZaloAccounts Int
-  maxStaff        Int
-  featureFlags    Json // { ai: true, order: true, broadcast: true, ... }
-  tenants         Tenant[]
-  subscriptions   Subscription[]
+  id                  Int            @id @default(autoincrement())
+  name                String // free, pro, enterprise
+  slug                String?        @unique // stable URL-friendly identifier (free, pro, enterprise)
+  description         String?        // mô tả ngắn hiển thị trên thẻ gói
+  sortOrder           Int            @default(0) // thứ tự hiển thị (nhỏ = trước)
+  isActive            Boolean        @default(true) // ẩn/hiện gói trên landing
+  badge               String         @default("none") // none | recommended | bestseller | saver
+  priceMonthly        Int // VND
+  discount6mPercent   Int            @default(0) // 0-100: % giảm khi mua 6 tháng
+  discount12mPercent  Int            @default(0) // 0-100: % giảm khi mua 12 tháng
+  maxZaloAccounts     Int
+  maxFacebookAccounts Int            @default(0) // 0 = không cho phép, -1 = unlimited
+  maxTelegramAccounts Int            @default(0)
+  maxTiktokAccounts   Int            @default(0)
+  aiMonthlyQuota      Int            @default(0) // quota AI messages/tháng, -1 = unlimited
+  maxStaff            Int
+  featureFlags        Json // { ai: true, order: true, broadcast: true, ... }
+  tenants             Tenant[]
+  subscriptions       Subscription[]
 }
 
 model TenantSetting {

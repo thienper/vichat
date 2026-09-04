@@ -9,8 +9,10 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../../infra/prisma.service';
-import { CreateOrderDto } from './dto/create-order.dto';
+import { CreateOrderDto, BillingCycle, BILLING_CYCLE_MONTHS } from './dto/create-order.dto';
 import { SepayWebhookDto } from './dto/sepay-webhook.dto';
+import { applyPaidOrder } from '../../shared/helpers/apply-paid-order';
+import { PackageFeaturesService } from '../package-features/package-features.service';
 import { randomBytes } from 'crypto';
 
 @Injectable()
@@ -20,6 +22,7 @@ export class PaymentService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    private readonly packageFeatures: PackageFeaturesService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -32,32 +35,81 @@ export class PaymentService implements OnModuleInit {
 
   /**
    * Đảm bảo 3 gói dịch vụ chuẩn (free, pro, enterprise) luôn tồn tại trong DB.
+   * Mỗi gói đi kèm đầy đủ các cột mới (slug, badge, discount, max channels, AI quota, …)
+   * — admin có thể tinh chỉnh sau nhưng seed luôn đặt baseline hợp lý.
    */
   async ensureDefaultPackages(): Promise<void> {
     const PACKAGES = [
       {
         id: 1,
-        name: 'free',
+        name: 'Dùng thử',
+        slug: 'free',
+        description: 'Gói miễn phí cho người mới — đủ dùng thử các tính năng cơ bản.',
+        sortOrder: 1,
+        isActive: true,
+        badge: 'none',
         priceMonthly: 0,
+        discount6mPercent: 0,
+        discount12mPercent: 0,
         maxZaloAccounts: 1,
+        maxFacebookAccounts: 0,
+        maxTelegramAccounts: 0,
+        maxTiktokAccounts: 0,
+        aiMonthlyQuota: 100,
         maxStaff: 1,
         featureFlags: { ai: true, aiMessagesLimit: 100, antiban: 'basic', broadcast: false },
       },
       {
         id: 2,
-        name: 'pro',
+        name: 'Gói Khởi Nghiệp (Starter)',
+        slug: 'pro',
+        description: 'Phù hợp cho shop nhỏ muốn bắt đầu bán hàng đa kênh.',
+        sortOrder: 2,
+        isActive: true,
+        badge: 'recommended',
         priceMonthly: 2000,
+        discount6mPercent: 10,
+        discount12mPercent: 20,
         maxZaloAccounts: 5,
+        maxFacebookAccounts: 2,
+        maxTelegramAccounts: 1,
+        maxTiktokAccounts: 0,
+        aiMonthlyQuota: 5000,
         maxStaff: -1,
-        featureFlags: { ai: true, aiMessagesLimit: 5000, antiban: 'advanced', broadcast: true, crm: true },
+        featureFlags: {
+          ai: true,
+          aiMessagesLimit: 5000,
+          antiban: 'advanced',
+          broadcast: true,
+          crm: true,
+        },
       },
       {
         id: 3,
-        name: 'enterprise',
-        priceMonthly: 0,
+        name: 'Gói Doanh Nghiệp (Enterprise)',
+        slug: 'enterprise',
+        description: 'Không giới hạn kết nối + AI không giới hạn cho doanh nghiệp lớn.',
+        sortOrder: 3,
+        isActive: true,
+        badge: 'saver',
+        priceMonthly: 99000,
+        discount6mPercent: 15,
+        discount12mPercent: 30,
         maxZaloAccounts: -1,
+        maxFacebookAccounts: -1,
+        maxTelegramAccounts: -1,
+        maxTiktokAccounts: -1,
+        aiMonthlyQuota: -1,
         maxStaff: -1,
-        featureFlags: { ai: true, aiMessagesLimit: -1, antiban: 'advanced', broadcast: true, crm: true, custom: true },
+        featureFlags: {
+          ai: true,
+          aiMessagesLimit: -1,
+          antiban: 'advanced',
+          broadcast: true,
+          crm: true,
+          custom: true,
+          analytics: true,
+        },
       },
     ] as const;
 
@@ -66,8 +118,19 @@ export class PaymentService implements OnModuleInit {
         where: { id: pkg.id },
         update: {
           name: pkg.name,
+          slug: pkg.slug,
+          description: pkg.description,
+          sortOrder: pkg.sortOrder,
+          isActive: pkg.isActive,
+          badge: pkg.badge,
           priceMonthly: pkg.priceMonthly,
+          discount6mPercent: pkg.discount6mPercent,
+          discount12mPercent: pkg.discount12mPercent,
           maxZaloAccounts: pkg.maxZaloAccounts,
+          maxFacebookAccounts: pkg.maxFacebookAccounts,
+          maxTelegramAccounts: pkg.maxTelegramAccounts,
+          maxTiktokAccounts: pkg.maxTiktokAccounts,
+          aiMonthlyQuota: pkg.aiMonthlyQuota,
           maxStaff: pkg.maxStaff,
           featureFlags: pkg.featureFlags,
         },
@@ -77,18 +140,29 @@ export class PaymentService implements OnModuleInit {
     this.logger.log('Default subscription packages verified.');
   }
 
-  // ── Public: Danh sách gói ────────────────────────
-  async getPackages(): Promise<{ id: number; name: string; priceMonthly: number; maxZaloAccounts: number; maxStaff: number; featureFlags: unknown }[]> {
+  // ── Public: Danh sách gói (cho landing + dashboard settings/payment) ──
+  async getPackages() {
     return this.prisma.package.findMany({
+      where: { isActive: true },
       select: {
         id: true,
         name: true,
+        slug: true,
+        description: true,
+        sortOrder: true,
+        badge: true,
         priceMonthly: true,
+        discount6mPercent: true,
+        discount12mPercent: true,
         maxZaloAccounts: true,
+        maxFacebookAccounts: true,
+        maxTelegramAccounts: true,
+        maxTiktokAccounts: true,
+        aiMonthlyQuota: true,
         maxStaff: true,
         featureFlags: true,
       },
-      orderBy: { priceMonthly: 'asc' },
+      orderBy: [{ sortOrder: 'asc' }, { priceMonthly: 'asc' }],
     });
   }
 
@@ -118,8 +192,22 @@ export class PaymentService implements OnModuleInit {
       throw new BadRequestException('Gói miễn phí không cần thanh toán');
     }
 
-    // 2. Validate số tháng: 1 đến 3 tháng
-    const months = Math.min(Math.max(dto.months || 1, 1), 3);
+    // 2. Resolve billingCycle (nếu có) sang số tháng + % discount tương ứng.
+    //    Ưu tiên `billingCycle` hơn `months` (cũ) nếu cả hai đều có.
+    let months: number;
+    let discountPercent: number;
+    if (dto.billingCycle) {
+      months = BILLING_CYCLE_MONTHS[dto.billingCycle];
+      discountPercent =
+        dto.billingCycle === BillingCycle.HALF_YEARLY
+          ? pkg.discount6mPercent
+          : dto.billingCycle === BillingCycle.YEARLY
+          ? pkg.discount12mPercent
+          : 0;
+    } else {
+      months = Math.min(Math.max(dto.months || 1, 1), 3);
+      discountPercent = 0;
+    }
 
     // 3. Kiểm tra giới hạn gia hạn: tối đa 3 tháng
     const tenant = await this.prisma.tenant.findUnique({
@@ -179,8 +267,15 @@ export class PaymentService implements OnModuleInit {
     const prefix = this.config.get<string>('SEPAY_ORDER_PREFIX') || 'VC';
     const orderCode = `${prefix}${randomBytes(4).toString('hex').toUpperCase()}`;
 
-    // 6. Tính toán
-    const amount = pkg.priceMonthly * months;
+    // 6. Tính toán — amount = priceMonthly × months × (1 − discount%).
+    //    Discount % đến từ cột discount6mPercent/discount12mPercent trên gói
+    //    (admin set trong UI billing). Khi discount=0 → amount = priceMonthly × months
+    //    (giữ behavior cũ, không phá backward-compat).
+    const grossAmount = pkg.priceMonthly * months;
+    const amount =
+      discountPercent > 0
+        ? Math.round(grossAmount * (1 - discountPercent / 100))
+        : grossAmount;
     const expiryMinutes = parseInt(this.config.get<string>('SEPAY_ORDER_EXPIRY_MINUTES') || '15', 10);
     const expiresAt = new Date(Date.now() + expiryMinutes * 60 * 1000);
 
@@ -489,81 +584,38 @@ export class PaymentService implements OnModuleInit {
       return { success: true };
     }
 
-    // ── Confirm thanh toán: sử dụng transaction ──
-    const months = order.months || 1;
+    // ── Confirm thanh toán: sử dụng transaction + shared helper ──
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        // 1. Update PaymentOrder → paid
+        await tx.paymentOrder.update({
+          where: { id: order.id },
+          data: {
+            status: 'paid',
+            paidAt: now,
+            txnRef: payload.referenceCode,
+            sepayTxnId: String(payload.id),
+          },
+        });
 
-    await this.prisma.$transaction(async (tx) => {
-      // 1. Update PaymentOrder → paid
-      await tx.paymentOrder.update({
-        where: { id: order.id },
-        data: {
-          status: 'paid',
-          paidAt: now,
-          txnRef: payload.referenceCode,
-          sepayTxnId: String(payload.id),
-        },
+        // 2. Áp dụng side-effects (cộng dồn paidUntil + cap 90 ngày + Subscription +
+        //    cancel pending siblings) qua helper dùng chung với admin manual confirm.
+        await applyPaidOrder(
+          tx,
+          {
+            id: order.id,
+            tenantId: order.tenantId,
+            packageId: order.packageId,
+            months: order.months,
+          },
+          now,
+        );
       });
-
-      // 2. Tính endDate mới với Hard Cap tối đa 90 ngày từ hôm nay
-      const tenant = await tx.tenant.findUnique({
-        where: { id: order.tenantId },
-      });
-      const currentEnd =
-        tenant?.paidUntil && tenant.paidUntil > now
-          ? tenant.paidUntil
-          : tenant?.trialEndsAt && tenant.trialEndsAt > now && !tenant?.hasUsedTrial
-          ? tenant.trialEndsAt
-          : now;
-      const targetEnd = new Date(currentEnd);
-      targetEnd.setMonth(targetEnd.getMonth() + months);
-
-      // Giới hạn cứng 90 ngày (3 tháng)
-      const absoluteMaxEnd = new Date(now);
-      absoluteMaxEnd.setDate(absoluteMaxEnd.getDate() + 90);
-
-      const newEndDate = targetEnd > absoluteMaxEnd ? absoluteMaxEnd : targetEnd;
-
-      // 3. Update Tenant
-      await tx.tenant.update({
-        where: { id: order.tenantId },
-        data: {
-          packageId: order.packageId,
-          paidUntil: newEndDate,
-          hasUsedTrial: true,
-        },
-      });
-
-      // 4. Tạo Subscription record
-      await tx.subscription.create({
-        data: {
-          tenantId: order.tenantId,
-          packageId: order.packageId,
-          status: 'active',
-          startDate: now,
-          endDate: newEndDate,
-        },
-      });
-
-      // 5. Expire subscription cũ nếu có
-      await tx.subscription.updateMany({
-        where: {
-          tenantId: order.tenantId,
-          status: 'active',
-          endDate: { lt: now },
-        },
-        data: { status: 'expired' },
-      });
-
-      // 6. Hủy toàn bộ các đơn pending khác của tenant (chống cộng dồn)
-      await tx.paymentOrder.updateMany({
-        where: {
-          tenantId: order.tenantId,
-          status: 'pending',
-          id: { not: order.id },
-        },
-        data: { status: 'cancelled' },
-      });
-    });
+    } finally {
+      // Luôn invalidate cache dù transaction commit hay rollback — đảm bảo
+      // mọi instance Redis đều drop cache cho tenant này ngay khi webhook xử lý xong.
+      this.packageFeatures.invalidateTenant(order.tenantId);
+    }
 
     this.logger.log(`Payment confirmed for order ${orderCode} — tenant ${order.tenantId}`);
 
@@ -668,6 +720,8 @@ export class PaymentService implements OnModuleInit {
         },
         data: { packageId: freePackage.id },
       });
+      // Mỗi tenant vừa downgrade gói → xoá cache feature/quota.
+      for (const t of expiredTenants) this.packageFeatures.invalidateTenant(t.id);
       this.logger.log(`Downgraded ${expiredTenants.length} tenants to free plan`);
     }
 

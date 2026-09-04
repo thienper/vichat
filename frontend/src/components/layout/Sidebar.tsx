@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -34,20 +34,31 @@ import {
   Clock,
   Timer,
   ListChecks,
+  Lock,
+  Sparkles,
 } from 'lucide-react';
 import { FrontendInboxService } from '@/services/inbox.service';
 import { getInboxSocket } from '@/lib/socket';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { usePackageFeatures } from '@/components/providers/PackageFeaturesProvider';
 
 interface MenuItem {
   icon: React.ElementType;
   label: string;
   href: string;
   badge?: number;
+  /**
+   * Nếu set: tên feature key trong registry. Nếu feature tắt → item sẽ hiển thị
+   * với icon khoá + tooltip "Nâng cấp gói". Bỏ trống nếu menu LUÔN hiển thị
+   * (vd. Hướng dẫn, Gói của tôi, Trợ lý AI setting khi admin mở cho cấu hình).
+   *
+   *   Lưu ý: `featureKey` tham chiếu `FeatureDefinition.key` trong
+   *   backend/src/modules/package-features/feature-registry.ts.
+   */
+  featureKey?: string;
 }
 
 interface MenuGroup {
@@ -59,61 +70,110 @@ const initialMenuGroups: MenuGroup[] = [
   {
     title: 'CHÍNH',
     items: [
-      { icon: LayoutDashboard, label: 'Tổng quan', href: '/dashboard' },
-      { icon: Inbox, label: 'Hộp thư', href: '/dashboard/inbox' },
-      { icon: ListChecks, label: 'Nhắc việc', href: '/dashboard/reminders' },
-      { icon: BarChart3, label: 'Báo cáo', href: '/dashboard/reports' },
+      { icon: LayoutDashboard, label: 'Tổng quan', href: '/dashboard', featureKey: 'dashboard' },
+      { icon: Inbox, label: 'Hộp thư', href: '/dashboard/inbox', featureKey: 'inbox' },
+      { icon: ListChecks, label: 'Nhắc việc', href: '/dashboard/reminders', featureKey: 'reminders' },
+      { icon: BarChart3, label: 'Báo cáo', href: '/dashboard/reports', featureKey: 'analytics' },
     ],
   },
   {
     title: 'QUẢN LÝ',
     items: [
-      { icon: Users, label: 'Khách hàng', href: '/dashboard/customers' },
-      { icon: ClipboardList, label: 'Giao việc', href: '/dashboard/tasks' },
-      { icon: Clock, label: 'Giờ hành chính', href: '/dashboard/settings/business-hours' },
-      { icon: Timer, label: 'SLA phản hồi', href: '/dashboard/settings/sla' },
-      { icon: Link2, label: 'Tài khoản kênh', href: '/dashboard/settings/channels' },
-      { icon: Trash2, label: 'Thùng rác', href: '/dashboard/trash' },
+      { icon: Users, label: 'Khách hàng', href: '/dashboard/customers', featureKey: 'customers' },
+      { icon: ClipboardList, label: 'Giao việc', href: '/dashboard/tasks', featureKey: 'taskAssignment' },
+      { icon: Clock, label: 'Giờ hành chính', href: '/dashboard/settings/business-hours', featureKey: 'businessHours' },
+      { icon: Timer, label: 'SLA phản hồi', href: '/dashboard/settings/sla', featureKey: 'sla' },
+      { icon: Link2, label: 'Tài khoản kênh', href: '/dashboard/settings/channels', featureKey: 'channels' },
+      { icon: Trash2, label: 'Thùng rác', href: '/dashboard/trash', featureKey: 'trash' },
     ],
   },
   {
     title: 'CÔNG CỤ',
     items: [
-      { icon: Zap, label: 'Trả lời nhanh', href: '/dashboard/quick-replies' },
-      { icon: Package, label: 'Sản phẩm', href: '/dashboard/products' },
-      { icon: ScanLine, label: 'Scan tài liệu', href: '/dashboard/scan' },
-      { icon: Globe, label: 'Đăng Facebook', href: '/dashboard/content-studio' },
-      { icon: Droplets, label: 'Watermark', href: '/dashboard/watermark' },
-      { icon: Building2, label: 'Google Business', href: '/dashboard/google-business' },
-      { icon: PlayCircle, label: 'Đăng YouTube', href: '/dashboard/youtube' },
+      { icon: Zap, label: 'Trả lời nhanh', href: '/dashboard/quick-replies', featureKey: 'quickReplies' },
+      { icon: Package, label: 'Sản phẩm', href: '/dashboard/products', featureKey: 'products' },
+      { icon: ScanLine, label: 'Scan tài liệu', href: '/dashboard/scan', featureKey: 'scanDocument' },
+      { icon: Globe, label: 'Đăng Facebook', href: '/dashboard/content-studio', featureKey: 'contentStudio' },
+      { icon: Droplets, label: 'Watermark', href: '/dashboard/watermark', featureKey: 'watermark' },
+      { icon: Building2, label: 'Google Business', href: '/dashboard/google-business', featureKey: 'googleBusiness' },
+      { icon: PlayCircle, label: 'Đăng YouTube', href: '/dashboard/youtube', featureKey: 'youtubeAuto' },
     ],
   },
   {
     title: 'HƯỚNG DẪN',
     items: [
+      // Hướng dẫn — LUÔN hiển thị (không cần featureKey)
       { icon: BookOpen, label: 'Hướng dẫn sử dụng', href: '/dashboard/guides' },
-      { icon: Tag, label: 'Nhãn', href: '/dashboard/tags' },
+      { icon: Tag, label: 'Nhãn', href: '/dashboard/tags', featureKey: 'tags' },
     ],
   },
   {
     title: 'QUẢN TRỊ',
     items: [
-      { icon: UserCog, label: 'Nhân viên', href: '/dashboard/settings/staff' },
+      { icon: UserCog, label: 'Nhân viên', href: '/dashboard/settings/staff', featureKey: 'advancedStaff' },
+      // Gói của tôi — LUÔN hiển thị để user xem gói hiện tại & nâng cấp
       { icon: CreditCard, label: 'Gói của tôi', href: '/dashboard/settings/payment' },
-      { icon: Bot, label: 'Trợ lý AI', href: '/dashboard/settings/ai' },
-      { icon: Send, label: 'Gửi tin & Tự động', href: '/dashboard/broadcast' },
-      { icon: ShoppingCart, label: 'Hệ thống đơn hàng', href: '/dashboard/settings/orders' },
-      { icon: ShieldAlert, label: 'Chống khóa TK', href: '/dashboard/settings/anti-ban' },
+      { icon: Bot, label: 'Trợ lý AI', href: '/dashboard/settings/ai', featureKey: 'ai' },
+      { icon: Send, label: 'Gửi tin & Tự động', href: '/dashboard/broadcast', featureKey: 'broadcast' },
+      { icon: ShoppingCart, label: 'Hệ thống đơn hàng', href: '/dashboard/settings/orders', featureKey: 'inventory' },
+      { icon: ShieldAlert, label: 'Chống khóa TK', href: '/dashboard/settings/anti-ban', featureKey: 'antiban' },
     ],
   },
 ];
+
+/**
+ * ============================================================================
+ *  PACKAGE UPGRADE BANNER — hiện ở cuối sidebar khi user dùng gói hạn chế
+ * ============================================================================
+ *  Lấy thông tin từ PackageFeaturesContext → check quota hoặc package name
+ *  để render banner phù hợp.
+ * ============================================================================
+ */
+function PackageUpgradeBanner({ isCollapsed }: { isCollapsed: boolean }) {
+  const { data, loading } = usePackageFeatures();
+  if (loading || !data) return null;
+
+  // Chỉ hiện banner nếu package id = 0 (chưa đăng ký) hoặc name chứa 'Chưa'
+  const isUnregistered =
+    data.package.id === 0 || /chưa đăng ký|free|none/i.test(data.package.name);
+
+  if (!isUnregistered) return null;
+
+  const link = (
+    <Link
+      href="/dashboard/settings/payment"
+      className={cn(
+        'flex items-center gap-2 rounded-xl text-xs font-semibold no-underline transition-all duration-200',
+        isCollapsed
+          ? 'justify-center p-2.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400'
+          : 'px-3 py-2.5 bg-gradient-to-r from-amber-500/15 to-orange-500/15 hover:from-amber-500/25 hover:to-orange-500/25 text-amber-300 border border-amber-500/20',
+      )}
+    >
+      <Sparkles className="w-4 h-4 shrink-0" />
+      {!isCollapsed && <span className="truncate">Nâng cấp gói cước</span>}
+    </Link>
+  );
+
+  if (isCollapsed) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>{link}</TooltipTrigger>
+        <TooltipContent side="right">Nâng cấp gói cước</TooltipContent>
+      </Tooltip>
+    );
+  }
+  return link;
+}
 
 export default function Sidebar() {
   const pathname = usePathname();
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
+  // Snapshot các feature flag 1 lần khi load xong (tránh re-render từng item khi
+  // các flag khác thay đổi). Context sẽ không thay đổi trong session thường.
+  const { loading: pkgLoading, openUpgradeModal, isEnabled } = usePackageFeatures();
 
-  // Read saved collapse state on client mount
+  // Đọc collapse state
   useEffect(() => {
     try {
       const saved = localStorage.getItem('sidebar_collapsed');
@@ -181,6 +241,29 @@ export default function Sidebar() {
     return pathname.startsWith(href);
   };
 
+  /**
+   * Kiểm tra item có bị "khoá" bởi package hay không.
+   *   - Nếu item không có featureKey → false (luôn mở)
+   *   - Nếu feature được bật → false
+   *   - Nếu feature bị tắt → true
+   */
+  const isLocked = (item: MenuItem): boolean => {
+    if (!item.featureKey) return false;
+    // Khi đang load, hiển thị tất cả (giữ UX như cũ) để tránh flash trắng.
+    if (pkgLoading) return false;
+    return !isEnabled(item.featureKey);
+  };
+
+  /**
+   * Lọc danh sách: nếu cả group trống sau khi filter locked items, vẫn giữ
+   * group đó (hiện empty state).
+   *
+   * Tuy nhiên ta KHÔNG filter locked items khỏi DOM — chỉ render với style bị
+   * khoá. Lý do: nếu filter hẳn thì user không biết tính năng tồn tại, không
+   * có cơ hội nâng cấp. Hiển thị khoá + tooltip "Nâng cấp" sẽ tốt hơn về UX.
+   */
+  const visibleMenuGroups = useMemo(() => initialMenuGroups, []);
+
   return (
     <aside
       className={cn(
@@ -236,7 +319,7 @@ export default function Sidebar() {
         data-lenis-prevent="true"
         className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-3"
       >
-        {initialMenuGroups.map((group, groupIdx) => (
+        {visibleMenuGroups.map((group, groupIdx) => (
           <div key={groupIdx} className="space-y-0.5">
             {group.title && (
               isCollapsed ? (
@@ -253,28 +336,69 @@ export default function Sidebar() {
               const isInbox = item.href === '/dashboard/inbox';
               const badgeCount = isInbox ? unreadCount : item.badge;
               const hasBadge = badgeCount !== undefined && badgeCount > 0;
+              const locked = isLocked(item);
 
-              const link = (
+              const linkInner = (
                 <Link
                   key={item.href}
                   href={item.href}
+                  // A11Y: keyboard user (Enter/Space) cũng phải trigger modal thay
+                  // vì navigate. onClick chỉ bắt mouse — cần onKeyDown riêng.
+                  // Cũng set `tabIndex={locked ? -1 : undefined}` để tránh tab
+                  // focus vào item locked nhưng không hành động gì được.
+                  tabIndex={locked ? -1 : undefined}
+                  onClick={(e) => {
+                    if (locked && item.featureKey) {
+                      e.preventDefault();
+                      openUpgradeModal(item.featureKey);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (locked && item.featureKey && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      openUpgradeModal(item.featureKey);
+                    }
+                  }}
                   className={cn(
                     'flex items-center gap-3 rounded-xl text-xs font-medium transition-all duration-150 no-underline mb-1 group relative',
                     isCollapsed ? 'justify-center p-2.5' : 'px-3 py-2.5',
                     active
                       ? 'bg-primary text-white font-semibold shadow-xs'
-                      : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100'
+                      : locked
+                        ? 'text-slate-400 hover:text-amber-300 hover:bg-amber-500/10 border border-transparent hover:border-amber-500/25'
+                        : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100',
+                    locked && !active && 'opacity-80',
                   )}
+                  aria-disabled={locked ? 'true' : undefined}
+                  role={locked ? 'button' : undefined}
                 >
                   <Icon
                     className={cn(
                       'w-4 h-4 shrink-0 transition-colors',
-                      active ? 'text-white' : 'text-slate-400 group-hover:text-slate-200'
+                      active
+                        ? 'text-white'
+                        : locked
+                          ? 'text-amber-400/80 group-hover:text-amber-300'
+                          : 'text-slate-400 group-hover:text-slate-200'
                     )}
                     strokeWidth={active ? 2.25 : 1.75}
                   />
                   {!isCollapsed && (
-                    <span className="flex-1 truncate leading-snug">{item.label}</span>
+                    <span className="flex-1 truncate leading-snug flex items-center gap-1.5">
+                      {item.label}
+                      {locked && (
+                        <Lock
+                          className="w-3.5 h-3.5 text-amber-400 shrink-0 group-hover:scale-110 transition-transform"
+                          strokeWidth={2.5}
+                        />
+                      )}
+                    </span>
+                  )}
+                  {/* Lock badge cho collapsed mode */}
+                  {isCollapsed && locked && (
+                    <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-amber-500 text-slate-950 flex items-center justify-center border-2 border-slate-950 shadow-xs">
+                      <Lock className="w-2 h-2" strokeWidth={3} />
+                    </span>
                   )}
                   {hasBadge && (
                     isCollapsed ? (
@@ -297,19 +421,46 @@ export default function Sidebar() {
                 </Link>
               );
 
-              if (!isCollapsed) return link;
-
-              return (
-                <Tooltip key={item.href}>
-                  <TooltipTrigger asChild>{link}</TooltipTrigger>
-                  <TooltipContent side="right">{item.label}</TooltipContent>
-                </Tooltip>
-              );
+              // Tooltip cho collapsed mode HOẶC cho locked item (collapsed: hiện label;
+              // expanded: hiện thông báo "Tính năng không có trong gói — Nâng cấp")
+              if (isCollapsed) {
+                return (
+                  <Tooltip key={item.href}>
+                    <TooltipTrigger asChild>{linkInner}</TooltipTrigger>
+                    <TooltipContent side="right">
+                      {locked
+                        ? `${item.label} — Tính năng không có trong gói. Nâng cấp để mở khoá.`
+                        : item.label}
+                    </TooltipContent>
+                  </Tooltip>
+                );
+              }
+              if (locked) {
+                return (
+                  <Tooltip key={item.href}>
+                    <TooltipTrigger asChild>{linkInner}</TooltipTrigger>
+                    <TooltipContent side="right">
+                      Tính năng này không có trong gói cước hiện tại.
+                      <Link
+                        href="/dashboard/settings/payment"
+                        className="block mt-1 text-amber-300 hover:underline font-semibold"
+                      >
+                        Nâng cấp gói →
+                      </Link>
+                    </TooltipContent>
+                  </Tooltip>
+                );
+              }
+              return linkInner;
             })}
           </div>
         ))}
       </nav>
+
+      {/* Footer — Upgrade banner (chỉ hiện nếu tenant chưa đăng ký gói nào) */}
+      <div className={cn('shrink-0 border-t border-slate-800/80 bg-slate-950/80', isCollapsed ? 'p-2' : 'p-3')}>
+        <PackageUpgradeBanner isCollapsed={isCollapsed} />
+      </div>
     </aside>
   );
 }
-

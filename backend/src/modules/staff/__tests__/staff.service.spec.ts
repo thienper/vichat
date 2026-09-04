@@ -4,6 +4,7 @@ import { PrismaService } from '../../../infra/prisma.service';
 import { MailerService } from '../../../infra/mailer.service';
 import { ConfigService } from '@nestjs/config';
 import { InboxGateway } from '../../inbox/inbox.gateway';
+import { PackageFeaturesService } from '../../package-features/package-features.service';
 
 /**
  * P0 (Giao việc): khi 1 nhân viên bị vô hiệu hóa (toggleActive) hoặc xóa mềm
@@ -46,6 +47,25 @@ describe('StaffService - Auto-unassign khi deactivate/soft-delete (P0 giao việ
     emitUnassignedAlert: jest.fn(),
   };
 
+  // PackageFeaturesService stub — không có test nào trong file này đụng quota,
+  // nhưng StaffService.constructor giờ yêu cầu nó. Trả về no-op để provider
+  // resolve được.
+  const mockPackageFeatures: any = {
+    assertQuota: jest.fn().mockResolvedValue(undefined),
+    assertFeature: jest.fn().mockResolvedValue(undefined),
+    getQuotaUsage: jest.fn().mockResolvedValue({
+      current: 0,
+      max: 0,
+      unlimited: true,
+      remaining: Number.POSITIVE_INFINITY,
+      percent: 0,
+    }),
+    getQuotaValue: jest.fn().mockResolvedValue(0),
+    getFeatureFlag: jest.fn().mockResolvedValue(null),
+    invalidateTenant: jest.fn(),
+    invalidateAll: jest.fn(),
+  };
+
   const actor = { id: 'admin-1', tenantId: 'tenant-1', role: 'orgadmin' as const };
   const targetActiveUser = {
     id: 'staff-1',
@@ -62,6 +82,7 @@ describe('StaffService - Auto-unassign khi deactivate/soft-delete (P0 giao việ
         { provide: MailerService, useValue: mockMailerService },
         { provide: ConfigService, useValue: mockConfigService },
         { provide: InboxGateway, useValue: mockInboxGateway },
+        { provide: PackageFeaturesService, useValue: mockPackageFeatures },
       ],
     }).compile();
 

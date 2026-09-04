@@ -13,6 +13,7 @@ import { EstimateAudienceDto } from './dto/estimate-audience.dto';
 import { BroadcastCampaign } from '@prisma/client';
 import { InboxService } from '../inbox/inbox.service';
 import { RateLimitService } from '../rate-limit/rate-limit.service';
+import { PackageFeaturesService } from '../package-features/package-features.service';
 
 export interface CampaignWithStats extends BroadcastCampaign {
   progress?: string;
@@ -28,6 +29,7 @@ export class BroadcastService {
     @Inject(forwardRef(() => InboxService))
     private readonly inboxService: InboxService,
     private readonly rateLimitService: RateLimitService,
+    private readonly packageFeatures: PackageFeaturesService,
   ) {}
 
   /**
@@ -46,6 +48,10 @@ export class BroadcastService {
     userId: string,
     dto: CreateCampaignDto,
   ): Promise<BroadcastCampaign> {
+    // BR-X: Gate theo feature flag `broadcast` trong gói cước.
+    // Throw 403 nếu gói hiện tại không bật Broadcast.
+    await this.packageFeatures.assertFeature(tenantId, 'broadcast');
+
     if (!dto.messageContent && !dto.mediaUrl) {
       throw new BadRequestException('Vui lòng nhập nội dung tin nhắn hoặc chọn hình ảnh');
     }

@@ -87,7 +87,7 @@ const DEFAULT_PRO_PACKAGE: PackageInfo = {
   featureFlags: { ai: true, aiMessagesLimit: 5000, antiban: 'advanced', broadcast: true, crm: true },
 };
 
-export default function PaymentSettingsPage(): React.ReactElement {
+function PaymentSettingsContent(): React.ReactElement {
   const searchParams = useSearchParams();
   const [subscription, setSubscription] = useState<CurrentSubscription | null>(null);
   const [invoices, setInvoices] = useState<PaymentInvoice[]>([]);
@@ -767,5 +767,19 @@ export default function PaymentSettingsPage(): React.ReactElement {
         orderData={orderData}
       />
     </>
+  );
+}
+
+export default function PaymentSettingsPage(): React.ReactElement {
+  return (
+    <React.Suspense
+      fallback={
+        <div className="h-screen w-full flex items-center justify-center">
+          <Loader2 className="w-8 h-8 text-primary animate-spin" />
+        </div>
+      }
+    >
+      <PaymentSettingsContent />
+    </React.Suspense>
   );
 }

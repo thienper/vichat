@@ -3,6 +3,7 @@ import { BroadcastService } from '../broadcast.service';
 import { PrismaService } from '../../../infra/prisma.service';
 import { InboxService } from '../../inbox/inbox.service';
 import { RateLimitService } from '../../rate-limit/rate-limit.service';
+import { PackageFeaturesService } from '../../package-features/package-features.service';
 
 describe('BroadcastService', () => {
   let service: BroadcastService;
@@ -62,12 +63,21 @@ describe('BroadcastService', () => {
       recordSent: jest.fn(),
     };
 
+    // PackageFeaturesService stub — cho phép tất cả feature qua (test default).
+    const packageFeatures = {
+      assertFeature: jest.fn().mockResolvedValue(undefined),
+      assertQuota: jest.fn().mockResolvedValue(undefined),
+      invalidateTenant: jest.fn(),
+      invalidateAll: jest.fn(),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         BroadcastService,
         { provide: PrismaService, useValue: prisma },
         { provide: InboxService, useValue: inboxService },
         { provide: RateLimitService, useValue: rateLimitService },
+        { provide: PackageFeaturesService, useValue: packageFeatures },
       ],
     }).compile();
 

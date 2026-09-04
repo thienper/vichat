@@ -2,12 +2,45 @@ import { ApiService } from './api.service';
 
 // ── Response Types ──────────────────────────
 
+/**
+ * ════════════════════════════════════════════════════════════════════════════
+ *  PackageInfo — mirror của `backend/src/modules/payment/payment.service.ts`
+ *  → `getPackages()`. Mọi field mà BE trả về đều được khai báo ở đây (một số
+ *  optional để tương thích legacy data).
+ *
+ *  Khi BE thêm field mới vào `Package` model:
+ *    1. Thêm cột vào Prisma schema + migration
+ *    2. Update `getPackages()` select để expose
+ *    3. Update `PackageInfo` ở đây — landing/dashboard sẽ tự có field mới
+ * ════════════════════════════════════════════════════════════════════════════
+ */
 export interface PackageInfo {
   id: number;
   name: string;
+  /** URL-friendly identifier. Optional — packages cũ có thể null. */
+  slug?: string | null;
+  description?: string | null;
+  /** Thứ tự hiển thị (nhỏ = trước). Optional. */
+  sortOrder?: number;
+  /** false = ẩn khỏi landing/checkout. Optional. */
+  isActive?: boolean;
+  /** 'none' | 'recommended' | 'bestseller' | 'saver'. Optional. */
+  badge?: 'none' | 'recommended' | 'bestseller' | 'saver';
   priceMonthly: number;
+  /** 0-100. Optional — BE mới thêm field này. */
+  discount6mPercent?: number;
+  /** 0-100. Optional — BE mới thêm field này. */
+  discount12mPercent?: number;
   maxZaloAccounts: number;
+  /** Optional — BE mới thêm field này. */
+  maxFacebookAccounts?: number;
+  /** Optional — BE mới thêm field này. */
+  maxTelegramAccounts?: number;
+  /** Optional — BE mới thêm field này. */
+  maxTiktokAccounts?: number;
   maxStaff: number;
+  /** Optional — chỉ có khi package được tạo từ version mới. Landing page dùng fallback. */
+  aiMonthlyQuota?: number;
   featureFlags: Record<string, unknown>;
 }
 
