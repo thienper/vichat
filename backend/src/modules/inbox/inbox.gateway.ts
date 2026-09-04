@@ -3,6 +3,7 @@ import {
   WebSocketServer,
   OnGatewayConnection,
   OnGatewayDisconnect,
+  SubscribeMessage,
 } from '@nestjs/websockets';
 import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
@@ -21,10 +22,14 @@ import { ConfigService } from '@nestjs/config';
  * CORS: Whitelist origins từ ALLOWED_ORIGINS env (comma-separated). P0: trước đây
  *       `origin: true` cho phép bất kỳ website nào mở WS tới /inbox → token dump.
  */
-const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:3000')
-  .split(',')
-  .map((o) => o.trim())
-  .filter(Boolean);
+const defaultOrigins = ['http://localhost:3000', 'http://localhost:3002'];
+const allowedOrigins = [
+  ...defaultOrigins,
+  ...(process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean),
+];
 
 @WebSocketGateway({
   namespace: '/inbox',
@@ -79,29 +84,38 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       const decoded = jwt.verify(token, this.jwtSecret) as {
         sub: string;
-        tenantId: string;
+        tenantId?: string;
         email?: string;
+        role?: string;
       };
 
       const tenantId = decoded.tenantId;
-      if (!tenantId) {
+      if (!tenantId && decoded.role !== 'superadmin') {
         this.logger.warn(`WS client ${client.id} token thiếu tenantId, ngắt kết nối.`);
         client.disconnect(true);
         return;
       }
 
-      // Gắn tenantId vào client data và join room
-      (client as any).tenantId = tenantId;
-      client.join(`tenant:${tenantId}`);
+      if (tenantId) {
+        // Gắn tenantId vào client data và join room
+        (client as any).tenantId = tenantId;
+        client.join(`tenant:${tenantId}`);
+      }
 
-      // Join thêm room riêng theo user để nhận thông báo cá nhân (vd giao việc)
-      // mà không phải broadcast toàn tenant rồi để frontend tự lọc.
+      // Join thêm room riêng theo user để nhận thông báo cá nhân (vd giao việc, ticket reply)
       if (decoded.sub) {
         (client as any).userId = decoded.sub;
         client.join(`user:${decoded.sub}`);
       }
 
-      this.logger.log(`WS client ${client.id} đã kết nối (tenant=${tenantId})`);
+      // Nếu là SuperAdmin, join room admin
+      if (decoded.role === 'superadmin') {
+        (client as any).isAdmin = true;
+        client.join('admins');
+        this.logger.log(`WS SuperAdmin client ${client.id} joined admins room`);
+      }
+
+      this.logger.log(`WS client ${client.id} đã kết nối (tenant=${tenantId || 'admin'})`);
     } catch (err) {
       this.logger.warn(`WS client ${client.id} JWT không hợp lệ, ngắt kết nối.`);
       client.disconnect(true);
@@ -110,6 +124,24 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   handleDisconnect(client: Socket): void {
     this.logger.log(`WS client ${client.id} đã ngắt kết nối`);
+  }
+
+  // ───────────────────────── Client-to-Server Events ─────────────────────────
+
+  @SubscribeMessage('join_ticket')
+  handleJoinTicket(client: Socket, data: { ticketId: string }): void {
+    if (data?.ticketId) {
+      client.join(`ticket:${data.ticketId}`);
+      this.logger.log(`Client ${client.id} joined ticket:${data.ticketId}`);
+    }
+  }
+
+  @SubscribeMessage('leave_ticket')
+  handleLeaveTicket(client: Socket, data: { ticketId: string }): void {
+    if (data?.ticketId) {
+      client.leave(`ticket:${data.ticketId}`);
+      this.logger.log(`Client ${client.id} left ticket:${data.ticketId}`);
+    }
   }
 
   // ───────────────────────── Public API cho InboxService ─────────────────────────
@@ -178,6 +210,81 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
    */
   emitTyping(tenantId: string, data: { conversationId: string; isTyping: boolean; sender?: string }): void {
     this.server.to(`tenant:${tenantId}`).emit('conversation_typing', data);
+  }
+
+  // ───────────────────────── Public API cho Support Ticket & Notifications ─────────────────────────
+
+  /**
+   * Phát sự kiện tin nhắn phản hồi ticket tới phòng ticket và user/admin
+   */
+  emitTicketReply(
+    ticketId: string,
+    reply: Record<string, unknown>,
+    targetUserId?: string,
+    targetTenantId?: string,
+  ): void {
+    // Gửi trực tiếp vào room ticket
+    this.server.to(`ticket:${ticketId}`).emit('ticket_reply', reply);
+
+    // Gửi thông báo cho user sở hữu ticket
+    if (targetUserId) {
+      this.server.to(`user:${targetUserId}`).emit('ticket_reply_notification', {
+        ticketId,
+        reply,
+      });
+    }
+
+    // Gửi thông báo cho toàn tenant nếu có
+    if (targetTenantId) {
+      this.server.to(`tenant:${targetTenantId}`).emit('ticket_activity', {
+        ticketId,
+        type: 'reply',
+      });
+    }
+
+    // Gửi tới phòng quản trị viên SuperAdmin
+    this.server.to('admins').emit('admin_ticket_reply', { ticketId, reply });
+  }
+
+  /**
+   * Phát sự kiện thay đổi trạng thái ticket
+   */
+  emitTicketStatusChanged(
+    ticketId: string,
+    statusData: Record<string, unknown>,
+    targetUserId?: string,
+    targetTenantId?: string,
+  ): void {
+    this.server.to(`ticket:${ticketId}`).emit('ticket_status_changed', statusData);
+    if (targetUserId) {
+      this.server.to(`user:${targetUserId}`).emit('ticket_status_notification', statusData);
+    }
+    if (targetTenantId) {
+      this.server.to(`tenant:${targetTenantId}`).emit('ticket_activity', {
+        ticketId,
+        type: 'status_changed',
+        ...statusData,
+      });
+    }
+    this.server.to('admins').emit('admin_ticket_status', { ticketId, ...statusData });
+  }
+
+  /**
+   * Phát thông báo có ticket mới tới SuperAdmin
+   */
+  emitTicketCreated(ticket: Record<string, unknown>): void {
+    this.server.to('admins').emit('admin_ticket_created', ticket);
+  }
+
+  /**
+   * Phát thông báo hệ thống
+   */
+  emitSystemNotification(notification: Record<string, unknown>, targetTenantId?: string): void {
+    if (targetTenantId && targetTenantId !== 'all') {
+      this.server.to(`tenant:${targetTenantId}`).emit('system_notification', notification);
+    } else {
+      this.server.emit('system_notification', notification);
+    }
   }
 }
 

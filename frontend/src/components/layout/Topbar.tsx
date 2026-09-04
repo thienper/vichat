@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { AuthService } from '@/services/auth.service';
 import ThemeToggle from '@/components/theme/ThemeToggle';
+import NotificationBell from './NotificationBell';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -73,15 +74,8 @@ export default function Topbar({ title }: TopbarProps) {
         {/* Dark/Light Theme Toggle */}
         <ThemeToggle />
 
-        {/* Quick action buttons */}
-        <Button
-          variant="outline"
-          size="icon"
-          className="h-9 w-9 rounded-xl border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
-          title="Thông báo"
-        >
-          <Bell className="h-4 w-4" />
-        </Button>
+        {/* Realtime Notification Bell */}
+        <NotificationBell />
 
         <Button
           variant="outline"
