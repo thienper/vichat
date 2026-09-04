@@ -66,7 +66,7 @@ export class AdminBillingService {
 
     // Validate featureFlags theo registry trước khi persist — ngăn admin save
     // giá trị không hợp lệ (vd. antiban: 'foo' thay vì 'none'/'basic'/'advanced').
-    const validated = validateFeatureFlags(dto.featureFlags ?? {}, { mode: 'strict' });
+    const validated = validateFeatureFlags(dto.featureFlags ?? {}, { mode: 'lenient' });
 
     const created = await this.prisma.package.create({
       data: {
@@ -131,7 +131,7 @@ export class AdminBillingService {
     // Validate featureFlags trước khi persist (chỉ khi admin gửi field này).
     let validatedFlags: Record<string, unknown> | undefined;
     if (data.featureFlags !== undefined) {
-      validatedFlags = validateFeatureFlags(data.featureFlags, { mode: 'strict' }).flags;
+      validatedFlags = validateFeatureFlags(data.featureFlags, { mode: 'lenient' }).flags;
     }
 
     const updated = await this.prisma.package.update({

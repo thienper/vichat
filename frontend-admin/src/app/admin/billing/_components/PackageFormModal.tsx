@@ -147,6 +147,9 @@ export function PackageFormModal({ editing, onClose, onSaved }: PackageFormModal
         return Number.isNaN(n) ? fallback : n;
       };
 
+      const cleanedFeatureFlags = { ...(form.featureFlags ?? {}) };
+      delete (cleanedFeatureFlags as Record<string, unknown>).aiMessagesLimit;
+
       const sanitizedForm: CreatePackageInput = {
         ...form,
         maxStaff: toInt(form.maxStaff, 1),
@@ -159,6 +162,7 @@ export function PackageFormModal({ editing, onClose, onSaved }: PackageFormModal
         discount6mPercent: toInt(form.discount6mPercent, 0),
         discount12mPercent: toInt(form.discount12mPercent, 0),
         sortOrder: toInt(form.sortOrder, 0),
+        featureFlags: cleanedFeatureFlags,
       };
 
       if (editing) {
