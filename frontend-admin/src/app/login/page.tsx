@@ -2,14 +2,14 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ShieldAlert, Lock, Mail, Loader2, ArrowRight, Sparkles } from 'lucide-react';
+import { Lock, Mail, Loader2, ArrowRight } from 'lucide-react';
 import { AdminApiService } from '@/services/admin-api.service';
 import toast, { Toaster } from 'react-hot-toast';
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState('superadmin@vichat.vn');
-  const [password, setPassword] = useState('superadmin123@');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -85,7 +85,7 @@ export default function AdminLoginPage() {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="superadmin@vichat.vn"
+                placeholder="admin@vichat.vn"
                 required
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-900/80 border border-slate-700/80 focus:border-violet-500 focus:bg-slate-900 text-sm text-white placeholder-slate-500 outline-none transition-all"
               />
@@ -125,18 +125,6 @@ export default function AdminLoginPage() {
             )}
           </button>
         </form>
-
-        {/* Demo hints */}
-        <div className="p-3.5 rounded-2xl bg-slate-900/60 border border-slate-800 text-[11px] text-slate-400 space-y-1">
-          <div className="flex items-center gap-1.5 text-violet-400 font-semibold">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Tài khoản SuperAdmin Khởi tạo:</span>
-          </div>
-          <div className="flex justify-between">
-            <span>Email: <code className="text-slate-200">superadmin@vichat.vn</code></span>
-            <span>Mật khẩu: <code className="text-slate-200">superadmin123@</code></span>
-          </div>
-        </div>
       </div>
     </div>
   );
