@@ -152,10 +152,15 @@ export class AuthService {
       '-' +
       Math.floor(1000 + Math.random() * 9000);
 
+    const defaultPackage = await this.prisma.package.findFirst({
+      where: { slug: 'pro', isActive: true },
+    });
+
     const tenant = await this.prisma.tenant.create({
       data: {
         name: pending.companyName,
         slug,
+        packageId: defaultPackage?.id ?? null,
         trialEndsAt: new Date(Date.now() + TRIAL_DURATION_MS),
       },
     });

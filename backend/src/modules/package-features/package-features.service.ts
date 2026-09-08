@@ -83,15 +83,42 @@ export class PackageFeaturesService {
       where: { id: tenantId },
       include: { package: true },
     });
-    if (!tenant?.package) return null;
+    if (!tenant) return null;
 
-    const pkg = tenant.package;
     const now = Date.now();
+    const isTrial = Boolean(
+      tenant.trialEndsAt &&
+      new Date(tenant.trialEndsAt).getTime() > now &&
+      !tenant.hasUsedTrial,
+    );
+
+    let pkg = tenant.package;
+
+    // Trong thời gian dùng thử (Trial): tự động cấp quyền và quota của Gói PRO
+    if (isTrial) {
+      const proPkg = await this.prisma.package.findFirst({
+        where: { slug: 'pro', isActive: true },
+      });
+      if (proPkg) {
+        pkg = proPkg;
+      }
+    } else if (!pkg) {
+      // Fallback về gói Free nếu tenant không có package hoặc packageId = null
+      pkg = await this.prisma.package.findFirst({
+        where: { slug: 'free', isActive: true },
+      });
+    }
+
+    if (!pkg) return null;
+
     const isPaidPackage = (pkg.priceMonthly ?? 0) > 0;
 
-    // paidUntil=null nghĩa là admin cấp vĩnh viễn → không coi là hết hạn.
-    const isExpired =
-      isPaidPackage && tenant.paidUntil !== null && new Date(tenant.paidUntil).getTime() <= now;
+    // Trong thời gian trial không coi là expired.
+    // Ngoài trial: nếu là gói trả phí mà paidUntil hết hạn hoặc null (đã dùng xong trial mà chưa trả tiền)
+    const isExpired = !isTrial && (
+      (isPaidPackage && tenant.paidUntil !== null && new Date(tenant.paidUntil).getTime() <= now) ||
+      (isPaidPackage && tenant.paidUntil === null && tenant.hasUsedTrial)
+    );
 
     let effectiveFlags = (pkg.featureFlags as Record<string, unknown>) ?? {};
     let effectiveCols: Record<QuotaColumnKey, number> = {
@@ -141,7 +168,7 @@ export class PackageFeaturesService {
 
     const cachedPkg: CachedPackage = {
       id: pkg.id,
-      name: pkg.name,
+      name: isTrial && !tenant.paidUntil ? 'Gói Dùng Thử PRO' : pkg.name,
       ...effectiveMeta,
       isExpired,
       paidUntil: tenant.paidUntil ? tenant.paidUntil.toISOString() : null,

@@ -19,6 +19,7 @@ describe('PackageFeaturesService (registry + enforcement)', () => {
   beforeEach(async () => {
     prisma = {
       tenant: { findUnique: jest.fn() },
+      package: { findFirst: jest.fn() },
       user: { count: jest.fn().mockResolvedValue(0) },
       channel: { count: jest.fn().mockResolvedValue(0) },
       // AiUsageLog có thể không tồn tại → trả về 0 gracefully
@@ -302,5 +303,92 @@ describe('PackageFeaturesService (registry + enforcement)', () => {
     service.invalidateTenant('t2');
     await service.getQuotaValue('t1', 'maxStaff');
     expect(prisma.tenant.findUnique).toHaveBeenCalledTimes(2);
+  });
+
+  // ═══ Trial PRO resolution & fallback ═══════════════════════════════
+
+  describe('Trial PRO Resolution', () => {
+    const mockProPkg = {
+      id: 2,
+      name: 'Gói PRO Doanh Nghiệp',
+      slug: 'pro',
+      description: 'PRO plan description',
+      badge: 'recommended',
+      priceMonthly: 2000,
+      discount6mPercent: 10,
+      discount12mPercent: 20,
+      featureFlags: { broadcast: true, ai: true, reminders: true },
+      maxStaff: 5,
+      maxZaloAccounts: 5,
+      maxFacebookAccounts: 2,
+      maxTelegramAccounts: 1,
+      maxTiktokAccounts: 0,
+      aiMonthlyQuota: 5000,
+    };
+
+    const mockFreePkg = {
+      id: 1,
+      name: 'Dùng thử',
+      slug: 'free',
+      description: 'Free plan description',
+      badge: 'none',
+      priceMonthly: 0,
+      discount6mPercent: 0,
+      discount12mPercent: 0,
+      featureFlags: { broadcast: false, ai: true, reminders: false },
+      maxStaff: 1,
+      maxZaloAccounts: 1,
+      maxFacebookAccounts: 0,
+      maxTelegramAccounts: 0,
+      maxTiktokAccounts: 0,
+      aiMonthlyQuota: 100,
+    };
+
+    it('tự động cấp toàn bộ tính năng gói PRO khi tenant đang trong thời hạn trial', async () => {
+      const futureTrial = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+      prisma.tenant.findUnique.mockResolvedValue({
+        id: 't-trial',
+        packageId: null,
+        package: null,
+        paidUntil: null,
+        trialEndsAt: futureTrial,
+        hasUsedTrial: false,
+      });
+      prisma.package.findFirst.mockResolvedValue(mockProPkg);
+
+      // Feature broadcast (chỉ PRO có) phải được bật
+      await expect(service.assertFeature('t-trial', 'broadcast')).resolves.toBeUndefined();
+
+      // Quota maxZaloAccounts phải là quota của gói PRO (5)
+      const maxZalo = await service.getQuotaValue('t-trial', 'maxZaloAccounts');
+      expect(maxZalo).toBe(5);
+
+      // Tên gói trả về qua getTenantPackageResolved là 'Gói Dùng Thử PRO'
+      const resolved = await service.getTenantPackageResolved('t-trial');
+      expect(resolved.package.name).toBe('Gói Dùng Thử PRO');
+      expect(resolved.featureFlags.broadcast).toBe(true);
+      expect(resolved.featureFlags.reminders).toBe(true);
+    });
+
+    it('fallback về gói Free khi trial đã hết hạn và chưa mua gói', async () => {
+      const pastTrial = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+      prisma.tenant.findUnique.mockResolvedValue({
+        id: 't-expired',
+        packageId: null,
+        package: null,
+        paidUntil: null,
+        trialEndsAt: pastTrial,
+        hasUsedTrial: true,
+      });
+      prisma.package.findFirst.mockResolvedValue(mockFreePkg);
+
+      // Feature broadcast phải bị chặn (throw 403)
+      await expect(service.assertFeature('t-expired', 'broadcast')).rejects.toThrow(
+        ForbiddenException,
+      );
+
+      const maxZalo = await service.getQuotaValue('t-expired', 'maxZaloAccounts');
+      expect(maxZalo).toBe(1);
+    });
   });
 });
