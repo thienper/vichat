@@ -438,6 +438,10 @@ model Task {
   relatedCustomerId String?
   relatedCustomer   Customer? @relation(fields: [relatedCustomerId], references: [id], onDelete: SetNull)
   createdBy         String
+  responseNote      String?
+  responseAt        DateTime?
+  proofNote         String?
+  proofImages       String[]  @default([])
   completedAt       DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt

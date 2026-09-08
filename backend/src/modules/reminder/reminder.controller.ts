@@ -13,7 +13,7 @@ import {
 import { Request } from 'express';
 import { ReminderService } from './reminder.service';
 import { CreateTaskDto } from './dto/create-task.dto';
-import { UpdateTaskDto } from './dto/update-task.dto';
+import { CompleteTaskDto, RespondTaskDto, UpdateTaskDto } from './dto/update-task.dto';
 
 /**
  * P2 (Task CRM độc lập — "Nhắc việc"). Route `/reminders` — KHÔNG dùng
@@ -71,11 +71,34 @@ export class ReminderController {
     return this.reminderService.update(actor.tenantId, actor, id, dto);
   }
 
-  @Post(':id/complete')
-  async complete(@Req() req: Request, @Param('id') id: string) {
+  /**
+   * POST /api/v1/reminders/:id/respond
+   * Người nhận việc gửi phản hồi / cập nhật tiến độ
+   */
+  @Post(':id/respond')
+  async respond(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() dto: RespondTaskDto,
+  ) {
     const actor = this.getActor(req);
     if (!actor) throw new ForbiddenException('Yêu cầu đăng nhập');
-    return this.reminderService.complete(actor.tenantId, actor, id);
+    return this.reminderService.respond(actor.tenantId, actor, id, dto);
+  }
+
+  /**
+   * POST /api/v1/reminders/:id/complete
+   * Hoàn thành việc kèm ghi chú minh chứng và danh sách ảnh minh chứng
+   */
+  @Post(':id/complete')
+  async complete(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() dto?: CompleteTaskDto,
+  ) {
+    const actor = this.getActor(req);
+    if (!actor) throw new ForbiddenException('Yêu cầu đăng nhập');
+    return this.reminderService.complete(actor.tenantId, actor, id, dto);
   }
 
   @Delete(':id')

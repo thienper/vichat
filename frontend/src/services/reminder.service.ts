@@ -12,6 +12,10 @@ export interface TaskItem {
   relatedCustomerId: string | null;
   relatedCustomer?: { id: string; name: string | null } | null;
   createdBy: string;
+  responseNote?: string | null;
+  responseAt?: string | null;
+  proofNote?: string | null;
+  proofImages?: string[];
   completedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -23,6 +27,7 @@ export interface CreateTaskDto {
   dueAt?: string;
   priority?: 'low' | 'normal' | 'high';
   assignedUserId?: string;
+  assignedUserIds?: string[];
   relatedCustomerId?: string;
 }
 
@@ -34,6 +39,19 @@ export interface UpdateTaskDto {
   status?: 'todo' | 'doing' | 'done';
   assignedUserId?: string;
   relatedCustomerId?: string;
+  responseNote?: string;
+  proofNote?: string;
+  proofImages?: string[];
+}
+
+export interface RespondTaskDto {
+  responseNote: string;
+  status?: 'todo' | 'doing' | 'done';
+}
+
+export interface CompleteTaskDto {
+  proofNote?: string;
+  proofImages?: string[];
 }
 
 export class ReminderService {
@@ -45,12 +63,12 @@ export class ReminderService {
     return ApiService.get(`/reminders${query ? `?${query}` : ''}`);
   }
 
-  static async create(dto: CreateTaskDto): Promise<TaskItem> {
+  static async create(dto: CreateTaskDto): Promise<TaskItem | { count: number; tasks: TaskItem[] }> {
     return ApiService.post('/reminders', dto);
   }
 
   /** Giao 1 việc cho TOÀN BỘ nhân viên — mỗi người 1 bản riêng. Chỉ Manager/OrgAdmin. */
-  static async createForAll(dto: Omit<CreateTaskDto, 'assignedUserId'>): Promise<{ count: number }> {
+  static async createForAll(dto: Omit<CreateTaskDto, 'assignedUserId' | 'assignedUserIds'>): Promise<{ count: number }> {
     return ApiService.post('/reminders/broadcast', dto);
   }
 
@@ -58,8 +76,12 @@ export class ReminderService {
     return ApiService.put(`/reminders/${id}`, dto);
   }
 
-  static async complete(id: string): Promise<TaskItem> {
-    return ApiService.post(`/reminders/${id}/complete`, {});
+  static async respond(id: string, dto: RespondTaskDto): Promise<TaskItem> {
+    return ApiService.post(`/reminders/${id}/respond`, dto);
+  }
+
+  static async complete(id: string, dto?: CompleteTaskDto): Promise<TaskItem> {
+    return ApiService.post(`/reminders/${id}/complete`, dto || {});
   }
 
   static async remove(id: string): Promise<{ success: boolean }> {

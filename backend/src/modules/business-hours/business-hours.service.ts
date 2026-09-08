@@ -10,12 +10,32 @@ export interface BusinessHoursDay {
   end: string;
 }
 
+export interface HolidayRule {
+  id?: string;
+  name: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  isAnnualRecurring?: boolean;
+}
+
+export interface CompensatoryWorkDay {
+  id?: string;
+  date: string; // YYYY-MM-DD
+  note?: string;
+  start: string; // "08:00"
+  end: string; // "18:00"
+}
+
 export interface BusinessHoursConfig {
   /** false = không giới hạn giờ, luôn coi như đang trong giờ làm việc (hành vi mặc định trước đây). */
   enabled: boolean;
   /** IANA timezone name — quyết định "giờ hiện tại" theo múi giờ nào, không phải giờ server. */
   timezone: string;
   schedule: BusinessHoursDay[];
+  /** Danh sách ngày lễ, ngày nghỉ đặc biệt. */
+  holidays?: HolidayRule[];
+  /** Danh sách ngày đi làm bù (ví dụ rơi vào thứ Bảy / Chủ nhật). */
+  compensatoryDays?: CompensatoryWorkDay[];
   /** Tin nhắn tự động gửi cho khách khi họ nhắn ngoài giờ. */
   autoReplyMessage: string;
 }
@@ -26,6 +46,8 @@ const DEFAULT_CONFIG: BusinessHoursConfig = {
   enabled: false,
   timezone: 'Asia/Ho_Chi_Minh',
   schedule: [1, 2, 3, 4, 5].map((dayOfWeek) => ({ dayOfWeek, start: '08:00', end: '18:00' })),
+  holidays: [],
+  compensatoryDays: [],
   autoReplyMessage:
     'Cảm ơn bạn đã nhắn tin! Hiện đang ngoài giờ làm việc, chúng tôi sẽ phản hồi sớm nhất có thể trong giờ hành chính.',
 };
@@ -65,6 +87,8 @@ export class BusinessHoursService {
       ...current,
       ...patch,
       schedule: patch.schedule ?? current.schedule,
+      holidays: patch.holidays ?? current.holidays ?? [],
+      compensatoryDays: patch.compensatoryDays ?? current.compensatoryDays ?? [],
     };
 
     await this.prisma.tenantSetting.upsert({
@@ -86,19 +110,55 @@ export class BusinessHoursService {
     const parts = new Intl.DateTimeFormat('en-US', {
       timeZone: config.timezone,
       weekday: 'short',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
       hour12: false,
     }).formatToParts(now);
 
     const weekdayStr = parts.find((p) => p.type === 'weekday')?.value ?? 'Sun';
+    const yearStr = parts.find((p) => p.type === 'year')?.value ?? '2026';
+    const monthStr = parts.find((p) => p.type === 'month')?.value ?? '01';
+    const dayStr = parts.find((p) => p.type === 'day')?.value ?? '01';
     const hourStr = parts.find((p) => p.type === 'hour')?.value ?? '0';
     const minuteStr = parts.find((p) => p.type === 'minute')?.value ?? '0';
 
+    const currentDateStr = `${yearStr}-${monthStr}-${dayStr}`;
+    const nowMinutes = (Number(hourStr) % 24) * 60 + Number(minuteStr);
+
+    // 1. Kiểm tra Lịch làm bù (Compensatory Work Day) có độ ưu tiên cao nhất
+    if (config.compensatoryDays && config.compensatoryDays.length > 0) {
+      const compDay = config.compensatoryDays.find((c) => c.date === currentDateStr);
+      if (compDay) {
+        const [sh, sm] = compDay.start.split(':').map(Number);
+        const [eh, em] = compDay.end.split(':').map(Number);
+        const startMinutes = sh * 60 + sm;
+        const endMinutes = eh * 60 + em;
+        return nowMinutes >= startMinutes && nowMinutes < endMinutes;
+      }
+    }
+
+    // 2. Kiểm tra Ngày nghỉ lễ / Ngày nghỉ đặc biệt (Holidays)
+    if (config.holidays && config.holidays.length > 0) {
+      const isHoliday = config.holidays.some((h) => {
+        if (h.isAnnualRecurring) {
+          const currentMMDD = `${monthStr}-${dayStr}`;
+          const startMMDD = h.startDate.slice(5);
+          const endMMDD = h.endDate.slice(5);
+          return currentMMDD >= startMMDD && currentMMDD <= endMMDD;
+        }
+        return currentDateStr >= h.startDate && currentDateStr <= h.endDate;
+      });
+      if (isHoliday) {
+        return false;
+      }
+    }
+
+    // 3. Khung giờ làm việc tuần định kỳ
     const dayMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
     const dayOfWeek = dayMap[weekdayStr] ?? 0;
-    // Intl có thể trả "24" cho nửa đêm tùy locale/runtime ICU — chuẩn hóa về 0.
-    const nowMinutes = (Number(hourStr) % 24) * 60 + Number(minuteStr);
 
     return config.schedule
       .filter((s) => s.dayOfWeek === dayOfWeek)

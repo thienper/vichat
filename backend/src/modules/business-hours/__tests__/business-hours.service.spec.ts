@@ -56,6 +56,34 @@ describe('BusinessHoursService (P2 — Ca làm việc/Giờ hành chính)', () =
       const tuesday10am = new Date('2026-08-18T03:00:00.000Z');
       expect(service.isWithinBusinessHours(config, tuesday10am)).toBe(false);
     });
+
+    it('rơi vào ngày nghỉ lễ (holiday) → false dù đang trong khung giờ', () => {
+      const holidayConfig: BusinessHoursConfig = {
+        ...config,
+        holidays: [
+          { name: 'Nghỉ lễ 17/8', startDate: '2026-08-17', endDate: '2026-08-17' },
+        ],
+      };
+      // Thứ 2 17/08/2026, 10:00 VN
+      const monday10am = new Date('2026-08-17T03:00:00.000Z');
+      expect(service.isWithinBusinessHours(holidayConfig, monday10am)).toBe(false);
+    });
+
+    it('rơi vào ngày làm bù (compensatory day) ngoài lịch tuần → true nếu trong giờ làm bù', () => {
+      const compConfig: BusinessHoursConfig = {
+        ...config,
+        compensatoryDays: [
+          { date: '2026-08-16', start: '08:00', end: '12:00', note: 'Chủ nhật làm bù' },
+        ],
+      };
+      // Chủ nhật 16/08/2026 10:00 giờ VN = 03:00 UTC
+      const sunday10am = new Date('2026-08-16T03:00:00.000Z');
+      expect(service.isWithinBusinessHours(compConfig, sunday10am)).toBe(true);
+
+      // Chủ nhật 16/08/2026 14:00 giờ VN = 07:00 UTC (quá 12:00)
+      const sunday2pm = new Date('2026-08-16T07:00:00.000Z');
+      expect(service.isWithinBusinessHours(compConfig, sunday2pm)).toBe(false);
+    });
   });
 
   describe('getConfig', () => {

@@ -1,9 +1,16 @@
 'use client';
-
 import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import Topbar from '@/components/layout/Topbar';
-import { AiService, AiConfig, PersonaItem, ScenarioItem, SandboxChatResponse } from '@/services/ai.service';
+import {
+  AiService,
+  AiConfig,
+  PersonaItem,
+  ScenarioItem,
+  SandboxChatResponse,
+  IndustryCategory,
+  IndustryTemplate,
+} from '@/services/ai.service';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import { ProductService, Product } from '@/services/product.service';
 import { TagService } from '@/services/tag.service';
@@ -14,9 +21,8 @@ import {
   BarChart, ArrowLeft, Clock, DollarSign, ChevronRight, ChevronDown, CheckCircle2,
   FileText, Folder, Lock, Trash2, Plus, Search, HelpCircle, Layers, Maximize2, Users,
   Package, ShoppingBag, Terminal, Cpu, Play, AlertTriangle, Lightbulb, CheckCheck,
-  BookOpen, Copy,
+  BookOpen, Copy, Calculator, TrendingDown, Zap, Compass, Flame,
 } from 'lucide-react';
-import { INDUSTRY_TEMPLATES, IndustryTemplate } from './ai-industry-templates';
 
 interface ChatMessage {
   id: string;
@@ -26,8 +32,63 @@ interface ChatMessage {
   toolCalls?: any[];
 }
 
+const MODEL_PRICING_CATALOG = [
+  {
+    id: 'gemini-2.5-flash',
+    name: 'Gemini 2.5 Flash',
+    provider: 'Google AI',
+    badge: '🏆 Tối ưu Bán Lẻ & Siêu Tốc',
+    badgeColor: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20',
+    inputPer1M: 0.075,
+    outputPer1M: 0.30,
+    latency: '< 0.8s',
+    highlight: 'Rẻ nhất thị trường, tốc độ cực nhanh, hiểu tiếng Việt tự nhiên và tra cứu sản phẩm xuất sắc.',
+    criteria: 'Tốc độ phản hồi tức thì (< 0.8s), chi phí rẻ nhất, phù hợp bán lẻ & chốt đơn nhanh',
+    recommendedFor: 'Cửa hàng thời trang, mỹ phẩm, ăn uống, đồ gia dụng, lượng chat lớn',
+  },
+  {
+    id: 'gpt-4o-mini',
+    name: 'GPT-4o mini',
+    provider: 'OpenAI',
+    badge: '🎯 Logic & Đọc hiểu kỹ thuật',
+    badgeColor: 'bg-blue-500/10 text-blue-600 border-blue-500/20',
+    inputPer1M: 0.15,
+    outputPer1M: 0.60,
+    latency: '~1.2s - 1.5s',
+    highlight: 'Lý luận logic rất tốt, tuân thủ chặt chẽ chính sách bán hàng và thông số kỹ thuật.',
+    criteria: 'Tư duy logic cao, ghi nhớ chính sách và tư vấn thông số kỹ thuật chuẩn xác',
+    recommendedFor: 'Điện tử, thiết bị công nghệ, khóa cửa thông minh, so sánh sản phẩm phức tạp',
+  },
+  {
+    id: 'deepseek-chat',
+    name: 'DeepSeek V3',
+    provider: 'DeepSeek AI',
+    badge: '💸 Tiết Kiệm Chi Phí Tối Đa',
+    badgeColor: 'bg-indigo-500/10 text-indigo-600 border-indigo-500/20',
+    inputPer1M: 0.14,
+    outputPer1M: 0.28,
+    latency: '~1.8s - 2.5s',
+    highlight: 'Chi phí Output cực rẻ, xử lý văn bản tiếng Việt trôi chảy, hỗ trợ reasoning tốt.',
+    criteria: 'Chi phí Output cực rẻ, văn phong tự nhiên, tóm tắt và hiểu ngữ cảnh tiếng Việt tốt',
+    recommendedFor: 'Cửa hàng muốn tối ưu ngân sách tối đa, giải đáp các câu hỏi thường gặp',
+  },
+  {
+    id: 'claude-3-5-haiku-20241022',
+    name: 'Claude 3.5 Haiku',
+    provider: 'Anthropic',
+    badge: '🖋️ Văn phong mượt mà & Tinh tế',
+    badgeColor: 'bg-amber-500/10 text-amber-600 border-amber-500/20',
+    inputPer1M: 0.80,
+    outputPer1M: 4.00,
+    latency: '~1.0s - 1.4s',
+    highlight: 'Giọng điệu đồng cảm, lịch thiệp, câu chữ rất tự nhiên và thuyết phục khách hàng.',
+    criteria: 'Văn phong mềm mại, đồng cảm, lịch thiệp, câu chữ trau chuốt như chuyên viên CSKH',
+    recommendedFor: 'Spa, Thẩm mỹ viện, Bất động sản, Thiết kế nội thất, Dịch vụ cao cấp / VIP',
+  },
+];
+
 export default function AiAssistantSettingsPage() {
-  const [mainTab, setMainTab] = useState<'config' | 'product' | 'persona' | 'scenario' | 'chat'>('config');
+  const [mainTab, setMainTab] = useState<'config' | 'pricing' | 'product' | 'persona' | 'scenario' | 'chat'>('config');
 
   // Real Database Entities
   const [channels, setChannels] = useState<ChannelItem[]>([]);
@@ -91,11 +152,19 @@ export default function AiAssistantSettingsPage() {
   });
   const [savingPersona, setSavingPersona] = useState(false);
 
-  // Industry Template Library Modal States
+  // Industry Template Library Modal States (Loaded from Backend DB)
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
+  const [dbCategories, setDbCategories] = useState<IndustryCategory[]>([]);
+  const [dbTemplates, setDbTemplates] = useState<IndustryTemplate[]>([]);
+  const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [templateSearchQuery, setTemplateSearchQuery] = useState('');
   const [selectedTemplateCategory, setSelectedTemplateCategory] = useState('all');
   const [previewingTemplate, setPreviewingTemplate] = useState<IndustryTemplate | null>(null);
+
+  // Pricing Forecast & Estimation States
+  const [forecastDailyMessages, setForecastDailyMessages] = useState<number>(200);
+  const [forecastModel, setForecastModel] = useState<string>('gemini-2.5-flash');
+  const [forecastContextCount, setForecastContextCount] = useState<number>(15);
 
   // Tab 4: Scenario & Exclusion States
   const [scenarios, setScenarios] = useState<ScenarioItem[]>([]);
@@ -186,16 +255,55 @@ export default function AiAssistantSettingsPage() {
           setSelectedChannelId(loadedChannels[0].id);
         }
 
-        if (loadedPersonas.length > 0) {
+          if (loadedPersonas.length > 0) {
           const initP = loadedPersonas.find((p) => p.scope === 'shared') || loadedPersonas[0];
           setCurrentPersonaForm(initP);
         }
+
+        // Fetch dynamic industry categories & templates from DB
+        const [cats, tpls] = await Promise.all([
+          AiService.getIndustryCategories().catch(() => []),
+          AiService.getIndustryTemplates().catch(() => []),
+        ]);
+        setDbCategories(cats);
+        setDbTemplates(tpls);
       } catch (err) {
         console.error('Failed to load AI data', err);
       }
     }
     loadData();
   }, []);
+
+  const loadTemplatesFromDb = async (categoryId?: string, search?: string) => {
+    setLoadingTemplates(true);
+    try {
+      const templates = await AiService.getIndustryTemplates(categoryId, search);
+      setDbTemplates(templates);
+    } catch (err: any) {
+      toast.error('Không tải được mẫu kịch bản: ' + (err?.message || err));
+    } finally {
+      setLoadingTemplates(false);
+    }
+  };
+
+  const applyModelFromPricing = (modelId: string) => {
+    const found = MODEL_PRICING_CATALOG.find((m) => m.id === modelId);
+    if (!found) return;
+    if (modelId.startsWith('gemini')) {
+      setProvider('gemini');
+      setSelectedModels((prev) => ({ ...prev, gemini: modelId }));
+    } else if (modelId.startsWith('gpt')) {
+      setProvider('openai');
+      setSelectedModels((prev) => ({ ...prev, openai: modelId }));
+    } else if (modelId.startsWith('deepseek')) {
+      setProvider('deepseek');
+      setSelectedModels((prev) => ({ ...prev, deepseek: modelId }));
+    } else if (modelId.startsWith('claude')) {
+      setProvider('claude');
+      setSelectedModels((prev) => ({ ...prev, claude: modelId }));
+    }
+    toast.success(`Đã chọn ${found.name}. Bạn có thể vào tab "Cấu hình chung" để lưu.`);
+  };
 
   // Sync Persona Form when switching scopes
   const handleSelectPersonaScope = (scope: 'shared' | 'channel', channelId?: string) => {
@@ -418,6 +526,17 @@ export default function AiAssistantSettingsPage() {
           </button>
 
           <button
+            onClick={() => setMainTab('pricing')}
+            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+              mainTab === 'pricing'
+                ? 'bg-primary-500 text-white shadow-sm'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <DollarSign className="w-4 h-4 text-emerald-500" /> Bảng giá &amp; Dự báo chi phí
+          </button>
+
+          <button
             onClick={() => setMainTab('product')}
             className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
               mainTab === 'product'
@@ -486,6 +605,33 @@ export default function AiAssistantSettingsPage() {
                   <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary-500"></div>
                 </label>
               </div>
+            </div>
+
+            {/* Recommendation Banner linking to Pricing */}
+            <div className="bg-linear-to-r from-emerald-500/10 via-primary-500/10 to-indigo-500/10 border border-emerald-200/80 rounded-2xl p-4 flex items-center justify-between gap-4 flex-wrap">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-700 flex items-center justify-center shrink-0">
+                  <Flame className="w-5 h-5 text-emerald-600" />
+                </div>
+                <div>
+                  <h5 className="font-bold text-xs text-slate-800 flex items-center gap-2">
+                    💡 Khuyến nghị lựa chọn Model AI tối ưu chi phí &amp; hiệu năng
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold">
+                      Gợi ý
+                    </span>
+                  </h5>
+                  <p className="text-[11px] text-slate-600 mt-0.5">
+                    Shop bán lẻ &amp; lượng chat lớn nên chọn <strong>Gemini 2.5 Flash</strong> (rẻ nhất, siêu tốc), sản phẩm kỹ thuật chọn <strong>GPT-4o mini</strong>, dịch vụ VIP chọn <strong>Claude 3.5 Haiku</strong>. Xem bảng so sánh &amp; máy tính dự báo 30 ngày.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMainTab('pricing')}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-xs shrink-0 cursor-pointer"
+              >
+                <Calculator className="w-3.5 h-3.5" /> Xem Bảng giá &amp; Dự báo chi phí
+              </button>
             </div>
 
             {/* Provider & Model Selection */}
@@ -846,6 +992,378 @@ export default function AiAssistantSettingsPage() {
           </div>
         )}
 
+        {/* ================= TAB PRICING: BẢNG GIÁ & DỰ BÁO CHI PHÍ ================= */}
+        {mainTab === 'pricing' && (
+          <div className="space-y-6 animate-in fade-in duration-150">
+            {/* Header / Intro Card */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
+              <div className="flex items-start justify-between gap-4 flex-wrap">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="p-2 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200">
+                      <DollarSign className="w-5 h-5" />
+                    </span>
+                    <div>
+                      <h3 className="font-black text-base text-slate-800">
+                        Bảng Giá AI &amp; Gợi Ý Lựa Chọn Model Phù Hợp
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Tỷ giá tạm tính: 1 USD ≈ 25.400 VNĐ. Chi phí trả trực tiếp cho nhà cung cấp AI (Google, OpenAI, DeepSeek, Anthropic) theo dung lượng sử dụng thực tế (Pay-as-you-go). Bạn chỉ cần chọn 1 model duy nhất tối ưu nhất cho toàn bộ cửa hàng.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center gap-1.5">
+                    <Zap className="w-3.5 h-3.5" /> Tiết kiệm 97% - 99% so với nhân viên trực chat
+                  </span>
+                </div>
+              </div>
+
+              {/* Strategic Guide by Business Needs */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+                <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-emerald-800 flex items-center gap-1.5">
+                      <Flame className="w-4 h-4 text-emerald-600" /> Bán Lẻ &amp; Tốc Độ Siêu Nhanh
+                    </span>
+                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-200 text-emerald-900">
+                      Rẻ nhất thị trường
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 leading-relaxed">
+                    Khuyên dùng <strong>Gemini 2.5 Flash</strong>. Phản hồi dưới 0.8 giây, tiếng Việt tự nhiên và giá token chỉ ~1.900đ / 1M token input. Lý tưởng cho 90% shop thời trang, F&amp;B, mỹ phẩm, đồ gia dụng.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl border border-blue-200 bg-blue-50/40 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-blue-800 flex items-center gap-1.5">
+                      <Sliders className="w-4 h-4 text-blue-600" /> Tư Vấn Kỹ Thuật &amp; Logic Cao
+                    </span>
+                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-blue-200 text-blue-900">
+                      Chính xác cao
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 leading-relaxed">
+                    Khuyên dùng <strong>GPT-4o mini</strong>. Khả năng đọc hiểu tài liệu, so sánh thông số kỹ thuật, tuân thủ chặt chẽ chính sách bán hàng và bảng giá phức tạp mà không bị nhầm lẫn.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl border border-amber-200 bg-amber-50/40 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-amber-800 flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-amber-600" /> Dịch Vụ Cao Cấp / Khách VIP
+                    </span>
+                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-200 text-amber-900">
+                      Văn phong tinh tế
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 leading-relaxed">
+                    Khuyên dùng <strong>Claude 3.5 Haiku</strong>. Giọng điệu đồng cảm, lịch sự, câu chữ uyển chuyển như chuyên viên CSKH chuyên nghiệp. Rất thích hợp cho Spa, Thẩm mỹ, Bất động sản, Thiết kế nội thất.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Model Pricing Cards Catalog */}
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+              {MODEL_PRICING_CATALOG.map((m) => {
+                const isSelected = selectedModels[provider] === m.id;
+                return (
+                  <div
+                    key={m.id}
+                    className={`bg-white rounded-2xl border p-5 shadow-xs flex flex-col justify-between transition hover:shadow-md ${
+                      isSelected ? 'border-primary-500 ring-2 ring-primary-500/20' : 'border-slate-200'
+                    }`}
+                  >
+                    <div className="space-y-4">
+                      {/* Header */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                            {m.provider}
+                          </span>
+                          {isSelected && (
+                            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-primary-100 text-primary-700 flex items-center gap-1">
+                              <Check className="w-3 h-3" /> Đang chọn
+                            </span>
+                          )}
+                        </div>
+                        <h4 className="font-extrabold text-sm text-slate-800">{m.name}</h4>
+                        <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${m.badgeColor}`}>
+                          {m.badge}
+                        </span>
+                      </div>
+
+                      {/* Pricing Specs */}
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-2 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-500">Token Đầu Vào (Input):</span>
+                          <span className="font-bold text-slate-800">
+                            ${m.inputPer1M} <span className="text-[10px] text-slate-400 font-normal">/ 1M</span>
+                            <span className="block text-[10px] text-emerald-600 font-medium text-right">
+                              ≈ {(m.inputPer1M * 25400).toLocaleString('vi-VN')} đ
+                            </span>
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
+                          <span className="text-slate-500">Token Trả Lời (Output):</span>
+                          <span className="font-bold text-slate-800">
+                            ${m.outputPer1M} <span className="text-[10px] text-slate-400 font-normal">/ 1M</span>
+                            <span className="block text-[10px] text-emerald-600 font-medium text-right">
+                              ≈ {(m.outputPer1M * 25400).toLocaleString('vi-VN')} đ
+                            </span>
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
+                          <span className="text-slate-500">Độ trễ trung bình:</span>
+                          <span className="font-extrabold text-blue-600">{m.latency}</span>
+                        </div>
+                      </div>
+
+                      {/* Details */}
+                      <div className="space-y-2 text-[11px] leading-relaxed">
+                        <p className="text-slate-600">
+                          <strong>Điểm mạnh:</strong> {m.highlight}
+                        </p>
+                        <p className="text-slate-600">
+                          <strong>Tiêu chí lựa chọn:</strong> {m.criteria}
+                        </p>
+                        <p className="text-slate-600">
+                          <strong>Phù hợp cho:</strong> {m.recommendedFor}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="pt-4 mt-4 border-t border-slate-100 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForecastModel(m.id);
+                          toast.success(`Đã đưa model ${m.name} vào máy tính dự báo.`);
+                        }}
+                        className="flex-1 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition cursor-pointer text-center"
+                      >
+                        Dự báo chi phí
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyModelFromPricing(m.id)}
+                        className={`px-3 py-2 rounded-xl text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1 ${
+                          isSelected
+                            ? 'bg-slate-100 text-slate-400 cursor-default'
+                            : 'bg-primary-500 hover:bg-primary-600 text-white shadow-2xs'
+                        }`}
+                      >
+                        {isSelected ? 'Đang dùng' : 'Chọn dùng'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Interactive 30-Day Cost Estimator Tool */}
+            {(() => {
+              const currentModelObj = MODEL_PRICING_CATALOG.find((m) => m.id === forecastModel) || MODEL_PRICING_CATALOG[0];
+              const avgInputTokensPerTurn = 200 + forecastContextCount * 70 + 60;
+              const avgOutputTokensPerTurn = 220;
+
+              const dailyInputTokens = forecastDailyMessages * avgInputTokensPerTurn;
+              const dailyOutputTokens = forecastDailyMessages * avgOutputTokensPerTurn;
+              const dailyTotalTokens = dailyInputTokens + dailyOutputTokens;
+
+              const dailyCostUsd = (dailyInputTokens / 1_000_000) * currentModelObj.inputPer1M + (dailyOutputTokens / 1_000_000) * currentModelObj.outputPer1M;
+              const monthlyCostUsd = dailyCostUsd * 30;
+              const dailyCostVnd = Math.round(dailyCostUsd * 25400);
+              const monthlyCostVnd = Math.round(monthlyCostUsd * 25400);
+
+              const humanStaffSalaryVnd = 7_500_000;
+              const savingsPercent = Math.max(90, Math.min(99.9, Math.round(((humanStaffSalaryVnd - monthlyCostVnd) / humanStaffSalaryVnd) * 100)));
+
+              return (
+                <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-7 shadow-xs space-y-6">
+                  <div className="flex items-start justify-between gap-4 flex-wrap pb-4 border-b border-slate-100">
+                    <div>
+                      <h4 className="font-black text-base text-slate-800 flex items-center gap-2">
+                        <Calculator className="w-5 h-5 text-emerald-600" /> Công Cụ Dự Báo Chi Phí AI Trong 1 Tháng (30 Ngày)
+                      </h4>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Ước lượng chi phí token hàng tháng dựa trên lượng tin nhắn thực tế của cửa hàng bạn.
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-slate-500">Model đang tính:</span>
+                      <select
+                        value={forecastModel}
+                        onChange={(e) => setForecastModel(e.target.value)}
+                        className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold bg-white text-slate-800 outline-none focus:border-primary-500"
+                      >
+                        {MODEL_PRICING_CATALOG.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} ({m.provider})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Input Controls */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {/* Daily Messages */}
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-bold text-slate-700">
+                          Số tin nhắn khách hàng gửi / ngày:
+                        </label>
+                        <span className="text-sm font-black text-primary-600">
+                          {forecastDailyMessages.toLocaleString('vi-VN')} tin / ngày
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <input
+                          type="range"
+                          min={10}
+                          max={2000}
+                          step={10}
+                          value={forecastDailyMessages}
+                          onChange={(e) => setForecastDailyMessages(Number(e.target.value))}
+                          className="w-full accent-primary-500"
+                        />
+                      </div>
+
+                      {/* Quick Presets */}
+                      <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                        <span className="text-[11px] text-slate-400 font-medium">Chọn nhanh:</span>
+                        {[50, 100, 200, 500, 1000, 2000].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setForecastDailyMessages(preset)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                              forecastDailyMessages === preset
+                                ? 'bg-primary-500 text-white shadow-2xs'
+                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                            }`}
+                          >
+                            {preset} tin
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Context History Depth */}
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-bold text-slate-700">
+                          Độ dài ngữ cảnh lịch sử đọc kèm:
+                        </label>
+                        <span className="text-sm font-black text-slate-800">
+                          {forecastContextCount} tin nhắn gần nhất
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <input
+                          type="range"
+                          min={5}
+                          max={30}
+                          step={5}
+                          value={forecastContextCount}
+                          onChange={(e) => setForecastContextCount(Number(e.target.value))}
+                          className="w-full accent-primary-500"
+                        />
+                      </div>
+
+                      <p className="text-[11px] text-slate-400">
+                        Ước tính trung bình mỗi lượt trả lời: ~{avgInputTokensPerTurn.toLocaleString('vi-VN')} tokens đầu vào, ~{avgOutputTokensPerTurn.toLocaleString('vi-VN')} tokens trả lời.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Calculation Result Cards */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
+                    <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1">
+                      <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+                        Tổng tin AI trả lời (30 ngày)
+                      </span>
+                      <div className="text-xl font-black text-slate-800">
+                        {(forecastDailyMessages * 30).toLocaleString('vi-VN')} <span className="text-xs font-medium text-slate-400">tin nhắn</span>
+                      </div>
+                      <span className="text-[11px] text-slate-400 block">
+                        ≈ {(dailyTotalTokens * 30 / 1_000_000).toFixed(2)} triệu tokens
+                      </span>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1">
+                      <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+                        Chi phí dự kiến / ngày
+                      </span>
+                      <div className="text-xl font-black text-slate-800">
+                        {dailyCostVnd.toLocaleString('vi-VN')} <span className="text-xs font-medium text-slate-400">VNĐ</span>
+                      </div>
+                      <span className="text-[11px] text-slate-400 block">
+                        ≈ ${dailyCostUsd.toFixed(4)} / ngày
+                      </span>
+                    </div>
+
+                    {/* Big Monthly Highlight */}
+                    <div className="p-4 rounded-2xl bg-linear-to-br from-emerald-500/10 to-teal-500/10 border border-emerald-300 space-y-1 sm:col-span-2 lg:col-span-1">
+                      <span className="text-[11px] font-black text-emerald-800 uppercase tracking-wide flex items-center gap-1">
+                        <Flame className="w-3.5 h-3.5 text-emerald-600" /> Dự báo Chi phí 1 Tháng (30 Ngày)
+                      </span>
+                      <div className="text-2xl font-black text-emerald-700">
+                        {monthlyCostVnd.toLocaleString('vi-VN')} <span className="text-sm font-bold">VNĐ</span>
+                      </div>
+                      <span className="text-[11px] font-bold text-emerald-600 block">
+                        ≈ ${monthlyCostUsd.toFixed(2)} USD / tháng
+                      </span>
+                    </div>
+
+                    {/* Comparison with Human Agent */}
+                    <div className="p-4 rounded-2xl bg-linear-to-br from-indigo-500/10 to-blue-500/10 border border-indigo-200 space-y-1 sm:col-span-2 lg:col-span-1">
+                      <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wide flex items-center gap-1">
+                        <TrendingDown className="w-3.5 h-3.5 text-indigo-600" /> So với 1 nhân sự trực chat
+                      </span>
+                      <div className="text-xl font-black text-indigo-900">
+                        Tiết kiệm ~{savingsPercent}%
+                      </div>
+                      <span className="text-[11px] text-slate-500 block">
+                        (Nhân viên ~{humanStaffSalaryVnd.toLocaleString('vi-VN')}đ vs AI {monthlyCostVnd.toLocaleString('vi-VN')}đ)
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Call to action */}
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-4 flex-wrap">
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                      <div className="text-xs text-slate-700">
+                        Bạn thấy model <strong>{currentModelObj.name}</strong> phù hợp với nhu cầu và ngân sách của bạn?
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        applyModelFromPricing(currentModelObj.id);
+                        setMainTab('config');
+                      }}
+                      className="px-4 py-2 rounded-xl bg-primary-500 hover:bg-primary-600 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer"
+                    >
+                      <Check className="w-4 h-4" /> Áp dụng {currentModelObj.name} ngay
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
         {/* ================= TAB 2: DỮ LIỆU SẢN PHẨM (AI GROUNDING) ================= */}
         {mainTab === 'product' && (
           <div className="space-y-5 animate-in fade-in duration-150">
@@ -1068,7 +1586,7 @@ export default function AiAssistantSettingsPage() {
                       }}
                       className="px-3.5 py-1.5 rounded-xl border border-primary-200 bg-primary-50 text-[11px] font-bold text-primary-700 hover:bg-primary-100 transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
                     >
-                      <Sparkles className="w-3.5 h-3.5 text-primary-600" /> Chọn mẫu theo ngành nghề ({INDUSTRY_TEMPLATES.length} mẫu)
+                      <Sparkles className="w-3.5 h-3.5 text-primary-600" /> Chọn mẫu theo ngành nghề ({dbTemplates.length} mẫu)
                     </button>
                     {currentPersonaForm.rawMarkdown && (
                       <button
@@ -1144,11 +1662,11 @@ export default function AiAssistantSettingsPage() {
                     <h3 className="font-extrabold text-base text-slate-800 flex items-center gap-2">
                       Kho Mẫu Ngữ Cảnh Chuẩn Theo Ngành Nghề
                       <span className="text-xs px-2 py-0.5 rounded-full bg-primary-100 text-primary-700 font-bold">
-                        {INDUSTRY_TEMPLATES.length} mẫu có sẵn
+                        {dbTemplates.length} mẫu có sẵn
                       </span>
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Chọn mẫu kịch bản được viết chuẩn chỉ, tối ưu sẵn quy trình tư vấn và chốt đơn cho từng lĩnh vực kinh doanh.
+                      Chọn mẫu kịch bản được viết chuẩn chỉ từ cơ sở dữ liệu, tối ưu sẵn quy trình tư vấn và chốt đơn cho từng lĩnh vực kinh doanh.
                     </p>
                   </div>
                 </div>
@@ -1177,17 +1695,17 @@ export default function AiAssistantSettingsPage() {
 
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200">
-                        {previewingTemplate.category}
+                        {previewingTemplate.category?.name || 'Ngành nghề'}
                       </span>
                       <button
                         type="button"
                         onClick={() => {
                           setCurrentPersonaForm({
                             ...currentPersonaForm,
-                            rawMarkdown: previewingTemplate.promptContent,
+                            rawMarkdown: previewingTemplate.systemPrompt,
                           });
                           setIsTemplateModalOpen(false);
-                          toast.success(`Đã áp dụng mẫu "${previewingTemplate.name}"! Nhớ bấm "Lưu ngữ cảnh AI" để hoàn tất.`);
+                          toast.success(`Đã áp dụng mẫu "${previewingTemplate.title}"! Nhớ bấm "Lưu ngữ cảnh AI" để hoàn tất.`);
                         }}
                         className="px-5 py-2 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 active:scale-[0.99] transition cursor-pointer shadow-md shadow-blue-500/20 flex items-center gap-2"
                       >
@@ -1197,15 +1715,15 @@ export default function AiAssistantSettingsPage() {
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <span className="text-2xl p-2 rounded-2xl bg-slate-100 border border-slate-200">{previewingTemplate.icon}</span>
+                    <span className="text-2xl p-2 rounded-2xl bg-slate-100 border border-slate-200">{previewingTemplate.icon || '💼'}</span>
                     <div>
-                      <h4 className="font-extrabold text-sm text-slate-800">{previewingTemplate.name}</h4>
+                      <h4 className="font-extrabold text-sm text-slate-800">{previewingTemplate.title}</h4>
                       <p className="text-xs text-slate-500">{previewingTemplate.description}</p>
                     </div>
                   </div>
 
                   <div className="bg-slate-900 text-slate-100 p-5 rounded-2xl border border-slate-800 font-mono text-xs leading-relaxed whitespace-pre-wrap max-h-[420px] overflow-y-auto">
-                    {previewingTemplate.promptContent}
+                    {previewingTemplate.systemPrompt}
                   </div>
                 </div>
               ) : (
@@ -1238,18 +1756,33 @@ export default function AiAssistantSettingsPage() {
 
                     {/* Category Tabs */}
                     <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
-                      {['all', ...Array.from(new Set(INDUSTRY_TEMPLATES.map((t) => t.category)))].map((cat) => (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTemplateCategory('all')}
+                        className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition cursor-pointer ${
+                          selectedTemplateCategory === 'all'
+                            ? 'bg-primary-500 text-white shadow-2xs'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        ✨ Tất cả ngành nghề ({dbTemplates.length})
+                      </button>
+                      {dbCategories.map((cat) => (
                         <button
-                          key={cat}
+                          key={cat.id}
                           type="button"
-                          onClick={() => setSelectedTemplateCategory(cat)}
-                          className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition cursor-pointer ${
-                            selectedTemplateCategory === cat
+                          onClick={() => setSelectedTemplateCategory(cat.id)}
+                          className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
+                            selectedTemplateCategory === cat.id
                               ? 'bg-primary-500 text-white shadow-2xs'
                               : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                           }`}
                         >
-                          {cat === 'all' ? '✨ Tất cả ngành nghề' : cat}
+                          <span>{cat.icon}</span>
+                          <span>{cat.name}</span>
+                          {cat._count?.templates !== undefined && (
+                            <span className="text-[10px] opacity-80">({cat._count.templates})</span>
+                          )}
                         </button>
                       ))}
                     </div>
@@ -1257,66 +1790,80 @@ export default function AiAssistantSettingsPage() {
 
                   {/* Cards Grid */}
                   <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {INDUSTRY_TEMPLATES.filter((tpl) => {
-                        const matchesCat = selectedTemplateCategory === 'all' || tpl.category === selectedTemplateCategory;
-                        const matchesSearch =
-                          !templateSearchQuery.trim() ||
-                          tpl.name.toLowerCase().includes(templateSearchQuery.toLowerCase()) ||
-                          tpl.description.toLowerCase().includes(templateSearchQuery.toLowerCase()) ||
-                          tpl.category.toLowerCase().includes(templateSearchQuery.toLowerCase());
-                        return matchesCat && matchesSearch;
-                      }).map((tpl) => (
-                        <div
-                          key={tpl.id}
-                          className="bg-white border border-slate-200 hover:border-primary-400 rounded-2xl p-4.5 shadow-2xs hover:shadow-md transition flex flex-col justify-between group space-y-3"
-                        >
-                          <div className="space-y-2.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-2xl p-2 rounded-xl bg-slate-50 border border-slate-100 group-hover:scale-105 transition shrink-0">
-                                {tpl.icon}
-                              </span>
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 truncate">
-                                {tpl.category}
-                              </span>
-                            </div>
-
-                            <div>
-                              <h4 className="font-extrabold text-xs text-slate-800 group-hover:text-primary-600 transition line-clamp-1">
-                                {tpl.name}
-                              </h4>
-                              <p className="text-[11px] text-slate-500 mt-1 leading-relaxed line-clamp-2">
-                                {tpl.description}
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
-                            <button
-                              type="button"
-                              onClick={() => setPreviewingTemplate(tpl)}
-                              className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer flex items-center justify-center gap-1"
+                    {loadingTemplates ? (
+                      <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-2">
+                        <RefreshCw className="w-6 h-6 animate-spin text-primary-500" />
+                        <span className="text-xs">Đang tải kho mẫu ngành nghề...</span>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {dbTemplates
+                          .filter((tpl) => {
+                            const matchesCat =
+                              selectedTemplateCategory === 'all' ||
+                              tpl.categoryId === selectedTemplateCategory ||
+                              tpl.category?.slug === selectedTemplateCategory;
+                            const matchesSearch =
+                              !templateSearchQuery.trim() ||
+                              tpl.title.toLowerCase().includes(templateSearchQuery.toLowerCase()) ||
+                              (tpl.description && tpl.description.toLowerCase().includes(templateSearchQuery.toLowerCase())) ||
+                              (tpl.category?.name && tpl.category.name.toLowerCase().includes(templateSearchQuery.toLowerCase()));
+                            return matchesCat && matchesSearch;
+                          })
+                          .map((tpl) => (
+                            <div
+                              key={tpl.id}
+                              className="bg-white border border-slate-200 hover:border-primary-400 rounded-2xl p-4.5 shadow-2xs hover:shadow-md transition flex flex-col justify-between group space-y-3"
                             >
-                              <Eye className="w-3 h-3 text-slate-500" /> Xem thử
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setCurrentPersonaForm({
-                                  ...currentPersonaForm,
-                                  rawMarkdown: tpl.promptContent,
-                                });
-                                setIsTemplateModalOpen(false);
-                                toast.success(`Đã áp dụng mẫu "${tpl.name}"! Nhớ bấm "Lưu ngữ cảnh AI" để hoàn tất.`);
-                              }}
-                              className="px-2.5 py-1.5 rounded-xl bg-primary-500 text-white text-[11px] font-bold hover:bg-primary-600 transition cursor-pointer flex items-center justify-center gap-1 shadow-2xs"
-                            >
-                              <Check className="w-3 h-3" /> Áp dụng
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                              <div className="space-y-2.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-2xl p-2 rounded-xl bg-slate-50 border border-slate-100 group-hover:scale-105 transition shrink-0">
+                                    {tpl.icon || '💼'}
+                                  </span>
+                                  {tpl.category?.name && (
+                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 truncate">
+                                      {tpl.category.name}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div>
+                                  <h4 className="font-extrabold text-xs text-slate-800 group-hover:text-primary-600 transition line-clamp-1">
+                                    {tpl.title}
+                                  </h4>
+                                  <p className="text-[11px] text-slate-500 mt-1 leading-relaxed line-clamp-2">
+                                    {tpl.description || 'Mẫu kịch bản chuyên nghiệp tối ưu cho ngành này.'}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewingTemplate(tpl)}
+                                  className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer flex items-center justify-center gap-1"
+                                >
+                                  <Eye className="w-3 h-3 text-slate-500" /> Xem thử
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCurrentPersonaForm({
+                                      ...currentPersonaForm,
+                                      rawMarkdown: tpl.systemPrompt,
+                                    });
+                                    setIsTemplateModalOpen(false);
+                                    toast.success(`Đã áp dụng mẫu "${tpl.title}"! Nhớ bấm "Lưu ngữ cảnh AI" để hoàn tất.`);
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-xl bg-primary-500 text-white text-[11px] font-bold hover:bg-primary-600 transition cursor-pointer flex items-center justify-center gap-1 shadow-2xs"
+                                >
+                                  <Check className="w-3 h-3" /> Áp dụng
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

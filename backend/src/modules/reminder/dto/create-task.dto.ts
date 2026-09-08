@@ -1,4 +1,4 @@
-import { IsDateString, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsArray, IsDateString, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class CreateTaskDto {
   @IsString()
@@ -22,6 +22,12 @@ export class CreateTaskDto {
   @IsOptional()
   @IsString()
   assignedUserId?: string;
+
+  /** Danh sách nhiều nhân viên được giao việc (multi-assignee) */
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  assignedUserIds?: string[];
 
   @IsOptional()
   @IsString()

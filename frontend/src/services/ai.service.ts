@@ -169,4 +169,46 @@ export class AiService {
   }): Promise<SandboxChatResponse> {
     return ApiService.post<SandboxChatResponse>('/ai/sandbox', payload);
   }
+
+  static async getIndustryCategories(): Promise<IndustryCategory[]> {
+    try {
+      return await ApiService.get<IndustryCategory[]>('/ai/industry-categories');
+    } catch {
+      return [];
+    }
+  }
+
+  static async getIndustryTemplates(categoryId?: string, search?: string): Promise<IndustryTemplate[]> {
+    try {
+      const qs = new URLSearchParams();
+      if (categoryId && categoryId !== 'all') qs.set('categoryId', categoryId);
+      if (search) qs.set('search', search);
+      const query = qs.toString();
+      return await ApiService.get<IndustryTemplate[]>(`/ai/industry-templates${query ? `?${query}` : ''}`);
+    } catch {
+      return [];
+    }
+  }
+}
+
+export interface IndustryCategory {
+  id: string;
+  name: string;
+  slug: string;
+  icon: string;
+  sortOrder: number;
+  _count?: { templates: number };
+}
+
+export interface IndustryTemplate {
+  id: string;
+  categoryId: string;
+  title: string;
+  icon: string;
+  description: string;
+  systemPrompt: string;
+  sampleFAQs?: any;
+  sampleDialogues?: any;
+  suggestedTone?: string;
+  category?: { id: string; name: string; slug: string; icon: string };
 }

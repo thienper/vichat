@@ -8,10 +8,28 @@ export interface BusinessHoursDay {
   end: string;
 }
 
+export interface HolidayRule {
+  id?: string;
+  name: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  isAnnualRecurring?: boolean;
+}
+
+export interface CompensatoryWorkDay {
+  id?: string;
+  date: string; // YYYY-MM-DD
+  note?: string;
+  start: string; // "08:00"
+  end: string; // "18:00"
+}
+
 export interface BusinessHoursConfig {
   enabled: boolean;
   timezone: string;
   schedule: BusinessHoursDay[];
+  holidays?: HolidayRule[];
+  compensatoryDays?: CompensatoryWorkDay[];
   autoReplyMessage: string;
 }
 

@@ -3,11 +3,17 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import Topbar from '@/components/layout/Topbar';
 import toast from 'react-hot-toast';
-import { BusinessHoursService, BusinessHoursConfig } from '@/services/business-hours.service';
+import {
+  BusinessHoursService,
+  BusinessHoursConfig,
+  HolidayRule,
+  CompensatoryWorkDay,
+} from '@/services/business-hours.service';
 import {
   Clock, Check, Loader2, Info, Moon, Sun, MessageSquare, ShieldCheck,
   Sparkles, Calendar, ArrowRight, Bot, User, CheckCircle2, AlertCircle,
-  HelpCircle,
+  HelpCircle, Plus, Trash2, CalendarDays, Flag, Briefcase, CalendarCheck,
+  CalendarOff, Palmtree, X,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -17,6 +23,14 @@ import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog';
 
 const WEEKDAY_LABELS = [
   { value: 1, label: 'Thứ 2' },
@@ -48,6 +62,55 @@ const TEMPLATES = [
   },
 ];
 
+// Danh mục ngày nghỉ lễ chính thức cả năm tại Việt Nam
+const VIETNAM_PUBLIC_HOLIDAYS_PRESET: HolidayRule[] = [
+  {
+    name: 'Tết Dương Lịch',
+    startDate: '2026-01-01',
+    endDate: '2026-01-01',
+    isAnnualRecurring: true,
+  },
+  {
+    name: 'Tết Nguyên Đán (Tết Âm Lịch)',
+    startDate: '2026-02-16',
+    endDate: '2026-02-22',
+    isAnnualRecurring: false,
+  },
+  {
+    name: 'Giỗ Tổ Hùng Vương (10/03 ÂL)',
+    startDate: '2026-04-26',
+    endDate: '2026-04-26',
+    isAnnualRecurring: false,
+  },
+  {
+    name: 'Ngày Chiến Thắng (30/04)',
+    startDate: '2026-04-30',
+    endDate: '2026-04-30',
+    isAnnualRecurring: true,
+  },
+  {
+    name: 'Quốc Tế Lao Động (01/05)',
+    startDate: '2026-05-01',
+    endDate: '2026-05-01',
+    isAnnualRecurring: true,
+  },
+  {
+    name: 'Quốc Khánh Nước CHXHCN Việt Nam (02/09)',
+    startDate: '2026-09-01',
+    endDate: '2026-09-02',
+    isAnnualRecurring: true,
+  },
+];
+
+function formatDateDisplay(ymd: string): string {
+  if (!ymd) return '';
+  const parts = ymd.split('-');
+  if (parts.length === 3) {
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+  return ymd;
+}
+
 export default function BusinessHoursSettingsPage() {
   const currentRole = (() => {
     if (typeof window === 'undefined') return '';
@@ -70,12 +133,32 @@ export default function BusinessHoursSettingsPage() {
   const [timezone, setTimezone] = useState('Asia/Ho_Chi_Minh');
   const [togglingEnabled, setTogglingEnabled] = useState(false);
 
+  // Holidays & Compensatory Days State
+  const [holidays, setHolidays] = useState<HolidayRule[]>([]);
+  const [compensatoryDays, setCompensatoryDays] = useState<CompensatoryWorkDay[]>([]);
+
+  // Holiday Modal State
+  const [showHolidayModal, setShowHolidayModal] = useState(false);
+  const [newHolidayName, setNewHolidayName] = useState('');
+  const [newHolidayStartDate, setNewHolidayStartDate] = useState('');
+  const [newHolidayEndDate, setNewHolidayEndDate] = useState('');
+  const [newHolidayRecurring, setNewHolidayRecurring] = useState(false);
+
+  // Compensatory Work Day Modal State
+  const [showCompModal, setShowCompModal] = useState(false);
+  const [newCompDate, setNewCompDate] = useState('');
+  const [newCompNote, setNewCompNote] = useState('');
+  const [newCompStart, setNewCompStart] = useState(DEFAULT_START);
+  const [newCompEnd, setNewCompEnd] = useState(DEFAULT_END);
+
   useEffect(() => {
     BusinessHoursService.getConfig()
       .then((config) => {
         setEnabled(config.enabled);
         setTimezone(config.timezone || 'Asia/Ho_Chi_Minh');
         setAutoReplyMessage(config.autoReplyMessage || DEFAULT_AUTO_REPLY);
+        setHolidays(config.holidays || []);
+        setCompensatoryDays(config.compensatoryDays || []);
         if (config.schedule && config.schedule.length > 0) {
           setActiveDays(new Set(config.schedule.map((d) => d.dayOfWeek)));
           setStart(config.schedule[0].start || DEFAULT_START);
@@ -118,6 +201,90 @@ export default function BusinessHoursSettingsPage() {
     }
   };
 
+  const handlePreloadVietnamHolidays = () => {
+    const existingNames = new Set(holidays.map((h) => h.name.trim().toLowerCase()));
+    const toAdd = VIETNAM_PUBLIC_HOLIDAYS_PRESET.filter(
+      (p) => !existingNames.has(p.name.trim().toLowerCase())
+    );
+
+    if (toAdd.length === 0) {
+      toast('Tất cả ngày lễ chính thức đã có trong danh sách!', { icon: 'ℹ️' });
+      return;
+    }
+
+    setHolidays((prev) => [...prev, ...toAdd]);
+    toast.success(`Đã thêm ${toAdd.length} ngày lễ chính thức Việt Nam. Nhớ bấm "Lưu cấu hình"!`);
+  };
+
+  const handleAddHoliday = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newHolidayName.trim()) {
+      toast.error('Nhập tên ngày nghỉ lễ');
+      return;
+    }
+    if (!newHolidayStartDate) {
+      toast.error('Chọn ngày bắt đầu nghỉ');
+      return;
+    }
+    const endDate = newHolidayEndDate || newHolidayStartDate;
+    if (newHolidayStartDate > endDate) {
+      toast.error('Ngày bắt đầu không được sau ngày kết thúc');
+      return;
+    }
+
+    const newRule: HolidayRule = {
+      name: newHolidayName.trim(),
+      startDate: newHolidayStartDate,
+      endDate,
+      isAnnualRecurring: newHolidayRecurring,
+    };
+
+    setHolidays((prev) => [...prev, newRule]);
+    setShowHolidayModal(false);
+    setNewHolidayName('');
+    setNewHolidayStartDate('');
+    setNewHolidayEndDate('');
+    setNewHolidayRecurring(false);
+    toast.success('Đã thêm ngày nghỉ lễ vào danh sách tạm');
+  };
+
+  const handleDeleteHoliday = (index: number) => {
+    setHolidays((prev) => prev.filter((_, i) => i !== index));
+    toast.success('Đã xóa ngày nghỉ khỏi danh sách');
+  };
+
+  const handleAddCompensatoryDay = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCompDate) {
+      toast.error('Chọn ngày đi làm bù');
+      return;
+    }
+    if (newCompStart >= newCompEnd) {
+      toast.error('Giờ bắt đầu làm bù phải trước giờ kết thúc');
+      return;
+    }
+
+    const newComp: CompensatoryWorkDay = {
+      date: newCompDate,
+      note: newCompNote.trim() || undefined,
+      start: newCompStart,
+      end: newCompEnd,
+    };
+
+    setCompensatoryDays((prev) => [...prev, newComp]);
+    setShowCompModal(false);
+    setNewCompDate('');
+    setNewCompNote('');
+    setNewCompStart(DEFAULT_START);
+    setNewCompEnd(DEFAULT_END);
+    toast.success('Đã thêm ngày làm bù vào danh sách tạm');
+  };
+
+  const handleDeleteCompensatoryDay = (index: number) => {
+    setCompensatoryDays((prev) => prev.filter((_, i) => i !== index));
+    toast.success('Đã xóa ngày làm bù khỏi danh sách');
+  };
+
   const handleSave = async () => {
     if (enabled && activeDays.size === 0) {
       toast.error('Chọn ít nhất 1 ngày làm việc trong tuần');
@@ -134,10 +301,12 @@ export default function BusinessHoursSettingsPage() {
         enabled,
         timezone,
         schedule,
+        holidays,
+        compensatoryDays,
         autoReplyMessage,
       });
       setEnabled(updated.enabled);
-      toast.success('Đã lưu cấu hình giờ hành chính thành công');
+      toast.success('Đã lưu cấu hình giờ hành chính & ngày nghỉ thành công');
     } catch (err) {
       toast.error((err as Error).message || 'Không thể lưu cấu hình');
     } finally {
@@ -146,15 +315,68 @@ export default function BusinessHoursSettingsPage() {
   };
 
   // Real-time calculation: Is currently within business hours?
-  const isCurrentlyWorking = useMemo(() => {
-    if (!enabled) return true; // Always 24/7 if disabled
-    const now = new Date();
-    const currentDay = now.getDay();
-    if (!activeDays.has(currentDay)) return false;
+  const currentStatus = useMemo(() => {
+    if (!enabled) {
+      return {
+        working: true,
+        reason: 'Chế độ 24/7 (Không giới hạn giờ làm việc)',
+      };
+    }
 
-    const currentHourMin = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    return currentHourMin >= start && currentHourMin <= end;
-  }, [enabled, activeDays, start, end]);
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    const todayStr = `${y}-${m}-${d}`;
+    const curTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+    // 1. Kiểm tra Lịch làm bù (Compensatory Work Day)
+    const comp = compensatoryDays.find((c) => c.date === todayStr);
+    if (comp) {
+      const inCompHours = curTime >= comp.start && curTime <= comp.end;
+      return {
+        working: inCompHours,
+        isCompensatory: true,
+        reason: inCompHours
+          ? `Hôm nay đi làm bù: ${comp.note || 'Lịch làm bù'} (${comp.start} - ${comp.end})`
+          : `Ngoài khung giờ làm bù hôm nay (${comp.start} - ${comp.end})`,
+      };
+    }
+
+    // 2. Kiểm tra Ngày nghỉ lễ (Holiday)
+    const holiday = holidays.find((h) => {
+      if (h.isAnnualRecurring) {
+        const todayMMDD = `${m}-${d}`;
+        return todayMMDD >= h.startDate.slice(5) && todayMMDD <= h.endDate.slice(5);
+      }
+      return todayStr >= h.startDate && todayStr <= h.endDate;
+    });
+
+    if (holiday) {
+      return {
+        working: false,
+        isHoliday: true,
+        reason: `Đang trong kỳ nghỉ lễ: ${holiday.name} (${formatDateDisplay(holiday.startDate)} - ${formatDateDisplay(holiday.endDate)})`,
+      };
+    }
+
+    // 3. Khung giờ tuần bình thường
+    const currentDay = now.getDay();
+    if (!activeDays.has(currentDay)) {
+      return {
+        working: false,
+        reason: 'Hôm nay là ngày nghỉ trong tuần (không có lịch làm việc)',
+      };
+    }
+
+    const inWorkingHours = curTime >= start && curTime <= end;
+    return {
+      working: inWorkingHours,
+      reason: inWorkingHours
+        ? `Đang trong giờ làm việc (${start} - ${end})`
+        : `Ngoài giờ làm việc (Khung làm việc: ${start} - ${end})`,
+    };
+  }, [enabled, activeDays, start, end, holidays, compensatoryDays]);
 
   return (
     <>
@@ -338,6 +560,172 @@ export default function BusinessHoursSettingsPage() {
                   </CardContent>
                 </Card>
 
+                {/* Holidays & Annual Vacation Rules Card */}
+                <Card className="border-border bg-card shadow-xs">
+                  <CardHeader className="pb-3 border-b border-border">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <CardTitle className="text-sm font-semibold flex items-center gap-2 text-foreground">
+                        <Palmtree className="w-4 h-4 text-primary" />
+                        <span>Lịch nghỉ Lễ &amp; Ngày nghỉ trong năm ({holidays.length})</span>
+                      </CardTitle>
+                      {canEdit && (
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={handlePreloadVietnamHolidays}
+                            className="h-8 text-xs gap-1.5 border-primary/30 text-primary hover:bg-primary/10"
+                            title="Tự động thêm các ngày nghỉ lễ chính thức theo luật lao động Việt Nam"
+                          >
+                            <Flag className="w-3.5 h-3.5 text-red-500" />
+                            <span>Nạp ngày Lễ VN (Cả năm)</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => setShowHolidayModal(true)}
+                            className="h-8 text-xs gap-1 shadow-xs"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Thêm ngày nghỉ</span>
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  </CardHeader>
+                  <CardContent className="p-5 space-y-3">
+                    <p className="text-[11px] text-muted-foreground">
+                      Vào các ngày nghỉ lễ này, hệ thống sẽ tự động coi như ngoài giờ làm việc để gửi tin báo bận cho khách hàng và tạm dừng phân phối hội thoại.
+                    </p>
+
+                    {holidays.length === 0 ? (
+                      <div className="text-center py-6 border border-dashed border-border rounded-xl bg-muted/20 space-y-2">
+                        <CalendarOff className="w-8 h-8 mx-auto text-muted-foreground/60" />
+                        <p className="text-xs font-semibold text-foreground">Chưa có ngày nghỉ lễ nào được thiết lập</p>
+                        <p className="text-[11px] text-muted-foreground max-w-sm mx-auto">
+                          Bấm nút &quot;Nạp ngày Lễ VN&quot; bên trên để tự động tải toàn bộ các kỳ nghỉ lễ lớn trong năm của Việt Nam.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {holidays.map((h, idx) => (
+                          <div
+                            key={idx}
+                            className="p-3 rounded-lg border border-border bg-muted/20 hover:bg-muted/40 transition flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-semibold text-foreground">{h.name}</span>
+                                {h.isAnnualRecurring && (
+                                  <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-blue-500/10 text-blue-600 border-blue-500/20">
+                                    Lặp lại hàng năm
+                                  </Badge>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                                <CalendarDays className="w-3.5 h-3.5 text-primary" />
+                                <span>
+                                  {formatDateDisplay(h.startDate)}
+                                  {h.endDate !== h.startDate && ` → ${formatDateDisplay(h.endDate)}`}
+                                </span>
+                              </div>
+                            </div>
+
+                            {canEdit && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => handleDeleteHoliday(idx)}
+                                className="h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 shrink-0"
+                                title="Xóa ngày nghỉ này"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </Button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                {/* Compensatory Work Days Card */}
+                <Card className="border-border bg-card shadow-xs">
+                  <CardHeader className="pb-3 border-b border-border">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <CardTitle className="text-sm font-semibold flex items-center gap-2 text-foreground">
+                        <Briefcase className="w-4 h-4 text-primary" />
+                        <span>Lịch đi làm bù ({compensatoryDays.length})</span>
+                      </CardTitle>
+                      {canEdit && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setShowCompModal(true)}
+                          className="h-8 text-xs gap-1 shadow-xs"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Thêm ngày làm bù</span>
+                        </Button>
+                      )}
+                    </div>
+                  </CardHeader>
+                  <CardContent className="p-5 space-y-3">
+                    <p className="text-[11px] text-muted-foreground">
+                      Ngày làm bù (ví dụ rơi vào Thứ Bảy, Chủ Nhật) có độ ưu tiên cao nhất: hệ thống sẽ mở giờ làm việc bình thường bất kể lịch tuần.
+                    </p>
+
+                    {compensatoryDays.length === 0 ? (
+                      <div className="text-center py-5 border border-dashed border-border rounded-xl bg-muted/20 space-y-1">
+                        <CalendarCheck className="w-7 h-7 mx-auto text-muted-foreground/60" />
+                        <p className="text-xs font-semibold text-foreground">Chưa có lịch đi làm bù nào</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Thiết lập ngày làm bù khi doanh nghiệp đổi ca hoặc làm bù sau các đợt nghỉ lễ dài.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {compensatoryDays.map((c, idx) => (
+                          <div
+                            key={idx}
+                            className="p-3 rounded-lg border border-border bg-muted/20 hover:bg-muted/40 transition flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-semibold text-foreground">
+                                  {formatDateDisplay(c.date)}
+                                </span>
+                                <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-emerald-500/10 text-emerald-600 border-emerald-500/20">
+                                  Làm việc: {c.start} - {c.end}
+                                </Badge>
+                              </div>
+                              {c.note && (
+                                <p className="text-[11px] text-muted-foreground truncate">{c.note}</p>
+                              )}
+                            </div>
+
+                            {canEdit && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => handleDeleteCompensatoryDay(idx)}
+                                className="h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 shrink-0"
+                                title="Xóa lịch làm bù này"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </Button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
                 {/* Auto Reply Message Card */}
                 <Card className="border-border bg-card shadow-xs">
                   <CardHeader className="pb-3 border-b border-border">
@@ -419,26 +807,40 @@ export default function BusinessHoursSettingsPage() {
               <CardContent className="p-4 space-y-3">
                 <div
                   className={`p-3.5 rounded-xl border flex items-center gap-3 ${
-                    isCurrentlyWorking
+                    currentStatus.working
                       ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+                      : currentStatus.isHoliday
+                      ? 'border-purple-500/30 bg-purple-500/10 text-purple-800 dark:text-purple-300'
                       : 'border-indigo-500/30 bg-indigo-500/10 text-indigo-800 dark:text-indigo-300'
                   }`}
                 >
                   <div
                     className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                      isCurrentlyWorking ? 'bg-emerald-500 text-white' : 'bg-indigo-500 text-white'
+                      currentStatus.working
+                        ? 'bg-emerald-500 text-white'
+                        : currentStatus.isHoliday
+                        ? 'bg-purple-500 text-white'
+                        : 'bg-indigo-500 text-white'
                     }`}
                   >
-                    {isCurrentlyWorking ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+                    {currentStatus.working ? (
+                      <Sun className="w-5 h-5" />
+                    ) : currentStatus.isHoliday ? (
+                      <Palmtree className="w-5 h-5" />
+                    ) : (
+                      <Moon className="w-5 h-5" />
+                    )}
                   </div>
                   <div>
                     <p className="text-xs font-bold">
-                      {isCurrentlyWorking ? '🟢 Đang trong giờ làm việc' : '🌙 Đang ngoài khung giờ làm việc'}
+                      {currentStatus.working
+                        ? '🟢 Đang trong giờ làm việc'
+                        : currentStatus.isHoliday
+                        ? '🏖️ Đang trong kỳ nghỉ lễ'
+                        : '🌙 Đang ngoài khung giờ làm việc'}
                     </p>
                     <p className="text-[11px] opacity-90 mt-0.5">
-                      {isCurrentlyWorking
-                        ? 'Tin nhắn khách đến sẽ được tiếp nhận và phân công nhân viên bình thường.'
-                        : 'Hệ thống sẽ gửi ngay tin nhắn tự động báo bận và đưa vào hàng chờ.'}
+                      {currentStatus.reason}
                     </p>
                   </div>
                 </div>
@@ -499,7 +901,7 @@ export default function BusinessHoursSettingsPage() {
               <CardHeader className="pb-3 border-b border-border">
                 <CardTitle className="text-sm font-semibold flex items-center gap-2 text-foreground">
                   <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                  <span>Quy trình vận hành ngoài giờ</span>
+                  <span>Quy trình vận hành ngoài giờ &amp; Ngày lễ</span>
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-4 space-y-3 text-xs text-muted-foreground leading-relaxed">
@@ -516,7 +918,7 @@ export default function BusinessHoursSettingsPage() {
                     2
                   </div>
                   <p>
-                    <strong>Tạm dừng phân bổ tự động:</strong> Giúp nhân viên nghỉ ngơi, tránh bị chuông thông báo làm phiền ban đêm.
+                    <strong>Tạm dừng phân bổ tự động:</strong> Giúp nhân viên nghỉ ngơi trong ngày lễ và buổi tối, tránh bị chuông thông báo làm phiền.
                   </p>
                 </div>
                 <div className="flex items-start gap-2.5">
@@ -524,7 +926,7 @@ export default function BusinessHoursSettingsPage() {
                     3
                   </div>
                   <p>
-                    <strong>Tiếp quản đầu ca sáng:</strong> Hội thoại sẵn sàng trong hàng chờ để nhân viên ưu tiên xử lý ngay khi mở ca.
+                    <strong>Tiếp quản đầu ca làm bù/ca sáng:</strong> Hội thoại sẵn sàng trong hàng chờ để nhân viên ưu tiên xử lý ngay khi mở ca.
                   </p>
                 </div>
               </CardContent>
@@ -535,6 +937,162 @@ export default function BusinessHoursSettingsPage() {
         </div>
 
       </div>
+
+      {/* Add Holiday Dialog */}
+      <Dialog open={showHolidayModal} onOpenChange={setShowHolidayModal}>
+        <DialogContent className="sm:max-w-[460px]">
+          <DialogHeader>
+            <DialogTitle className="text-base font-semibold flex items-center gap-2">
+              <Palmtree className="w-4 h-4 text-primary" />
+              <span>Thêm ngày nghỉ Lễ / Kỳ nghỉ</span>
+            </DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleAddHoliday} className="space-y-4 pt-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="holidayName" className="text-xs font-semibold">
+                Tên ngày nghỉ Lễ <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="holidayName"
+                placeholder="vd: Du lịch công ty 2026, Tết Trung Thu..."
+                value={newHolidayName}
+                onChange={(e) => setNewHolidayName(e.target.value)}
+                className="text-xs h-9"
+                autoFocus
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="holidayStart" className="text-xs font-semibold">
+                  Từ ngày <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="holidayStart"
+                  type="date"
+                  value={newHolidayStartDate}
+                  onChange={(e) => setNewHolidayStartDate(e.target.value)}
+                  className="text-xs h-9"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="holidayEnd" className="text-xs font-semibold">Đến ngày</Label>
+                <Input
+                  id="holidayEnd"
+                  type="date"
+                  value={newHolidayEndDate}
+                  onChange={(e) => setNewHolidayEndDate(e.target.value)}
+                  className="text-xs h-9"
+                  placeholder="Để trống nếu nghỉ 1 ngày"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 cursor-pointer text-xs pt-1">
+              <Checkbox
+                checked={newHolidayRecurring}
+                onCheckedChange={(checked) => setNewHolidayRecurring(!!checked)}
+              />
+              <span className="text-muted-foreground">Lặp lại hằng năm (Tự động áp dụng vào các năm sau)</span>
+            </label>
+
+            <DialogFooter className="pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowHolidayModal(false)}
+                className="text-xs"
+              >
+                Hủy
+              </Button>
+              <Button type="submit" size="sm" className="text-xs font-semibold gap-1.5">
+                <Check className="w-3.5 h-3.5" />
+                <span>Thêm vào danh sách</span>
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add Compensatory Work Day Dialog */}
+      <Dialog open={showCompModal} onOpenChange={setShowCompModal}>
+        <DialogContent className="sm:max-w-[460px]">
+          <DialogHeader>
+            <DialogTitle className="text-base font-semibold flex items-center gap-2">
+              <Briefcase className="w-4 h-4 text-primary" />
+              <span>Thêm lịch đi làm bù</span>
+            </DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleAddCompensatoryDay} className="space-y-4 pt-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="compDate" className="text-xs font-semibold">
+                Ngày đi làm bù <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="compDate"
+                type="date"
+                value={newCompDate}
+                onChange={(e) => setNewCompDate(e.target.value)}
+                className="text-xs h-9"
+                autoFocus
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="compStart" className="text-xs font-semibold">Giờ bắt đầu</Label>
+                <Input
+                  id="compStart"
+                  type="time"
+                  value={newCompStart}
+                  onChange={(e) => setNewCompStart(e.target.value)}
+                  className="text-xs h-9"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="compEnd" className="text-xs font-semibold">Giờ kết thúc</Label>
+                <Input
+                  id="compEnd"
+                  type="time"
+                  value={newCompEnd}
+                  onChange={(e) => setNewCompEnd(e.target.value)}
+                  className="text-xs h-9"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="compNote" className="text-xs font-semibold">Ghi chú lý do</Label>
+              <Input
+                id="compNote"
+                placeholder="vd: Làm bù cho kỳ nghỉ lễ 30/04 kéo dài..."
+                value={newCompNote}
+                onChange={(e) => setNewCompNote(e.target.value)}
+                className="text-xs h-9"
+              />
+            </div>
+
+            <DialogFooter className="pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowCompModal(false)}
+                className="text-xs"
+              >
+                Hủy
+              </Button>
+              <Button type="submit" size="sm" className="text-xs font-semibold gap-1.5">
+                <Check className="w-3.5 h-3.5" />
+                <span>Thêm lịch làm bù</span>
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

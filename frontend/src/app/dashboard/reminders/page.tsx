@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import Topbar from '@/components/layout/Topbar';
 import { FeatureGate } from '@/components/common/FeatureGate';
 import toast from 'react-hot-toast';
@@ -10,12 +10,15 @@ import {
   ListChecks, Plus, Check, X, Loader2, Trash2, Clock, AlertTriangle, Users, User as UserIcon,
   Search, Calendar, Filter, CheckCircle2, PlayCircle, ListTodo, Sparkles, ArrowRight,
   ChevronDown, CheckCheck, RefreshCw, AlertCircle, TrendingUp, ShieldAlert,
+  MessageSquare, Camera, Image as ImageIcon, FileCheck, Eye, UploadCloud,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Textarea } from '@/components/ui/textarea';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -32,8 +35,10 @@ import {
 } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 
-// Giá trị đặc biệt cho lựa chọn "Tất cả nhân viên" trong dropdown "Giao cho"
+// Giá trị đặc biệt cho lựa chọn trong dropdown "Giao cho"
+const ASSIGN_ME_VALUE = '__me__';
 const ASSIGN_ALL_VALUE = '__all__';
+const ASSIGN_CUSTOM_VALUE = '__custom__';
 
 const STATUS_TABS: Array<{ id: string; label: string }> = [
   { id: 'all', label: 'Tất cả' },
@@ -89,12 +94,33 @@ export default function RemindersPage() {
   const [scope, setScope] = useState<'mine' | 'all'>('mine');
   const [staffList, setStaffList] = useState<StaffMember[]>([]);
 
+  // Create Task Form State
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState('');
   const [dueAt, setDueAt] = useState('');
   const [priority, setPriority] = useState<'low' | 'normal' | 'high'>('normal');
-  const [assignedUserId, setAssignedUserId] = useState('');
+  const [assignMode, setAssignMode] = useState<string>(ASSIGN_ME_VALUE);
+  const [selectedStaffIds, setSelectedStaffIds] = useState<string[]>([]);
+  const [staffSearchQuery, setStaffSearchQuery] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Respond Modal State
+  const [showRespondModal, setShowRespondModal] = useState(false);
+  const [respondingTask, setRespondingTask] = useState<TaskItem | null>(null);
+  const [responseInput, setResponseInput] = useState('');
+  const [respondingSubmitting, setRespondingSubmitting] = useState(false);
+
+  // Complete with Proof Modal State
+  const [showCompleteModal, setShowCompleteModal] = useState(false);
+  const [completingTask, setCompletingTask] = useState<TaskItem | null>(null);
+  const [proofNoteInput, setProofNoteInput] = useState('');
+  const [proofImagesInput, setProofImagesInput] = useState<string[]>([]);
+  const [proofUrlInput, setProofUrlInput] = useState('');
+  const [completingSubmitting, setCompletingSubmitting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Image Lightbox Preview
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
 
   const loadTasks = useCallback(async () => {
     setLoading(true);
@@ -132,7 +158,6 @@ export default function RemindersPage() {
     } else {
       d.setHours(d.getHours() + hoursFromNow);
     }
-    // Format to YYYY-MM-DDTHH:mm
     const year = d.getFullYear();
     const month = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
@@ -147,28 +172,56 @@ export default function RemindersPage() {
       toast.error('Nhập tiêu đề việc cần làm');
       return;
     }
+
+    if (assignMode === ASSIGN_CUSTOM_VALUE && selectedStaffIds.length === 0) {
+      toast.error('Vui lòng chọn ít nhất 1 nhân viên để giao việc');
+      return;
+    }
+
     setSubmitting(true);
     try {
-      if (assignedUserId === ASSIGN_ALL_VALUE) {
+      if (assignMode === ASSIGN_ALL_VALUE) {
         const result = await ReminderService.createForAll({
           title: title.trim(),
           dueAt: dueAt ? new Date(dueAt).toISOString() : undefined,
           priority,
         });
         toast.success(`Đã giao việc cho ${result.count} nhân viên`);
+      } else if (assignMode === ASSIGN_CUSTOM_VALUE) {
+        if (selectedStaffIds.length === 1) {
+          await ReminderService.create({
+            title: title.trim(),
+            dueAt: dueAt ? new Date(dueAt).toISOString() : undefined,
+            priority,
+            assignedUserId: selectedStaffIds[0],
+          });
+          toast.success('Đã tạo việc cần làm');
+        } else {
+          await ReminderService.create({
+            title: title.trim(),
+            dueAt: dueAt ? new Date(dueAt).toISOString() : undefined,
+            priority,
+            assignedUserIds: selectedStaffIds,
+          });
+          toast.success(`Đã giao việc cho ${selectedStaffIds.length} nhân viên`);
+        }
       } else {
+        // ASSIGN_ME_VALUE or single assignee
         await ReminderService.create({
           title: title.trim(),
           dueAt: dueAt ? new Date(dueAt).toISOString() : undefined,
           priority,
-          assignedUserId: assignedUserId || undefined,
+          assignedUserId: undefined,
         });
-        toast.success('Đã tạo việc cần làm');
+        toast.success('Đã tạo việc cần làm cho bạn');
       }
+
       setTitle('');
       setDueAt('');
       setPriority('normal');
-      setAssignedUserId('');
+      setAssignMode(ASSIGN_ME_VALUE);
+      setSelectedStaffIds([]);
+      setStaffSearchQuery('');
       setShowForm(false);
       loadTasks();
     } catch (err) {
@@ -214,6 +267,111 @@ export default function RemindersPage() {
       toast.error((err as Error).message || 'Không thể xóa');
     }
   };
+
+  const handleOpenRespond = (task: TaskItem) => {
+    setRespondingTask(task);
+    setResponseInput(task.responseNote || '');
+    setShowRespondModal(true);
+  };
+
+  const handleSubmitResponse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!respondingTask) return;
+    if (!responseInput.trim()) {
+      toast.error('Vui lòng nhập nội dung phản hồi');
+      return;
+    }
+    setRespondingSubmitting(true);
+    try {
+      await ReminderService.respond(respondingTask.id, { responseNote: responseInput.trim() });
+      toast.success('Đã gửi phản hồi công việc');
+      setShowRespondModal(false);
+      setRespondingTask(null);
+      setResponseInput('');
+      loadTasks();
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể gửi phản hồi');
+    } finally {
+      setRespondingSubmitting(false);
+    }
+  };
+
+  const handleOpenComplete = (task: TaskItem) => {
+    setCompletingTask(task);
+    setProofNoteInput(task.proofNote || '');
+    setProofImagesInput(task.proofImages || []);
+    setProofUrlInput('');
+    setShowCompleteModal(true);
+  };
+
+  const handleProofFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    Array.from(files).forEach((file) => {
+      if (!file.type.startsWith('image/')) {
+        toast.error(`File ${file.name} không phải là hình ảnh`);
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        toast.error(`Ảnh ${file.name} vượt quá 5MB`);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const result = event.target?.result as string;
+        if (result) {
+          setProofImagesInput((prev) => [...prev, result]);
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const handleAddProofUrl = () => {
+    if (!proofUrlInput.trim()) return;
+    try {
+      new URL(proofUrlInput.trim());
+      setProofImagesInput((prev) => [...prev, proofUrlInput.trim()]);
+      setProofUrlInput('');
+    } catch {
+      toast.error('URL hình ảnh không hợp lệ');
+    }
+  };
+
+  const handleRemoveProofImage = (index: number) => {
+    setProofImagesInput((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleSubmitCompleteWithProof = async (skipProof: boolean = false) => {
+    if (!completingTask) return;
+    setCompletingSubmitting(true);
+    try {
+      if (skipProof) {
+        await ReminderService.complete(completingTask.id);
+      } else {
+        await ReminderService.complete(completingTask.id, {
+          proofNote: proofNoteInput.trim() || undefined,
+          proofImages: proofImagesInput.length > 0 ? proofImagesInput : undefined,
+        });
+      }
+      toast.success('Đã cập nhật hoàn thành công việc');
+      setShowCompleteModal(false);
+      setCompletingTask(null);
+      setProofNoteInput('');
+      setProofImagesInput([]);
+      loadTasks();
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể hoàn tất việc');
+    } finally {
+      setCompletingSubmitting(false);
+    }
+  };
+
 
   // Filtered tasks based on search and priority filter
   const filteredTasks = useMemo(() => {
@@ -603,7 +761,91 @@ export default function RemindersPage() {
                                 {task.assignedUser.displayName || task.assignedUser.username}
                               </span>
                             )}
+
+                            {/* Action Buttons: Respond & Complete with Proof */}
+                            <div className="flex items-center gap-1.5 ml-auto">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleOpenRespond(task)}
+                                className="h-6 text-[10px] gap-1 px-2 border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10"
+                                title="Gửi phản hồi / ghi chú tiến độ công việc"
+                              >
+                                <MessageSquare className="w-3 h-3" />
+                                <span>{task.responseNote ? 'Sửa phản hồi' : 'Phản hồi'}</span>
+                              </Button>
+
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleOpenComplete(task)}
+                                className="h-6 text-[10px] gap-1 px-2 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10"
+                                title="Đánh dấu hoàn thành kèm minh chứng / ảnh kết quả"
+                              >
+                                <FileCheck className="w-3 h-3" />
+                                <span>{task.status === 'done' ? 'Sửa minh chứng' : 'Minh chứng'}</span>
+                              </Button>
+                            </div>
                           </div>
+
+                          {/* Response Note Block (if present) */}
+                          {task.responseNote && (
+                            <div className="mt-2.5 p-2.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-xs">
+                              <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+                                <span className="flex items-center gap-1.5">
+                                  <MessageSquare className="w-3.5 h-3.5 text-blue-500" />
+                                  Phản hồi từ nhân viên
+                                </span>
+                                {task.responseAt && (
+                                  <span className="text-[10px] text-muted-foreground font-normal">
+                                    {formatDueDate(task.responseAt)}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-1 text-xs text-foreground/90 whitespace-pre-wrap leading-relaxed">
+                                {task.responseNote}
+                              </p>
+                            </div>
+                          )}
+
+                          {/* Proof of Completion Block (if present) */}
+                          {(task.proofNote || (task.proofImages && task.proofImages.length > 0)) && (
+                            <div className="mt-2.5 p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs">
+                              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                <FileCheck className="w-3.5 h-3.5 text-emerald-500" />
+                                <span>Minh chứng hoàn tất</span>
+                              </div>
+                              {task.proofNote && (
+                                <p className="mt-1 text-xs text-foreground/90 whitespace-pre-wrap leading-relaxed">
+                                  {task.proofNote}
+                                </p>
+                              )}
+                              {task.proofImages && task.proofImages.length > 0 && (
+                                <div className="flex flex-wrap gap-2 mt-2">
+                                  {task.proofImages.map((imgUrl, idx) => (
+                                    <div
+                                      key={idx}
+                                      onClick={() => setPreviewImage(imgUrl)}
+                                      className="relative group cursor-pointer w-14 h-14 rounded-md overflow-hidden border border-emerald-500/30 bg-muted shrink-0"
+                                      title="Nhấn để phóng to ảnh minh chứng"
+                                    >
+                                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                                      <img
+                                        src={imgUrl}
+                                        alt={`Minh chứng ${idx + 1}`}
+                                        className="w-full h-full object-cover transition group-hover:scale-105"
+                                      />
+                                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                                        <Eye className="w-4 h-4 text-white" />
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         {/* Delete Button */}
@@ -842,28 +1084,104 @@ export default function RemindersPage() {
 
                 {canAssignOthers && (
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold">Giao cho nhân viên</Label>
-                    <Select value={assignedUserId} onValueChange={setAssignedUserId}>
+                    <Label className="text-xs font-semibold">Giao việc cho nhân viên</Label>
+                    <Select value={assignMode} onValueChange={setAssignMode}>
                       <SelectTrigger className="text-xs h-9">
-                        <SelectValue placeholder="Chính tôi" />
+                        <SelectValue placeholder="Chọn đối tượng giao việc" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="" className="text-xs">👤 Chính tôi</SelectItem>
+                        <SelectItem value={ASSIGN_ME_VALUE} className="text-xs">👤 Chính tôi</SelectItem>
+                        <SelectItem value={ASSIGN_CUSTOM_VALUE} className="text-xs font-medium text-blue-600 dark:text-blue-400">
+                          🎯 Chọn nhiều nhân viên...
+                        </SelectItem>
                         <SelectItem value={ASSIGN_ALL_VALUE} className="text-xs font-semibold text-primary">
                           👥 Tất cả nhân viên
                         </SelectItem>
-                        {staffList.map((s) => (
-                          <SelectItem key={s.id} value={s.id} className="text-xs">
-                            {s.displayName || s.username}
-                          </SelectItem>
-                        ))}
                       </SelectContent>
                     </Select>
                   </div>
                 )}
               </div>
 
-              {assignedUserId === ASSIGN_ALL_VALUE && (
+              {canAssignOthers && assignMode === ASSIGN_CUSTOM_VALUE && (
+                <div className="space-y-2 border border-border rounded-lg p-3 bg-muted/20">
+                  <div className="flex items-center justify-between gap-2 pb-1 border-b border-border/60">
+                    <span className="text-[11px] font-semibold text-foreground flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-primary" />
+                      <span>Đã chọn ({selectedStaffIds.length}/{staffList.length} nhân viên)</span>
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStaffIds(staffList.map((s) => s.id))}
+                        className="text-[10px] text-primary hover:underline font-medium"
+                      >
+                        Chọn tất cả
+                      </button>
+                      <span className="text-muted-foreground/50 text-[10px]">•</span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStaffIds([])}
+                        className="text-[10px] text-muted-foreground hover:underline"
+                      >
+                        Bỏ chọn
+                      </button>
+                    </div>
+                  </div>
+
+                  <Input
+                    placeholder="Tìm tên hoặc email nhân viên..."
+                    value={staffSearchQuery}
+                    onChange={(e) => setStaffSearchQuery(e.target.value)}
+                    className="text-xs h-8 bg-background"
+                  />
+
+                  <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
+                    {staffList
+                      .filter((s) => {
+                        if (!staffSearchQuery.trim()) return true;
+                        const q = staffSearchQuery.toLowerCase();
+                        return (
+                          s.displayName?.toLowerCase().includes(q) ||
+                          s.username?.toLowerCase().includes(q) ||
+                          s.email?.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((s) => {
+                        const isChecked = selectedStaffIds.includes(s.id);
+                        return (
+                          <label
+                            key={s.id}
+                            className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-md cursor-pointer text-xs transition ${
+                              isChecked
+                                ? 'bg-primary/10 text-foreground font-medium border border-primary/20'
+                                : 'hover:bg-muted/60 text-muted-foreground'
+                            }`}
+                          >
+                            <Checkbox
+                              checked={isChecked}
+                              onCheckedChange={(checked) => {
+                                if (checked) {
+                                  setSelectedStaffIds((prev) => [...prev, s.id]);
+                                } else {
+                                  setSelectedStaffIds((prev) => prev.filter((id) => id !== s.id));
+                                }
+                              }}
+                            />
+                            <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
+                              <span className="truncate">{s.displayName || s.username}</span>
+                              {s.email && (
+                                <span className="text-[10px] text-muted-foreground/80 truncate">{s.email}</span>
+                              )}
+                            </div>
+                          </label>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+
+              {assignMode === ASSIGN_ALL_VALUE && (
                 <div className="p-2.5 rounded-lg border border-primary/20 bg-primary/5 text-[11px] text-muted-foreground flex items-center gap-2">
                   <Users className="w-4 h-4 text-primary shrink-0" />
                   <span>Mỗi nhân viên trong hệ thống sẽ nhận được 1 bản sao việc riêng để tự đánh dấu hoàn tất.</span>
@@ -895,6 +1213,223 @@ export default function RemindersPage() {
                 </Button>
               </DialogFooter>
             </form>
+          </DialogContent>
+        </Dialog>
+
+        {/* Respond Modal Dialog */}
+        <Dialog open={showRespondModal} onOpenChange={setShowRespondModal}>
+          <DialogContent className="sm:max-w-[480px]">
+            <DialogHeader>
+              <DialogTitle className="text-base font-semibold flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 text-primary" />
+                <span>Phản hồi công việc</span>
+              </DialogTitle>
+            </DialogHeader>
+            {respondingTask && (
+              <form onSubmit={handleSubmitResponse} className="space-y-4 pt-2">
+                <div className="p-2.5 rounded-lg bg-muted/40 border border-border text-xs">
+                  <p className="text-[11px] text-muted-foreground">Công việc:</p>
+                  <p className="font-semibold text-foreground mt-0.5">{respondingTask.title}</p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="responseNote" className="text-xs font-semibold">
+                    Nội dung phản hồi / tiến độ xử lý <span className="text-destructive">*</span>
+                  </Label>
+                  <Textarea
+                    id="responseNote"
+                    rows={4}
+                    value={responseInput}
+                    onChange={(e) => setResponseInput(e.target.value)}
+                    placeholder="vd: Đã gọi khách hàng lúc 14h, khách hẹn tối nay gửi mẫu hợp đồng để xem xét..."
+                    className="text-xs resize-none"
+                    autoFocus
+                  />
+                </div>
+                <DialogFooter className="pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowRespondModal(false)}
+                    className="text-xs"
+                  >
+                    Đóng
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={respondingSubmitting}
+                    className="text-xs gap-1.5 font-semibold"
+                  >
+                    {respondingSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                    Gửi phản hồi
+                  </Button>
+                </DialogFooter>
+              </form>
+            )}
+          </DialogContent>
+        </Dialog>
+
+        {/* Complete with Proof Modal Dialog */}
+        <Dialog open={showCompleteModal} onOpenChange={setShowCompleteModal}>
+          <DialogContent className="sm:max-w-[520px]">
+            <DialogHeader>
+              <DialogTitle className="text-base font-semibold flex items-center gap-2">
+                <FileCheck className="w-4 h-4 text-emerald-600" />
+                <span>Hoàn thành &amp; Cung cấp minh chứng</span>
+              </DialogTitle>
+            </DialogHeader>
+            {completingTask && (
+              <div className="space-y-4 pt-2">
+                <div className="p-2.5 rounded-lg bg-muted/40 border border-border text-xs">
+                  <p className="text-[11px] text-muted-foreground">Công việc hoàn tất:</p>
+                  <p className="font-semibold text-foreground mt-0.5">{completingTask.title}</p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="proofNote" className="text-xs font-semibold">
+                    Ghi chú kết quả / minh chứng (tùy chọn)
+                  </Label>
+                  <Textarea
+                    id="proofNote"
+                    rows={3}
+                    value={proofNoteInput}
+                    onChange={(e) => setProofNoteInput(e.target.value)}
+                    placeholder="vd: Đã chốt hợp đồng và nhận cọc 2.000.000 VNĐ qua ngân hàng..."
+                    className="text-xs resize-none"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-xs font-semibold">
+                    Hình ảnh minh chứng (tùy chọn)
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      onChange={handleProofFileUpload}
+                      accept="image/*"
+                      multiple
+                      className="hidden"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="text-xs gap-1.5 h-8 border-dashed"
+                    >
+                      <UploadCloud className="w-3.5 h-3.5 text-primary" />
+                      Tải ảnh từ máy tính
+                    </Button>
+                    <div className="flex-1 flex items-center gap-1.5">
+                      <Input
+                        type="url"
+                        placeholder="Hoặc dán URL ảnh..."
+                        value={proofUrlInput}
+                        onChange={(e) => setProofUrlInput(e.target.value)}
+                        className="text-xs h-8"
+                      />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={handleAddProofUrl}
+                        disabled={!proofUrlInput.trim()}
+                        className="text-xs h-8 px-2.5"
+                      >
+                        Thêm
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Proof Image Thumbnails */}
+                  {proofImagesInput.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {proofImagesInput.map((url, idx) => (
+                        <div
+                          key={idx}
+                          className="relative group w-16 h-16 rounded-md overflow-hidden border border-border bg-muted shrink-0"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={url}
+                            alt={`Minh chứng ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveProofImage(idx)}
+                            className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-destructive text-white flex items-center justify-center opacity-90 hover:opacity-100"
+                            title="Xóa ảnh này"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <DialogFooter className="pt-2 flex-col sm:flex-row gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => handleSubmitCompleteWithProof(true)}
+                    disabled={completingSubmitting}
+                    className="text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    Hoàn tất không minh chứng
+                  </Button>
+                  <div className="flex items-center gap-2 ml-auto">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setShowCompleteModal(false)}
+                      className="text-xs"
+                    >
+                      Hủy
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={completingSubmitting}
+                      onClick={() => handleSubmitCompleteWithProof(false)}
+                      className="text-xs gap-1.5 font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
+                    >
+                      {completingSubmitting ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Check className="w-3.5 h-3.5" />
+                      )}
+                      Lưu &amp; Hoàn tất việc
+                    </Button>
+                  </div>
+                </DialogFooter>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
+
+        {/* Image Lightbox Preview */}
+        <Dialog open={!!previewImage} onOpenChange={(open) => !open && setPreviewImage(null)}>
+          <DialogContent className="sm:max-w-[700px] p-2 bg-background/95 backdrop-blur-sm">
+            <DialogHeader className="p-2 pb-0">
+              <DialogTitle className="text-xs text-muted-foreground flex items-center gap-1.5">
+                <ImageIcon className="w-3.5 h-3.5" /> Xem ảnh minh chứng chi tiết
+              </DialogTitle>
+            </DialogHeader>
+            {previewImage && (
+              <div className="p-2 flex items-center justify-center max-h-[80vh] overflow-auto">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={previewImage}
+                  alt="Xem minh chứng"
+                  className="max-h-[75vh] w-auto object-contain rounded-md shadow-md"
+                />
+              </div>
+            )}
           </DialogContent>
         </Dialog>
     </>

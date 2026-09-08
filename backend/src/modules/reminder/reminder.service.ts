@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nest
 import { PrismaService } from '../../infra/prisma.service';
 import { ActorScope } from '../staff/staff-scope';
 import { CreateTaskDto } from './dto/create-task.dto';
-import { UpdateTaskDto } from './dto/update-task.dto';
+import { CompleteTaskDto, RespondTaskDto, UpdateTaskDto } from './dto/update-task.dto';
 
 /**
  * P2 (Task CRM độc lập — "Nhắc việc") — khác Conversation.assignedUserId (phân
@@ -22,6 +22,55 @@ export class ReminderService {
   }
 
   async create(tenantId: string, actor: ActorScope, dto: CreateTaskDto) {
+    if (dto.relatedCustomerId) {
+      const customer = await this.prisma.customer.findFirst({
+        where: { id: dto.relatedCustomerId, tenantId, isDeleted: false },
+        select: { id: true },
+      });
+      if (!customer) {
+        throw new NotFoundException('Không tìm thấy khách hàng liên quan');
+      }
+    }
+
+    // Trường hợp giao cho nhiều nhân viên cụ thể (multi-assignee)
+    if (dto.assignedUserIds && dto.assignedUserIds.length > 0) {
+      if (actor.role === 'staff' && (dto.assignedUserIds.length > 1 || dto.assignedUserIds[0] !== actor.id)) {
+        throw new ForbiddenException('Nhân viên chỉ tạo được việc cho chính mình');
+      }
+
+      const validUsers = await this.prisma.user.findMany({
+        where: { id: { in: dto.assignedUserIds }, tenantId, isActive: true },
+        select: { id: true },
+      });
+      if (validUsers.length === 0) {
+        throw new NotFoundException('Không tìm thấy nhân viên hợp lệ để giao việc');
+      }
+
+      const createdTasks = await Promise.all(
+        validUsers.map((u) =>
+          this.prisma.task.create({
+            data: {
+              tenantId,
+              title: dto.title.trim(),
+              description: dto.description?.trim() || null,
+              dueAt: dto.dueAt ? new Date(dto.dueAt) : null,
+              priority: dto.priority || 'normal',
+              assignedUserId: u.id,
+              relatedCustomerId: dto.relatedCustomerId || null,
+              createdBy: actor.id,
+            },
+            include: {
+              assignedUser: { select: { id: true, displayName: true, username: true, avatarUrl: true } },
+              relatedCustomer: { select: { id: true, name: true } },
+            },
+          }),
+        ),
+      );
+
+      this.logger.log(`Task created by ${actor.id} → ${createdTasks.length} nhân viên`);
+      return createdTasks.length === 1 ? createdTasks[0] : { count: createdTasks.length, tasks: createdTasks };
+    }
+
     const assignedUserId = dto.assignedUserId || actor.id;
 
     if (assignedUserId !== actor.id && actor.role === 'staff') {
@@ -38,16 +87,6 @@ export class ReminderService {
       }
     }
 
-    if (dto.relatedCustomerId) {
-      const customer = await this.prisma.customer.findFirst({
-        where: { id: dto.relatedCustomerId, tenantId, isDeleted: false },
-        select: { id: true },
-      });
-      if (!customer) {
-        throw new NotFoundException('Không tìm thấy khách hàng liên quan');
-      }
-    }
-
     const task = await this.prisma.task.create({
       data: {
         tenantId,
@@ -58,6 +97,10 @@ export class ReminderService {
         assignedUserId,
         relatedCustomerId: dto.relatedCustomerId || null,
         createdBy: actor.id,
+      },
+      include: {
+        assignedUser: { select: { id: true, displayName: true, username: true, avatarUrl: true } },
+        relatedCustomer: { select: { id: true, name: true } },
       },
     });
 
@@ -73,7 +116,7 @@ export class ReminderService {
   async createForAll(
     tenantId: string,
     actor: ActorScope,
-    dto: Omit<CreateTaskDto, 'assignedUserId'>,
+    dto: Omit<CreateTaskDto, 'assignedUserId' | 'assignedUserIds'>,
   ): Promise<{ count: number }> {
     if (actor.role !== 'orgadmin' && actor.role !== 'manager') {
       throw new ForbiddenException('Chỉ Quản lý/Chủ doanh nghiệp mới giao việc cho toàn bộ nhân viên');
@@ -183,14 +226,50 @@ export class ReminderService {
         ...(dto.status !== undefined ? { status: dto.status } : {}),
         ...(dto.assignedUserId !== undefined ? { assignedUserId: dto.assignedUserId } : {}),
         ...(dto.relatedCustomerId !== undefined ? { relatedCustomerId: dto.relatedCustomerId || null } : {}),
+        ...(dto.responseNote !== undefined ? { responseNote: dto.responseNote.trim() || null, responseAt: new Date() } : {}),
+        ...(dto.proofNote !== undefined ? { proofNote: dto.proofNote.trim() || null } : {}),
+        ...(dto.proofImages !== undefined ? { proofImages: dto.proofImages } : {}),
         ...(movingToDone ? { completedAt: new Date() } : {}),
         ...(movingAwayFromDone ? { completedAt: null } : {}),
+      },
+      include: {
+        assignedUser: { select: { id: true, displayName: true, username: true, avatarUrl: true } },
+        relatedCustomer: { select: { id: true, name: true } },
       },
     });
   }
 
-  async complete(tenantId: string, actor: ActorScope, taskId: string) {
-    return this.update(tenantId, actor, taskId, { status: 'done' });
+  async respond(tenantId: string, actor: ActorScope, taskId: string, dto: RespondTaskDto) {
+    const existing = await this.prisma.task.findFirst({ where: { id: taskId, tenantId } });
+    if (!existing) {
+      throw new NotFoundException('Không tìm thấy việc cần làm');
+    }
+    if (!this.canManage(actor, existing)) {
+      throw new ForbiddenException('Bạn không có quyền phản hồi việc này');
+    }
+
+    const nextStatus = dto.status || (existing.status === 'todo' ? 'doing' : existing.status);
+
+    return this.prisma.task.update({
+      where: { id: taskId },
+      data: {
+        responseNote: dto.responseNote.trim(),
+        responseAt: new Date(),
+        status: nextStatus,
+      },
+      include: {
+        assignedUser: { select: { id: true, displayName: true, username: true, avatarUrl: true } },
+        relatedCustomer: { select: { id: true, name: true } },
+      },
+    });
+  }
+
+  async complete(tenantId: string, actor: ActorScope, taskId: string, dto?: CompleteTaskDto) {
+    return this.update(tenantId, actor, taskId, {
+      status: 'done',
+      ...(dto?.proofNote !== undefined ? { proofNote: dto.proofNote } : {}),
+      ...(dto?.proofImages !== undefined ? { proofImages: dto.proofImages } : {}),
+    });
   }
 
   async remove(tenantId: string, actor: ActorScope, taskId: string): Promise<void> {
