@@ -66,11 +66,19 @@ export class TelegramListenerService implements OnModuleInit {
   }
 
   /**
-   * Dừng listener Telegram cho channel (khi xóa kênh, disconnect, v.v.)
+   * Dừng listener Telegram cho channel và đăng xuất phiên (khi xóa kênh, disconnect, v.v.)
    */
   async stopTelegramListener(channelId: string): Promise<void> {
     const client = this.activeTelegramClients.get(channelId);
     if (client) {
+      try {
+        // Gọi logOut trên Telegram server để hủy session string
+        if (typeof (client as any).logOut === 'function') {
+          await (client as any).logOut().catch(() => {});
+        }
+      } catch {
+        // ignore logout error
+      }
       try {
         await client.disconnect();
       } catch {
@@ -78,7 +86,7 @@ export class TelegramListenerService implements OnModuleInit {
       }
       this.activeTelegramClients.delete(channelId);
       this.telegramChannelMeta.delete(channelId);
-      this.logger.log(`Đã dừng listener Telegram cho channel ${channelId}`);
+      this.logger.log(`Đã dừng và đăng xuất listener Telegram cho channel ${channelId}`);
     }
   }
 
@@ -341,6 +349,16 @@ export class TelegramListenerService implements OnModuleInit {
           try {
             const message = event.message;
             if (!message) return;
+
+            // Kiểm tra channel còn tồn tại và còn kết nối trong DB không (tránh listener zombie)
+            const activeChannel = await this.prisma.channel.findFirst({
+              where: { id: channel.id, isConnected: true },
+              select: { id: true, receiveMessages: true },
+            });
+            if (!activeChannel || !activeChannel.receiveMessages) {
+              return;
+            }
+
             const isSelf = !!message.out;
 
             // Phân biệt chat nhóm và chat riêng Telegram

@@ -142,20 +142,6 @@ export class ChannelController {
   }
 
   /**
-   * POST /api/v1/channel/:id/telegram/test
-   * Gửi tin nhắn thử nghiệm Telegram
-   */
-  @Post(':id/telegram/test')
-  @HttpCode(HttpStatus.OK)
-  async testTelegram(
-    @Req() req: Request,
-    @Param('id') channelId: string,
-  ): Promise<{ success: boolean; message: string }> {
-    const tenantId = await this.getTenantId(req);
-    return this.channelService.testTelegram(tenantId, channelId);
-  }
-
-  /**
    * PATCH/PUT /api/v1/channel/:id/toggle-receive
    * Bật/Tắt nhận tin nhắn thủ công (Mở nhận tin / Tắt nhận tin)
    */

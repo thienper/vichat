@@ -788,12 +788,17 @@ export class InboxService {
       direction = 'inbound',
     } = params;
 
-    // 1. Kiểm tra kênh có mở nhận tin nhắn không
+    // 1. Kiểm tra kênh có tồn tại, còn kết nối và có mở nhận tin nhắn không
     const channel = await this.prisma.channel.findFirst({
       where: { id: channelId, tenantId },
     });
 
-    if (channel && (channel as any).receiveMessages === false) {
+    if (!channel || channel.isConnected === false) {
+      this.logger.log(`Kênh ${channelId} không tồn tại hoặc đã bị ngắt kết nối (isConnected=false). Bỏ qua tin nhắn.`);
+      return null;
+    }
+
+    if ((channel as any).receiveMessages === false) {
       this.logger.log(`Kênh ${channel.name} đang TẮT nhận tin nhắn. Bỏ qua tin nhắn này.`);
       return null;
     }

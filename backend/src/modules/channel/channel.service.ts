@@ -4,7 +4,6 @@ import { BridgeRegistry } from './contracts/bridge-registry.service';
 import {
   isFriendsListCapable,
   isQrLoginCapable,
-  isTestConnectionCapable,
 } from './contracts/channel-bridge.interface';
 import { InitQrSessionResponseDto, QrSessionStatusResponseDto } from './dto/qr-session.dto';
 import { ChannelResponseDto } from './dto/channel-response.dto';
@@ -129,23 +128,6 @@ export class ChannelService {
     const bridge = this.bridgeRegistry.get('zalo');
     if (!isFriendsListCapable(bridge)) throw new NotFoundException('Zalo không hỗ trợ lấy danh sách bạn bè');
     return bridge.getFriends(channel);
-  }
-
-  /**
-   * Test gửi tin nhắn thử nghiệm Telegram
-   */
-  async testTelegram(tenantId: string, channelId: string): Promise<{ success: boolean; message: string }> {
-    const channel = await this.prisma.channel.findFirst({
-      where: { id: channelId, tenantId, platform: 'telegram' },
-    });
-
-    if (!channel || !channel.encryptedToken) {
-      throw new NotFoundException('Không tìm thấy tài khoản Telegram hoặc chưa đăng nhập');
-    }
-
-    const bridge = this.bridgeRegistry.get('telegram');
-    if (!isTestConnectionCapable(bridge)) throw new NotFoundException('Telegram không hỗ trợ test connection');
-    return bridge.testConnection(channel.id);
   }
 
   /**
@@ -286,18 +268,25 @@ export class ChannelService {
       throw new NotFoundException('Không tìm thấy kênh chat để xóa');
     }
 
+    const isZaloOrTele = channel.platform === 'zalo' || channel.platform === 'telegram';
+
     if (mode === 'disconnect') {
-      // Option 1: Ngắt kết nối kênh nhưng GIỮ LẠI cuộc hội thoại
+      // Option 1: Đăng xuất & Ngắt kết nối kênh nhưng GIỮ LẠI cuộc hội thoại
       await this.bridgeRegistry.tryGet(channel.platform)?.disconnect(channelId);
 
       await this.prisma.channel.update({
         where: { id: channelId },
-        data: { isConnected: false },
+        data: {
+          isConnected: false,
+          ...(isZaloOrTele ? { encryptedCookie: null, encryptedToken: null } : {}),
+        },
       });
 
       return {
         success: true,
-        message: 'Đã ngắt kết nối kênh thành công. Dữ liệu các cuộc hội thoại và khách hàng được giữ nguyên.',
+        message: isZaloOrTele
+          ? 'Đã đăng xuất và ngắt kết nối kênh thành công. Dữ liệu các cuộc hội thoại và khách hàng được giữ nguyên.'
+          : 'Đã ngắt kết nối kênh thành công. Dữ liệu các cuộc hội thoại và khách hàng được giữ nguyên.',
       };
     }
 
@@ -310,14 +299,32 @@ export class ChannelService {
     const custIds = convs.map((c) => c.customerId).filter(Boolean) as string[];
 
     if (mode === 'clear_data') {
-      // Option 2: Xóa HẾT dữ liệu cuộc hội thoại, tin nhắn... nhưng GIỮ LẠI KÊNH CHAT
+      // Option 2: Xóa HẾT dữ liệu cuộc hội thoại, tin nhắn... nhưng GIỮ LẠI KÊNH CHAT (KHÔNG đăng xuất)
       await this.prisma.$transaction(async (tx) => {
         if (convIds.length > 0) {
           await tx.message.deleteMany({ where: { conversationId: { in: convIds } } });
           await tx.scheduledMessage.deleteMany({ where: { conversationId: { in: convIds } } });
+          await tx.conversationTag.deleteMany({ where: { conversationId: { in: convIds } } });
+          await tx.assignmentHistory.deleteMany({ where: { conversationId: { in: convIds } } });
           await tx.conversation.deleteMany({ where: { id: { in: convIds } } });
         }
         await tx.customerTag.deleteMany({
+          where: {
+            OR: [
+              ...(custIds.length > 0 ? [{ customerId: { in: custIds } }] : []),
+              { customer: { channelId } },
+            ],
+          },
+        });
+        await tx.customerNote.deleteMany({
+          where: {
+            OR: [
+              ...(custIds.length > 0 ? [{ customerId: { in: custIds } }] : []),
+              { customer: { channelId } },
+            ],
+          },
+        });
+        await tx.customerGroupMember.deleteMany({
           where: {
             OR: [
               ...(custIds.length > 0 ? [{ customerId: { in: custIds } }] : []),
@@ -337,11 +344,11 @@ export class ChannelService {
 
       return {
         success: true,
-        message: 'Đã làm sạch toàn bộ dữ liệu cuộc hội thoại, tin nhắn và khách hàng của kênh này thành công.',
+        message: 'Đã làm sạch toàn bộ dữ liệu cuộc hội thoại, tin nhắn và khách hàng của kênh này thành công. Kênh vẫn duy trì kết nối.',
       };
     }
 
-    // Option 3: Purge ALL — Xóa SẠCH cả kênh VÀ toàn bộ dữ liệu liên quan
+    // Option 3: Purge ALL — Đăng xuất, xóa SẠCH dữ liệu VÀ xóa vĩnh viễn kênh
     await this.bridgeRegistry.tryGet(channel.platform)?.disconnect(channelId);
 
     await this.prisma.$transaction(async (tx) => {
@@ -349,9 +356,27 @@ export class ChannelService {
       if (convIds.length > 0) {
         await tx.message.deleteMany({ where: { conversationId: { in: convIds } } });
         await tx.scheduledMessage.deleteMany({ where: { conversationId: { in: convIds } } });
+        await tx.conversationTag.deleteMany({ where: { conversationId: { in: convIds } } });
+        await tx.assignmentHistory.deleteMany({ where: { conversationId: { in: convIds } } });
         await tx.conversation.deleteMany({ where: { id: { in: convIds } } });
       }
       await tx.customerTag.deleteMany({
+        where: {
+          OR: [
+            ...(custIds.length > 0 ? [{ customerId: { in: custIds } }] : []),
+            { customer: { channelId } },
+          ],
+        },
+      });
+      await tx.customerNote.deleteMany({
+        where: {
+          OR: [
+            ...(custIds.length > 0 ? [{ customerId: { in: custIds } }] : []),
+            { customer: { channelId } },
+          ],
+        },
+      });
+      await tx.customerGroupMember.deleteMany({
         where: {
           OR: [
             ...(custIds.length > 0 ? [{ customerId: { in: custIds } }] : []),
@@ -372,7 +397,9 @@ export class ChannelService {
 
     return {
       success: true,
-      message: 'Đã xóa vĩnh viễn kênh chat và toàn bộ dữ liệu liên quan thành công.',
+      message: isZaloOrTele
+        ? 'Đã đăng xuất và xóa vĩnh viễn kênh cùng toàn bộ dữ liệu liên quan khỏi hệ thống.'
+        : 'Đã xóa vĩnh viễn kênh cùng toàn bộ dữ liệu liên quan khỏi hệ thống.',
     };
   }
 

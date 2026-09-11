@@ -102,13 +102,6 @@ export class ChannelService {
   }
 
   /**
-   * Test gửi tin nhắn thử nghiệm Telegram
-   */
-  static async testTelegram(channelId: string): Promise<{ success: boolean; message: string }> {
-    return ApiService.post<{ success: boolean; message: string }>(`/channel/${channelId}/telegram/test`, {});
-  }
-
-  /**
    * Bật/Tắt nhận tin nhắn từ kênh này (Software toggle Mở / Tắt nhận tin)
    */
   static async toggleReceive(channelId: string, receiveMessages?: boolean): Promise<ChannelItem> {

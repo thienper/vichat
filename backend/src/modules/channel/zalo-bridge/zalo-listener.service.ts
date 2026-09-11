@@ -129,17 +129,32 @@ export class ZaloListenerService {
     return this.activeZaloApis.get(channelId) || null;
   }
 
-  /** Dừng bộ lắng nghe Zalo */
+  /** Dừng bộ lắng nghe Zalo và giải phóng WebSocket session */
   stopZaloListener(channelId: string): void {
     const api = this.activeZaloApis.get(channelId);
-    if (api && typeof api.stopListener === 'function') {
-      try {
-        api.stopListener();
-      } catch (err) {
-        this.logger.warn(`Lỗi khi dừng Zalo listener ${channelId}:`, err);
+    if (api) {
+      if (api.listener) {
+        try {
+          if (typeof api.listener.stop === 'function') {
+            api.listener.stop();
+          }
+          if (typeof api.listener.removeAllListeners === 'function') {
+            api.listener.removeAllListeners();
+          }
+        } catch (err) {
+          this.logger.warn(`Lỗi khi dừng Zalo listener ${channelId}:`, err);
+        }
+      }
+      if (typeof api.stopListener === 'function') {
+        try {
+          api.stopListener();
+        } catch (err) {
+          this.logger.warn(`Lỗi khi gọi api.stopListener ${channelId}:`, err);
+        }
       }
     }
     this.activeZaloApis.delete(channelId);
+    this.logger.log(`[Zalo Listener] Đã dừng và giải phóng listener cho channel ${channelId}`);
   }
 
   // ───────────────────────── Backfill ─────────────────────────
@@ -286,6 +301,15 @@ export class ZaloListenerService {
 
         api.listener.on('message', async (msg: any) => {
           try {
+            // Kiểm tra channel còn tồn tại và còn kết nối trong DB không (tránh listener zombie sau khi xóa kênh/ngắt kết nối)
+            const activeChannel = await this.prisma.channel.findFirst({
+              where: { id: channel.id, isConnected: true },
+              select: { id: true, receiveMessages: true, receiveGroupMessages: true },
+            });
+            if (!activeChannel || !activeChannel.receiveMessages) {
+              return;
+            }
+
             const data = msg.data || {};
             const incomingMsgId = String(data.msgId || '');
             const incomingCliMsgId = String(data.cliMsgId || '');

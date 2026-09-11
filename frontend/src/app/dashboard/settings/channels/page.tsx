@@ -86,7 +86,6 @@ export default function ChannelsPage() {
   const [activeFilter, setActiveFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [checkingId, setCheckingId] = useState<string | null>(null);
-  const [testingId, setTestingId] = useState<string | null>(null);
 
   // QR Modal State (Zalo / Telegram)
   const [modalType, setModalType] = useState<'zalo' | 'telegram' | null>(null);
@@ -103,7 +102,7 @@ export default function ChannelsPage() {
   const [friendSearch, setFriendSearch] = useState('');
 
   // Delete Confirm Modal State
-  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; platform?: string } | null>(null);
 
   // Modal State for Facebook OAuth Connect
   const [isFbConnectModalOpen, setIsFbConnectModalOpen] = useState(false);
@@ -271,26 +270,6 @@ export default function ChannelsPage() {
       toast.error(err?.message || 'Không thể tải danh bạ Zalo');
     } finally {
       setLoadingFriends(false);
-    }
-  };
-
-  /**
-   * Test gửi tin nhắn thử nghiệm Telegram
-   */
-  const handleTestTelegram = async (channel: ChannelItem) => {
-    setTestingId(channel.id);
-    const toastId = toast.loading('Đang kiểm tra kết nối tới Telegram...');
-    try {
-      const res = await ChannelService.testTelegram(channel.id);
-      if (res.success) {
-        toast.success(res.message, { id: toastId });
-      } else {
-        toast.error(res.message, { id: toastId });
-      }
-    } catch (err: any) {
-      toast.error(err?.message || 'Không thể kiểm tra kết nối Telegram', { id: toastId });
-    } finally {
-      setTestingId(null);
     }
   };
 
@@ -964,19 +943,8 @@ export default function ChannelsPage() {
                                   </button>
                                 )}
 
-                                {ch.platform === 'telegram' && ch.isConnected && (
-                                  <button
-                                    onClick={() => handleTestTelegram(ch)}
-                                    disabled={testingId === ch.id}
-                                    className="px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 border border-sky-200/60 font-bold text-[11px] hover:bg-sky-100 transition cursor-pointer flex items-center gap-1 disabled:opacity-50"
-                                    title="Kiểm tra kết nối Telegram"
-                                  >
-                                    <RefreshCw className={`w-3 h-3 ${testingId === ch.id ? 'animate-spin' : ''}`} /> Test
-                                  </button>
-                                )}
-
                                 <button
-                                  onClick={() => setDeleteTarget({ id: ch.id, name: ch.name })}
+                                  onClick={() => setDeleteTarget({ id: ch.id, name: ch.name, platform: ch.platform })}
                                   className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 border border-rose-200/60 flex items-center justify-center hover:bg-rose-100 transition cursor-pointer"
                                   title="Xóa kênh"
                                 >
@@ -1136,7 +1104,7 @@ export default function ChannelsPage() {
                                 </button>
 
                                 <button
-                                  onClick={() => setDeleteTarget({ id: p.id, name: p.name })}
+                                  onClick={() => setDeleteTarget({ id: p.id, name: p.name, platform: p.platform })}
                                   className="px-3 py-1.5 rounded-xl bg-red-50 text-red-600 border border-red-200 font-bold text-xs hover:bg-red-100 cursor-pointer transition flex items-center gap-1"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" /> Xoá
@@ -1476,7 +1444,7 @@ export default function ChannelsPage() {
                                   {checkingId === ch.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FlaskConical className="w-3.5 h-3.5" />}
                                 </button>
                                 <button
-                                  onClick={() => setDeleteTarget({ id: ch.id, name: ch.name })}
+                                  onClick={() => setDeleteTarget({ id: ch.id, name: ch.name, platform: ch.platform })}
                                   className="p-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200/60 hover:bg-rose-100 cursor-pointer"
                                   title="Ngắt kết nối"
                                 >
@@ -2002,10 +1970,16 @@ export default function ChannelsPage() {
                 />
                 <div className="space-y-0.5">
                   <div className="font-bold text-xs text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                    <span>1. Ngắt kết nối kênh (Xóa mềm - Giữ nguyên dữ liệu)</span>
+                    <span>
+                      {deleteTarget.platform === 'zalo' || deleteTarget.platform === 'telegram'
+                        ? '1. Đăng xuất & Ngắt kết nối (Giữ nguyên dữ liệu)'
+                        : '1. Ngắt kết nối kênh (Giữ nguyên dữ liệu)'}
+                    </span>
                   </div>
                   <p className="text-[11px] text-slate-500 leading-relaxed">
-                    Dừng bộ lắng nghe tin nhắn của kênh. Giữ nguyên 100% cuộc hội thoại, tin nhắn và khách hàng cũ trong hệ thống. Khi kết nối lại sau này, dữ liệu vẫn được nối khớp.
+                    {deleteTarget.platform === 'zalo' || deleteTarget.platform === 'telegram'
+                      ? 'Đăng xuất tài khoản khỏi hệ thống và dừng bộ lắng nghe tin nhắn. Giữ nguyên 100% cuộc hội thoại, tin nhắn và thông tin khách hàng cũ. Bạn có thể quét QR đăng nhập lại bất cứ lúc nào.'
+                      : 'Dừng bộ lắng nghe tin nhắn của kênh. Giữ nguyên 100% cuộc hội thoại, tin nhắn và khách hàng cũ trong hệ thống. Khi kết nối lại sau này, dữ liệu vẫn được nối khớp.'}
                   </p>
                 </div>
               </label>
@@ -2027,10 +2001,16 @@ export default function ChannelsPage() {
                 />
                 <div className="space-y-0.5">
                   <div className="font-bold text-xs text-amber-800 dark:text-amber-400 flex items-center gap-1.5">
-                    <span>2. Chỉ xóa sạch dữ liệu của kênh (Giữ lại kênh chat)</span>
+                    <span>
+                      {deleteTarget.platform === 'zalo' || deleteTarget.platform === 'telegram'
+                        ? '2. Chỉ xóa sạch dữ liệu của kênh (Không đăng xuất - Giữ lại kênh)'
+                        : '2. Chỉ xóa sạch dữ liệu của kênh (Giữ lại kênh chat)'}
+                    </span>
                   </div>
                   <p className="text-[11px] text-slate-500 leading-relaxed">
-                    Giữ lại thông tin kênh và cấu hình kết nối. Xóa sạch toàn bộ cuộc hội thoại, tin nhắn và khách hàng thuộc kênh này trong DB để test lại từ đầu.
+                    {deleteTarget.platform === 'zalo' || deleteTarget.platform === 'telegram'
+                      ? 'Giữ nguyên phiên đăng nhập và kết nối của kênh. Xóa sạch toàn bộ cuộc hội thoại, tin nhắn và khách hàng thuộc kênh này trong DB để test lại từ đầu.'
+                      : 'Giữ lại thông tin kênh và cấu hình kết nối. Xóa sạch toàn bộ cuộc hội thoại, tin nhắn và khách hàng thuộc kênh này trong DB để test lại từ đầu.'}
                   </p>
                 </div>
               </label>
@@ -2052,10 +2032,16 @@ export default function ChannelsPage() {
                 />
                 <div className="space-y-0.5">
                   <div className="font-bold text-xs text-red-800 dark:text-red-400 flex items-center gap-1.5">
-                    <span>3. Xóa sạch tất cả (Kênh + Toàn bộ dữ liệu)</span>
+                    <span>
+                      {deleteTarget.platform === 'zalo' || deleteTarget.platform === 'telegram'
+                        ? '3. Đăng xuất & Xóa sạch tất cả (Kênh + Toàn bộ dữ liệu)'
+                        : '3. Xóa sạch tất cả (Kênh + Toàn bộ dữ liệu)'}
+                    </span>
                   </div>
                   <p className="text-[11px] text-slate-500 leading-relaxed">
-                    Xóa vĩnh viễn cả kênh chat lẫn toàn bộ dữ liệu cuộc hội thoại, tin nhắn, khách hàng liên quan khỏi hệ thống.
+                    {deleteTarget.platform === 'zalo' || deleteTarget.platform === 'telegram'
+                      ? 'Đăng xuất phiên làm việc, hủy bộ lắng nghe tin nhắn và xóa vĩnh viễn cả kênh chat lẫn toàn bộ dữ liệu cuộc hội thoại, tin nhắn, khách hàng liên quan khỏi hệ thống.'
+                      : 'Xóa vĩnh viễn cả kênh chat lẫn toàn bộ dữ liệu cuộc hội thoại, tin nhắn, khách hàng liên quan khỏi hệ thống.'}
                   </p>
                 </div>
               </label>
