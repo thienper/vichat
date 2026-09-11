@@ -244,72 +244,6 @@ export class TelegramBridgeService {
   }
 
   /**
-   * Test gửi tin nhắn thử nghiệm tới Telegram Saved Messages.
-   * Tái sử dụng active listener client để tránh lỗi 406 AUTH_KEY_DUPLICATED làm ngắt kết nối kênh.
-   */
-  async testConnection(channelIdOrSession: string): Promise<{ success: boolean; message: string }> {
-    try {
-      if (!channelIdOrSession) {
-        return { success: false, message: 'Chưa có thông tin phiên làm việc Telegram' };
-      }
-
-      let client: TelegramClient | null = null;
-      let isReusedClient = false;
-
-      // 1. Tìm channel trong DB nếu channelIdOrSession là channelId
-      const channel = await this.prisma.channel.findFirst({
-        where: { OR: [{ id: channelIdOrSession }, { encryptedToken: channelIdOrSession }] },
-      });
-
-      if (channel) {
-        client = this.telegramListenerService.getActiveClient(channel.id);
-        if (client) {
-          isReusedClient = true;
-          this.logger.log(`Tái sử dụng active listener client cho Telegram testConnection (channel=${channel.id})`);
-        }
-      }
-
-      // 2. Nếu chưa có client active -> kết nối lại listener cho channel nếu channel đang connected
-      if (!client && channel && channel.isConnected && channel.encryptedToken) {
-        this.logger.log(`Khởi chạy lại Telegram listener cho channel ${channel.id} trước khi test...`);
-        await this.telegramListenerService.listenTelegramChannel(channel);
-        client = this.telegramListenerService.getActiveClient(channel.id);
-        if (client) isReusedClient = true;
-      }
-
-      // 3. Fallback nếu không thuộc channel nào trong DB -> tạo client tạm
-      if (!client) {
-        const token = channel?.encryptedToken || channelIdOrSession;
-        const stringSession = new StringSession(token);
-        client = new TelegramClient(stringSession, this.apiId, this.apiHash, {
-          connectionRetries: 2,
-        });
-        await client.connect();
-      }
-
-      const me: any = await client.getMe();
-      await client.sendMessage('me', { message: '⚡ ViChat: Kết nối Telegram của bạn đang hoạt động cực tốt!' }).catch(() => {});
-
-      // CHỈ disconnect nếu là client tạm (không phải listener client)
-      if (!isReusedClient) {
-        await client.disconnect().catch(() => {});
-      }
-
-      const name = [me?.firstName, me?.lastName].filter(Boolean).join(' ') || me?.username || 'Telegram User';
-      return {
-        success: true,
-        message: `Kết nối thành công! Đã gửi tin nhắn thử nghiệm tới Saved Messages của ${name}.`,
-      };
-    } catch (err: any) {
-      this.logger.error('Telegram test connection failed:', err);
-      return {
-        success: false,
-        message: err?.message || 'Không thể kiểm tra kết nối Telegram',
-      };
-    }
-  }
-
-  /**
    * Xử lý khi Telegram đăng nhập thành công -> lưu session & thông tin tài khoản vào DB
    */
   private async handleLoginSuccess(
@@ -333,6 +267,22 @@ export class TelegramBridgeService {
 
       const fullName = [firstName, lastName].filter(Boolean).join(' ');
       const name = fullName || (username ? `@${username}` : phone) || 'Tài khoản Telegram';
+
+      // ── Chặn liên kết trùng: nếu tài khoản Telegram này đã được liên kết và
+      // đang isConnected trong tenant → từ chối, không ghi đè session cũ.
+      const existingChannel = await this.prisma.channel.findFirst({
+        where: { tenantId, platform: 'telegram', uid, isConnected: true },
+        select: { id: true, name: true },
+      });
+      if (existingChannel) {
+        this.logger.warn(
+          `[TG-LINK] Tài khoản Telegram "${name}" (uid=${uid}) đã được liên kết (channel="${existingChannel.name}", id=${existingChannel.id}). Từ chối liên kết trùng.`,
+        );
+        session.status = QrSessionStatus.FAILED;
+        session.error = `Tài khoản Telegram "${name}" đã được liên kết trước đó bởi kênh "${existingChannel.name}". Vui lòng ngắt kết nối kênh cũ trước khi liên kết lại.`;
+        await client.disconnect().catch(() => {});
+        return;
+      }
 
       // Lưu/Cập nhật kênh Telegram vào DB
       const channel = await this.prisma.channel.upsert({

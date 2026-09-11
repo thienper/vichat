@@ -50,10 +50,6 @@ export interface FriendsListCapable {
   getFriends(channel: Channel): Promise<any[]>;
 }
 
-export interface TestConnectionCapable {
-  testConnection(channelId: string): Promise<{ success: boolean; message: string }>;
-}
-
 /** Backfill avatar cho customer cũ thiếu avatarUrl trong DB. Chạy ngầm sau khi listener sẵn sàng. */
 export interface AvatarBackfillCapable {
   backfillAvatars(): Promise<void>;
@@ -78,10 +74,6 @@ export function isUndoCapable(bridge: ChannelBridge): bridge is ChannelBridge & 
 
 export function isFriendsListCapable(bridge: ChannelBridge): bridge is ChannelBridge & FriendsListCapable {
   return typeof (bridge as any).getFriends === 'function';
-}
-
-export function isTestConnectionCapable(bridge: ChannelBridge): bridge is ChannelBridge & TestConnectionCapable {
-  return typeof (bridge as any).testConnection === 'function';
 }
 
 export function isAvatarBackfillCapable(bridge: ChannelBridge): bridge is ChannelBridge & AvatarBackfillCapable {

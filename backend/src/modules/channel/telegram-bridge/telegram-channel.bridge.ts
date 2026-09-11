@@ -7,7 +7,6 @@ import {
   ChannelBridge,
   OutboundMessagePayload,
   QrLoginCapable,
-  TestConnectionCapable,
 } from '../contracts/channel-bridge.interface';
 import { InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-session.dto';
 
@@ -16,7 +15,7 @@ import { InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-
  * Chỉ delegate để domain không phụ thuộc trực tiếp vào implementation Telegram cụ thể.
  */
 @Injectable()
-export class TelegramChannelBridge implements ChannelBridge, QrLoginCapable, TestConnectionCapable, AvatarBackfillCapable {
+export class TelegramChannelBridge implements ChannelBridge, QrLoginCapable, AvatarBackfillCapable {
   readonly platform = 'telegram';
 
   constructor(
@@ -63,9 +62,5 @@ export class TelegramChannelBridge implements ChannelBridge, QrLoginCapable, Tes
 
   getSessionStatus(sessionId: string): QrSessionStatusResponseDto {
     return this.telegramBridgeService.getSessionStatus(sessionId);
-  }
-
-  testConnection(channelId: string): Promise<{ success: boolean; message: string }> {
-    return this.telegramBridgeService.testConnection(channelId);
   }
 }

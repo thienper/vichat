@@ -66,11 +66,19 @@ export class TelegramListenerService implements OnModuleInit {
   }
 
   /**
-   * Dừng listener Telegram cho channel (khi xóa kênh, disconnect, v.v.)
+   * Dừng listener Telegram cho channel và đăng xuất phiên (khi xóa kênh, disconnect, v.v.)
    */
   async stopTelegramListener(channelId: string): Promise<void> {
     const client = this.activeTelegramClients.get(channelId);
     if (client) {
+      try {
+        // Gọi logOut trên Telegram server để hủy session string
+        if (typeof (client as any).logOut === 'function') {
+          await (client as any).logOut().catch(() => {});
+        }
+      } catch {
+        // ignore logout error
+      }
       try {
         await client.disconnect();
       } catch {
@@ -78,7 +86,7 @@ export class TelegramListenerService implements OnModuleInit {
       }
       this.activeTelegramClients.delete(channelId);
       this.telegramChannelMeta.delete(channelId);
-      this.logger.log(`Đã dừng listener Telegram cho channel ${channelId}`);
+      this.logger.log(`Đã dừng và đăng xuất listener Telegram cho channel ${channelId}`);
     }
   }
 
@@ -340,80 +348,18 @@ export class TelegramListenerService implements OnModuleInit {
         (async () => {
           try {
             const message = event.message;
-            if (!message || message.out) return; // Bỏ qua tin nhắn do bản thân gửi
+            if (!message) return;
 
-            const senderId = String(message.senderId || message.peerId?.userId || 'tele_user');
-            // Tên: ưu tiên firstName+lastName → username → DB backfill → fallback có senderId
-            let senderName = '';
-            let sender: any = null;
-
-            // Lấy thông tin người gửi với timeout an toàn 3 giây
-            try {
-              const senderPromise = message.getSender();
-              const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 3000));
-              sender = await Promise.race([senderPromise, timeoutPromise]);
-              if (sender) {
-                const fullName = [sender.firstName, sender.lastName].filter(Boolean).join(' ').trim();
-                senderName = fullName || sender.username || '';
-              }
-            } catch (e) {
-              // Ignore error fallback senderName
+            // Kiểm tra channel còn tồn tại và còn kết nối trong DB không (tránh listener zombie)
+            const activeChannel = await this.prisma.channel.findFirst({
+              where: { id: channel.id, isConnected: true },
+              select: { id: true, receiveMessages: true },
+            });
+            if (!activeChannel || !activeChannel.receiveMessages) {
+              return;
             }
 
-            // Backfill tên từ DB nếu sender chưa có firstName/lastName/username
-            if (!senderName && senderId) {
-              try {
-                const existingCustomer = await this.prisma.customer.findFirst({
-                  where: { tenantId: channel.tenantId, platform: 'telegram', remoteId: senderId },
-                });
-                if (existingCustomer?.name && !existingCustomer.name.startsWith('Khách Telegram')) {
-                  senderName = existingCustomer.name;
-                }
-              } catch {
-                // ignore DB lookup error
-              }
-            }
-            // Fallback cuối cùng: kèm senderId để phân biệt các khách lạ
-            if (!senderName) senderName = `Khách Telegram ${senderId}`;
-
-            // Resolve avatar người gửi Telegram (ưu tiên DB để tránh download lặp, fallback download profile photo → upload R2)
-            let customerAvatar: string | undefined;
-            try {
-              const existingCustomer = await this.prisma.customer.findFirst({
-                where: { tenantId: channel.tenantId, platform: 'telegram', remoteId: senderId },
-              });
-              if (existingCustomer?.avatarUrl) customerAvatar = existingCustomer.avatarUrl;
-            } catch {
-              // ignore DB lookup error
-            }
-            if (!customerAvatar && senderId && /^\d+$/.test(senderId)) {
-              try {
-                // Truyền object User `sender` (có .photo.strippedThumb) — helper tự dùng ID cho
-                // downloadProfilePhoto và tự lấy strippedThumb; đa lớp dự phòng.
-                const photoBuffer = await this.downloadTelegramAvatar(client, sender || BigInt(senderId));
-                if (photoBuffer) {
-                  // Dùng key cố định (không có timestamp) → cùng sender luôn overwrite 1 file duy nhất
-                  const key = `telegram/avatar_${senderId}.jpg`;
-                  const unsignedUrl = await this.r2Service.uploadFile(key, photoBuffer, 'image/jpeg');
-                  customerAvatar = this.mediaSign.signUrl(unsignedUrl, 7 * 24 * 3600);
-                  this.logger.log(`[TG-AVATAR] Đã lưu avatar sender ${senderId}: ${customerAvatar}`);
-
-                  // Lưu avatarUrl vào customer DB ngay để các message sau không upload lại
-                  try {
-                    await this.prisma.customer.updateMany({
-                      where: { tenantId: channel.tenantId, platform: 'telegram', remoteId: senderId },
-                      data: { avatarUrl: customerAvatar },
-                    });
-                  } catch {
-                    // ignore: customer chưa tồn tại thì sẽ được tạo sau với avatarUrl
-                  }
-                } else {
-                  this.logger.warn(`[TG-AVATAR] sender ${senderId}: không lấy được avatar (download rác + không có strippedThumb).`);
-                }
-              } catch (avatarErr: any) {
-                this.logger.warn(`[TG-AVATAR] Lỗi xử lý avatar sender ${senderId}: ${avatarErr?.message || avatarErr}`);
-              }
-            }
+            const isSelf = !!message.out;
 
             // Phân biệt chat nhóm và chat riêng Telegram
             const isGroup = !!(
@@ -425,6 +371,144 @@ export class TelegramListenerService implements OnModuleInit {
             const groupId = isGroup
               ? String(message.peerId?.chatId || message.peerId?.channelId || message.chatId)
               : undefined;
+
+            // Nếu là chat riêng 1-1 mà user tự gửi cho chính mình ("Saved Messages" trên Telegram) → bỏ qua
+            if (!isGroup && isSelf) {
+              const targetUserId = String(message.peerId?.userId || message.chatId || '');
+              if (targetUserId === String(channel.uid)) {
+                return;
+              }
+            }
+
+            // Xác định remoteCustomerUid và thông tin customer:
+            // - Khi isSelf=false (inbound): khách là người gửi (senderId)
+            // - Khi isSelf=true (outbound 1-1): khách là người nhận (message.peerId.userId / message.chatId)
+            // - Khi isSelf=true (outbound nhóm): remoteCustomerUid là channel.uid
+            let remoteCustomerUid = '';
+            let customerName = '';
+            let customerAvatar: string | undefined;
+
+            if (isSelf) {
+              if (isGroup) {
+                remoteCustomerUid = String(channel.uid);
+                customerName = channel.name;
+                customerAvatar = channel.avatarUrl || undefined;
+              } else {
+                remoteCustomerUid = String(message.peerId?.userId || message.chatId || 'tele_user');
+
+                // 1. Check DB customer trước
+                try {
+                  const existingCustomer = await this.prisma.customer.findFirst({
+                    where: { tenantId: channel.tenantId, platform: 'telegram', remoteId: remoteCustomerUid },
+                  });
+                  if (existingCustomer?.name && !existingCustomer.name.startsWith('Khách Telegram')) {
+                    customerName = existingCustomer.name;
+                  }
+                  if (existingCustomer?.avatarUrl) {
+                    customerAvatar = existingCustomer.avatarUrl;
+                  }
+                } catch {
+                  // ignore DB lookup error
+                }
+
+                // 2. Fallback: lấy thông tin người nhận từ Telegram
+                if ((!customerName || !customerAvatar) && remoteCustomerUid && /^\d+$/.test(remoteCustomerUid)) {
+                  try {
+                    const peer = message.peerId || BigInt(remoteCustomerUid);
+                    const entityPromise = client.getEntity(peer);
+                    const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 3000));
+                    const entity: any = await Promise.race([entityPromise, timeoutPromise]);
+                    if (entity) {
+                      if (!customerName) {
+                        const fullName = [entity.firstName, entity.lastName].filter(Boolean).join(' ').trim();
+                        customerName = fullName || entity.username || '';
+                      }
+                      if (!customerAvatar) {
+                        const photoBuffer = await this.downloadTelegramAvatar(client, entity);
+                        if (photoBuffer) {
+                          const key = `telegram/avatar_${remoteCustomerUid}.jpg`;
+                          const unsignedUrl = await this.r2Service.uploadFile(key, photoBuffer, 'image/jpeg');
+                          customerAvatar = this.mediaSign.signUrl(unsignedUrl, 7 * 24 * 3600);
+                          try {
+                            await this.prisma.customer.updateMany({
+                              where: { tenantId: channel.tenantId, platform: 'telegram', remoteId: remoteCustomerUid },
+                              data: { avatarUrl: customerAvatar },
+                            });
+                          } catch {}
+                        }
+                      }
+                    }
+                  } catch {
+                    // ignore getEntity error
+                  }
+                }
+                if (!customerName) customerName = `Khách Telegram ${remoteCustomerUid}`;
+              }
+            } else {
+              // Inbound: người gửi là khách
+              remoteCustomerUid = String(message.senderId || message.peerId?.userId || 'tele_user');
+              let sender: any = null;
+
+              // Lấy thông tin người gửi với timeout an toàn 3 giây
+              try {
+                const senderPromise = message.getSender();
+                const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 3000));
+                sender = await Promise.race([senderPromise, timeoutPromise]);
+                if (sender) {
+                  const fullName = [sender.firstName, sender.lastName].filter(Boolean).join(' ').trim();
+                  customerName = fullName || sender.username || '';
+                }
+              } catch (e) {
+                // Ignore error fallback senderName
+              }
+
+              // Backfill tên từ DB nếu sender chưa có firstName/lastName/username
+              if (!customerName && remoteCustomerUid) {
+                try {
+                  const existingCustomer = await this.prisma.customer.findFirst({
+                    where: { tenantId: channel.tenantId, platform: 'telegram', remoteId: remoteCustomerUid },
+                  });
+                  if (existingCustomer?.name && !existingCustomer.name.startsWith('Khách Telegram')) {
+                    customerName = existingCustomer.name;
+                  }
+                } catch {
+                  // ignore DB lookup error
+                }
+              }
+              if (!customerName) customerName = `Khách Telegram ${remoteCustomerUid}`;
+
+              // Resolve avatar người gửi Telegram
+              try {
+                const existingCustomer = await this.prisma.customer.findFirst({
+                  where: { tenantId: channel.tenantId, platform: 'telegram', remoteId: remoteCustomerUid },
+                });
+                if (existingCustomer?.avatarUrl) customerAvatar = existingCustomer.avatarUrl;
+              } catch {
+                // ignore DB lookup error
+              }
+              if (!customerAvatar && remoteCustomerUid && /^\d+$/.test(remoteCustomerUid)) {
+                try {
+                  const photoBuffer = await this.downloadTelegramAvatar(client, sender || BigInt(remoteCustomerUid));
+                  if (photoBuffer) {
+                    const key = `telegram/avatar_${remoteCustomerUid}.jpg`;
+                    const unsignedUrl = await this.r2Service.uploadFile(key, photoBuffer, 'image/jpeg');
+                    customerAvatar = this.mediaSign.signUrl(unsignedUrl, 7 * 24 * 3600);
+                    this.logger.log(`[TG-AVATAR] Đã lưu avatar sender ${remoteCustomerUid}: ${customerAvatar}`);
+
+                    try {
+                      await this.prisma.customer.updateMany({
+                        where: { tenantId: channel.tenantId, platform: 'telegram', remoteId: remoteCustomerUid },
+                        data: { avatarUrl: customerAvatar },
+                      });
+                    } catch {
+                      // ignore
+                    }
+                  }
+                } catch (avatarErr: any) {
+                  this.logger.warn(`[TG-AVATAR] Lỗi xử lý avatar sender ${remoteCustomerUid}: ${avatarErr?.message || avatarErr}`);
+                }
+              }
+            }
 
             let groupTitle: string | undefined = undefined;
             let groupAvatarUrl: string | undefined = undefined;
@@ -473,9 +557,6 @@ export class TelegramListenerService implements OnModuleInit {
                 const buffer: any = await Promise.race([downloadPromise, timeoutPromise]);
 
                 if (buffer && Buffer.isBuffer(buffer)) {
-                  // P1 fix: Telegram trả media nhiều loại (image/video/audio/document)
-                  // mà code cũ luôn gắn `image/jpeg` + extension `.jpg` → browser tải về
-                  // filename sai. Sniff magic bytes qua `detectBuffer` để chọn MIME + extension.
                   const { mime, ext } = this.detectBufferMedia(buffer);
                   const timestamp = Date.now();
                   const key = `telegram/${timestamp}_attachment.${ext}`;
@@ -492,14 +573,15 @@ export class TelegramListenerService implements OnModuleInit {
               }
             }
 
-            this.logger.log(`Telegram Listener received message (isGroup=${isGroup}): sender=${senderName}, text=${text}, mediaUrl=${mediaUrl}`);
+            const direction: 'inbound' | 'outbound' = isSelf ? 'outbound' : 'inbound';
+            this.logger.log(`Telegram Listener [${direction}] (isGroup=${isGroup}): customer=${customerName}, text=${text}, mediaUrl=${mediaUrl}`);
 
             await this.inboxService.receiveInboundMessage({
               tenantId: channel.tenantId,
               channelId: channel.id,
               platform: 'telegram',
-              remoteCustomerUid: senderId,
-              customerName: senderName,
+              remoteCustomerUid,
+              customerName,
               customerAvatar,
               content: text,
               mediaUrl,
@@ -507,7 +589,45 @@ export class TelegramListenerService implements OnModuleInit {
               groupId,
               groupTitle,
               groupAvatar: groupAvatarUrl,
+              direction,
             });
+
+            // ── Mirror conversation: nếu sender cũng có channel Telegram trong
+            // cùng tenant (chỉ chat riêng 1-1, không group) → tạo outbound
+            // conversation dưới kênh sender để cả 2 bên đều thấy cuộc trò chuyện.
+            // Chỉ chạy khi inbound (!isSelf).
+            if (!isGroup && !isSelf && remoteCustomerUid && /^\d+$/.test(remoteCustomerUid)) {
+              try {
+                const senderChannel = await this.prisma.channel.findFirst({
+                  where: {
+                    tenantId: channel.tenantId,
+                    platform: 'telegram',
+                    uid: remoteCustomerUid,
+                    isConnected: true,
+                    id: { not: channel.id },
+                  },
+                  select: { id: true, uid: true, name: true },
+                });
+                if (senderChannel) {
+                  this.logger.log(
+                    `[TG-MIRROR] Sender "${customerName}" cũng có channel "${senderChannel.name}" trong tenant → tạo outbound mirror.`,
+                  );
+                  await this.inboxService.receiveInboundMessage({
+                    tenantId: channel.tenantId,
+                    channelId: senderChannel.id,
+                    platform: 'telegram',
+                    remoteCustomerUid: channel.uid,
+                    customerName: channel.name,
+                    content: text,
+                    mediaUrl,
+                    direction: 'outbound',
+                  });
+                }
+              } catch (mirrorErr: unknown) {
+                const errMsg = mirrorErr instanceof Error ? mirrorErr.message : String(mirrorErr);
+                this.logger.warn(`[TG-MIRROR] Lỗi tạo mirror conversation: ${errMsg}`);
+              }
+            }
           } catch (e) {
             this.logger.error('Lỗi xử lý tin nhắn Telegram đến:', e);
           }

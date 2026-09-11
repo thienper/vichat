@@ -721,10 +721,14 @@ export class InboxService {
   ): Promise<boolean> {
     if (!externalId || !platform) return true;
     try {
+      // Scope dedup per-channel if channelId is provided, so that multiple channels
+      // linking the same external account (e.g. across tenants) each receive events,
+      // while still preventing duplicate delivery to the SAME channel.
+      const dedupKey = channelId ? `${channelId}:${externalId}` : externalId;
       await this.prisma.webhookEvent.create({
         data: {
           platform,
-          externalId,
+          externalId: dedupKey,
           tenantId: tenantId || 'unknown',
           channelId: channelId || null,
         },
@@ -733,7 +737,7 @@ export class InboxService {
     } catch (err: any) {
       // Unique constraint violation → duplicate
       if (err?.code === 'P2002') {
-        this.logger.warn(`Duplicate webhook event ignored: ${platform}/${externalId}`);
+        this.logger.warn(`Duplicate webhook event ignored: ${platform}/${channelId ? channelId + ':' : ''}${externalId}`);
         return false;
       }
       // Các lỗi khác (DB down, etc.) → log + best-effort cho qua
@@ -784,12 +788,17 @@ export class InboxService {
       direction = 'inbound',
     } = params;
 
-    // 1. Kiểm tra kênh có mở nhận tin nhắn không
+    // 1. Kiểm tra kênh có tồn tại, còn kết nối và có mở nhận tin nhắn không
     const channel = await this.prisma.channel.findFirst({
       where: { id: channelId, tenantId },
     });
 
-    if (channel && (channel as any).receiveMessages === false) {
+    if (!channel || channel.isConnected === false) {
+      this.logger.log(`Kênh ${channelId} không tồn tại hoặc đã bị ngắt kết nối (isConnected=false). Bỏ qua tin nhắn.`);
+      return null;
+    }
+
+    if ((channel as any).receiveMessages === false) {
       this.logger.log(`Kênh ${channel.name} đang TẮT nhận tin nhắn. Bỏ qua tin nhắn này.`);
       return null;
     }
