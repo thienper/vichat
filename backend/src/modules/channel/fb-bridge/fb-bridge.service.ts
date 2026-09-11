@@ -334,6 +334,7 @@ export class FbBridgeService {
     }
 
     const addedChannels: any[] = [];
+    const skippedPages: Array<{ name: string; id: string; existingChannelName: string }> = [];
 
     // 5. Lưu từng Fanpage vào DB dạng Channel
     for (const p of rawPages) {
@@ -341,6 +342,7 @@ export class FbBridgeService {
       const pageName = groupName ? `${groupName} - ${p.name}` : p.name;
       const pageAccessToken = p.access_token;
       const avatarUrl = p.picture?.data?.url || null;
+
 
       // Upsert channel
       const channel = await this.prisma.channel.upsert({
@@ -382,11 +384,19 @@ export class FbBridgeService {
       addedChannels.push(channel);
     }
 
+    // Tạo message response phù hợp
+    let message = `Đã kết nối thành công ${addedChannels.length} Fanpage Facebook!`;
+    if (skippedPages.length > 0) {
+      const skippedNames = skippedPages.map((s) => `"${s.name}" (đã liên kết bởi "${s.existingChannelName}")`).join(', ');
+      message += ` Bỏ qua ${skippedPages.length} Page đã liên kết: ${skippedNames}.`;
+    }
+
     return {
-      success: true,
+      success: addedChannels.length > 0,
       addedPagesCount: addedChannels.length,
       channels: addedChannels,
-      message: `Đã kết nối thành công ${addedChannels.length} Fanpage Facebook!`,
+      skippedPages,
+      message,
     };
   }
 
@@ -479,17 +489,16 @@ export class FbBridgeService {
       const pageId = String(entry.id);
       this.logger.log(`Webhook entry: pageId=${pageId}, hasChanges=${Boolean(entry.changes)}, changesCount=${entry.changes?.length || 0}`);
 
-      // Tìm 1 kênh Facebook duy nhất phù hợp (ưu tiên fb_official > facebook)
-      const channel = await this.prisma.channel.findFirst({
+      // Tìm tất cả các kênh Facebook liên kết với Fanpage này (hỗ trợ nhiều tài khoản/tenant cùng nhận tin nhắn)
+      const channels = await this.prisma.channel.findMany({
         where: {
           uid: pageId,
           platform: { in: ['fb_official', 'facebook'] },
           receiveMessages: true,
         },
-        orderBy: { createdAt: 'desc' },
       });
 
-      if (!channel) {
+      if (!channels || channels.length === 0) {
         this.logger.warn(`Không tìm thấy kênh FB đang nhận tin có UID=${pageId}`);
         continue;
       }
@@ -501,13 +510,15 @@ export class FbBridgeService {
       ];
 
       for (const change of entry.changes || []) {
-        // Route feed/comment events to CommentAutoReplyService
+        // Route feed/comment events to CommentAutoReplyService cho từng channel
         if (change.field === 'feed' && change.value?.item === 'comment' && this.commentAutoReplyService) {
-          try {
-            await this.commentAutoReplyService.handleFbFeedChange(channel, change);
-          } catch (err: unknown) {
-            const errMsg = err instanceof Error ? err.message : String(err);
-            this.logger.error(`FB Comment auto-reply error: ${errMsg}`);
+          for (const channel of channels) {
+            try {
+              await this.commentAutoReplyService.handleFbFeedChange(channel, change);
+            } catch (err: unknown) {
+              const errMsg = err instanceof Error ? err.message : String(err);
+              this.logger.error(`FB Comment auto-reply error (channelId=${channel.id}): ${errMsg}`);
+            }
           }
           continue;
         }
@@ -516,16 +527,16 @@ export class FbBridgeService {
         }
       }
 
-      for (const messagingItem of messagingList) {
-        // P1 Fix: Error isolation per message. Trước đây 1 message throw dẫn
-        // đến reject toàn bộ promise → mất batch. Webhook đã respond 200 nên
-        // không retry được. Bây giờ catch per-item, log + continue.
-        try {
-          await this.processOneFbMessage(channel, messagingItem, pageId);
-        } catch (err) {
-          this.logger.error(
-            `FB Webhook xử lý 1 message thất bại (senderId=${messagingItem?.sender?.id}, pageId=${pageId}): ${err?.message || err}`,
-          );
+      // Dispatch tới tất cả channels liên kết với Page này
+      for (const channel of channels) {
+        for (const messagingItem of messagingList) {
+          try {
+            await this.processOneFbMessage(channel, messagingItem, pageId);
+          } catch (err: any) {
+            this.logger.error(
+              `FB Webhook xử lý 1 message thất bại (channelId=${channel.id}, senderId=${messagingItem?.sender?.id}, pageId=${pageId}): ${err?.message || err}`,
+            );
+          }
         }
       }
     }
@@ -535,6 +546,10 @@ export class FbBridgeService {
   /**
    * Xử lý 1 message từ Facebook webhook. Tách ra khỏi vòng lặp chính để
    * dễ test + isolate lỗi (HIGH #2).
+   *
+   * Hỗ trợ cả inbound (khách gửi) và outbound echo (Page gửi từ Messenger app,
+   * Facebook Page Inbox, hoặc VieChat). Echo từ VieChat tự động được dedup bởi
+   * inbox.service.ts (15s window content match).
    */
   private async processOneFbMessage(
     channel: any,
@@ -542,11 +557,23 @@ export class FbBridgeService {
     pageId: string,
   ): Promise<void> {
     const senderId = String(messagingItem.sender?.id || '');
+    const recipientId = String(messagingItem.recipient?.id || '');
+    const isEcho = !!(messagingItem.message?.is_echo);
+    const isSelfSent = senderId === pageId || isEcho;
 
-    // Bỏ qua tin nhắn do chính Trang gửi đi (message echoes)
-    if (senderId === pageId) return;
-    if (messagingItem.message?.is_echo) return;
-    if (!senderId) return;
+    // Với inbound: cần senderId; với outbound echo: cần recipientId (customer)
+    if (!isSelfSent && !senderId) return;
+
+    // Customer UID: outbound → recipient là khách; inbound → sender là khách
+    const customerUid = isSelfSent ? recipientId : senderId;
+    if (!customerUid || customerUid === pageId) return;
+
+    if (isSelfSent) {
+      this.logger.log(
+        `[FB-SELF] Echo message: senderId=${senderId}, recipientId=${recipientId}, ` +
+        `is_echo=${isEcho}, app_id=${messagingItem.message?.app_id || 'N/A'}`,
+      );
+    }
 
     const messageText =
       messagingItem.message?.text ||
@@ -563,7 +590,7 @@ export class FbBridgeService {
 
     // P1 Fix: Idempotency. Meta retry 5 lần trong 5s. Dùng message.mid làm
     // dedup key. Nếu đã xử lý rồi → skip (return sớm trước khi tốn DB lookup).
-    const externalId = messagingItem.message?.mid || `${senderId}_${Date.now()}`;
+    const externalId = messagingItem.message?.mid || `${customerUid}_${Date.now()}`;
     const fresh = await this.inboxService.tryReserveEventId(
       'facebook',
       externalId,
@@ -575,46 +602,51 @@ export class FbBridgeService {
       return;
     }
 
-    // Lấy tên khách hàng (ưu tiên DB local, fallback Graph API timeout 500ms)
+    // Lấy tên khách hàng (ưu tiên DB local, fallback Graph API timeout 2500ms)
+    // Luôn dùng customerUid (recipient cho outbound, sender cho inbound)
     let customerName = 'Khách hàng Facebook';
     let customerAvatar: string | undefined;
 
     try {
       const existingCustomer = await this.prisma.customer.findFirst({
-        where: { tenantId: channel.tenantId, remoteId: senderId },
+        where: { tenantId: channel.tenantId, remoteId: customerUid },
       });
 
       if (existingCustomer) {
         customerName = existingCustomer.name || customerName;
         customerAvatar = existingCustomer.avatarUrl || undefined;
-        // Backfill: khách đã có trong DB nhưng chưa có avatar → vẫn gọi Graph (cap 500ms)
+        // Backfill: khách đã có trong DB nhưng chưa có avatar → vẫn gọi Graph
         if (!customerAvatar) {
-          const profile = await this.resolveFbCustomerProfile(channel, senderId);
+          const profile = await this.resolveFbCustomerProfile(channel, customerUid);
           if (profile.avatar) customerAvatar = profile.avatar;
           if (profile.name) customerName = profile.name;
         }
       } else {
-        // Khách mới → resolve profile từ Graph (cap 500ms)
-        const profile = await this.resolveFbCustomerProfile(channel, senderId);
+        // Khách mới → resolve profile từ Graph
+        const profile = await this.resolveFbCustomerProfile(channel, customerUid);
         if (profile.name) customerName = profile.name;
         if (profile.avatar) customerAvatar = profile.avatar;
       }
     } catch (err) {
-      this.logger.warn(`Không lấy được profile khách FB ${senderId}: ${err}`);
+      this.logger.warn(`Không lấy được profile khách FB ${customerUid}: ${err}`);
     }
 
-    this.logger.log(`FB Webhook → Inbox: sender=${customerName} (${senderId}), content=${messageText}`);
+    const direction: 'inbound' | 'outbound' = isSelfSent ? 'outbound' : 'inbound';
+    this.logger.log(
+      `FB Webhook → Inbox [${direction}]: customer=${customerName} (${customerUid}), content=${messageText}`,
+    );
 
     await this.inboxService.receiveInboundMessage({
       tenantId: channel.tenantId,
       channelId: channel.id,
       platform: channel.platform || 'facebook',
-      remoteCustomerUid: senderId,
+      remoteCustomerUid: customerUid,
       customerName,
       customerAvatar,
       content: messageText,
       mediaUrl,
       contentType: mediaUrl ? 'image' : 'text',
+      direction,
     });
   }
 

@@ -721,10 +721,14 @@ export class InboxService {
   ): Promise<boolean> {
     if (!externalId || !platform) return true;
     try {
+      // Scope dedup per-channel if channelId is provided, so that multiple channels
+      // linking the same external account (e.g. across tenants) each receive events,
+      // while still preventing duplicate delivery to the SAME channel.
+      const dedupKey = channelId ? `${channelId}:${externalId}` : externalId;
       await this.prisma.webhookEvent.create({
         data: {
           platform,
-          externalId,
+          externalId: dedupKey,
           tenantId: tenantId || 'unknown',
           channelId: channelId || null,
         },
@@ -733,7 +737,7 @@ export class InboxService {
     } catch (err: any) {
       // Unique constraint violation → duplicate
       if (err?.code === 'P2002') {
-        this.logger.warn(`Duplicate webhook event ignored: ${platform}/${externalId}`);
+        this.logger.warn(`Duplicate webhook event ignored: ${platform}/${channelId ? channelId + ':' : ''}${externalId}`);
         return false;
       }
       // Các lỗi khác (DB down, etc.) → log + best-effort cho qua

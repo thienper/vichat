@@ -334,6 +334,22 @@ export class TelegramBridgeService {
       const fullName = [firstName, lastName].filter(Boolean).join(' ');
       const name = fullName || (username ? `@${username}` : phone) || 'Tài khoản Telegram';
 
+      // ── Chặn liên kết trùng: nếu tài khoản Telegram này đã được liên kết và
+      // đang isConnected trong tenant → từ chối, không ghi đè session cũ.
+      const existingChannel = await this.prisma.channel.findFirst({
+        where: { tenantId, platform: 'telegram', uid, isConnected: true },
+        select: { id: true, name: true },
+      });
+      if (existingChannel) {
+        this.logger.warn(
+          `[TG-LINK] Tài khoản Telegram "${name}" (uid=${uid}) đã được liên kết (channel="${existingChannel.name}", id=${existingChannel.id}). Từ chối liên kết trùng.`,
+        );
+        session.status = QrSessionStatus.FAILED;
+        session.error = `Tài khoản Telegram "${name}" đã được liên kết trước đó bởi kênh "${existingChannel.name}". Vui lòng ngắt kết nối kênh cũ trước khi liên kết lại.`;
+        await client.disconnect().catch(() => {});
+        return;
+      }
+
       // Lưu/Cập nhật kênh Telegram vào DB
       const channel = await this.prisma.channel.upsert({
         where: {

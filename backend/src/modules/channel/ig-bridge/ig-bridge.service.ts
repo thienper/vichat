@@ -231,6 +231,7 @@ export class IgBridgeService {
     success: boolean;
     addedAccountsCount: number;
     channels: unknown[];
+    skippedAccounts?: Array<{ name: string; id: string; existingChannelName: string }>;
     message: string;
   }> {
     const { appId, appSecret, redirectUri } = this.getAppConfig();
@@ -348,6 +349,7 @@ export class IgBridgeService {
     }
 
     const addedChannels: unknown[] = [];
+    const skippedAccounts: Array<{ name: string; id: string; existingChannelName: string }> = [];
 
     // 4. Lọc các Page có instagram_business_account → lưu vào DB
     for (const page of rawPages) {
@@ -359,6 +361,7 @@ export class IgBridgeService {
       const channelName = groupName ? `${groupName} - @${igUsername}` : `@${igUsername}`;
       const avatarUrl = igAccount.profile_picture_url || page.picture?.data?.url || null;
       const pageAccessToken = page.access_token;
+
 
       // Upsert channel: dùng igUserId là uid, lưu page access token (dùng để gọi IG Messaging API)
       const channel = await this.prisma.channel.upsert({
@@ -390,7 +393,7 @@ export class IgBridgeService {
       // Subscribe webhook cho Page (messages field bao gồm cả IG messages khi IG account được liên kết)
       try {
         await fetch(
-          `https://graph.facebook.com/v20.0/${page.id}/subscribed_apps?subscribed_fields=messages,messaging_postbacks&access_token=${pageAccessToken}`,
+          `https://graph.facebook.com/v20.0/${page.id}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,message_echoes&access_token=${pageAccessToken}`,
           { method: 'POST' },
         );
       } catch (err) {
@@ -401,7 +404,7 @@ export class IgBridgeService {
       this.logger.log(`IG OAuth: Đã thêm Instagram @${igUsername} (IG ID: ${igUserId}) từ Page ${page.name}`);
     }
 
-    if (addedChannels.length === 0) {
+    if (addedChannels.length === 0 && skippedAccounts.length === 0) {
       const pageNames = pagesData.data.map((p: any) => p.name).join(', ');
       throw new Error(
         `Không tìm thấy tài khoản Instagram Business nào liên kết với các Fanpage của bạn (Pages: ${pageNames}). ` +
@@ -411,11 +414,19 @@ export class IgBridgeService {
       );
     }
 
+    // Tạo message response phù hợp
+    let message = `Đã kết nối thành công ${addedChannels.length} tài khoản Instagram!`;
+    if (skippedAccounts.length > 0) {
+      const skippedNames = skippedAccounts.map((s) => `${s.name} (đã liên kết bởi "${s.existingChannelName}")`).join(', ');
+      message += ` Bỏ qua ${skippedAccounts.length} tài khoản đã liên kết: ${skippedNames}.`;
+    }
+
     return {
-      success: true,
+      success: addedChannels.length > 0 || skippedAccounts.length > 0,
       addedAccountsCount: addedChannels.length,
       channels: addedChannels,
-      message: `Đã kết nối thành công ${addedChannels.length} tài khoản Instagram!`,
+      skippedAccounts,
+      message,
     };
   }
 
@@ -513,17 +524,16 @@ export class IgBridgeService {
     for (const entry of body.entry || []) {
       const igUserId = String(entry.id);
 
-      // Tìm kênh Instagram khớp với IG Business Account ID
-      const channel = await this.prisma.channel.findFirst({
+      // Tìm tất cả kênh Instagram khớp với IG Business Account ID (hỗ trợ nhiều tài khoản/tenant cùng quản lý)
+      const channels = await this.prisma.channel.findMany({
         where: {
           uid: igUserId,
           platform: 'instagram',
           receiveMessages: true,
         },
-        orderBy: { createdAt: 'desc' },
       });
 
-      if (!channel) {
+      if (!channels || channels.length === 0) {
         this.logger.warn(`Không tìm thấy kênh IG đang nhận tin có UID=${igUserId}`);
         continue;
       }
@@ -533,26 +543,31 @@ export class IgBridgeService {
         ...(entry.standby || []),
       ];
 
-      // Route comment events to CommentAutoReplyService
+      // Route comment events to CommentAutoReplyService cho từng channel
       for (const change of entry.changes || []) {
         if (change.field === 'comments' && this.commentAutoReplyService) {
-          try {
-            await this.commentAutoReplyService.handleIgCommentChange(channel, change);
-          } catch (err: unknown) {
-            const errMsg = err instanceof Error ? err.message : String(err);
-            this.logger.error(`IG Comment auto-reply error: ${errMsg}`);
+          for (const channel of channels) {
+            try {
+              await this.commentAutoReplyService.handleIgCommentChange(channel, change);
+            } catch (err: unknown) {
+              const errMsg = err instanceof Error ? err.message : String(err);
+              this.logger.error(`IG Comment auto-reply error (channelId=${channel.id}): ${errMsg}`);
+            }
           }
         }
       }
 
-      for (const messagingItem of messagingList) {
-        try {
-          await this.processOneIgMessage(channel, messagingItem, igUserId);
-        } catch (err: unknown) {
-          const errMsg = err instanceof Error ? err.message : String(err);
-          this.logger.error(
-            `IG Webhook xử lý 1 message thất bại (senderId=${messagingItem?.sender?.id}, igUserId=${igUserId}): ${errMsg}`,
-          );
+      // Dispatch tin nhắn tới tất cả channels liên kết
+      for (const channel of channels) {
+        for (const messagingItem of messagingList) {
+          try {
+            await this.processOneIgMessage(channel, messagingItem, igUserId);
+          } catch (err: unknown) {
+            const errMsg = err instanceof Error ? err.message : String(err);
+            this.logger.error(
+              `IG Webhook xử lý 1 message thất bại (channelId=${channel.id}, senderId=${messagingItem?.sender?.id}, igUserId=${igUserId}): ${errMsg}`,
+            );
+          }
         }
       }
     }
@@ -561,6 +576,10 @@ export class IgBridgeService {
 
   /**
    * Xử lý 1 message đến từ Instagram webhook.
+   *
+   * Hỗ trợ cả inbound (khách gửi) và outbound echo (IG Account gửi từ Instagram app,
+   * hoặc VieChat). Echo từ VieChat tự động được dedup bởi
+   * inbox.service.ts (15s window content match).
    */
   private async processOneIgMessage(
     channel: { id: string; tenantId: string; platform: string; encryptedToken?: string | null },
@@ -568,11 +587,23 @@ export class IgBridgeService {
     igUserId: string,
   ): Promise<void> {
     const senderId = String(messagingItem.sender?.id || '');
+    const recipientId = String(messagingItem.recipient?.id || '');
+    const isEcho = !!(messagingItem.message?.is_echo);
+    const isSelfSent = senderId === igUserId || isEcho;
 
-    // Bỏ qua tin nhắn do chính IG Business Account gửi đi (echo)
-    if (senderId === igUserId) return;
-    if (messagingItem.message?.is_echo) return;
-    if (!senderId) return;
+    // Với inbound: cần senderId; với outbound echo: cần recipientId (customer)
+    if (!isSelfSent && !senderId) return;
+
+    // Customer UID: outbound → recipient là khách; inbound → sender là khách
+    const customerUid = isSelfSent ? recipientId : senderId;
+    if (!customerUid || customerUid === igUserId) return;
+
+    if (isSelfSent) {
+      this.logger.log(
+        `[IG-SELF] Echo message: senderId=${senderId}, recipientId=${recipientId}, ` +
+        `is_echo=${isEcho}, app_id=${messagingItem.message?.app_id || 'N/A'}`,
+      );
+    }
 
     const messageText =
       messagingItem.message?.text ||
@@ -588,7 +619,7 @@ export class IgBridgeService {
     if (!messageText && !mediaUrl) return;
 
     // Idempotency: dùng message.mid làm dedup key
-    const externalId = messagingItem.message?.mid || `${senderId}_${Date.now()}`;
+    const externalId = messagingItem.message?.mid || `${customerUid}_${Date.now()}`;
     const fresh = await this.inboxService.tryReserveEventId(
       'instagram',
       externalId,
@@ -600,44 +631,48 @@ export class IgBridgeService {
       return;
     }
 
-    // Lấy tên + avatar khách hàng
+    // Lấy tên + avatar khách hàng (luôn dùng customerUid)
     let customerName = 'Khách hàng Instagram';
     let customerAvatar: string | undefined;
 
     try {
       const existingCustomer = await this.prisma.customer.findFirst({
-        where: { tenantId: channel.tenantId, remoteId: senderId },
+        where: { tenantId: channel.tenantId, remoteId: customerUid },
       });
 
       if (existingCustomer) {
         customerName = existingCustomer.name || customerName;
         customerAvatar = existingCustomer.avatarUrl || undefined;
         if (!customerAvatar) {
-          const profile = await this.resolveIgCustomerProfile(channel, senderId);
+          const profile = await this.resolveIgCustomerProfile(channel, customerUid);
           if (profile.avatar) customerAvatar = profile.avatar;
           if (profile.name) customerName = profile.name;
         }
       } else {
-        const profile = await this.resolveIgCustomerProfile(channel, senderId);
+        const profile = await this.resolveIgCustomerProfile(channel, customerUid);
         if (profile.name) customerName = profile.name;
         if (profile.avatar) customerAvatar = profile.avatar;
       }
     } catch (err) {
-      this.logger.warn(`Không lấy được profile khách IG ${senderId}: ${err}`);
+      this.logger.warn(`Không lấy được profile khách IG ${customerUid}: ${err}`);
     }
 
-    this.logger.log(`IG Webhook → Inbox: sender=${customerName} (${senderId}), content=${messageText}`);
+    const direction: 'inbound' | 'outbound' = isSelfSent ? 'outbound' : 'inbound';
+    this.logger.log(
+      `IG Webhook → Inbox [${direction}]: customer=${customerName} (${customerUid}), content=${messageText}`,
+    );
 
     await this.inboxService.receiveInboundMessage({
       tenantId: channel.tenantId,
       channelId: channel.id,
       platform: 'instagram',
-      remoteCustomerUid: senderId,
+      remoteCustomerUid: customerUid,
       customerName,
       customerAvatar,
       content: messageText,
       mediaUrl,
       contentType: mediaUrl ? 'image' : 'text',
+      direction,
     });
   }
 
@@ -833,6 +868,7 @@ export class IgBridgeService {
         const igUsername = igAccount.username || igAccount.name || fbPage.name;
         const channelName = `@${igUsername}`;
         const avatarUrl = igAccount.profile_picture_url || fbPage.avatarUrl || null;
+
 
         // Upsert channel Instagram
         await this.prisma.channel.upsert({
