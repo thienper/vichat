@@ -30,7 +30,6 @@ const tocSections = [
       { id: 'step-2', label: '2. Tổng quan' },
       { id: 'step-3', label: '3. Liên kết kênh (Zalo · FB · TG)' },
       { id: 'fb-token', label: '🔑 Lấy token Facebook' },
-      { id: 'youtube-gmb', label: '▶️ YouTube & Google Business' },
       { id: 'inbox-guide', label: '4. Hộp thư' },
       { id: 'ai-assistant', label: '5. Trợ lý AI' },
       { id: 'order-chat', label: '6. Lên đơn từ chat' },

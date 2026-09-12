@@ -15,9 +15,7 @@ import { ChannelModule } from './modules/channel/channel.module';
 import { InboxModule } from './modules/inbox/inbox.module';
 import { CustomerModule } from './modules/customer/customer.module';
 import { AiModule } from './modules/ai/ai.module';
-import { OrderModule } from './modules/order/order.module';
 import { ProductModule } from './modules/product/product.module';
-import { ContentModule } from './modules/content/content.module';
 import { BroadcastModule } from './modules/broadcast/broadcast.module';
 import { FollowUpModule } from './modules/follow-up/follow-up.module';
 import { BirthdayModule } from './modules/birthday/birthday.module';
@@ -60,14 +58,12 @@ import { PackageFeaturesModule } from './modules/package-features/package-featur
     ChannelModule,
     InboxModule,
     CustomerModule,
+    AiModule,
     StaffModule,
     BusinessHoursModule,
     SlaModule,
     ReminderModule,
-    AiModule,
-    OrderModule,
     ProductModule,
-    ContentModule,
     BroadcastModule,
     FollowUpModule,
     BirthdayModule,
