@@ -13,16 +13,21 @@ import { VectorStoreService } from './vector-store/vector-store.service';
 import { DocumentParserService } from './vector-store/document-parser.service';
 import { TextSplitterService } from './vector-store/text-splitter.service';
 
+import { OrderModule } from '../order/order.module';
+import { OrderCreationTool } from './engine/tools/order-creation.tool';
+
 /**
  * AI Assistant Engine Module (Auto-reply, Persona, Product Grounding, Scenarios, pgvector RAG)
  */
 @Module({
+  imports: [OrderModule],
   controllers: [AiController],
   providers: [
     AiService,
     AiEngineService,
     AiRateLimiterService,
     ProductSearchTool,
+    OrderCreationTool,
     ShopAIKeyEmbeddingService,
     VectorStoreService,
     DocumentParserService,
@@ -37,6 +42,7 @@ import { TextSplitterService } from './vector-store/text-splitter.service';
     AiEngineService,
     AiRateLimiterService,
     ProductSearchTool,
+    OrderCreationTool,
     ShopAIKeyEmbeddingService,
     VectorStoreService,
     DocumentParserService,

@@ -7,6 +7,7 @@ import { OpenAIProvider } from '../engine/providers/openai.provider';
 import { ClaudeProvider } from '../engine/providers/claude.provider';
 import { DeepSeekProvider } from '../engine/providers/deepseek.provider';
 import { ProductSearchTool } from '../engine/tools/product-search.tool';
+import { OrderCreationTool } from '../engine/tools/order-creation.tool';
 import { VectorStoreService } from '../vector-store/vector-store.service';
 import { encryptApiKey, decryptApiKey, maskApiKey } from '../utils/ai-crypto.util';
 
@@ -14,6 +15,11 @@ describe('AiService', () => {
   let service: AiService;
   let prisma: PrismaService;
   let aiEngineService: AiEngineService;
+
+  const mockOrderCreationTool = {
+    getToolDeclaration: jest.fn().mockReturnValue({ name: 'create_order' }),
+    execute: jest.fn().mockResolvedValue({ success: true }),
+  };
 
   const mockPrismaService = {
     aiConfig: {
@@ -92,6 +98,7 @@ describe('AiService', () => {
         AiService,
         AiEngineService,
         ProductSearchTool,
+        { provide: OrderCreationTool, useValue: mockOrderCreationTool },
         { provide: PrismaService, useValue: mockPrismaService },
         { provide: VectorStoreService, useValue: mockVectorStoreService },
         { provide: GeminiProvider, useValue: mockGeminiProvider },

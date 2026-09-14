@@ -22,6 +22,7 @@ describe('ShopAIKeyEmbeddingService', () => {
       const text = service.buildProductTextRepresentation({
         code: 'SP001',
         name: 'Khóa cửa vân tay thông minh Kaadas',
+        description: 'Khóa vân tay cao cấp cho cửa gỗ, chống trộm, tự động khóa sau 3 giây.',
         price: 2500000,
         originalPrice: 3000000,
         categoryGroup: 'Khóa cửa gỗ',
@@ -36,6 +37,7 @@ describe('ShopAIKeyEmbeddingService', () => {
       expect(text).toContain('Mã sản phẩm: SP001');
       expect(text).toContain('Tên sản phẩm: Khóa cửa vân tay thông minh Kaadas');
       expect(text).toContain('Danh mục: Khóa cửa gỗ');
+      expect(text).toContain('Mô tả sản phẩm: Khóa vân tay cao cấp cho cửa gỗ, chống trộm, tự động khóa sau 3 giây.');
       expect(text).toContain('Giá bán: 2.500.000 VNĐ');
       expect(text).toContain('Giá gốc: 3.000.000 VNĐ');
       expect(text).toContain('Tính năng nổi bật: Vân tay, Thẻ từ, Mã số');

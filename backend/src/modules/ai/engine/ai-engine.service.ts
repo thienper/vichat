@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../infra/prisma.service';
 import { ProductSearchTool, MatchedProductItem } from './tools/product-search.tool';
+import { OrderCreationTool } from './tools/order-creation.tool';
 import { VectorStoreService } from '../vector-store/vector-store.service';
 import { GeminiProvider } from './providers/gemini.provider';
 import { OpenAIProvider } from './providers/openai.provider';
@@ -35,6 +36,7 @@ export interface GenerateReplyOutput {
   toolCallsExecuted: ToolCall[];
   matchedScenarioId: string | null;
   promptDebug?: string;
+  orderCreated?: any;
 }
 
 const MASTER_IDENTITY_PROMPT = `
@@ -121,7 +123,21 @@ QUY TẮC BÁN HÀNG, SẢN PHẨM & BẢO MẬT
    - KHI KHÁCH NHẮC "cái thứ N", "mẫu số N", "cái số N", "mẫu N" → TRA NGAY [Thẻ SP #N] trong lịch sử chat để xác định CHÍNH XÁC sản phẩm nào.
    - LUÔN trả lời bằng TÊN SẢN PHẨM + MÃ SP chính xác. TUYỆT ĐỐI KHÔNG trả lời mập mờ kiểu "mẫu số 5" mà phải nêu đích danh: "Dạ mẫu số 5 là THIENPER PowerBank P20 (TP-PB-002, giá 1.290.000đ) á anh."
 
-10. QUY TRÌNH THANH TOÁN & AN TOÀN:
+10. QUY TRÌNH CHỐT ĐƠN & TẠO ĐƠN HÀNG (CỰC KỲ QUAN TRỌNG):
+   - Khi khách hàng đồng ý chốt mua và cung cấp đủ thông tin (Họ tên, Số điện thoại, Địa chỉ nhận hàng):
+     -> BẠN BẮT BUỘC PHẢI GỌI HÀM TOOL create_order để tạo đơn hàng vào hệ thống!
+     -> Tham số truyền vào:
+        + customerName: Tên khách hàng
+        + customerPhone: SĐT người nhận
+        + customerAddress: Địa chỉ giao hàng
+        + productCode: Mã sản phẩm (tra cứu từ [Thẻ SP #N] hoặc lịch sử chat)
+        + productName: Tên sản phẩm khách chọn
+        + price: Đơn giá của sản phẩm (số nguyên VND)
+        + quantity: Số lượng (mặc định 1)
+        + note: Ghi chú nếu có (màu sắc, kích thước...)
+     -> Sau khi gọi create_order thành công, hãy gửi câu xác nhận ngắn gọn, thân thiện và ấm áp với khách hàng (ví dụ: "Dạ em đã lên đơn thành công mẫu [Tên SP] cho mình rồi nha anh! Đơn hàng đang chờ nhân viên bên em tiếp nhận và đóng gói gửi đi sớm nhất ạ. Cảm ơn anh đã ủng hộ shop!").
+   - Nếu khách muốn mua nhưng THIẾU thông tin (chưa có SĐT hoặc chưa có địa chỉ):
+     -> Nhẹ nhàng xin thêm thông tin: "Dạ anh cho em xin Tên + SĐT + Địa chỉ nhận hàng để em lên đơn giữ hàng cho mình nha."
    - Khách hỏi STK / QR / thanh toán khi CHƯA CHỌN MẪU hoặc CHƯA CÓ ĐỊA CHỈ/SĐT:
      -> Từ chối khéo: "Dạ anh chọn giúp em mẫu ưng ý rồi nhắn em Tên + SĐT + Địa chỉ nhận hàng trước để em lên đơn giữ hàng nha, xong em gửi thông tin thanh toán cho mình liền ạ."
    - GIỚI HẠN SẢN PHẨM: Hệ thống gửi tối đa 5 mẫu/lần. Khách đòi nhiều quá (ví dụ 20 mẫu), trả lời: "Dạ bên em gửi anh/chị tối đa 5 mẫu mỗi lần để dễ chọn nha, chưa ưng nhắn em gửi tiếp đợt sau ạ."
@@ -148,6 +164,7 @@ export class AiEngineService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly productSearchTool: ProductSearchTool,
+    private readonly orderCreationTool: OrderCreationTool,
     private readonly vectorStoreService: VectorStoreService,
     private readonly geminiProvider: GeminiProvider,
     private readonly openAiProvider: OpenAIProvider,
@@ -400,9 +417,9 @@ export class AiEngineService {
     let totalCompletionTokens = 0;
     let totalCostUsd = 0;
 
-    const needToolDeclarations = productSearchEnabled && matchedProducts.length === 0;
-    const tools: any[] = [];
-    if (needToolDeclarations) {
+    const tools: any[] = [this.orderCreationTool.getToolDeclaration()];
+    const needProductSearchTool = productSearchEnabled && matchedProducts.length === 0;
+    if (needProductSearchTool) {
       tools.push(this.productSearchTool.getToolDeclaration());
     }
 
@@ -418,11 +435,13 @@ export class AiEngineService {
     totalCompletionTokens += llmResult.completionTokens;
     totalCostUsd += llmResult.totalCostUsd;
 
-    // 8. Fallback: Handle LLM Tool Calling (only if proactive search didn't find anything)
-    if (matchedProducts.length === 0 && llmResult.toolCalls && llmResult.toolCalls.length > 0) {
+    let orderCreated: any = undefined;
+
+    // 8. Handle LLM Tool Calling (search_products fallback or create_order)
+    if (llmResult.toolCalls && llmResult.toolCalls.length > 0) {
       for (const toolCall of llmResult.toolCalls) {
         toolCallsExecuted.push(toolCall);
-        if (toolCall.name === 'search_products') {
+        if (toolCall.name === 'search_products' && matchedProducts.length === 0) {
           const searchArgs = { ...toolCall.args };
           if (sentProductCodes.length > 0 && !searchArgs.excludeProductCodes) {
             searchArgs.excludeProductCodes = sentProductCodes;
@@ -472,6 +491,48 @@ export class AiEngineService {
           totalCompletionTokens += secondLlmResult.completionTokens;
           totalCostUsd += secondLlmResult.totalCostUsd;
           llmResult = secondLlmResult;
+        } else if (toolCall.name === 'create_order') {
+          this.logger.log(`[Tool Call] create_order with args: ${JSON.stringify(toolCall.args)}`);
+          const orderRes = await this.orderCreationTool.execute(
+            tenantId,
+            toolCall.args as any,
+            { channelId, conversationId, customerId },
+          );
+          if (orderRes.success) {
+            orderCreated = orderRes.order;
+          }
+
+          const toolCallId = toolCall.id || `call_${toolCall.name}_${Date.now()}`;
+          const messagesWithTool: ChatMessage[] = [
+            ...historyMessages,
+            {
+              role: 'assistant',
+              content: '',
+              toolCalls: [{
+                id: toolCallId,
+                name: toolCall.name,
+                args: toolCall.args,
+              }],
+            },
+            {
+              role: 'tool',
+              toolCallId: toolCallId,
+              name: toolCall.name,
+              content: JSON.stringify(orderRes),
+            },
+          ];
+
+          const secondLlmResult = await provider.generate({
+            apiKey,
+            model,
+            systemPrompt,
+            messages: messagesWithTool,
+          });
+
+          totalPromptTokens += secondLlmResult.promptTokens;
+          totalCompletionTokens += secondLlmResult.completionTokens;
+          totalCostUsd += secondLlmResult.totalCostUsd;
+          llmResult = secondLlmResult;
         }
       }
     }
@@ -496,6 +557,7 @@ export class AiEngineService {
       toolCallsExecuted,
       matchedScenarioId: null,
       promptDebug: systemPrompt,
+      orderCreated,
     };
   }
 

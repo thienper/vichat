@@ -21,6 +21,10 @@ export class ImportProductItemDto {
   @IsNotEmpty({ message: 'Tên sản phẩm không được để trống' })
   name: string;
 
+  @IsOptional()
+  @IsString()
+  description?: string;
+
   @IsNumber({}, { message: 'Giá bán phải là số' })
   @Min(0, { message: 'Giá bán không được âm' })
   price: number;

@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AiEngineService } from '../engine/ai-engine.service';
 import { ProductSearchTool } from '../engine/tools/product-search.tool';
+import { OrderCreationTool } from '../engine/tools/order-creation.tool';
 import { GeminiProvider } from '../engine/providers/gemini.provider';
 import { OpenAIProvider } from '../engine/providers/openai.provider';
 import { ClaudeProvider } from '../engine/providers/claude.provider';
@@ -32,6 +33,11 @@ describe('AiEngineService', () => {
     product: {
       findMany: jest.fn(),
     },
+  };
+
+  const mockOrderCreationTool = {
+    getToolDeclaration: jest.fn().mockReturnValue({ name: 'create_order' }),
+    execute: jest.fn().mockResolvedValue({ success: true }),
   };
 
   const mockGeminiProvider = {
@@ -70,6 +76,7 @@ describe('AiEngineService', () => {
       providers: [
         AiEngineService,
         ProductSearchTool,
+        { provide: OrderCreationTool, useValue: mockOrderCreationTool },
         { provide: PrismaService, useValue: mockPrismaService },
         {
           provide: VectorStoreService,

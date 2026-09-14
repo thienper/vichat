@@ -30,6 +30,10 @@ export class CreateProductDto {
   @IsNotEmpty()
   name: string;
 
+  @IsOptional()
+  @IsString()
+  description?: string;
+
   @IsNumber()
   @Min(0)
   price: number;

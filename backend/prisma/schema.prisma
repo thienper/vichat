@@ -229,6 +229,7 @@ model Channel {
   updatedAt            DateTime @updatedAt
 
   staffAccess StaffChannelAccess[]
+  orders      Order[]
 
   @@unique([tenantId, platform, uid])
   @@index([tenantId])
@@ -286,6 +287,7 @@ model Conversation {
   conversationTags ConversationTag[]
   scheduledMessages ScheduledMessage[]
   assignmentHistory AssignmentHistory[]
+  orders            Order[]
 
   // Chặn duplicate Conversation cho cùng 1 thread (chat riêng hoặc nhóm) trên cùng
   // channel — trước đây receiveInboundMessage() dùng pattern findFirst() rồi mới
@@ -409,6 +411,7 @@ model Customer {
   groups         CustomerGroupMember[]
   conversations  Conversation[]
   tasks          Task[]
+  orders         Order[]
 
   // Chặn duplicate Customer cho cùng 1 người trên cùng platform — cùng lý do với
   // Conversation ở trên (race condition trong receiveInboundMessage()).
@@ -680,6 +683,7 @@ model Product {
   tenantId         String
   code             String // Mã SP (ví dụ: 040165, SP002...)
   name             String
+  description      String?  @db.Text // Mô tả chi tiết sản phẩm cho AI hiểu rõ
   price            Int      @default(0)
   originalPrice    Int      @default(0)
   ownerAccount     String   @default("Công ty") // Tên tài khoản sở hữu hoặc "Công ty"
@@ -699,6 +703,44 @@ model Product {
   @@unique([tenantId, code])
   @@index([tenantId])
   @@index([tenantId, isSelling, isFeatured])
+}
+
+// ── Retail Orders (Đơn hàng bán lẻ / Chốt đơn) ───────
+model Order {
+  id              String        @id @default(uuid())
+  tenantId        String
+  orderCode       String        // Mã đơn: DH-XXXXXX
+  channelId       String?
+  conversationId  String?
+  customerId      String?
+  customerName    String
+  customerPhone   String
+  customerAddress String?
+  items           Json          // [{ productId, productCode, productName, price, quantity, imageUrl }]
+  totalAmount     Int           @default(0) // Tổng tiền hàng (VND)
+  shippingFee     Int           @default(0) // Phí vận chuyển (VND)
+  discountAmount  Int           @default(0) // Giảm giá (VND)
+  finalAmount     Int           @default(0) // Số tiền thực thu (VND)
+  paymentMethod   String        @default("COD") // COD, BANK_TRANSFER, CASH
+  paymentStatus   String        @default("UNPAID") // UNPAID, PAID
+  status          String        @default("PENDING") // PENDING, PROCESSING, SHIPPING, COMPLETED, CANCELLED
+  source          String        @default("AI") // AI | STAFF
+  note            String?
+  createdById     String?       // userId nếu do nhân viên tạo
+  assignedStaffId String?       // Nhân viên tiếp nhận xử lý
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  conversation    Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  customer        Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  channel         Channel?      @relation(fields: [channelId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, orderCode])
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@index([tenantId, createdAt])
+  @@index([conversationId])
+  @@index([customerId])
 }
 
 // ── Scheduled Message ────────────────

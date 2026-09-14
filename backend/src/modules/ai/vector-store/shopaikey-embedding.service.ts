@@ -102,6 +102,7 @@ export class ShopAIKeyEmbeddingService {
   buildProductTextRepresentation(product: {
     code: string;
     name: string;
+    description?: string | null;
     price?: number;
     originalPrice?: number;
     categoryGroup?: string | null;
@@ -117,6 +118,10 @@ export class ShopAIKeyEmbeddingService {
 
     if (product.categoryGroup) {
       parts.push(`Danh mục: ${product.categoryGroup}`);
+    }
+
+    if (product.description && product.description.trim()) {
+      parts.push(`Mô tả sản phẩm: ${product.description.trim()}`);
     }
 
     if (product.price !== undefined) {

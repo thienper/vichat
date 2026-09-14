@@ -17,6 +17,7 @@ export interface MatchedProductItem {
   id: string;
   code: string;
   name: string;
+  description?: string;
   price: number;
   originalPrice: number;
   imageUrl?: string;
@@ -118,6 +119,7 @@ export class ProductSearchTool {
       id: p.id,
       code: p.code,
       name: p.name,
+      description: p.description || undefined,
       price: p.price,
       originalPrice: p.originalPrice || 0,
       imageUrl: p.imageUrl,

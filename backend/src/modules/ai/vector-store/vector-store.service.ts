@@ -9,6 +9,7 @@ export interface ProductEmbeddingInput {
   id: string;
   code: string;
   name: string;
+  description?: string | null;
   price?: number;
   originalPrice?: number;
   categoryGroup?: string | null;
@@ -45,6 +46,7 @@ export interface ProductSearchResultItem {
   id: string;
   code: string;
   name: string;
+  description?: string | null;
   price: number;
   originalPrice: number;
   categoryGroup?: string | null;
@@ -88,6 +90,7 @@ export class VectorStoreService {
       const text = this.embeddingService.buildProductTextRepresentation({
         code: product.code,
         name: product.name,
+        description: product.description,
         price: product.price,
         originalPrice: product.originalPrice,
         categoryGroup: product.categoryGroup,
@@ -406,6 +409,7 @@ export class VectorStoreService {
       id: string;
       code: string;
       name: string;
+      description?: string | null;
       price: number;
       originalPrice: number;
       categoryGroup: string | null;
@@ -427,6 +431,7 @@ export class VectorStoreService {
           id: true,
           code: true,
           name: true,
+          description: true,
           price: true,
           originalPrice: true,
           categoryGroup: true,
@@ -455,6 +460,7 @@ export class VectorStoreService {
           id: true,
           code: true,
           name: true,
+          description: true,
           price: true,
           originalPrice: true,
           categoryGroup: true,
@@ -473,6 +479,7 @@ export class VectorStoreService {
       id: p.id,
       code: p.code,
       name: p.name,
+      description: p.description,
       price: p.price,
       originalPrice: p.originalPrice,
       categoryGroup: p.categoryGroup,
@@ -503,6 +510,7 @@ export class VectorStoreService {
         id: true,
         code: true,
         name: true,
+        description: true,
         price: true,
         originalPrice: true,
         categoryGroup: true,
@@ -661,6 +669,9 @@ export class VectorStoreService {
 
       if (p.categoryGroup) {
         details += ` | Danh mục: ${p.categoryGroup}`;
+      }
+      if (p.description && p.description.trim()) {
+        details += ` | Mô tả: ${p.description.trim()}`;
       }
       if (p.unlockFeatures && p.unlockFeatures.length > 0) {
         details += ` | Tính năng: ${p.unlockFeatures.join(', ')}`;
