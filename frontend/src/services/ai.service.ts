@@ -189,6 +189,134 @@ export class AiService {
       return [];
     }
   }
+
+  // ================= Knowledge Base & pgvector ================= //
+
+  static async getKnowledgeDocuments(sourceType?: string): Promise<KnowledgeDocumentItem[]> {
+    try {
+      const query = sourceType ? `?sourceType=${encodeURIComponent(sourceType)}` : '';
+      return await ApiService.get<KnowledgeDocumentItem[]>(`/ai/knowledge${query}`);
+    } catch {
+      return [];
+    }
+  }
+
+  static async getKnowledgeDocument(id: string): Promise<KnowledgeDocumentDetails> {
+    return ApiService.get<KnowledgeDocumentDetails>(`/ai/knowledge/${id}`);
+  }
+
+  static async uploadKnowledgeFile(file: File, title?: string): Promise<KnowledgeDocumentItem> {
+    const formData = new FormData();
+    formData.append('file', file);
+    if (title) formData.append('title', title);
+    return ApiService.upload<KnowledgeDocumentItem>('/ai/knowledge/upload', formData);
+  }
+
+  static async createKnowledgeText(data: {
+    title: string;
+    content: string;
+    sourceType?: string;
+  }): Promise<KnowledgeDocumentItem> {
+    return ApiService.post<KnowledgeDocumentItem>('/ai/knowledge/text', data);
+  }
+
+  static async toggleKnowledgeActive(id: string, isActive: boolean): Promise<KnowledgeDocumentItem> {
+    return ApiService.patch<KnowledgeDocumentItem>(`/ai/knowledge/${id}/toggle`, { isActive });
+  }
+
+  static async deleteKnowledgeDocument(id: string): Promise<{ success: boolean; message: string }> {
+    return ApiService.delete<{ success: boolean; message: string }>(`/ai/knowledge/${id}`);
+  }
+
+  static async reindexKnowledgeDocument(id: string): Promise<{ success: boolean; message: string }> {
+    return ApiService.post<{ success: boolean; message: string }>(`/ai/knowledge/${id}/reindex`, {});
+  }
+
+  static async getVectorStats(): Promise<{
+    totalDocuments: number;
+    totalChunks: number;
+    embeddedProductsCount: number;
+    totalProductsCount: number;
+  }> {
+    try {
+      return await ApiService.get('/ai/vector/stats');
+    } catch {
+      return {
+        totalDocuments: 0,
+        totalChunks: 0,
+        embeddedProductsCount: 0,
+        totalProductsCount: 0,
+      };
+    }
+  }
+
+  static async syncVectorProducts(): Promise<{
+    success: boolean;
+    totalProducts: number;
+    embeddedCount: number;
+  }> {
+    return ApiService.post('/ai/vector/sync-products');
+  }
+
+  static async testVectorSearch(
+    query: string,
+    topK = 5,
+  ): Promise<VectorSearchResultItem[]> {
+    return ApiService.post<VectorSearchResultItem[]>('/ai/vector/search-test', { query, topK });
+  }
+}
+
+export interface KnowledgeDocumentItem {
+  id: string;
+  tenantId: string;
+  title: string;
+  sourceType: 'file' | 'custom' | 'product' | 'policy' | 'faq';
+  sourceId?: string;
+  metadata?: {
+    fileName?: string;
+    mimeType?: string;
+    fileSizeBytes?: number;
+    pageCount?: number;
+    extension?: string;
+    [key: string]: unknown;
+  };
+  isActive: boolean;
+  chunkCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DocumentChunkItem {
+  id: string;
+  documentId: string;
+  content: string;
+  chunkIndex: number;
+  tokenCount?: number;
+  createdAt: string;
+}
+
+export interface KnowledgeDocumentDetails {
+  id: string;
+  title: string;
+  sourceType: string;
+  sourceId?: string;
+  content?: string;
+  metadata?: Record<string, unknown>;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  chunks: DocumentChunkItem[];
+}
+
+export interface VectorSearchResultItem {
+  chunkId: string;
+  documentId: string;
+  content: string;
+  sourceType: string;
+  sourceId?: string;
+  title?: string;
+  metadata?: Record<string, unknown>;
+  similarity: number;
 }
 
 export interface IndustryCategory {

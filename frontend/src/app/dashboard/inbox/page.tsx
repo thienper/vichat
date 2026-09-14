@@ -10,7 +10,8 @@ import {
   Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, ChevronUp, Check, Layers, Sparkles, Loader2,
   Volume2, VolumeX, Users, MoreHorizontal, PanelRightClose, PanelRightOpen, Download, ExternalLink, Globe, X,
   WifiOff, QrCode, Lock, Unlock, AlertTriangle, AlertCircle, Trash2, RotateCcw, Zap, ShoppingCart, Package,
-  Hand, UserCheck, UserMinus, ArrowRightLeft, Clock, Smile, Reply, Merge, Bot, User, Plus, Save, CheckCircle2
+  Hand, UserCheck, UserMinus, ArrowRightLeft, Clock, Smile, Reply, Merge, Bot, User, Plus, Save, CheckCircle2,
+  ShoppingBag,
 } from 'lucide-react';
 import {
   Dialog,
@@ -35,6 +36,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { CustomerService, Customer, CustomerNoteItem } from '@/services/customer.service';
 import { CustomerDetailModal } from '@/components/customers/CustomerDetailModal';
+import { CreateOrderModal } from '@/components/inbox/CreateOrderModal';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import PlatformLogo from '@/components/common/PlatformLogo';
 import { QuickReplyService, QuickReply } from '@/services/quick-reply.service';
@@ -289,6 +291,9 @@ export default function InboxPage() {
   // Quick Customer Detail & Notes Modal State (cho chat đơn 1:1)
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const [activeCustomer, setActiveCustomer] = useState<Customer | null>(null);
+
+  // Modal Tạo Đơn Hàng thủ công từ inbox
+  const [isCreateOrderModalOpen, setIsCreateOrderModalOpen] = useState(false);
 
   // Pagination State (20 tin nhắn gần nhất + load more khi scroll lên đỉnh)
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
@@ -2208,6 +2213,18 @@ export default function InboxPage() {
                   </button>
                 )}
 
+                {/* Nút Tạo đơn hàng thủ công từ Inbox */}
+                {!selectedConvData.isGroup && (
+                  <button
+                    onClick={() => setIsCreateOrderModalOpen(true)}
+                    className="h-8 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-amber-500/40 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/40 dark:border-amber-700/50 dark:text-amber-300 transition cursor-pointer shadow-2xs"
+                    title="Tạo đơn hàng chốt bán cho khách hàng này"
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <span className="hidden xl:inline">Tạo đơn hàng</span>
+                  </button>
+                )}
+
                 {/* Nút Hoàn tất hỗ trợ (Resolved) / Mở lại (Re-open) */}
                 <button
                   onClick={() => handleToggleResolve(selectedConvData.id, !selectedConvData.isResolved)}
@@ -3739,6 +3756,18 @@ export default function InboxPage() {
                 : c,
             ),
           );
+        }}
+      />
+
+      {/* Modal Tạo Đơn Hàng từ Inbox */}
+      <CreateOrderModal
+        isOpen={isCreateOrderModalOpen}
+        onClose={() => setIsCreateOrderModalOpen(false)}
+        conversation={selectedConvData}
+        customer={activeCustomer}
+        onOrderCreated={(newOrder) => {
+          // Gửi thông báo đơn hàng chốt thành công trong giao diện
+          toast.success(`Đơn hàng #${newOrder.orderCode} đã lưu vào danh sách đơn hàng.`);
         }}
       />
     </>

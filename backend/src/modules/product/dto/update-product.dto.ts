@@ -21,6 +21,10 @@ export class UpdateProductDto {
   name?: string;
 
   @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsOptional()
   @IsNumber()
   @Min(0)
   price?: number;

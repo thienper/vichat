@@ -128,4 +128,41 @@ export class ApiService {
   static async delete<T>(endpoint: string): Promise<T> {
     return this.request<T>('DELETE', endpoint);
   }
+
+  static async upload<T>(endpoint: string, formData: FormData): Promise<T> {
+    const doFetch = (token: string | null): Promise<Response> => {
+      const headers: Record<string, string> = {
+        'ngrok-skip-browser-warning': 'true',
+      };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      return fetch(`${API_BASE_URL}${endpoint}`, {
+        method: 'POST',
+        headers,
+        body: formData,
+        credentials: 'include',
+      });
+    };
+
+    let res = await doFetch(this.getToken());
+
+    if (res.status === 401) {
+      const newToken = await this.refreshAccessToken();
+      if (newToken) {
+        res = await doFetch(newToken);
+      } else {
+        this.handleSessionExpired();
+        const data = await res.json().catch(() => ({}));
+        throw new Error(
+          extractErrorMessage(data, 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'),
+        );
+      }
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(extractErrorMessage(data, `API Error (${res.status})`));
+    }
+    return data as T;
+  }
 }
+

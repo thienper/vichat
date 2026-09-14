@@ -9,6 +9,7 @@ export interface Product {
   id: string;
   code: string;
   name: string;
+  description?: string;
   price: number;
   originalPrice?: number;
   ownerAccount: string;
@@ -30,6 +31,7 @@ export interface ImportProductsPayload {
   items: Array<{
     code: string;
     name: string;
+    description?: string;
     price: number;
     originalPrice?: number;
     ownerAccount?: string;

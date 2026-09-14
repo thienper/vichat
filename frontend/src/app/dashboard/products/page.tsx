@@ -16,6 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -67,6 +68,7 @@ export default function ProductsPage() {
   const [formOwnerAccount, setFormOwnerAccount] = useState('Công ty');
   const [formCode, setFormCode] = useState('');
   const [formName, setFormName] = useState('');
+  const [formDescription, setFormDescription] = useState('');
   const [formIsFeatured, setFormIsFeatured] = useState(false);
   const [formIsSelling, setFormIsSelling] = useState(true);
   const [formSellingPrice, setFormSellingPrice] = useState<number>(0);
@@ -151,6 +153,7 @@ export default function ProductsPage() {
     setFormOwnerAccount('Công ty');
     setFormCode('');
     setFormName('');
+    setFormDescription('');
     setFormIsFeatured(false);
     setFormIsSelling(true);
     setFormSellingPrice(0);
@@ -171,6 +174,7 @@ export default function ProductsPage() {
     setFormOwnerAccount(p.ownerAccount || 'Công ty');
     setFormCode(p.code);
     setFormName(p.name);
+    setFormDescription(p.description || '');
     setFormIsFeatured(p.isFeatured);
     setFormIsSelling(p.isSelling);
     setFormSellingPrice(p.price);
@@ -210,6 +214,7 @@ export default function ProductsPage() {
     setFormOwnerAccount(p.ownerAccount || 'Công ty');
     setFormCode(p.code + '_COPY');
     setFormName(p.name + ' (Bản sao)');
+    setFormDescription(p.description || '');
     setFormIsFeatured(p.isFeatured);
     setFormIsSelling(p.isSelling);
     setFormSellingPrice(p.price);
@@ -249,6 +254,7 @@ export default function ProductsPage() {
       const payload: Partial<Product> = {
         code: formCode.trim() || 'SP' + Math.floor(100 + Math.random() * 900),
         name: formName.trim(),
+        description: formDescription.trim() || undefined,
         price: Number(formSellingPrice) || 0,
         originalPrice: Number(formOriginalPrice) || 0,
         ownerAccount: formOwnerAccount,
@@ -471,6 +477,11 @@ export default function ProductsPage() {
                       <h4 className="font-semibold text-xs text-foreground line-clamp-2 leading-snug">
                         {p.name}
                       </h4>
+                      {p.description && (
+                        <p className="text-[11px] text-muted-foreground line-clamp-1 italic mt-0.5" title={p.description}>
+                          {p.description}
+                        </p>
+                      )}
 
                       {/* Price */}
                       <div className="flex items-baseline gap-2 mt-1.5">
@@ -572,7 +583,14 @@ export default function ProductsPage() {
                           </div>
                         </TableCell>
                         <TableCell className="px-5 py-3.5 font-mono font-semibold text-xs text-primary">{p.code}</TableCell>
-                        <TableCell className="px-5 py-3.5 font-medium text-xs text-foreground">{p.name}</TableCell>
+                        <TableCell className="px-5 py-3.5 font-medium text-xs text-foreground">
+                          <div>{p.name}</div>
+                          {p.description && (
+                            <div className="text-[11px] text-muted-foreground line-clamp-1 truncate max-w-[220px] font-normal" title={p.description}>
+                              {p.description}
+                            </div>
+                          )}
+                        </TableCell>
                         <TableCell className="px-5 py-3.5 font-bold text-xs text-emerald-600 dark:text-emerald-400">
                           {p.price.toLocaleString('vi-VN')}đ
                         </TableCell>
@@ -738,6 +756,20 @@ export default function ProductsPage() {
                   onChange={(e) => setFormCategoryGroup(e.target.value)}
                   placeholder="vd: Thiết bị số, Phụ kiện..."
                   className="text-xs"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-medium">Mô tả sản phẩm</Label>
+                  <span className="text-[11px] text-muted-foreground">(Giúp AI hiểu sâu về SP, không gửi kèm thẻ khách)</span>
+                </div>
+                <Textarea
+                  value={formDescription}
+                  onChange={(e) => setFormDescription(e.target.value)}
+                  placeholder="Nhập thông tin chi tiết về sản phẩm, chất liệu, tính năng, đối tượng phù hợp... để AI tư vấn chuẩn xác nhất."
+                  rows={3}
+                  className="text-xs resize-none"
                 />
               </div>
             </div>

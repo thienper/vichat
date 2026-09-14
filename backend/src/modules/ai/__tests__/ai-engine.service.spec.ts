@@ -1,11 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AiEngineService } from '../engine/ai-engine.service';
 import { ProductSearchTool } from '../engine/tools/product-search.tool';
+import { OrderCreationTool } from '../engine/tools/order-creation.tool';
 import { GeminiProvider } from '../engine/providers/gemini.provider';
 import { OpenAIProvider } from '../engine/providers/openai.provider';
 import { ClaudeProvider } from '../engine/providers/claude.provider';
 import { DeepSeekProvider } from '../engine/providers/deepseek.provider';
-import { EmbeddingService } from '../engine/providers/embedding.service';
+import { VectorStoreService } from '../vector-store/vector-store.service';
 import { PrismaService } from '../../../infra/prisma.service';
 import { encryptApiKey } from '../utils/ai-crypto.util';
 
@@ -34,6 +35,11 @@ describe('AiEngineService', () => {
     },
   };
 
+  const mockOrderCreationTool = {
+    getToolDeclaration: jest.fn().mockReturnValue({ name: 'create_order' }),
+    execute: jest.fn().mockResolvedValue({ success: true }),
+  };
+
   const mockGeminiProvider = {
     generate: jest.fn(),
     testApiKey: jest.fn(),
@@ -54,6 +60,15 @@ describe('AiEngineService', () => {
     testApiKey: jest.fn(),
   };
 
+  const mockVectorStoreService = {
+    upsertProductEmbedding: jest.fn().mockResolvedValue(undefined),
+    deleteDocumentBySource: jest.fn().mockResolvedValue(undefined),
+    syncAllProducts: jest.fn().mockResolvedValue({ total: 1, success: 1, failed: 0 }),
+    searchProducts: jest.fn().mockResolvedValue({ summaryForLLM: '', products: [], totalFound: 0 }),
+    semanticSearch: jest.fn().mockResolvedValue([]),
+    getStats: jest.fn().mockResolvedValue({ totalDocuments: 0, totalChunks: 0, embeddedProductsCount: 0, totalProductsCount: 0 }),
+  };
+
   beforeEach(async () => {
     jest.clearAllMocks();
 
@@ -61,14 +76,11 @@ describe('AiEngineService', () => {
       providers: [
         AiEngineService,
         ProductSearchTool,
+        { provide: OrderCreationTool, useValue: mockOrderCreationTool },
         { provide: PrismaService, useValue: mockPrismaService },
         {
-          provide: EmbeddingService,
-          useValue: {
-            generateEmbedding: jest.fn().mockResolvedValue([0.1, 0.2, 0.3]),
-            cosineSimilarity: jest.fn().mockReturnValue(0.92),
-            buildProductTextRepresentation: jest.fn().mockReturnValue('Product text representation'),
-          },
+          provide: VectorStoreService,
+          useValue: mockVectorStoreService,
         },
         { provide: GeminiProvider, useValue: mockGeminiProvider },
         { provide: OpenAIProvider, useValue: mockOpenAiProvider },
@@ -156,21 +168,25 @@ describe('AiEngineService', () => {
     mockPrismaService.message.findMany.mockResolvedValue([]);
 
     // Products in DB for proactive search to find
-    mockPrismaService.product.findMany.mockResolvedValue([
-      {
-        id: 'prod-1',
-        code: '040165',
-        name: 'Khóa Kasa K30',
-        price: 2800000,
-        originalPrice: 3200000,
-        imageUrls: ['https://img.vietieplock.vn/kasa.jpg'],
-        isFeatured: true,
-        isSelling: true,
-        categoryGroup: 'Khóa nhôm',
-        unlockFeatures: ['Vân tay', 'App'],
-        customAttributes: [],
-      },
-    ]);
+    mockVectorStoreService.searchProducts.mockResolvedValueOnce({
+      summaryForLLM: 'Tìm thấy 1 sản phẩm phù hợp trong kho:\n• [Mã: 040165] Khóa Kasa K30 - Giá: 2.800.000 VNĐ',
+      products: [
+        {
+          id: 'prod-1',
+          code: '040165',
+          name: 'Khóa Kasa K30',
+          price: 2800000,
+          originalPrice: 3200000,
+          imageUrls: ['https://img.vietieplock.vn/kasa.jpg'],
+          imageUrl: 'https://img.vietieplock.vn/kasa.jpg',
+          isFeatured: true,
+          categoryGroup: 'Khóa nhôm',
+          unlockFeatures: ['Vân tay', 'App'],
+          customAttributes: [],
+        },
+      ],
+      totalFound: 1,
+    });
 
     // With proactive search, LLM is called only once (no tool calling needed)
     mockGeminiProvider.generate.mockResolvedValueOnce({

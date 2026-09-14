@@ -53,6 +53,7 @@ interface ParsedProductRow {
   originalPrice?: number;
   ownerAccount: string;
   categoryGroup?: string;
+  description?: string;
   isSelling: boolean;
   isFeatured: boolean;
   sharingScope: 'private' | 'company';
@@ -119,6 +120,14 @@ const MAPPED_SYSTEM_FIELDS: SystemFieldDef[] = [
     required: false,
     icon: Layers,
     defaultKeywords: ['nhom san pham', 'danh muc', 'nhom hang', 'loai hang', 'category', 'nhom', 'danhmuc'],
+  },
+  {
+    key: 'description',
+    label: 'Mô tả sản phẩm',
+    description: 'Chi tiết, chất liệu, tính năng... để AI học (Không gửi kèm thẻ khách)',
+    required: false,
+    icon: Info,
+    defaultKeywords: ['mo ta san pham', 'mo ta', 'thong tin chi tiet', 'description', 'chi tiet', 'mota', 'noi dung mo ta'],
   },
   {
     key: 'customAttributes',
@@ -466,6 +475,7 @@ export default function ProductImportModal({
     const codeColIdx = columnMapping['code'] ?? -1;
     const origPriceColIdx = columnMapping['originalPrice'] ?? -1;
     const catColIdx = columnMapping['categoryGroup'] ?? -1;
+    const descColIdx = columnMapping['description'] ?? -1;
     const customAttrColIdx = columnMapping['customAttributes'] ?? -1;
     const imagesColIdx = columnMapping['imageUrls'] ?? -1;
 
@@ -523,6 +533,7 @@ export default function ProductImportModal({
       const rawOrigPrice = Number(origPriceStr) || 0;
 
       const rawCat = catColIdx !== -1 ? String(row[catColIdx] || '').trim() : undefined;
+      const rawDesc = descColIdx !== -1 ? String(row[descColIdx] || '').trim() : undefined;
 
       // Link ảnh
       let imageUrls: string[] = [];
@@ -571,6 +582,7 @@ export default function ProductImportModal({
         originalPrice: rawOrigPrice,
         ownerAccount: rawOwner,
         categoryGroup: rawCat || undefined,
+        description: rawDesc || undefined,
         isSelling: rawSelling,
         isFeatured: rawFeatured,
         sharingScope,
@@ -623,6 +635,7 @@ export default function ProductImportModal({
           originalPrice: r.originalPrice,
           ownerAccount: r.ownerAccount,
           categoryGroup: r.categoryGroup,
+          description: r.description,
           isSelling: r.isSelling,
           isFeatured: r.isFeatured,
           sharingScope: r.sharingScope,
@@ -1388,8 +1401,13 @@ export default function ProductImportModal({
                           <TableCell className="font-mono font-bold text-primary py-2.5">
                             {r.code || '—'}
                           </TableCell>
-                          <TableCell className="font-medium text-foreground py-2.5 max-w-xs truncate">
-                            {r.name || '—'}
+                          <TableCell className="font-medium text-foreground py-2.5 max-w-xs">
+                            <div className="truncate">{r.name || '—'}</div>
+                            {r.description && (
+                              <div className="text-[10px] text-muted-foreground line-clamp-1 truncate font-normal italic" title={r.description}>
+                                📝 {r.description}
+                              </div>
+                            )}
                           </TableCell>
                           <TableCell className="font-mono font-semibold py-2.5">
                             {r.price.toLocaleString('vi-VN')}đ

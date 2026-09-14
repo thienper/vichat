@@ -33,8 +33,10 @@ import {
   Lock,
   Sparkles,
   LifeBuoy,
+  ShoppingBag,
 } from 'lucide-react';
 import { FrontendInboxService } from '@/services/inbox.service';
+import { OrderService } from '@/services/order.service';
 import { getInboxSocket } from '@/lib/socket';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -69,6 +71,7 @@ const initialMenuGroups: MenuGroup[] = [
     items: [
       { icon: LayoutDashboard, label: 'Tổng quan', href: '/dashboard', featureKey: 'dashboard' },
       { icon: Inbox, label: 'Hộp thư', href: '/dashboard/inbox', featureKey: 'inbox' },
+      { icon: ShoppingBag, label: 'Đơn hàng', href: '/dashboard/orders' },
       { icon: ListChecks, label: 'Nhắc việc', href: '/dashboard/reminders', featureKey: 'reminders' },
       { icon: BarChart3, label: 'Báo cáo', href: '/dashboard/reports', featureKey: 'analytics' },
       { icon: LifeBuoy, label: 'Hỗ trợ & Ticket', href: '/dashboard/tickets' },
@@ -162,6 +165,7 @@ function PackageUpgradeBanner({ isCollapsed }: { isCollapsed: boolean }) {
 export default function Sidebar() {
   const pathname = usePathname();
   const [unreadCount, setUnreadCount] = useState<number>(0);
+  const [pendingOrdersCount, setPendingOrdersCount] = useState<number>(0);
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
   // Snapshot các feature flag 1 lần khi load xong (tránh re-render từng item khi
   // các flag khác thay đổi). Context sẽ không thay đổi trong session thường.
@@ -202,11 +206,23 @@ export default function Sidebar() {
     }
   }, []);
 
+  // Fetch số đơn hàng chờ tiếp nhận cho menu Đơn hàng
+  const fetchPendingOrdersCount = useCallback(async () => {
+    try {
+      const stats = await OrderService.getOrderStats();
+      const count = Number(stats?.pending ?? (stats as any)?.data?.pending ?? 0);
+      setPendingOrdersCount(isNaN(count) ? 0 : count);
+    } catch {
+      // Suppress error
+    }
+  }, []);
+
   useEffect(() => {
     fetchUnreadCount();
-  }, [fetchUnreadCount]);
+    fetchPendingOrdersCount();
+  }, [fetchUnreadCount, fetchPendingOrdersCount, pathname]);
 
-  // Realtime: lắng nghe WebSocket để cập nhật badge tức thì
+  // Realtime: lắng nghe WebSocket & order_updated event để cập nhật badge tức thì
   useEffect(() => {
     const socket = getInboxSocket();
 
@@ -219,16 +235,31 @@ export default function Sidebar() {
     const handleConversationUpdated = () => {
       // Đồng bộ lại từ server để đảm bảo chính xác khi user đã đọc tin nhắn
       fetchUnreadCount();
+      fetchPendingOrdersCount();
+    };
+
+    const handleOrderEvent = () => {
+      fetchPendingOrdersCount();
     };
 
     socket.on('new_message', handleNewMessage);
     socket.on('conversation_updated', handleConversationUpdated);
+    socket.on('order_created', handleOrderEvent);
+    socket.on('order_updated', handleOrderEvent);
+    window.addEventListener('order_updated', handleOrderEvent);
+
+    // Polling định kỳ 15s để badge đơn hàng luôn mới nhất
+    const orderInterval = setInterval(fetchPendingOrdersCount, 15000);
 
     return () => {
       socket.off('new_message', handleNewMessage);
       socket.off('conversation_updated', handleConversationUpdated);
+      socket.off('order_created', handleOrderEvent);
+      socket.off('order_updated', handleOrderEvent);
+      window.removeEventListener('order_updated', handleOrderEvent);
+      clearInterval(orderInterval);
     };
-  }, [fetchUnreadCount]);
+  }, [fetchUnreadCount, fetchPendingOrdersCount]);
 
   const isActive = (href: string) => {
     if (href === '/dashboard') return pathname === '/dashboard';
@@ -328,7 +359,8 @@ export default function Sidebar() {
               const Icon = item.icon;
               const active = isActive(item.href);
               const isInbox = item.href === '/dashboard/inbox';
-              const badgeCount = isInbox ? unreadCount : item.badge;
+              const isOrders = item.href === '/dashboard/orders';
+              const badgeCount = isInbox ? unreadCount : isOrders ? pendingOrdersCount : item.badge;
               const hasBadge = badgeCount !== undefined && badgeCount > 0;
               const locked = isLocked(item);
 
@@ -396,17 +428,29 @@ export default function Sidebar() {
                   )}
                   {hasBadge && (
                     isCollapsed ? (
-                      <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold bg-rose-500 text-white flex items-center justify-center border-2 border-slate-950 shadow-xs">
+                      <span
+                        className={cn(
+                          'absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-extrabold flex items-center justify-center border-2 border-slate-950 shadow-xs',
+                          isOrders
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'bg-rose-500 text-white'
+                        )}
+                      >
                         {badgeCount > 99 ? '99+' : badgeCount}
                       </span>
                     ) : (
                       <span
                         className={cn(
-                          'ml-auto min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-bold flex items-center justify-center tracking-normal shadow-xs transition-colors',
+                          'ml-auto min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-extrabold flex items-center justify-center tracking-normal shadow-xs transition-colors',
                           active
-                            ? 'bg-white text-primary font-bold'
-                            : 'bg-rose-500 text-white'
+                            ? isOrders
+                              ? 'bg-amber-400 text-slate-950 font-black shadow-sm ring-1 ring-amber-300'
+                              : 'bg-white text-primary font-bold'
+                            : isOrders
+                              ? 'bg-amber-500 text-slate-950 font-black shadow-sm ring-2 ring-amber-400/40 animate-pulse'
+                              : 'bg-rose-500 text-white font-bold'
                         )}
+                        title={isOrders ? `${badgeCount} đơn chờ tiếp nhận` : undefined}
                       >
                         {badgeCount > 99 ? '99+' : badgeCount}
                       </span>

@@ -2352,6 +2352,7 @@ export class InboxService {
                 ? `${prod.originalPrice.toLocaleString('vi-VN')}đ`
                 : null;
 
+              // Lưu ý: Tuyệt đối KHÔNG gửi description ra ngoài cho khách để giữ thẻ ngắn gọn, súc tích (mô tả chỉ dùng cho vector DB và LLM reasoning)
               let productText = `📦 [Mã SP: ${prod.code}] ${prod.name}\n💰 Giá bán: ${formattedPrice}`;
               if (formattedOriginalPrice) {
                 productText += ` (Giá gốc: ${formattedOriginalPrice})`;

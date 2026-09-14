@@ -17,6 +17,14 @@ import { GeminiProvider } from './engine/providers/gemini.provider';
 import { OpenAIProvider } from './engine/providers/openai.provider';
 import { ClaudeProvider } from './engine/providers/claude.provider';
 import { DeepSeekProvider } from './engine/providers/deepseek.provider';
+import { VectorStoreService } from './vector-store/vector-store.service';
+
+export interface KnowledgeUploadFile {
+  originalname: string;
+  mimetype?: string;
+  buffer: Buffer;
+  size?: number;
+}
 
 @Injectable()
 export class AiService {
@@ -25,6 +33,7 @@ export class AiService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly aiEngineService: AiEngineService,
+    private readonly vectorStoreService: VectorStoreService,
     private readonly geminiProvider: GeminiProvider,
     private readonly openAiProvider: OpenAIProvider,
     private readonly claudeProvider: ClaudeProvider,
@@ -382,5 +391,91 @@ export class AiService {
       orderBy: { createdAt: 'desc' },
       take: Math.min(limit, 100),
     });
+  }
+
+  /**
+   * Đồng bộ toàn bộ sản phẩm vào pgvector store
+   */
+  async syncVectorProducts(tenantId: string) {
+    return this.vectorStoreService.syncAllProducts(tenantId);
+  }
+
+  /**
+   * Lấy thông tin thống kê của Vector Store
+   */
+  async getVectorStats(tenantId: string) {
+    return this.vectorStoreService.getStats(tenantId);
+  }
+
+  /**
+   * Thử nghiệm tìm kiếm ngữ nghĩa trên pgvector store (sandbox/debug)
+   */
+  async testVectorSearch(tenantId: string, query: string, topK?: number) {
+    return this.vectorStoreService.semanticSearch(tenantId, query, topK || 5);
+  }
+
+  /**
+   * Tạo tài liệu tri thức từ văn bản nhập tay
+   */
+  async createKnowledgeText(
+    tenantId: string,
+    dto: { title: string; content: string; sourceType?: string; metadata?: Record<string, unknown> },
+  ) {
+    return this.vectorStoreService.createDocumentFromText(tenantId, dto);
+  }
+
+  /**
+   * Tạo tài liệu tri thức từ file upload (PDF, DOCX, TXT, MD, CSV)
+   */
+  async createKnowledgeFile(
+    tenantId: string,
+    file: KnowledgeUploadFile,
+    title?: string,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Vui lòng chọn file để tải lên.');
+    }
+    return this.vectorStoreService.createDocumentFromFile(
+      tenantId,
+      file.buffer,
+      file.originalname,
+      file.mimetype,
+      title,
+    );
+  }
+
+  /**
+   * Danh sách tài liệu tri thức của tenant
+   */
+  async listKnowledgeDocuments(tenantId: string, sourceType?: string) {
+    return this.vectorStoreService.listDocuments(tenantId, sourceType);
+  }
+
+  /**
+   * Xem chi tiết tài liệu và danh sách chunks
+   */
+  async getKnowledgeDocument(tenantId: string, id: string) {
+    return this.vectorStoreService.getDocumentDetails(tenantId, id);
+  }
+
+  /**
+   * Bật/tắt trạng thái hiệu lực của tài liệu
+   */
+  async toggleKnowledgeActive(tenantId: string, id: string, isActive: boolean) {
+    return this.vectorStoreService.toggleDocumentActive(tenantId, id, isActive);
+  }
+
+  /**
+   * Xóa tài liệu khỏi kho tri thức
+   */
+  async deleteKnowledgeDocument(tenantId: string, id: string) {
+    return this.vectorStoreService.deleteDocument(tenantId, id);
+  }
+
+  /**
+   * Reindex lại tài liệu
+   */
+  async reindexKnowledgeDocument(tenantId: string, id: string) {
+    return this.vectorStoreService.reindexDocument(tenantId, id);
   }
 }
