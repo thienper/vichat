@@ -10,7 +10,7 @@ import { PrismaService } from '../../infra/prisma.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { ImportProductsDto } from './dto/import-product.dto';
-import { EmbeddingService } from '../ai/engine/providers/embedding.service';
+import { VectorStoreService } from '../ai/vector-store/vector-store.service';
 
 @Injectable()
 export class ProductService {
@@ -18,8 +18,8 @@ export class ProductService {
 
   constructor(
     private readonly prisma: PrismaService,
-    @Inject(forwardRef(() => EmbeddingService))
-    private readonly embeddingService: EmbeddingService,
+    @Inject(forwardRef(() => VectorStoreService))
+    private readonly vectorStoreService: VectorStoreService,
   ) {}
 
   /** Lấy danh sách sản phẩm của tenant */
@@ -146,6 +146,9 @@ export class ProductService {
     }
 
     await this.prisma.product.delete({ where: { id } });
+    this.vectorStoreService.deleteDocumentBySource(tenantId, 'product', id).catch((err) => {
+      this.logger.warn(`Lỗi xóa vector embedding cho SP ${id}: ${err?.message}`);
+    });
     this.logger.log(`Product deleted: ${id} for tenant ${tenantId}`);
   }
 
@@ -280,53 +283,29 @@ export class ProductService {
   }
 
   /**
-   * Đồng bộ vector embedding hàng loạt cho tất cả sản phẩm của Shop
+   * Đồng bộ vector embedding hàng loạt cho tất cả sản phẩm của Shop qua pgvector
    */
   async syncEmbeddings(tenantId: string): Promise<{ total: number; success: number; failed: number }> {
-    const products = await this.prisma.product.findMany({
-      where: { tenantId },
-    });
-
-    let success = 0;
-    let failed = 0;
-
-    for (const prod of products) {
-      try {
-        const text = this.embeddingService.buildProductTextRepresentation(prod);
-        const vector = await this.embeddingService.generateEmbedding(tenantId, text);
-        if (vector && vector.length > 0) {
-          await this.prisma.product.update({
-            where: { id: prod.id },
-            data: { embedding: vector, isEmbedded: true },
-          });
-          success++;
-        } else {
-          failed++;
-        }
-      } catch (err: any) {
-        this.logger.warn(`Sync embedding failed for product ${prod.code}: ${err?.message}`);
-        failed++;
-      }
-    }
-
-    this.logger.log(`Synced embeddings for tenant ${tenantId}: ${success}/${products.length} products`);
-    return { total: products.length, success, failed };
+    return this.vectorStoreService.syncAllProducts(tenantId);
   }
 
   /**
-   * Tính toán và lưu vector embedding cho 1 sản phẩm
+   * Tính toán và lưu vector embedding cho 1 sản phẩm vào pgvector
    */
   private async computeAndSaveEmbedding(tenantId: string, productId: string, product: any) {
     try {
-      const text = this.embeddingService.buildProductTextRepresentation(product);
-      const vector = await this.embeddingService.generateEmbedding(tenantId, text);
-      if (vector && vector.length > 0) {
-        await this.prisma.product.update({
-          where: { id: productId },
-          data: { embedding: vector, isEmbedded: true },
-        });
-        this.logger.log(`Đã tạo vector embedding cho SP ${product.code} (${vector.length} chiều)`);
-      }
+      await this.vectorStoreService.upsertProductEmbedding(tenantId, {
+        id: productId,
+        code: product.code,
+        name: product.name,
+        price: product.price,
+        originalPrice: product.originalPrice,
+        categoryGroup: product.categoryGroup,
+        unlockFeatures: product.unlockFeatures,
+        customAttributes: product.customAttributes,
+        isFeatured: product.isFeatured,
+        ownerAccount: product.ownerAccount,
+      });
     } catch (err: any) {
       this.logger.warn(`computeAndSaveEmbedding lỗi cho SP ${product.code}: ${err?.message}`);
     }

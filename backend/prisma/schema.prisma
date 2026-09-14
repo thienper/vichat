@@ -691,7 +691,6 @@ model Product {
   categoryGroup    String? // Danh mục sản phẩm (ví dụ: Khóa thông minh)
   unlockFeatures   String[] @default([]) // Mẫu mở khóa (Vân tay, Mật mã...)
   customAttributes Json? // Thuộc tính tùy chỉnh [{ name: string, value: string }]
-  embedding        Float[]  @default([])
   isEmbedded       Boolean  @default(false)
   createdBy        String? // userId tạo
   createdAt        DateTime @default(now())
@@ -836,6 +835,42 @@ model AiAuditLog {
 
   @@index([tenantId, conversationId, createdAt])
   @@index([tenantId, createdAt])
+}
+
+// ── Knowledge Base & Vector Store ────────────
+
+/// Tài liệu Knowledge Base (nguồn: product auto-sync, custom upload, faq)
+model KnowledgeDocument {
+  id         String          @id @default(uuid())
+  tenantId   String
+  sourceType String          // "product" | "custom" | "faq" | "persona"
+  sourceId   String?         // Product.id hoặc null nếu custom
+  title      String
+  content    String          @db.Text
+  metadata   Json?           // { productCode, category, price, ... }
+  isActive   Boolean         @default(true)
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+  chunks     DocumentChunk[]
+
+  @@unique([tenantId, sourceType, sourceId])
+  @@index([tenantId, sourceType, isActive])
+}
+
+/// Chunk đã embedding — lưu vector pgvector native (1536 dimensions)
+model DocumentChunk {
+  id         String                                @id @default(uuid())
+  documentId String
+  document   KnowledgeDocument                     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  tenantId   String
+  chunkIndex Int                                   @default(0)
+  content    String                                @db.Text
+  tokenCount Int                                   @default(0)
+  embedding  Unsupported("vector(1536)")?
+  createdAt  DateTime                              @default(now())
+
+  @@index([tenantId])
+  @@index([documentId])
 }
 
 // ── Anti-Ban Configuration ──────────────────────

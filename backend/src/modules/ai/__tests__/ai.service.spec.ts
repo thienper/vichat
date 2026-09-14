@@ -7,7 +7,7 @@ import { OpenAIProvider } from '../engine/providers/openai.provider';
 import { ClaudeProvider } from '../engine/providers/claude.provider';
 import { DeepSeekProvider } from '../engine/providers/deepseek.provider';
 import { ProductSearchTool } from '../engine/tools/product-search.tool';
-import { EmbeddingService } from '../engine/providers/embedding.service';
+import { VectorStoreService } from '../vector-store/vector-store.service';
 import { encryptApiKey, decryptApiKey, maskApiKey } from '../utils/ai-crypto.util';
 
 describe('AiService', () => {
@@ -75,10 +75,13 @@ describe('AiService', () => {
     generate: jest.fn(),
   };
 
-  const mockEmbeddingService = {
-    generateEmbedding: jest.fn().mockResolvedValue([0.1, 0.2, 0.3]),
-    cosineSimilarity: jest.fn().mockReturnValue(0.95),
-    buildProductTextRepresentation: jest.fn().mockReturnValue('Product text'),
+  const mockVectorStoreService = {
+    upsertProductEmbedding: jest.fn().mockResolvedValue(undefined),
+    deleteDocumentBySource: jest.fn().mockResolvedValue(undefined),
+    syncAllProducts: jest.fn().mockResolvedValue({ total: 1, success: 1, failed: 0 }),
+    searchProducts: jest.fn().mockResolvedValue({ summaryForLLM: '', products: [], totalFound: 0 }),
+    semanticSearch: jest.fn().mockResolvedValue([]),
+    getStats: jest.fn().mockResolvedValue({ totalDocuments: 0, totalChunks: 0, embeddedProductsCount: 0, totalProductsCount: 0 }),
   };
 
   beforeEach(async () => {
@@ -90,7 +93,7 @@ describe('AiService', () => {
         AiEngineService,
         ProductSearchTool,
         { provide: PrismaService, useValue: mockPrismaService },
-        { provide: EmbeddingService, useValue: mockEmbeddingService },
+        { provide: VectorStoreService, useValue: mockVectorStoreService },
         { provide: GeminiProvider, useValue: mockGeminiProvider },
         { provide: OpenAIProvider, useValue: mockOpenAiProvider },
         { provide: ClaudeProvider, useValue: mockClaudeProvider },

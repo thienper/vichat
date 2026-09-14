@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../../infra/prisma.service';
-import { EmbeddingService } from '../providers/embedding.service';
+import { VectorStoreService } from '../../vector-store/vector-store.service';
 
 export interface ProductSearchParams {
   keyword?: string;
@@ -40,7 +40,7 @@ export class ProductSearchTool {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly embeddingService: EmbeddingService,
+    private readonly vectorStoreService: VectorStoreService,
   ) {}
 
   /**
@@ -94,7 +94,7 @@ export class ProductSearchTool {
   }
 
   /**
-   * Thực hiện tìm kiếm Hybrid Search (SQL Filtering + Vector Semantic Similarity)
+   * Thực hiện tìm kiếm pgvector Semantic Search kết hợp SQL Filtering
    */
   async execute(
     tenantId: string,
@@ -102,170 +102,37 @@ export class ProductSearchTool {
     allowedCategories: string[] = [],
     maxResults: number = 3,
   ): Promise<ProductSearchResult> {
-    const { keyword, categoryGroup, minPrice, maxPrice, unlockFeatures, onlyFeatured, excludeProductCodes } = params;
-
-    // 1. SQL Filter cứng (Đảm bảo cô lập 100% Tenant và lọc đúng giá/trạng thái)
-    const where: any = {
-      tenantId,
-      isSelling: true,
-    };
-
-    // Exclude previously sent product codes to avoid duplicates
-    if (excludeProductCodes && excludeProductCodes.length > 0) {
-      where.code = { notIn: excludeProductCodes };
-    }
-
-    // Lọc theo danh mục được phép cấu hình trong AI Config
-    if (allowedCategories.length > 0) {
-      where.OR = allowedCategories.map((cat) => ({
-        categoryGroup: { contains: cat, mode: 'insensitive' },
-      }));
-    }
-
-    if (categoryGroup) {
-      where.categoryGroup = { contains: categoryGroup, mode: 'insensitive' };
-    }
-
-    if (minPrice !== undefined || maxPrice !== undefined) {
-      where.price = {};
-      if (minPrice !== undefined && minPrice > 0) where.price.gte = Math.round(minPrice);
-      if (maxPrice !== undefined && maxPrice > 0) where.price.lte = Math.round(maxPrice);
-    }
-
-    if (onlyFeatured) {
-      where.isFeatured = true;
-    }
-
-    const take = Math.min(params.limit || maxResults, 10);
-
-    // 2. Lấy danh sách ứng viên đạt các tiêu chí SQL cứng
-    let rawList = await this.prisma.product.findMany({
-      where,
-      orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
-      take: 30, // Lấy 30 ứng viên để so khớp semantic
+    const res = await this.vectorStoreService.searchProducts(tenantId, {
+      keyword: params.keyword,
+      categoryGroup: params.categoryGroup,
+      minPrice: params.minPrice,
+      maxPrice: params.maxPrice,
+      unlockFeatures: params.unlockFeatures,
+      onlyFeatured: params.onlyFeatured,
+      excludeProductCodes: params.excludeProductCodes,
+      allowedCategories,
+      limit: params.limit || maxResults,
     });
 
-    // Nếu lọc cứng theo categoryGroup bị 0 kết quả (do lệch ngôn ngữ Anh/Việt), fallback bỏ categoryGroup cứng
-    if (rawList.length === 0 && categoryGroup) {
-      const fallbackWhere = { ...where };
-      delete fallbackWhere.categoryGroup;
-      rawList = await this.prisma.product.findMany({
-        where: fallbackWhere,
-        orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
-        take: 30,
-      });
-    }
-
-    if (rawList.length === 0) {
-      return {
-        summaryForLLM: 'Không tìm thấy sản phẩm nào trong kho khớp với tiêu chí tìm kiếm.',
-        products: [],
-        totalFound: 0,
-      };
-    }
-
-    // 3. Vector Semantic & Multi-Token Keyword Ranking
-    let rankedProducts: Array<any & { similarityScore?: number }> = rawList;
-
-    if (keyword && keyword.trim()) {
-      const q = keyword.trim();
-
-      // Thử tạo vector embedding cho câu truy vấn của khách
-      let queryVector: number[] | null = null;
-      try {
-        queryVector = await this.embeddingService.generateEmbedding(tenantId, q);
-      } catch (embErr: any) {
-        // Fallback về text scoring
-      }
-
-      if (queryVector && queryVector.length > 0) {
-        rankedProducts = rawList.map((prod) => {
-          let score = 0;
-          if (prod.embedding && Array.isArray(prod.embedding) && prod.embedding.length > 0) {
-            score = this.embeddingService.cosineSimilarity(queryVector!, prod.embedding);
-          } else {
-            const qLower = q.toLowerCase();
-            const nameMatch = prod.name.toLowerCase().includes(qLower) ? 0.7 : 0;
-            const codeMatch = prod.code.toLowerCase().includes(qLower) ? 0.9 : 0;
-            const catMatch = prod.categoryGroup?.toLowerCase().includes(qLower) ? 0.5 : 0;
-            score = Math.max(nameMatch, codeMatch, catMatch);
-          }
-          return { ...prod, similarityScore: score };
-        });
-      } else {
-        // Multi-token text matching
-        const qLower = q.toLowerCase();
-        const qTokens = qLower.split(/\s+/).filter(Boolean);
-        rankedProducts = rawList.map((p) => {
-          const nameLower = (p.name || '').toLowerCase();
-          const codeLower = (p.code || '').toLowerCase();
-          const catLower = (p.categoryGroup || '').toLowerCase();
-          let score = 0;
-          if (nameLower.includes(qLower)) score += 1.0;
-          if (codeLower.includes(qLower)) score += 1.2;
-          if (catLower.includes(qLower)) score += 0.8;
-          for (const token of qTokens) {
-            if (nameLower.includes(token)) score += 0.4;
-            if (catLower.includes(token)) score += 0.3;
-          }
-          return { ...p, similarityScore: score };
-        });
-      }
-
-      // Sắp xếp: Ưu tiên độ tương đồng, sau đó là nổi bật (isFeatured)
-      rankedProducts.sort((a, b) => {
-        const scoreDiff = (b.similarityScore || 0) - (a.similarityScore || 0);
-        if (Math.abs(scoreDiff) > 0.05) return scoreDiff;
-        if (a.isFeatured !== b.isFeatured) return a.isFeatured ? -1 : 1;
-        return 0;
-      });
-    }
-
-    // 4. Lọc thêm tính năng unlockFeatures nếu có yêu cầu
-    if (unlockFeatures && unlockFeatures.length > 0) {
-      const reqFeatures = unlockFeatures.map((f) => f.toLowerCase().trim());
-      const featureFiltered = rankedProducts.filter((p) => {
-        const pFeatures = (p.unlockFeatures || []).map((f) => f.toLowerCase());
-        return reqFeatures.some((rf) => pFeatures.some((pf) => pf.includes(rf) || rf.includes(pf)));
-      });
-      if (featureFiltered.length > 0) {
-        rankedProducts = featureFiltered;
-      }
-    }
-
-    const finalSlice = rankedProducts.slice(0, take);
-
-    const formattedProducts: MatchedProductItem[] = finalSlice.map((p) => ({
+    const products: MatchedProductItem[] = res.products.map((p) => ({
       id: p.id,
       code: p.code,
       name: p.name,
       price: p.price,
       originalPrice: p.originalPrice || 0,
-      imageUrl: p.imageUrls && p.imageUrls.length > 0 ? p.imageUrls[0] : undefined,
-      imageUrls: p.imageUrls || [],
-      isFeatured: !!p.isFeatured,
+      imageUrl: p.imageUrl,
+      imageUrls: p.imageUrls,
+      isFeatured: p.isFeatured,
       categoryGroup: p.categoryGroup || undefined,
       unlockFeatures: p.unlockFeatures || [],
-      customAttributes: (p.customAttributes as any) || [],
+      customAttributes: (p.customAttributes as Array<{ name: string; value: string }>) || [],
       similarityScore: p.similarityScore,
     }));
 
-    const lines = formattedProducts.map((p) => {
-      const priceStr = p.price > 0 ? `${p.price.toLocaleString('vi-VN')} VNĐ` : 'Liên hệ';
-      const origStr = p.originalPrice > 0 ? ` (Giá gốc: ${p.originalPrice.toLocaleString('vi-VN')} VNĐ)` : '';
-      const featStr = p.unlockFeatures.length > 0 ? ` | Mở khóa/Đặc điểm: ${p.unlockFeatures.join(', ')}` : '';
-      const catStr = p.categoryGroup ? ` | Danh mục: ${p.categoryGroup}` : '';
-      return `• [Mã: ${p.code}] ${p.name} - Giá: ${priceStr}${origStr}${catStr}${featStr}`;
-    });
-
-    const summary = `Tìm thấy ${formattedProducts.length} sản phẩm phù hợp trong kho:\n${lines.join('\n')}`;
-
-    this.logger.log(`Hybrid ProductSearchTool found ${formattedProducts.length} products for tenant ${tenantId}`);
-
     return {
-      summaryForLLM: summary,
-      products: formattedProducts,
-      totalFound: formattedProducts.length,
+      summaryForLLM: res.summaryForLLM,
+      products,
+      totalFound: res.totalFound,
     };
   }
 }

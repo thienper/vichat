@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ProductController } from '../product.controller';
 import { ProductService } from '../product.service';
 import { PrismaService } from '../../../infra/prisma.service';
-import { EmbeddingService } from '../../ai/engine/providers/embedding.service';
+import { VectorStoreService } from '../../ai/vector-store/vector-store.service';
 
 describe('ProductController', () => {
   let controller: ProductController;
@@ -21,10 +21,13 @@ describe('ProductController', () => {
     },
   };
 
-  const mockEmbeddingService = {
-    generateEmbedding: jest.fn().mockResolvedValue([0.1, 0.2, 0.3]),
-    cosineSimilarity: jest.fn().mockReturnValue(0.95),
-    buildProductTextRepresentation: jest.fn().mockReturnValue('Product text'),
+  const mockVectorStoreService = {
+    upsertProductEmbedding: jest.fn().mockResolvedValue(undefined),
+    deleteDocumentBySource: jest.fn().mockResolvedValue(undefined),
+    syncAllProducts: jest.fn().mockResolvedValue({ total: 1, success: 1, failed: 0 }),
+    searchProducts: jest.fn().mockResolvedValue({ summaryForLLM: '', products: [], totalFound: 0 }),
+    semanticSearch: jest.fn().mockResolvedValue([]),
+    getStats: jest.fn().mockResolvedValue({ totalDocuments: 0, totalChunks: 0, embeddedProductsCount: 0, totalProductsCount: 0 }),
   };
 
   beforeEach(async () => {
@@ -33,7 +36,7 @@ describe('ProductController', () => {
       providers: [
         ProductService,
         { provide: PrismaService, useValue: mockPrismaService },
-        { provide: EmbeddingService, useValue: mockEmbeddingService },
+        { provide: VectorStoreService, useValue: mockVectorStoreService },
       ],
     }).compile();
 

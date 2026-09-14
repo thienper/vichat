@@ -10,6 +10,10 @@ import {
   SandboxChatResponse,
   IndustryCategory,
   IndustryTemplate,
+  KnowledgeDocumentItem,
+  KnowledgeDocumentDetails,
+  DocumentChunkItem,
+  VectorSearchResultItem,
 } from '@/services/ai.service';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import { ProductService, Product } from '@/services/product.service';
@@ -22,6 +26,7 @@ import {
   FileText, Folder, Lock, Trash2, Plus, Search, HelpCircle, Layers, Maximize2, Users,
   Package, ShoppingBag, Terminal, Cpu, Play, AlertTriangle, Lightbulb, CheckCheck,
   BookOpen, Copy, Calculator, TrendingDown, Zap, Compass, Flame,
+  UploadCloud, FileUp, FileCheck, HardDrive,
 } from 'lucide-react';
 
 interface ChatMessage {
@@ -88,7 +93,45 @@ const MODEL_PRICING_CATALOG = [
 ];
 
 export default function AiAssistantSettingsPage() {
-  const [mainTab, setMainTab] = useState<'config' | 'pricing' | 'product' | 'persona' | 'scenario' | 'chat'>('config');
+  const [mainTab, setMainTab] = useState<'config' | 'pricing' | 'product' | 'knowledge' | 'persona' | 'scenario' | 'chat'>('config');
+
+  // Knowledge Base (pgvector) States
+  const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDocumentItem[]>([]);
+  const [knowledgeLoading, setKnowledgeLoading] = useState(false);
+  const [knowledgeFilter, setKnowledgeFilter] = useState<'all' | 'file' | 'custom' | 'product' | 'policy' | 'faq'>('all');
+  const [knowledgeSearch, setKnowledgeSearch] = useState('');
+  const [vectorStats, setVectorStats] = useState({
+    totalDocuments: 0,
+    totalChunks: 0,
+    embeddedProductsCount: 0,
+    totalProductsCount: 0,
+  });
+
+  // File Upload State
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadTitle, setUploadTitle] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
+
+  // Manual Text Modal State
+  const [isTextModalOpen, setIsTextModalOpen] = useState(false);
+  const [textDocTitle, setTextDocTitle] = useState('');
+  const [textDocContent, setTextDocContent] = useState('');
+  const [textDocSourceType, setTextDocSourceType] = useState('custom');
+  const [savingTextDoc, setSavingTextDoc] = useState(false);
+
+  // Chunks Inspection Modal State
+  const [selectedDocDetails, setSelectedDocDetails] = useState<KnowledgeDocumentDetails | null>(null);
+  const [isChunkModalOpen, setIsChunkModalOpen] = useState(false);
+  const [loadingDocDetails, setLoadingDocDetails] = useState(false);
+
+  // Semantic Search Tester State
+  const [testSearchQuery, setTestSearchQuery] = useState('');
+  const [testSearchLoading, setTestSearchLoading] = useState(false);
+  const [testSearchResults, setTestSearchResults] = useState<VectorSearchResultItem[]>([]);
+
+  // Product Vector Syncing State
+  const [isSyncingProducts, setIsSyncingProducts] = useState(false);
 
   // Real Database Entities
   const [channels, setChannels] = useState<ChannelItem[]>([]);
@@ -267,12 +310,175 @@ export default function AiAssistantSettingsPage() {
         ]);
         setDbCategories(cats);
         setDbTemplates(tpls);
+
+        // Load Knowledge Base & Vector stats
+        loadKnowledgeData();
       } catch (err) {
         console.error('Failed to load AI data', err);
       }
     }
     loadData();
   }, []);
+
+  const loadKnowledgeData = async () => {
+    setKnowledgeLoading(true);
+    try {
+      const [docs, stats] = await Promise.all([
+        AiService.getKnowledgeDocuments(),
+        AiService.getVectorStats(),
+      ]);
+      setKnowledgeDocs(docs);
+      setVectorStats(stats);
+    } catch (err: unknown) {
+      console.error('Failed to load knowledge documents', err);
+    } finally {
+      setKnowledgeLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (mainTab === 'knowledge') {
+      loadKnowledgeData();
+    }
+  }, [mainTab]);
+
+  const handleFileUpload = async () => {
+    if (!uploadFile) {
+      toast.error('Vui lòng chọn hoặc kéo thả file tài liệu');
+      return;
+    }
+    setUploading(true);
+    try {
+      await AiService.uploadKnowledgeFile(uploadFile, uploadTitle.trim() || undefined);
+      toast.success(`Tải lên và embedding thành công file "${uploadFile.name}"!`);
+      setUploadFile(null);
+      setUploadTitle('');
+      await loadKnowledgeData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error('Lỗi khi tải lên tài liệu: ' + msg);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleCreateTextDoc = async () => {
+    if (!textDocTitle.trim()) {
+      toast.error('Vui lòng nhập tiêu đề tài liệu');
+      return;
+    }
+    if (!textDocContent.trim()) {
+      toast.error('Vui lòng nhập nội dung văn bản');
+      return;
+    }
+    setSavingTextDoc(true);
+    try {
+      await AiService.createKnowledgeText({
+        title: textDocTitle.trim(),
+        content: textDocContent.trim(),
+        sourceType: textDocSourceType,
+      });
+      toast.success('Đã lưu văn bản và sinh vector embedding thành công!');
+      setIsTextModalOpen(false);
+      setTextDocTitle('');
+      setTextDocContent('');
+      await loadKnowledgeData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error('Lỗi khi lưu tài liệu: ' + msg);
+    } finally {
+      setSavingTextDoc(false);
+    }
+  };
+
+  const handleToggleDocActive = async (id: string, currentStatus: boolean) => {
+    try {
+      await AiService.toggleKnowledgeActive(id, !currentStatus);
+      setKnowledgeDocs((prev) =>
+        prev.map((d) => (d.id === id ? { ...d, isActive: !currentStatus } : d)),
+      );
+      toast.success(`Đã ${!currentStatus ? 'bật' : 'tắt'} hiệu lực tài liệu`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error('Không thể cập nhật trạng thái: ' + msg);
+    }
+  };
+
+  const handleDeleteDoc = async (id: string, title: string) => {
+    if (!confirm(`Bạn có chắc chắn muốn xóa tài liệu "${title}" và toàn bộ vector embedding liên quan?`)) {
+      return;
+    }
+    try {
+      await AiService.deleteKnowledgeDocument(id);
+      toast.success(`Đã xóa tài liệu "${title}" thành công!`);
+      await loadKnowledgeData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error('Không thể xóa tài liệu: ' + msg);
+    }
+  };
+
+  const handleReindexDoc = async (id: string, title: string) => {
+    try {
+      toast.loading(`Đang re-index lại tài liệu "${title}"...`, { id: 'reindex' });
+      await AiService.reindexKnowledgeDocument(id);
+      toast.success(`Đã re-index xong tài liệu "${title}"!`, { id: 'reindex' });
+      await loadKnowledgeData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error('Lỗi khi re-index: ' + msg, { id: 'reindex' });
+    }
+  };
+
+  const handleViewChunks = async (id: string) => {
+    setLoadingDocDetails(true);
+    setIsChunkModalOpen(true);
+    try {
+      const details = await AiService.getKnowledgeDocument(id);
+      setSelectedDocDetails(details);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error('Không thể tải chi tiết chunks: ' + msg);
+      setIsChunkModalOpen(false);
+    } finally {
+      setLoadingDocDetails(false);
+    }
+  };
+
+  const handleTestSemanticSearch = async () => {
+    if (!testSearchQuery.trim()) {
+      toast.error('Vui lòng nhập câu hỏi để tìm kiếm thử nghiệm');
+      return;
+    }
+    setTestSearchLoading(true);
+    try {
+      const results = await AiService.testVectorSearch(testSearchQuery.trim(), 5);
+      setTestSearchResults(results);
+      if (results.length === 0) {
+        toast('Không tìm thấy đoạn thông tin nào khớp với độ tương đồng đủ cao.');
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error('Lỗi khi tìm kiếm ngữ nghĩa: ' + msg);
+    } finally {
+      setTestSearchLoading(false);
+    }
+  };
+
+  const handleSyncVectorProducts = async () => {
+    setIsSyncingProducts(true);
+    try {
+      toast.loading('Đang đồng bộ và sinh vector cho toàn bộ sản phẩm...', { id: 'sync-prod' });
+      const res = await AiService.syncVectorProducts();
+      toast.success(`Đã đồng bộ xong ${res.embeddedCount}/${res.totalProducts} sản phẩm vào pgvector!`, { id: 'sync-prod' });
+      await loadKnowledgeData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error('Lỗi khi đồng bộ sản phẩm: ' + msg, { id: 'sync-prod' });
+    } finally {
+      setIsSyncingProducts(false);
+    }
+  };
 
   const loadTemplatesFromDb = async (categoryId?: string, search?: string) => {
     setLoadingTemplates(true);
@@ -545,6 +751,24 @@ export default function AiAssistantSettingsPage() {
             }`}
           >
             <ShoppingBag className="w-4 h-4" /> Dữ liệu Sản phẩm (AI Grounding)
+          </button>
+
+          <button
+            onClick={() => setMainTab('knowledge')}
+            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+              mainTab === 'knowledge'
+                ? 'bg-primary-500 text-white shadow-sm'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <BookOpen className="w-4 h-4 text-indigo-500" /> Tài liệu &amp; Tri thức (Knowledge Base)
+            {vectorStats.totalDocuments > 0 && (
+              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
+                mainTab === 'knowledge' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+              }`}>
+                {vectorStats.totalDocuments}
+              </span>
+            )}
           </button>
 
           <button
@@ -1472,7 +1696,517 @@ export default function AiAssistantSettingsPage() {
           </div>
         )}
 
-        {/* ================= TAB 3: PERSONA & GIỌNG VĂN (1 Ô NHẬP DUY NHẤT) ================= */}
+        {/* ================= TAB: TÀI LIỆU & TRI THỨC (KNOWLEDGE BASE & PGVECTOR) ================= */}
+        {mainTab === 'knowledge' && (
+          <div className="space-y-6 animate-in fade-in duration-150">
+            {/* Header Card */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+              <div className="flex items-center justify-between gap-4 flex-wrap">
+                <div>
+                  <h4 className="font-extrabold text-sm text-slate-800 flex items-center gap-2">
+                    <BookOpen className="w-4 h-4 text-indigo-500" /> Kho Tri Thức &amp; Tài Liệu Doanh Nghiệp (pgvector RAG)
+                  </h4>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed font-medium">
+                    Tải lên các tài liệu chính sách, cẩm nang CSKH, bảng giá, hướng dẫn kỹ thuật dạng PDF, Word (DOCX), TXT, Markdown hoặc CSV.
+                    Hệ thống tự động cắt nhỏ đoạn ngữ nghĩa (~800 ký tự) và lưu trữ vector (1536 chiều) vào PostgreSQL pgvector để AI tra cứu tức thì khi khách hỏi.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={loadKnowledgeData}
+                    disabled={knowledgeLoading}
+                    className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${knowledgeLoading ? 'animate-spin text-primary-500' : ''}`} />
+                    Làm mới
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTextDocTitle('');
+                      setTextDocContent('');
+                      setTextDocSourceType('policy');
+                      setIsTextModalOpen(true);
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-sm shadow-indigo-500/20"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Thêm văn bản nhập tay
+                  </button>
+                </div>
+              </div>
+
+              {/* 4 Stats Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
+                <div className="p-4 rounded-xl border border-indigo-100 bg-indigo-50/50 flex items-center justify-between">
+                  <div>
+                    <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider block">Tổng tài liệu</span>
+                    <span className="text-2xl font-black text-indigo-950 mt-1 block">
+                      {vectorStats.totalDocuments}
+                    </span>
+                    <span className="text-[10px] text-indigo-600 font-medium">Tập tin &amp; Nhập tay</span>
+                  </div>
+                  <div className="w-11 h-11 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+                    <FileText className="w-5 h-5" />
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl border border-emerald-100 bg-emerald-50/50 flex items-center justify-between">
+                  <div>
+                    <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider block">Đoạn vector (Chunks)</span>
+                    <span className="text-2xl font-black text-emerald-950 mt-1 block">
+                      {vectorStats.totalChunks}
+                    </span>
+                    <span className="text-[10px] text-emerald-600 font-medium">1536 chiều / chunk</span>
+                  </div>
+                  <div className="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                    <Layers className="w-5 h-5" />
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl border border-blue-100 bg-blue-50/50 flex items-center justify-between">
+                  <div>
+                    <span className="text-[11px] font-bold text-blue-700 uppercase tracking-wider block">Sản phẩm đã Vector</span>
+                    <span className="text-2xl font-black text-blue-950 mt-1 block">
+                      {vectorStats.embeddedProductsCount} <span className="text-xs font-normal text-blue-600">/ {vectorStats.totalProductsCount}</span>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isSyncingProducts}
+                      onClick={handleSyncVectorProducts}
+                      className="text-[10px] text-blue-700 hover:underline font-bold mt-0.5 flex items-center gap-1 cursor-pointer"
+                    >
+                      <RefreshCw className={`w-2.5 h-2.5 ${isSyncingProducts ? 'animate-spin' : ''}`} />
+                      {isSyncingProducts ? 'Đang đồng bộ...' : 'Đồng bộ lại kho hàng'}
+                    </button>
+                  </div>
+                  <div className="w-11 h-11 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+                    <ShoppingBag className="w-5 h-5" />
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between">
+                  <div>
+                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Công nghệ Vector DB</span>
+                    <span className="text-xs font-black text-slate-800 mt-1 block">
+                      PostgreSQL pgvector
+                    </span>
+                    <span className="text-[10px] text-slate-500 font-mono">
+                      text-embedding-3-small
+                    </span>
+                  </div>
+                  <div className="w-11 h-11 rounded-xl bg-slate-200/70 text-slate-600 flex items-center justify-center shrink-0">
+                    <Database className="w-5 h-5" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Upload Area & Quick Actions Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left 7 cols: Drag & Drop File Upload */}
+              <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-extrabold text-sm text-slate-800 flex items-center gap-2">
+                    <UploadCloud className="w-4 h-4 text-indigo-600" /> Tải lên tập tin tài liệu doanh nghiệp
+                  </h4>
+                  <span className="text-[11px] font-bold text-slate-400">PDF, Word, TXT, MD, CSV</span>
+                </div>
+
+                {/* Dropzone */}
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDragOver(true);
+                  }}
+                  onDragLeave={() => setIsDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsDragOver(false);
+                    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                      const f = e.dataTransfer.files[0];
+                      setUploadFile(f);
+                      if (!uploadTitle) setUploadTitle(f.name.replace(/\.[^/.]+$/, ''));
+                    }
+                  }}
+                  className={`border-2 border-dashed rounded-2xl p-6 text-center transition cursor-pointer flex flex-col items-center justify-center gap-3 ${
+                    isDragOver
+                      ? 'border-indigo-500 bg-indigo-50/60 ring-4 ring-indigo-500/10'
+                      : uploadFile
+                      ? 'border-emerald-400 bg-emerald-50/40'
+                      : 'border-slate-200 hover:border-indigo-400 hover:bg-slate-50/80 bg-slate-50/30'
+                  }`}
+                  onClick={() => {
+                    const input = document.getElementById('knowledge-file-input');
+                    if (input) input.click();
+                  }}
+                >
+                  <input
+                    id="knowledge-file-input"
+                    type="file"
+                    accept=".pdf,.docx,.doc,.txt,.md,.markdown,.csv,.json"
+                    className="hidden"
+                    onChange={(e) => {
+                      if (e.target.files && e.target.files[0]) {
+                        const f = e.target.files[0];
+                        setUploadFile(f);
+                        if (!uploadTitle) setUploadTitle(f.name.replace(/\.[^/.]+$/, ''));
+                      }
+                    }}
+                  />
+
+                  {uploadFile ? (
+                    <div className="space-y-2">
+                      <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+                        <FileCheck className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <span className="text-xs font-bold text-slate-800 block">{uploadFile.name}</span>
+                        <span className="text-[11px] text-slate-400 font-medium">
+                          {(uploadFile.size / 1024).toFixed(1)} KB — Bấm để chọn file khác
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
+                        <FileUp className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <span className="text-xs font-bold text-slate-700 block">
+                          Kéo thả tài liệu vào đây hoặc <span className="text-indigo-600 underline">chọn từ máy tính</span>
+                        </span>
+                        <span className="text-[11px] text-slate-400 block mt-1">
+                          Hỗ trợ: PDF (.pdf), Word (.docx), Văn bản (.txt, .md), Bảng giá/Danh mục (.csv). Tối đa 15MB.
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Form fields for upload */}
+                {uploadFile && (
+                  <div className="space-y-3 pt-2 animate-in fade-in duration-100">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-700 block">
+                        Tiêu đề hiển thị của tài liệu (tùy chọn):
+                      </label>
+                      <input
+                        type="text"
+                        value={uploadTitle}
+                        onChange={(e) => setUploadTitle(e.target.value)}
+                        placeholder={uploadFile.name}
+                        className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-indigo-500 bg-white"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={uploading}
+                        onClick={handleFileUpload}
+                        className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-indigo-500/20 disabled:opacity-50"
+                      >
+                        {uploading ? (
+                          <>
+                            <RefreshCw className="w-4 h-4 animate-spin" /> Đang bóc tách &amp; tạo vector...
+                          </>
+                        ) : (
+                          <>
+                            <UploadCloud className="w-4 h-4" /> Bắt đầu tải lên &amp; Embedding
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUploadFile(null);
+                          setUploadTitle('');
+                        }}
+                        className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-600 transition cursor-pointer"
+                      >
+                        Hủy
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Right 5 cols: Live Semantic Search Tester */}
+              <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+                <div>
+                  <h4 className="font-extrabold text-sm text-slate-800 flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-amber-500" /> Thử nghiệm Tìm kiếm Ngữ nghĩa
+                  </h4>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                    Kiểm tra độ chính xác của vector database. Gõ câu hỏi của khách hàng để xem các đoạn tài liệu có độ tương đồng Cosine cao nhất được trích xuất.
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={testSearchQuery}
+                      onChange={(e) => setTestSearchQuery(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && handleTestSemanticSearch()}
+                      placeholder="Ví dụ: Chính sách bảo hành khóa, cách đổi hàng lỗi..."
+                      className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-indigo-500 bg-white"
+                    />
+                    <button
+                      type="button"
+                      disabled={testSearchLoading}
+                      onClick={handleTestSemanticSearch}
+                      className="px-4 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50 shrink-0"
+                    >
+                      {testSearchLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                      Tìm
+                    </button>
+                  </div>
+
+                  {/* Results list */}
+                  {testSearchResults.length > 0 && (
+                    <div className="space-y-2 max-h-[280px] overflow-y-auto pr-1 pt-2">
+                      <span className="text-[11px] font-bold text-slate-500 block">
+                        Kết quả khớp ({testSearchResults.length} đoạn tương đồng nhất):
+                      </span>
+                      {testSearchResults.map((res, idx) => {
+                        const simPercent = Math.round(res.similarity * 1000) / 10;
+                        const badgeColor =
+                          simPercent >= 75
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : simPercent >= 55
+                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                            : 'bg-slate-100 text-slate-600 border-slate-200';
+
+                        return (
+                          <div
+                            key={res.chunkId || idx}
+                            className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 space-y-1.5 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-slate-800 truncate">
+                                {res.title || 'Tài liệu'}
+                              </span>
+                              <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${badgeColor} shrink-0`}>
+                                {simPercent}% Tương đồng
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-600 leading-relaxed line-clamp-3">
+                              {res.content}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Documents List & Management Table */}
+            <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden space-y-0">
+              {/* Header Filters */}
+              <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between gap-4 flex-wrap bg-white">
+                <div className="flex items-center gap-2 flex-wrap">
+                  {(
+                    [
+                      { key: 'all', label: 'Tất cả' },
+                      { key: 'file', label: 'Tập tin (PDF, DOCX...)' },
+                      { key: 'custom', label: 'Văn bản nhập tay' },
+                      { key: 'policy', label: 'Chính sách' },
+                      { key: 'faq', label: 'FAQ' },
+                      { key: 'product', label: 'Sản phẩm' },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setKnowledgeFilter(tab.key)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                        knowledgeFilter === tab.key
+                          ? 'bg-indigo-600 text-white shadow-2xs'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={knowledgeSearch}
+                    onChange={(e) => setKnowledgeSearch(e.target.value)}
+                    placeholder="Tìm theo tên tài liệu..."
+                    className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-indigo-500 bg-white"
+                  />
+                </div>
+              </div>
+
+              {/* Table */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-100 bg-slate-50/70 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+                      <th className="py-3 px-4">Tên tài liệu / Tiêu đề</th>
+                      <th className="py-3 px-3">Loại nguồn</th>
+                      <th className="py-3 px-3 text-center">Số Chunks</th>
+                      <th className="py-3 px-3">Ngày cập nhật</th>
+                      <th className="py-3 px-3 text-center">Hiệu lực</th>
+                      <th className="py-3 px-4 text-right">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(() => {
+                      const filtered = knowledgeDocs.filter((d) => {
+                        if (knowledgeFilter !== 'all' && d.sourceType !== knowledgeFilter) return false;
+                        if (knowledgeSearch.trim()) {
+                          const q = knowledgeSearch.toLowerCase();
+                          return d.title.toLowerCase().includes(q) || d.sourceType.toLowerCase().includes(q);
+                        }
+                        return true;
+                      });
+
+                      if (filtered.length === 0) {
+                        return (
+                          <tr>
+                            <td colSpan={6} className="py-12 text-center text-slate-400">
+                              <BookOpen className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                              <span className="font-medium text-xs block">Chưa có tài liệu nào phù hợp</span>
+                              <span className="text-[11px] text-slate-400">Hãy kéo thả file hoặc bấm Thêm văn bản nhập tay ở trên</span>
+                            </td>
+                          </tr>
+                        );
+                      }
+
+                      return filtered.map((doc) => {
+                        const ext = doc.metadata?.extension as string | undefined;
+
+                        return (
+                          <tr key={doc.id} className="hover:bg-slate-50/60 transition">
+                            <td className="py-3 px-4">
+                              <div className="flex items-center gap-2.5">
+                                <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                  ext === 'pdf'
+                                    ? 'bg-red-50 text-red-600'
+                                    : ext === 'docx' || ext === 'doc'
+                                    ? 'bg-blue-50 text-blue-600'
+                                    : ext === 'csv'
+                                    ? 'bg-emerald-50 text-emerald-600'
+                                    : doc.sourceType === 'product'
+                                    ? 'bg-amber-50 text-amber-600'
+                                    : 'bg-indigo-50 text-indigo-600'
+                                }`}>
+                                  {doc.sourceType === 'product' ? (
+                                    <ShoppingBag className="w-4 h-4" />
+                                  ) : (
+                                    <FileText className="w-4 h-4" />
+                                  )}
+                                </div>
+                                <div className="truncate max-w-[280px]">
+                                  <span className="font-bold text-slate-800 block truncate" title={doc.title}>
+                                    {doc.title}
+                                  </span>
+                                  {doc.metadata?.fileSizeBytes ? (
+                                    <span className="text-[10px] text-slate-400">
+                                      {((doc.metadata.fileSizeBytes as number) / 1024).toFixed(1)} KB
+                                      {doc.metadata.pageCount ? ` • ${doc.metadata.pageCount} trang` : ''}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] text-slate-400">Văn bản nội bộ</span>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+
+                            <td className="py-3 px-3">
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border uppercase ${
+                                doc.sourceType === 'file'
+                                  ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                  : doc.sourceType === 'policy'
+                                  ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                  : doc.sourceType === 'faq'
+                                  ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                  : doc.sourceType === 'product'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                              }`}>
+                                {doc.sourceType}
+                              </span>
+                            </td>
+
+                            <td className="py-3 px-3 text-center">
+                              <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-bold font-mono text-xs">
+                                {doc.chunkCount}
+                              </span>
+                            </td>
+
+                            <td className="py-3 px-3 text-slate-500 text-[11px]">
+                              {new Date(doc.updatedAt || doc.createdAt).toLocaleDateString('vi-VN', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                day: '2-digit',
+                                month: '2-digit',
+                                year: 'numeric',
+                              })}
+                            </td>
+
+                            <td className="py-3 px-3 text-center">
+                              <label className="relative inline-flex items-center cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={doc.isActive}
+                                  onChange={() => handleToggleDocActive(doc.id, doc.isActive)}
+                                  className="sr-only peer"
+                                />
+                                <div className="w-8 h-4 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[1px] after:left-[1px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:bg-emerald-500"></div>
+                              </label>
+                            </td>
+
+                            <td className="py-3 px-4 text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleViewChunks(doc.id)}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
+                                  title="Xem danh sách chunks vector"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleReindexDoc(doc.id, doc.title)}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
+                                  title="Re-index lại tài liệu"
+                                >
+                                  <RefreshCw className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteDoc(doc.id, doc.title)}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                                  title="Xóa tài liệu khỏi kho tri thức"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      });
+                    })()}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= TAB 4: PERSONA & GIỌNG VĂN (1 Ô NHẬP DUY NHẤT) ================= */}
         {mainTab === 'persona' && (
           <div className="space-y-4 animate-in fade-in duration-150">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -2259,6 +2993,198 @@ export default function AiAssistantSettingsPage() {
                 )}
               </div>
             )}
+          </div>
+        )}
+
+        {/* ================= MODAL: THÊM TÀI LIỆU NHẬP TAY ================= */}
+        {isTextModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+            <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-2xl w-full overflow-hidden flex flex-col max-h-[90vh]">
+              {/* Modal Header */}
+              <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+                    <FileText className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-extrabold text-slate-800">Thêm Tài Liệu Tri Thức Nhập Tay</h3>
+                    <p className="text-xs text-slate-500">Nhập quy định, chính sách hoặc FAQ của doanh nghiệp để AI học</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsTextModalOpen(false)}
+                  className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-400 hover:text-slate-700 transition cursor-pointer flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Modal Body */}
+              <div className="p-6 space-y-4 overflow-y-auto flex-1">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700 block">
+                    Tiêu đề tài liệu <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={textDocTitle}
+                    onChange={(e) => setTextDocTitle(e.target.value)}
+                    placeholder="Ví dụ: Chính sách đổi trả hàng hóa, Quy trình hỗ trợ kỹ thuật..."
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-medium outline-none focus:border-indigo-500 bg-white"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700 block">
+                    Phân loại nội dung
+                  </label>
+                  <select
+                    value={textDocSourceType}
+                    onChange={(e) => setTextDocSourceType(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500 bg-white"
+                  >
+                    <option value="policy">Chính sách &amp; Quy định (Bảo hành, đổi trả, vận chuyển)</option>
+                    <option value="faq">Câu hỏi thường gặp (FAQ)</option>
+                    <option value="company_info">Thông tin công ty (Địa chỉ, số hotline, thời gian làm việc)</option>
+                    <option value="custom">Tài liệu tùy chỉnh khác</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700 block">
+                      Nội dung văn bản chi tiết <span className="text-red-500">*</span>
+                    </label>
+                    <span className="text-[11px] text-slate-400 font-mono">
+                      {textDocContent.length} ký tự
+                    </span>
+                  </div>
+                  <textarea
+                    rows={12}
+                    value={textDocContent}
+                    onChange={(e) => setTextDocContent(e.target.value)}
+                    placeholder={`Nhập chi tiết các điều khoản, quy định, lưu ý hoặc câu trả lời mẫu...\n\nVí dụ:\n- Khách hàng được đổi mới 1-1 trong 30 ngày nếu có lỗi từ nhà sản xuất.\n- Bảo hành 24 tháng tận nơi tại TP.HCM và Hà Nội.\n- Miễn phí vận chuyển cho đơn hàng từ 2.000.000đ.`}
+                    className="w-full p-4 rounded-xl border border-slate-200 text-xs font-medium leading-relaxed outline-none focus:border-indigo-500 bg-white text-slate-800"
+                  />
+                </div>
+              </div>
+
+              {/* Modal Footer */}
+              <div className="p-4 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsTextModalOpen(false)}
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-bold text-slate-600 transition cursor-pointer"
+                >
+                  Đóng
+                </button>
+                <button
+                  type="button"
+                  disabled={savingTextDoc}
+                  onClick={handleCreateTextDoc}
+                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-md shadow-indigo-500/20 disabled:opacity-50"
+                >
+                  {savingTextDoc ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" /> Đang lưu &amp; tạo vector...
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-4 h-4" /> Lưu &amp; Cắt Chunks pgvector
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= MODAL: XEM DANH SÁCH CHUNKS CỦA TÀI LIỆU ================= */}
+        {isChunkModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+            <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-3xl w-full overflow-hidden flex flex-col max-h-[90vh]">
+              {/* Modal Header */}
+              <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+                    <Layers className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-extrabold text-slate-800">
+                      Chi Tiết Đoạn Vector (Chunks Inspection)
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      {selectedDocDetails ? selectedDocDetails.title : 'Đang tải dữ liệu...'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsChunkModalOpen(false);
+                    setSelectedDocDetails(null);
+                  }}
+                  className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-400 hover:text-slate-700 transition cursor-pointer flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Modal Body */}
+              <div className="p-6 space-y-4 overflow-y-auto flex-1">
+                {loadingDocDetails ? (
+                  <div className="py-16 text-center text-slate-400 space-y-2">
+                    <RefreshCw className="w-8 h-8 animate-spin mx-auto text-indigo-500" />
+                    <span className="text-xs font-bold block">Đang trích xuất danh sách chunks từ PostgreSQL...</span>
+                  </div>
+                ) : selectedDocDetails && selectedDocDetails.chunks && selectedDocDetails.chunks.length > 0 ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between text-xs text-slate-500 pb-2 border-b border-slate-100">
+                      <span>Tổng cộng <strong>{selectedDocDetails.chunks.length}</strong> đoạn nhỏ được nhúng vector (1536 chiều)</span>
+                      <span className="font-mono text-[11px]">Source: {selectedDocDetails.sourceType}</span>
+                    </div>
+
+                    {selectedDocDetails.chunks.map((chunk, idx) => (
+                      <div
+                        key={chunk.id || idx}
+                        className="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="px-2.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 font-extrabold font-mono text-[10px]">
+                            Chunk #{chunk.chunkIndex + 1}
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-mono">
+                            ~{chunk.tokenCount || Math.ceil(chunk.content.length / 4)} tokens • {chunk.content.length} ký tự
+                          </span>
+                        </div>
+                        <p className="text-slate-700 leading-relaxed font-sans whitespace-pre-wrap bg-white p-3 rounded-xl border border-slate-100">
+                          {chunk.content}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="py-16 text-center text-slate-400">
+                    <p className="text-xs">Tài liệu này hiện chưa có đoạn vector nào. Bấm Re-index để tạo lại.</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Modal Footer */}
+              <div className="p-4 border-t border-slate-100 bg-slate-50 flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsChunkModalOpen(false);
+                    setSelectedDocDetails(null);
+                  }}
+                  className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 transition cursor-pointer"
+                >
+                  Đóng
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

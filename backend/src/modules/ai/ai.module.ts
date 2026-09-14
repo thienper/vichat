@@ -8,10 +8,13 @@ import { OpenAIProvider } from './engine/providers/openai.provider';
 import { ClaudeProvider } from './engine/providers/claude.provider';
 import { DeepSeekProvider } from './engine/providers/deepseek.provider';
 import { AiRateLimiterService } from './engine/ai-rate-limiter.service';
-import { EmbeddingService } from './engine/providers/embedding.service';
+import { ShopAIKeyEmbeddingService } from './vector-store/shopaikey-embedding.service';
+import { VectorStoreService } from './vector-store/vector-store.service';
+import { DocumentParserService } from './vector-store/document-parser.service';
+import { TextSplitterService } from './vector-store/text-splitter.service';
 
 /**
- * AI Assistant Engine Module (Auto-reply, Persona, Product Grounding, Scenarios)
+ * AI Assistant Engine Module (Auto-reply, Persona, Product Grounding, Scenarios, pgvector RAG)
  */
 @Module({
   controllers: [AiController],
@@ -20,12 +23,24 @@ import { EmbeddingService } from './engine/providers/embedding.service';
     AiEngineService,
     AiRateLimiterService,
     ProductSearchTool,
-    EmbeddingService,
+    ShopAIKeyEmbeddingService,
+    VectorStoreService,
+    DocumentParserService,
+    TextSplitterService,
     GeminiProvider,
     OpenAIProvider,
     ClaudeProvider,
     DeepSeekProvider,
   ],
-  exports: [AiService, AiEngineService, AiRateLimiterService, ProductSearchTool, EmbeddingService],
+  exports: [
+    AiService,
+    AiEngineService,
+    AiRateLimiterService,
+    ProductSearchTool,
+    ShopAIKeyEmbeddingService,
+    VectorStoreService,
+    DocumentParserService,
+    TextSplitterService,
+  ],
 })
 export class AiModule {}

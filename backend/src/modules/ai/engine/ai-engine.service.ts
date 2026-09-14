@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../infra/prisma.service';
 import { ProductSearchTool, MatchedProductItem } from './tools/product-search.tool';
+import { VectorStoreService } from '../vector-store/vector-store.service';
 import { GeminiProvider } from './providers/gemini.provider';
 import { OpenAIProvider } from './providers/openai.provider';
 import { ClaudeProvider } from './providers/claude.provider';
@@ -116,6 +117,9 @@ QUY TẮC BÁN HÀNG, SẢN PHẨM & BẢO MẬT
    - Hệ thống ViChat sẽ TỰ ĐỘNG gửi thẻ sản phẩm kèm ảnh thực tế từ kho.
    - Bạn chỉ cần viết 1 câu ngắn gọn tự nhiên (ví dụ: "Dạ em gửi anh mấy mẫu đang bán chạy bên em nha!", "Anh xem qua mấy mẫu này thử xem ưng mẫu nào nha.").
    - TUYỆT ĐỐI KHÔNG lặp lại tên SP, mã SP, giá tiền, thông số trong tin nhắn văn bản!
+   - Trong lịch sử chat, mỗi thẻ sản phẩm đã gửi hiển thị dạng: [Thẻ SP #N: MÃ — TÊN — GIÁ].
+   - KHI KHÁCH NHẮC "cái thứ N", "mẫu số N", "cái số N", "mẫu N" → TRA NGAY [Thẻ SP #N] trong lịch sử chat để xác định CHÍNH XÁC sản phẩm nào.
+   - LUÔN trả lời bằng TÊN SẢN PHẨM + MÃ SP chính xác. TUYỆT ĐỐI KHÔNG trả lời mập mờ kiểu "mẫu số 5" mà phải nêu đích danh: "Dạ mẫu số 5 là THIENPER PowerBank P20 (TP-PB-002, giá 1.290.000đ) á anh."
 
 10. QUY TRÌNH THANH TOÁN & AN TOÀN:
    - Khách hỏi STK / QR / thanh toán khi CHƯA CHỌN MẪU hoặc CHƯA CÓ ĐỊA CHỈ/SĐT:
@@ -144,6 +148,7 @@ export class AiEngineService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly productSearchTool: ProductSearchTool,
+    private readonly vectorStoreService: VectorStoreService,
     private readonly geminiProvider: GeminiProvider,
     private readonly openAiProvider: OpenAIProvider,
     private readonly claudeProvider: ClaudeProvider,
@@ -236,12 +241,16 @@ export class AiEngineService {
       };
     }
 
-    // 3. Build Multi-Layer System Prompt
-    const systemPrompt = await this.buildSystemPrompt(tenantId, channelId, customerId);
+    // Sanitize incoming message against injection attacks
+    const cleanIncomingMessage = this.sanitizeUserInput(incomingMessage);
+
+    // 3. Build Multi-Layer System Prompt (with pgvector RAG)
+    const systemPrompt = await this.buildSystemPrompt(tenantId, channelId, customerId, cleanIncomingMessage);
 
     // 4. Fetch Sliding Conversation History (Layer 6)
     const historyMessages: ChatMessage[] = [];
     const sentProductCodes: string[] = [];
+    let productCardCounter = 0; // Đánh số thứ tự thẻ sản phẩm đã gửi (#1, #2, ...)
 
     if (input.customHistory && input.customHistory.length > 0) {
       for (const h of input.customHistory) {
@@ -270,14 +279,32 @@ export class AiEngineService {
           }
         }
 
-        // Compress old product card messages to save tokens
+        // Compress old product card messages — giữ lại tên + giá + đánh số thứ tự
         const isProductCard = /📦\s*\[Mã SP:/.test(m.content) && m.direction === 'outbound';
         if (isProductCard) {
-          const codes = (m.content.match(/\[Mã SP:\s*([A-Za-z0-9_-]+)\]/g) || [])
-            .map((c) => c.replace(/\[Mã SP:\s*/, '').replace(/\]/, '').trim());
+          productCardCounter++;
+
+          // Parse mã SP, tên SP, giá bán từ nội dung thẻ
+          const codeMatch = m.content.match(/\[Mã SP:\s*([A-Za-z0-9_-]+)\]/);
+          const code = codeMatch ? codeMatch[1] : 'N/A';
+
+          // Tên SP nằm sau "] " trên dòng đầu tiên
+          const nameMatch = m.content.match(/\[Mã SP:\s*[A-Za-z0-9_-]+\]\s*(.+?)(?:\r?\n|$)/);
+          const name = nameMatch ? nameMatch[1].trim() : '';
+
+          // Giá bán (ví dụ: "1,290,000đ" hoặc "Liên hệ")
+          const priceMatch = m.content.match(/Giá bán:\s*([\d.,]+đ?|Liên hệ)/i);
+          const price = priceMatch ? priceMatch[1] : '';
+
+          // Format nén giàu ngữ cảnh: [Thẻ SP #5: TP-PB-002 — THIENPER PowerBank P20 — 1,290,000đ]
+          let compressed = `[Thẻ SP #${productCardCounter}: ${code}`;
+          if (name) compressed += ` — ${name}`;
+          if (price) compressed += ` — ${price}`;
+          compressed += ']';
+
           historyMessages.push({
             role: 'assistant',
-            content: `[Đã gửi thẻ sản phẩm: ${codes.join(', ')}]`,
+            content: compressed,
           });
         } else {
           historyMessages.push({
@@ -287,9 +314,6 @@ export class AiEngineService {
         }
       }
     }
-
-    // Sanitize incoming message against injection attacks
-    const cleanIncomingMessage = this.sanitizeUserInput(incomingMessage);
 
     // Append the current incoming message if not already present
     if (historyMessages.length === 0 || historyMessages[historyMessages.length - 1].content !== cleanIncomingMessage) {
@@ -486,6 +510,32 @@ export class AiEngineService {
   } {
     const lower = message.toLowerCase().trim();
 
+    // ═══ ANTI-PATTERN: Khách đang mua/chốt/chọn sản phẩm đã gửi → KHÔNG tìm kiếm thêm ═══
+    const purchaseReferencePatterns = [
+      // "mua/lấy/chốt cái thứ N", "mua cái đầu tiên", "mua cái số 5"
+      /(?:mua|lấy|chốt|đặt|order)\s+(?:cái|mẫu|sản phẩm|sp|em nó)?\s*(?:thứ|số|#)?\s*(?:\d+|đầu tiên|đầu|cuối|cuối cùng|nhất|hai|ba|bốn|năm)/i,
+      // "bán cái thứ nhất", "bán cho tôi cái đầu tiên" (purchase command, NOT inquiry)
+      /bán\s+(?:cho\s+\w+\s+)?(?:cái|mẫu)?\s*(?:thứ|số|#)\s*(?:\d+|nhất|hai|ba|bốn|năm)/i,
+      /bán\s+(?:cái|mẫu)?\s*(?:đầu tiên|đầu|cuối|cuối cùng)/i,
+      // "chốt đơn", "chốt nó", "chốt luôn", "đặt hàng", "chốt cái X"
+      /chốt\s*(?:đơn|nó|luôn|giúp|cho|em|đi|ngay|cái)/i,
+      /đặt\s*(?:hàng|đơn)/i,
+      // "mua cái đó", "lấy cái này", "mua nó"
+      /(?:mua|lấy|chốt)\s+(?:cái|mẫu)?\s*(?:đó|này|kia|đấy|ấy|nó|trên)/i,
+      // Khách gửi thông tin cá nhân để chốt đơn (tên, SĐT, địa chỉ)
+      /(?:tên\s+(?:là|em|tôi|tui|mình)|họ tên|sđt|số điện thoại)\s*[:.]?\s*\S+/i,
+      /(?:địa chỉ|nhận hàng|giao\s+(?:về|tới|đến|cho))\s*[:.]?\s*\S+/i,
+      // "cái thứ 5 tên gì", "mẫu 2 giá bao nhiêu" — hỏi về SP đã gửi, không cần search thêm
+      /(?:cái|mẫu)\s*(?:thứ|số|#)?\s*\d+\s*(?:tên|giá|bao nhiêu|là gì|gì vậy|gì ạ)/i,
+    ];
+
+    for (const pattern of purchaseReferencePatterns) {
+      if (pattern.test(lower)) {
+        this.logger.log(`[Intent-Skip] Purchase/reference intent detected, skipping product search: "${message}"`);
+        return { isProductQuery: false, keyword: null, requestedQuantity: null };
+      }
+    }
+
     // 1. Detect explicit quantity requests ("5 mẫu", "6 cái", "vài mẫu nữa")
     const quantityPatterns = [
       /(\d+)\s*(?:mẫu|cái|sản phẩm|kiểu|loại|sp|model|đôi|chiếc)/i,
@@ -517,6 +567,16 @@ export class AiEngineService {
       /(?:tư vấn|giới thiệu|recommend|gợi ý)\s*(?:giúp|cho|dùm|hộ)?/i,
       /(?:muốn|cần|tìm)\s*(?:mua|xem|tìm)?\s*(?:mẫu|sản phẩm|hàng|đồ|giày|áo|quần|khóa|cửa|túi|ví|đồng hồ|nón|mũ|kính)/i,
 
+      // "Có bán X không?" — chỉ match khi CÓ từ hỏi (không/ko/hk/hông) hoặc "có bán"
+      /(?:có|còn)\s+bán/i,
+      /bán\s+.+\s+(?:không|ko|k|hk|hông|hok|hem)\s*\??/i,
+      /(?:bên\s+(?:mình|em|shop|cửa hàng))\s*(?:có|còn)?\s*(?:bán|kinh doanh)/i,
+
+      // "Check tồn kho" / "kiểm tra hàng" / "còn hàng không"
+      /(?:check|chek|kiểm tra|kiểm|kiem tra)\s*(?:tồn kho|hàng|hàng tồn|sản phẩm|sp|stock)/i,
+      /(?:còn|có)\s*(?:hàng|tồn kho|stock)\s*(?:không|ko|k|hông)?/i,
+      /(?:hết hàng|hết chưa|ngừng bán)/i,
+
       // "Send more" / "show other" patterns
       /(?:gửi|gởi|cho|xem)\s*(?:thêm|tiếp|nữa|thêm nữa)/i,
       /(?:còn|có)\s*(?:mẫu|cái|sp|sản phẩm|kiểu)?\s*(?:nào|gì)?\s*(?:khác|nữa|thêm)/i,
@@ -529,6 +589,10 @@ export class AiEngineService {
 
       // Category/type queries
       /(?:giày|dép|áo|quần|khóa|cửa|túi|balo|ví|đồng hồ|nón|mũ|kính|sneaker|boot|sandal)\s*(?:nào|gì|thể thao|nam|nữ|đẹp|hot|mới)?/i,
+
+      // Product code / model patterns (e.g., "TP-PH-004", "G9", "Tab 11")
+      /(?:model|mã|mã sp|code)\s*[A-Za-z0-9_-]+/i,
+      /\b[A-Z]{2,}-[A-Z0-9]{2,}-\d+\b/i,
 
       // When quantity is explicitly requested
       /\d+\s*(?:mẫu|cái|sản phẩm|kiểu)\s*(?:nữa|đi|cho|luôn)/i,
@@ -663,7 +727,12 @@ export class AiEngineService {
     return cleaned;
   }
 
-  private async buildSystemPrompt(tenantId: string, channelId?: string, customerId?: string): Promise<string> {
+  private async buildSystemPrompt(
+    tenantId: string,
+    channelId?: string,
+    customerId?: string,
+    incomingMessage?: string,
+  ): Promise<string> {
     const promptParts: string[] = [MASTER_IDENTITY_PROMPT];
 
     // Layer 2: Fetch Personas (single context per channel or shared default)
@@ -703,6 +772,33 @@ export class AiEngineService {
           (tagNames ? `• Nhãn khách: ${tagNames}\n` : '') +
           (customer.phone ? `• SĐT đã có: ${customer.phone}\n` : ''),
         );
+      }
+    }
+
+    // Layer 4: Vector Knowledge Base Semantic Search (pgvector RAG)
+    if (incomingMessage && incomingMessage.trim()) {
+      try {
+        const knowledgeChunks = await this.vectorStoreService.semanticSearch(
+          tenantId,
+          incomingMessage.trim(),
+          3,
+        );
+
+        if (knowledgeChunks.length > 0) {
+          const relevantChunks = knowledgeChunks.filter((c) => c.similarity > 0.4);
+          if (relevantChunks.length > 0) {
+            const contextText = relevantChunks
+              .map((c, i) => `[Tài liệu ${i + 1} - ${c.title}]:\n${c.content}`)
+              .join('\n\n');
+            promptParts.push(
+              `\n--- DỮ LIỆU THỰC TẾ TỪ KHO KNOWLEDGE BASE (PGVECTOR RAG) ---\n` +
+              `Thông tin chính xác được tra cứu theo câu hỏi của khách (dùng để trả lời chính xác, trung thực):\n${contextText}`,
+            );
+          }
+        }
+      } catch (ragErr: unknown) {
+        const msg = ragErr instanceof Error ? ragErr.message : String(ragErr);
+        this.logger.warn(`RAG vector retrieval failed: ${msg}`);
       }
     }
 
