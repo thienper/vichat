@@ -106,8 +106,58 @@ export function useSmoothScroll(options: SmoothScrollOptions = {}) {
     gsap.ticker.add(updateTicker);
     gsap.ticker.lagSmoothing(0);
 
-    // 5. Cleanup memory và giải phóng tài nguyên khi unmount hoặc đổi route
+    // 5. Tự động cuộn mượt khi tải trang có URL Hash (Cross-page Hash Navigation)
+    let hashTimer: NodeJS.Timeout | null = null;
+    if (window.location.hash) {
+      hashTimer = setTimeout(() => {
+        try {
+          const target = document.querySelector(window.location.hash);
+          if (target && lenisRef.current) {
+            lenisRef.current.scrollTo(target as HTMLElement, {
+              offset: -80,
+              duration: 1.2,
+            });
+          }
+        } catch (e) {}
+      }, 150);
+    }
+
+    // 6. Bắt sự kiện click vào các Anchor Links để kích hoạt Lenis cuộn mượt + bù trừ Header
+    const handleAnchorClick = (e: MouseEvent) => {
+      const target = (e.target as HTMLElement)?.closest('a');
+      if (!target) return;
+
+      const href = target.getAttribute('href');
+      if (!href) return;
+
+      let hash = '';
+      if (href.startsWith('#') && href.length > 1) {
+        hash = href;
+      } else if (href.startsWith('/#') && pathname === '/' && href.length > 2) {
+        hash = href.replace('/', '');
+      }
+
+      if (hash) {
+        try {
+          const element = document.querySelector(hash);
+          if (element && lenisRef.current) {
+            e.preventDefault();
+            lenisRef.current.scrollTo(element as HTMLElement, {
+              offset: -80,
+              duration: 1.2,
+            });
+            window.history.pushState(null, '', hash);
+          }
+        } catch (e) {}
+      }
+    };
+
+    document.addEventListener('click', handleAnchorClick);
+
+    // 7. Cleanup memory và giải phóng tài nguyên khi unmount hoặc đổi route
     return () => {
+      if (hashTimer) clearTimeout(hashTimer);
+      document.removeEventListener('click', handleAnchorClick);
       lenis.off('scroll', handleScroll);
       gsap.ticker.remove(updateTicker);
       lenis.destroy();

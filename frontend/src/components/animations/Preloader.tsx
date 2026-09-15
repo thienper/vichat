@@ -6,16 +6,19 @@ import { useLenis } from '@/components/providers/SmoothScrollProvider';
 
 interface PreloaderProps {
   onComplete?: () => void;
+  forceShow?: boolean;
 }
 
 /**
  * Preloader Seamless Aperture Split (Mở toả từ tâm liền mạch - Không còn đường kẻ giữa)
+ * - Session-Aware: Chỉ chạy 1 lần duy nhất trong phiên truy cập (First-visit only).
+ * - Tránh giật màn hình hoặc chặn cuộn khi người dùng chuyển qua lại giữa các trang con (Blog, Policy, Home).
  * - 2 cánh rèm trên & dưới gối nhẹ lên nhau 0.5% loại bỏ hoàn toàn đường viền nối giữa màn hình.
  * - Nền Pastel Lavender (#EBE6F8) phẳng mịn, sang trọng.
  * - Con số % to rõ nét cùng Logo chính giữa.
  * - Hiệu ứng kết thúc: 2 cánh màn tách đôi trượt vút lên trên và xuống dưới mở toang trang chủ.
  */
-export default function Preloader({ onComplete }: PreloaderProps) {
+export default function Preloader({ onComplete, forceShow = false }: PreloaderProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const centerContentRef = useRef<HTMLDivElement>(null);
   const logoRef = useRef<HTMLDivElement>(null);
@@ -27,7 +30,23 @@ export default function Preloader({ onComplete }: PreloaderProps) {
   const { stop, start } = useLenis();
 
   useEffect(() => {
-    // Khóa cuộn trang khi đang tải
+    // 1. Kiểm tra session: Nếu đã xem trong phiên này và không forceShow thì bỏ qua ngay lập tức
+    if (!forceShow) {
+      try {
+        const alreadySeen = sessionStorage.getItem('vichat_preloader_seen');
+        if (alreadySeen === 'true') {
+          setIsFinished(true);
+          if (onComplete) {
+            onComplete();
+          }
+          return;
+        }
+      } catch (e) {
+        // Dự phòng nếu trình duyệt chặn truy cập sessionStorage
+      }
+    }
+
+    // 2. Khóa cuộn trang khi đang tải
     stop();
 
     const countObj = { value: 0 };
@@ -35,6 +54,9 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       const tl = gsap.timeline({
         onComplete: () => {
           setIsFinished(true);
+          try {
+            sessionStorage.setItem('vichat_preloader_seen', 'true');
+          } catch (e) {}
           start();
           if (onComplete) {
             onComplete();
@@ -106,7 +128,7 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       ctx.revert();
       start();
     };
-  }, [stop, start, onComplete]);
+  }, [stop, start, onComplete, forceShow]);
 
   if (isFinished) return null;
 
