@@ -24,11 +24,18 @@ jobs:
           port: ${{ secrets.VPS_PORT }}
           username: ${{ secrets.VPS_USERNAME }}
           key: ${{ secrets.VPS_SSH_KEY }}
-          timeout: 60s
-          command_timeout: 30m
+          timeout: 120s
+          command_timeout: 40m
+          # Giữ SSH connection sống trong quá trình build nặng
+          proxy_timeout: 120s
           script: |
             set -e
             echo "🚀 Starting CI/CD Deployment for ViChat..."
+
+            # Giải phóng RAM trước khi build để tránh VPS bị OOM drop SSH
+            echo "🧹 Freeing up memory before build..."
+            sync && echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null 2>&1 || true
+            free -h
 
             # Navigate to project directory
             cd ${{ secrets.VPS_TARGET_DIR }}
@@ -52,6 +59,8 @@ jobs:
             echo "📦 Compiling NestJS Code (Clean Build)..."
             rm -rf dist tsconfig.build.tsbuildinfo tsconfig.tsbuildinfo
             npm run build
+            # Giải phóng RAM sau khi build backend xong
+            sync && echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null 2>&1 || true
             cd ..
 
             # -------------------------------------------------------------
@@ -63,6 +72,8 @@ jobs:
 
             echo "📦 Compiling Next.js Application..."
             npm run build
+            # Giải phóng RAM sau khi build frontend xong
+            sync && echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null 2>&1 || true
             cd ..
 
             # -------------------------------------------------------------
