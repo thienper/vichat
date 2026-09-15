@@ -4,6 +4,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { useLenis } from '@/components/providers/SmoothScrollProvider';
 
+// Biến runtime in-memory để ghi nhớ trong vòng đời SPA (reset khi người dùng F5 / reload trang)
+let hasPreloaderPlayedInApp = false;
+
 interface PreloaderProps {
   onComplete?: () => void;
   forceShow?: boolean;
@@ -11,8 +14,8 @@ interface PreloaderProps {
 
 /**
  * Preloader Seamless Aperture Split (Mở toả từ tâm liền mạch - Không còn đường kẻ giữa)
- * - Session-Aware: Chỉ chạy 1 lần duy nhất trong phiên truy cập (First-visit only).
- * - Tránh giật màn hình hoặc chặn cuộn khi người dùng chuyển qua lại giữa các trang con (Blog, Policy, Home).
+ * - Reload-Aware: Chạy mỗi khi F5 / tải lại trang.
+ * - SPA-Friendly: Tự động bỏ qua khi người dùng tương tác chuyển qua lại giữa các trang con (Blog, Policy, Trang chủ) mà không reload.
  * - 2 cánh rèm trên & dưới gối nhẹ lên nhau 0.5% loại bỏ hoàn toàn đường viền nối giữa màn hình.
  * - Nền Pastel Lavender (#EBE6F8) phẳng mịn, sang trọng.
  * - Con số % to rõ nét cùng Logo chính giữa.
@@ -26,24 +29,22 @@ export default function Preloader({ onComplete, forceShow = false }: PreloaderPr
   const topCurtainRef = useRef<HTMLDivElement>(null);
   const bottomCurtainRef = useRef<HTMLDivElement>(null);
 
-  const [isFinished, setIsFinished] = useState(false);
+  const [isFinished, setIsFinished] = useState(() => {
+    if (typeof window !== 'undefined' && !forceShow) {
+      return hasPreloaderPlayedInApp;
+    }
+    return false;
+  });
   const { stop, start } = useLenis();
 
   useEffect(() => {
-    // 1. Kiểm tra session: Nếu đã xem trong phiên này và không forceShow thì bỏ qua ngay lập tức
-    if (!forceShow) {
-      try {
-        const alreadySeen = sessionStorage.getItem('vichat_preloader_seen');
-        if (alreadySeen === 'true') {
-          setIsFinished(true);
-          if (onComplete) {
-            onComplete();
-          }
-          return;
-        }
-      } catch (e) {
-        // Dự phòng nếu trình duyệt chặn truy cập sessionStorage
+    // 1. Nếu đã chạy trong phiên SPA hiện tại và không forceShow thì bỏ qua ngay lập tức
+    if (!forceShow && hasPreloaderPlayedInApp) {
+      setIsFinished(true);
+      if (onComplete) {
+        onComplete();
       }
+      return;
     }
 
     // 2. Khóa cuộn trang khi đang tải
@@ -53,10 +54,8 @@ export default function Preloader({ onComplete, forceShow = false }: PreloaderPr
     const ctx = gsap.context(() => {
       const tl = gsap.timeline({
         onComplete: () => {
+          hasPreloaderPlayedInApp = true;
           setIsFinished(true);
-          try {
-            sessionStorage.setItem('vichat_preloader_seen', 'true');
-          } catch (e) {}
           start();
           if (onComplete) {
             onComplete();
