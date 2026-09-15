@@ -119,13 +119,22 @@ model Tenant {
   name         String
   slug         String          @unique
   packageId    Int?
-  package      Package?        @relation(fields: [packageId], references: [id])
+  package      Package?        @relation("TenantPackage", fields: [packageId], references: [id])
   paidUntil    DateTime?
   trialEndsAt  DateTime?
   hasUsedTrial Boolean         @default(false)
   isActive     Boolean         @default(true)
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
+
+  // ── Forced Package / Ép gói cước bởi Admin ──
+  forcedPackageId   Int?
+  forcedPackage     Package?        @relation("TenantForcedPackage", fields: [forcedPackageId], references: [id])
+  forcedType        String?         // 'free' | 'trial' | 'pro' | 'enterprise'
+  forcedUntil       DateTime?       // Thời điểm hết hạn ép gói (null = không ép)
+  forcedAt          DateTime?       // Thời điểm admin thực hiện ép gói
+  forcedReason      String?         // Ghi chú lý do ép gói (tùy chọn)
+
   users        User[]
   settings     TenantSetting[]
   aiConfig     AiConfig?
@@ -157,7 +166,8 @@ model Package {
   trialDurationDays   Int            @default(14) // số ngày dùng thử miễn phí; 0 = tắt dùng thử
   maxStaff            Int
   featureFlags        Json // { ai: true, order: true, broadcast: true, ... }
-  tenants             Tenant[]
+  tenants             Tenant[]       @relation("TenantPackage")
+  forcedTenants       Tenant[]       @relation("TenantForcedPackage")
   subscriptions       Subscription[]
 }
 

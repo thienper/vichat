@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
+import { Package } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma.service';
 import { UpdateTenantDto, ChangeTenantPackageDto, ExtendSubscriptionDto } from './dto/update-tenant.dto';
 import { AdminAuditLogService } from '../audit-log/admin-audit-log.service';
@@ -56,6 +57,7 @@ export class AdminTenantService {
         where,
         include: {
           package: true,
+          forcedPackage: true,
           _count: {
             select: {
               users: true,
@@ -83,6 +85,7 @@ export class AdminTenantService {
       where: { id },
       include: {
         package: true,
+        forcedPackage: true,
         users: {
           select: {
             id: true,
@@ -214,29 +217,94 @@ export class AdminTenantService {
     if (dto.paidUntil !== undefined) dataToUpdate.paidUntil = dto.paidUntil ? new Date(dto.paidUntil) : null;
     if (dto.trialEndsAt !== undefined) dataToUpdate.trialEndsAt = dto.trialEndsAt ? new Date(dto.trialEndsAt) : null;
 
+    if (dto.forcedType !== undefined) {
+      if (dto.forcedType === 'none' || dto.forcedType === null || dto.forcedType === '') {
+        // Hủy ép gói -> Trả về gói gốc
+        dataToUpdate.forcedPackageId = null;
+        dataToUpdate.forcedType = null;
+        dataToUpdate.forcedUntil = null;
+        dataToUpdate.forcedAt = null;
+        dataToUpdate.forcedReason = null;
+      } else {
+        let targetPkgSlug = dto.forcedType;
+        if (dto.forcedType === 'trial') {
+          targetPkgSlug = 'pro';
+        }
+
+        let targetPkg: Package | null = null;
+        if (dto.forcedPackageId) {
+          targetPkg = await this.prisma.package.findUnique({ where: { id: dto.forcedPackageId } });
+        }
+        if (!targetPkg) {
+          targetPkg = await this.prisma.package.findFirst({
+            where: { slug: targetPkgSlug, isActive: true },
+          });
+        }
+        if (!targetPkg) {
+          throw new BadRequestException(`Không tìm thấy gói cước tương ứng cho: ${dto.forcedType}`);
+        }
+
+        dataToUpdate.forcedPackageId = targetPkg.id;
+        dataToUpdate.forcedType = dto.forcedType;
+        dataToUpdate.forcedAt = new Date();
+        if (dto.forcedReason !== undefined) dataToUpdate.forcedReason = dto.forcedReason;
+
+        if (dto.forcedDays !== undefined && dto.forcedDays !== null) {
+          if (dto.forcedDays === 0) {
+            // 0 = Vĩnh viễn (100 năm)
+            dataToUpdate.forcedUntil = new Date(Date.now() + 100 * 365 * 86400000);
+          } else {
+            dataToUpdate.forcedUntil = new Date(Date.now() + dto.forcedDays * 86400000);
+          }
+        } else if (dto.forcedUntil) {
+          dataToUpdate.forcedUntil = new Date(dto.forcedUntil);
+        } else {
+          dataToUpdate.forcedUntil = new Date(Date.now() + 14 * 86400000);
+        }
+      }
+    } else if (dto.forcedUntil !== undefined) {
+      dataToUpdate.forcedUntil = dto.forcedUntil ? new Date(dto.forcedUntil) : null;
+    }
+
     const updated = await this.prisma.tenant.update({
       where: { id },
       data: dataToUpdate,
-      include: { package: true },
+      include: { package: true, forcedPackage: true },
     });
 
     await this.auditLogService.log({
       adminId,
       adminEmail,
-      action: 'UPDATE_TENANT',
+      action: dto.forcedType !== undefined ? 'OVERRIDE_TENANT_PACKAGE' : 'UPDATE_TENANT',
       entityType: 'tenant',
       entityId: id,
-      oldValue: { name: existing.name, isActive: existing.isActive, packageId: existing.packageId },
-      newValue: { name: updated.name, isActive: updated.isActive, packageId: updated.packageId },
+      oldValue: {
+        name: existing.name,
+        isActive: existing.isActive,
+        packageId: existing.packageId,
+        forcedPackageId: existing.forcedPackageId,
+        forcedType: existing.forcedType,
+        forcedUntil: existing.forcedUntil,
+      },
+      newValue: {
+        name: updated.name,
+        isActive: updated.isActive,
+        packageId: updated.packageId,
+        forcedPackageId: updated.forcedPackageId,
+        forcedType: updated.forcedType,
+        forcedUntil: updated.forcedUntil,
+      },
     });
 
-    // Nếu admin vừa đổi package / paidUntil / trialEndsAt / isActive → drop cache
-    // feature/quota cho tenant này. Nếu không, shop FE tiếp tục thấy flag cũ
-    // trong 60s TTL và sidebar vẫn lock các feature đã được mở khoá.
+    // Nếu admin vừa đổi package / paidUntil / trialEndsAt / forced / isActive → drop cache
+    // feature/quota cho tenant này.
     const packageChanged =
       dataToUpdate.packageId !== undefined ||
       dataToUpdate.paidUntil !== undefined ||
       dataToUpdate.trialEndsAt !== undefined ||
+      dataToUpdate.forcedPackageId !== undefined ||
+      dataToUpdate.forcedType !== undefined ||
+      dataToUpdate.forcedUntil !== undefined ||
       dataToUpdate.isActive !== undefined;
     if (packageChanged) {
       this.packageFeatures.invalidateTenant(id);

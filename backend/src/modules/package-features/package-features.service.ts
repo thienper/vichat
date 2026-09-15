@@ -81,41 +81,66 @@ export class PackageFeaturesService {
 
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
-      include: { package: true },
+      include: { package: true, forcedPackage: true },
     });
     if (!tenant) return null;
 
     const now = Date.now();
-    const isTrial = Boolean(
-      tenant.trialEndsAt &&
-      new Date(tenant.trialEndsAt).getTime() > now &&
-      !tenant.hasUsedTrial,
+
+    // ── Kiểm tra chế độ ÉP GÓI (Forced Package Override) ──
+    const isForcedActive = Boolean(
+      tenant.forcedUntil &&
+      new Date(tenant.forcedUntil).getTime() > now &&
+      (tenant.forcedPackage || tenant.forcedType),
     );
 
+    let isTrial = false;
     let pkg = tenant.package;
 
-    // Trong thời gian dùng thử (Trial): tự động cấp quyền và quota của Gói PRO
-    if (isTrial) {
-      const proPkg = await this.prisma.package.findFirst({
-        where: { slug: 'pro', isActive: true },
-      });
-      if (proPkg) {
-        pkg = proPkg;
+    if (isForcedActive) {
+      if (tenant.forcedType === 'trial') {
+        isTrial = true;
+        pkg = await this.prisma.package.findFirst({
+          where: { slug: 'pro', isActive: true },
+        });
+      } else if (tenant.forcedPackage) {
+        pkg = tenant.forcedPackage;
+      } else if (tenant.forcedType) {
+        pkg = await this.prisma.package.findFirst({
+          where: { slug: tenant.forcedType, isActive: true },
+        });
       }
-    } else if (!pkg) {
-      // Fallback về gói Free nếu tenant không có package hoặc packageId = null
-      pkg = await this.prisma.package.findFirst({
-        where: { slug: 'free', isActive: true },
-      });
+    } else {
+      // Đánh giá bình thường theo gói gốc
+      isTrial = Boolean(
+        tenant.trialEndsAt &&
+        new Date(tenant.trialEndsAt).getTime() > now &&
+        !tenant.hasUsedTrial,
+      );
+
+      // Trong thời gian dùng thử (Trial): tự động cấp quyền và quota của Gói PRO
+      if (isTrial) {
+        const proPkg = await this.prisma.package.findFirst({
+          where: { slug: 'pro', isActive: true },
+        });
+        if (proPkg) {
+          pkg = proPkg;
+        }
+      } else if (!pkg) {
+        // Fallback về gói Free nếu tenant không có package hoặc packageId = null
+        pkg = await this.prisma.package.findFirst({
+          where: { slug: 'free', isActive: true },
+        });
+      }
     }
 
     if (!pkg) return null;
 
     const isPaidPackage = (pkg.priceMonthly ?? 0) > 0;
 
-    // Trong thời gian trial không coi là expired.
-    // Ngoài trial: nếu là gói trả phí mà paidUntil hết hạn hoặc null (đã dùng xong trial mà chưa trả tiền)
-    const isExpired = !isTrial && (
+    // Trong thời gian ép gói hoặc trial không coi là expired.
+    // Ngoài ra: nếu là gói trả phí mà paidUntil hết hạn hoặc null (đã dùng xong trial mà chưa trả tiền)
+    const isExpired = !isForcedActive && !isTrial && (
       (isPaidPackage && tenant.paidUntil !== null && new Date(tenant.paidUntil).getTime() <= now) ||
       (isPaidPackage && tenant.paidUntil === null && tenant.hasUsedTrial)
     );

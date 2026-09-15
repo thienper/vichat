@@ -71,7 +71,7 @@ export function DashboardRouteGuard({ children }: { children: React.ReactNode })
   if (matchedRoute && loading) {
     return (
       <div className="flex-1 h-full w-full flex flex-col items-center justify-center gap-3 p-8 bg-background">
-        <Loader2 className="w-8 h-8 text-amber-500 animate-spin" />
+        <Loader2 className="w-8 h-8 text-primary animate-spin" />
         <span className="text-xs font-semibold text-muted-foreground">
           Đang xác thực quyền truy cập tính năng...
         </span>
@@ -82,7 +82,7 @@ export function DashboardRouteGuard({ children }: { children: React.ReactNode })
   // Nếu route thuộc 1 tính năng và tính năng đó đang BỊ KHÓA trong gói cước
   if (matchedRoute && !isEnabled(matchedRoute.featureKey)) {
     return (
-      <div className="flex-1 h-full min-h-0 overflow-y-auto p-4 sm:p-8 flex items-center justify-center bg-slate-950/40">
+      <div className="flex-1 h-full min-h-0 overflow-y-auto p-4 sm:p-8 flex items-center justify-center bg-background/50">
         <FeatureGate featureKey={matchedRoute.featureKey} mode="card" />
       </div>
     );

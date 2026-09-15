@@ -44,9 +44,9 @@ export function FeatureGate({
   if (loading) {
     if (mode === 'card') {
       return (
-        <div className={cn('p-12 flex flex-col items-center justify-center gap-3 text-slate-400', className)}>
-          <Loader2 className="w-8 h-8 text-amber-500 animate-spin" />
-          <span className="text-xs font-semibold text-slate-400">Đang kiểm tra quyền tính năng...</span>
+        <div className={cn('p-12 flex flex-col items-center justify-center gap-3 text-muted-foreground', className)}>
+          <Loader2 className="w-8 h-8 text-primary animate-spin" />
+          <span className="text-xs font-semibold text-muted-foreground">Đang kiểm tra quyền tính năng...</span>
         </div>
       );
     }
@@ -70,53 +70,52 @@ export function FeatureGate({
   const description =
     customDescription ||
     featureDef?.description ||
-    'Tính năng này chỉ có trên các gói trả phí. Nâng cấp ngay để mở khóa toàn bộ sức mạnh và tự động hóa quy trình.';
+    'Tính năng này thuộc các gói trả phí. Nâng cấp ngay để tối ưu hóa quy trình bán hàng và tự động hóa CSKH.';
 
   const defaultBenefits = [
     `Toàn quyền sử dụng tính năng ${title} không giới hạn`,
-    'Tăng tốc độ chăm sóc khách hàng và nâng cao tỷ lệ chốt đơn',
-    'Bảo vệ tài khoản đa kênh & hỗ trợ kỹ thuật ưu tiên 24/7',
+    'Tăng hạn mức kết nối kênh, nhân viên & quota AI hàng tháng',
+    'Hỗ trợ kỹ thuật ưu tiên 24/7 & công nghệ chống khóa tài khoản đa kênh',
   ];
 
   const displayBenefits = benefits && benefits.length > 0 ? benefits : defaultBenefits;
-  const currentPackageName = data?.package?.name || 'Free';
+  const currentPackageName = data?.package?.name || 'Gói Miễn Phí';
 
   const LockCard = (
-    <div className="relative max-w-lg w-full mx-auto p-6 sm:p-8 rounded-3xl bg-slate-900/95 border border-amber-500/30 backdrop-blur-2xl shadow-2xl shadow-amber-500/10 text-center space-y-6 animate-in fade-in zoom-in-95 duration-300">
-      {/* Background radial glow */}
-      <div className="absolute -top-12 left-1/2 -translate-x-1/2 w-48 h-48 bg-amber-500/20 rounded-full blur-3xl pointer-events-none" />
+    <div className="relative max-w-md w-full mx-auto p-6 overflow-hidden border border-border/80 bg-card text-card-foreground shadow-2xl rounded-3xl transition-colors duration-200 space-y-5 animate-in fade-in zoom-in-95 duration-200">
+      {/* Decorative Top Glow — Brand Primary Ambient */}
+      <div className="absolute top-0 inset-x-0 h-28 bg-gradient-to-b from-primary/15 via-primary/5 to-transparent pointer-events-none" />
 
-      {/* Header Badge & Lock Icon */}
-      <div className="flex flex-col items-center gap-3 relative z-10">
-        <Badge className="bg-gradient-to-r from-amber-500/15 via-orange-500/20 to-amber-500/15 text-amber-300 border border-amber-500/30 px-3.5 py-1 text-xs font-bold tracking-wide uppercase flex items-center gap-1.5 shadow-xs">
-          <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
-          Tính năng Gói Trả Phí (Pro / Enterprise)
-        </Badge>
-
-        <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-500/25 to-orange-500/30 border border-amber-500/40 text-amber-400 flex items-center justify-center shadow-xl shadow-amber-500/20 mt-1">
-          <Lock className="w-8 h-8" strokeWidth={2.2} />
+      {/* Top Bar: Icon & Badge */}
+      <div className="flex items-center gap-3 relative z-10">
+        <div className="w-11 h-11 rounded-2xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shadow-xs shrink-0">
+          <Lock className="w-5 h-5" strokeWidth={2.2} />
         </div>
+        <Badge className="bg-primary/10 text-primary border border-primary/25 px-2.5 py-1 font-bold text-[11px] tracking-wide rounded-full flex items-center gap-1.5 shadow-none">
+          <Sparkles className="w-3 h-3 text-primary" />
+          GÓI TRẢ PHÍ (PRO)
+        </Badge>
       </div>
 
       {/* Title & Description */}
-      <div className="space-y-2 relative z-10">
-        <h3 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
-          Mở khóa <span className="bg-gradient-to-r from-amber-300 via-orange-400 to-amber-300 bg-clip-text text-transparent">{title}</span>
+      <div className="text-left space-y-2 relative z-10">
+        <h3 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-1.5 flex-wrap">
+          Mở khóa <span className="text-primary font-extrabold">{title}</span>
         </h3>
-        <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-md mx-auto">
+        <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
           {description}
         </p>
       </div>
 
-      {/* Benefits List */}
-      <div className="bg-slate-950/60 border border-slate-800/80 rounded-2xl p-4 text-left space-y-2.5 relative z-10">
-        <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-          <Zap className="w-3.5 h-3.5 text-amber-400" /> Quyền lợi vượt trội:
+      {/* Value Proposition Checklist */}
+      <div className="bg-muted/40 border border-border/70 rounded-2xl p-4 space-y-2.5 text-left relative z-10">
+        <div className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+          <Zap className="w-3.5 h-3.5 text-primary" /> Quyền lợi khi nâng cấp:
         </div>
-        <ul className="space-y-2 text-xs text-slate-200">
+        <ul className="text-xs text-foreground space-y-2.5">
           {displayBenefits.map((benefit, idx) => (
             <li key={idx} className="flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
               <span>{benefit}</span>
             </li>
           ))}
@@ -124,22 +123,22 @@ export function FeatureGate({
       </div>
 
       {/* Current Package Indicator */}
-      <div className="flex items-center justify-between px-4 py-2.5 bg-amber-500/10 border border-amber-500/20 rounded-xl text-xs relative z-10">
-        <span className="text-slate-400">Gói hiện tại của bạn:</span>
-        <span className="font-bold text-amber-300 uppercase tracking-wider">
+      <div className="flex items-center justify-between px-4 py-2.5 bg-primary/5 border border-primary/15 rounded-2xl text-xs relative z-10">
+        <span className="text-muted-foreground">Gói hiện tại của bạn:</span>
+        <span className="font-bold text-primary uppercase tracking-wide">
           {currentPackageName}
         </span>
       </div>
 
-      {/* CTA Buttons */}
-      <div className="space-y-2.5 pt-1 relative z-10">
+      {/* Actions CTA */}
+      <div className="flex flex-col gap-2 pt-1 relative z-10">
         <Button
           asChild
-          className="w-full bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-extrabold py-5 rounded-xl shadow-lg shadow-amber-500/25 border border-amber-400/40 text-sm transition-all duration-200 hover:scale-[1.01]"
+          className="w-full bg-gradient-to-r from-primary via-indigo-600 to-primary hover:opacity-95 text-white font-bold h-11 rounded-xl shadow-md shadow-primary/25 text-xs sm:text-sm transition-all duration-200 active:scale-[0.99]"
         >
           <Link href="/dashboard/settings/payment" className="flex items-center justify-center gap-2">
-            <Sparkles className="w-4 h-4" />
-            Nâng cấp gói để mở khóa ngay
+            <Sparkles className="w-4 h-4 text-amber-300" />
+            Nâng cấp gói cước ngay
             <ArrowRight className="w-4 h-4 ml-1" />
           </Link>
         </Button>
@@ -147,10 +146,10 @@ export function FeatureGate({
         <Button
           asChild
           variant="ghost"
-          className="w-full text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 text-xs font-medium"
+          className="w-full text-muted-foreground hover:text-foreground hover:bg-muted/60 text-xs font-medium rounded-xl h-9"
         >
           <Link href="/dashboard/settings/payment">
-            Xem bảng so sánh tính năng các gói →
+            Xem chi tiết các gói &amp; bảng giá
           </Link>
         </Button>
       </div>
@@ -173,8 +172,8 @@ export function FeatureGate({
         {children}
       </div>
 
-      {/* Dark frosted overlay with centered lock card */}
-      <div className="absolute inset-0 z-20 flex items-center justify-center p-4 sm:p-6 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
+      {/* Frosted overlay with centered lock card */}
+      <div className="absolute inset-0 z-20 flex items-center justify-center p-4 sm:p-6 bg-background/80 backdrop-blur-xs overflow-y-auto">
         {LockCard}
       </div>
     </div>

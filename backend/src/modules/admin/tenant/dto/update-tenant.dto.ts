@@ -1,4 +1,4 @@
-import { IsBoolean, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
 
 export class UpdateTenantDto {
   @IsOptional()
@@ -10,10 +10,33 @@ export class UpdateTenantDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  // ── Forced Package Fields ──
+  @IsOptional()
+  @IsString()
+  forcedType?: string | null; // 'free' | 'trial' | 'pro' | 'enterprise' | 'none'
+
+  @IsOptional()
+  @IsInt()
+  forcedPackageId?: number | null;
+
+  @IsOptional()
+  @IsString()
+  forcedUntil?: string | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  forcedDays?: number | null;
+
+  @IsOptional()
+  @IsString()
+  forcedReason?: string | null;
 }
 
 export class ChangeTenantPackageDto {
   @IsOptional()
+  @IsInt()
   packageId?: number;
 
   @IsOptional()
@@ -23,6 +46,28 @@ export class ChangeTenantPackageDto {
   @IsOptional()
   @IsString()
   trialEndsAt?: string;
+
+  // ── Forced Package Fields ──
+  @IsOptional()
+  @IsString()
+  forcedType?: string | null;
+
+  @IsOptional()
+  @IsInt()
+  forcedPackageId?: number | null;
+
+  @IsOptional()
+  @IsString()
+  forcedUntil?: string | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  forcedDays?: number | null;
+
+  @IsOptional()
+  @IsString()
+  forcedReason?: string | null;
 }
 
 export class ExtendSubscriptionDto {

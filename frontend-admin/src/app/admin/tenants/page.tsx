@@ -52,11 +52,18 @@ interface Tenant {
   name: string;
   slug: string;
   packageId?: number;
-  package?: { id: number; name: string; priceMonthly: number };
+  package?: { id: number; name: string; priceMonthly: number; slug?: string };
   paidUntil?: string | null;
   trialEndsAt?: string | null;
+  hasUsedTrial?: boolean;
   isActive: boolean;
   createdAt: string;
+  forcedPackageId?: number | null;
+  forcedPackage?: { id: number; name: string; priceMonthly: number; slug?: string } | null;
+  forcedType?: string | null;
+  forcedUntil?: string | null;
+  forcedAt?: string | null;
+  forcedReason?: string | null;
   _count?: {
     users: number;
     channels?: number;
@@ -110,8 +117,10 @@ export default function AdminTenantsPage() {
   // Edit Form State
   const [editForm, setEditForm] = useState({
     name: '',
-    packageId: 1,
     isActive: true,
+    forcedType: 'none',
+    forcedDays: 14,
+    customUntilDate: '',
   });
 
   const handleOpenDetail = async (id: string) => {
@@ -147,10 +156,28 @@ export default function AdminTenantsPage() {
 
   const handleOpenEdit = (t: Tenant) => {
     setEditTenant(t);
+    const isForcedActive = Boolean(
+      t.forcedUntil &&
+      new Date(t.forcedUntil).getTime() > Date.now() &&
+      (t.forcedType || t.forcedPackage),
+    );
+
+    let initialForcedType = 'none';
+    let initialForcedDays = 14;
+    let initialCustomDate = '';
+
+    if (isForcedActive) {
+      initialForcedType = t.forcedType || (t.forcedPackage?.slug ?? 'pro');
+      initialForcedDays = -1;
+      initialCustomDate = new Date(t.forcedUntil!).toISOString().split('T')[0];
+    }
+
     setEditForm({
       name: t.name,
-      packageId: t.packageId || 1,
       isActive: t.isActive,
+      forcedType: initialForcedType,
+      forcedDays: initialForcedDays,
+      customUntilDate: initialCustomDate,
     });
   };
 
@@ -159,9 +186,30 @@ export default function AdminTenantsPage() {
     if (!editTenant) return;
 
     try {
+      const payload: Record<string, unknown> = {
+        name: editForm.name,
+        isActive: editForm.isActive,
+      };
+
+      if (editForm.forcedType === 'none') {
+        payload.forcedType = 'none';
+      } else {
+        payload.forcedType = editForm.forcedType;
+        if (editForm.forcedDays === -1) {
+          if (!editForm.customUntilDate) {
+            toast.error('Vui lòng chọn ngày hết hạn ép gói');
+            return;
+          }
+          const endOfDay = new Date(`${editForm.customUntilDate}T23:59:59`);
+          payload.forcedUntil = endOfDay.toISOString();
+        } else {
+          payload.forcedDays = editForm.forcedDays;
+        }
+      }
+
       await AdminApiService.request(`/admin/tenants/${editTenant.id}`, {
         method: 'PATCH',
-        body: JSON.stringify(editForm),
+        body: JSON.stringify(payload),
       });
       toast.success('Cập nhật doanh nghiệp thành công');
       setEditTenant(null);
@@ -305,9 +353,40 @@ export default function AdminTenantsPage() {
                       </div>
                     </td>
                     <td className="p-4">
-                      <span className={`px-2.5 py-1 rounded-lg font-bold border ${getPackageBadge(t.package?.name)}`}>
-                        {t.package?.name?.toUpperCase() || 'FREE'}
-                      </span>
+                      {(() => {
+                        const isForced = Boolean(
+                          t.forcedUntil &&
+                          new Date(t.forcedUntil).getTime() > Date.now() &&
+                          (t.forcedType || t.forcedPackage)
+                        );
+                        if (isForced) {
+                          const displayPkgName =
+                            t.forcedType === 'trial'
+                              ? 'DÙNG THỬ PRO'
+                              : (t.forcedPackage?.name || t.forcedType || 'PRO').toUpperCase();
+                          return (
+                            <div className="space-y-1">
+                              <span
+                                className={`px-2.5 py-1 rounded-lg font-bold border inline-block ${
+                                  t.forcedType === 'trial'
+                                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-200'
+                                    : getPackageBadge(t.forcedPackage?.slug || t.forcedType || 'pro')
+                                }`}
+                              >
+                                {displayPkgName}
+                              </span>
+                              <span className="block text-[9px] font-black text-purple-600 dark:text-purple-400 uppercase tracking-wide">
+                                ⚡ Đang ép quyền
+                              </span>
+                            </div>
+                          );
+                        }
+                        return (
+                          <span className={`px-2.5 py-1 rounded-lg font-bold border ${getPackageBadge(t.package?.slug || t.package?.name)}`}>
+                            {t.package?.name?.toUpperCase() || 'FREE'}
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="p-4">
                       <span className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
@@ -316,23 +395,47 @@ export default function AdminTenantsPage() {
                       </span>
                     </td>
                     <td className="p-4">
-                      {t.paidUntil ? (
-                        <div>
-                          <span className="font-semibold text-emerald-600">
-                            {new Date(t.paidUntil).toLocaleDateString('vi-VN')}
-                          </span>
-                          <span className="text-[10px] text-slate-400 block">Đã mua gói</span>
-                        </div>
-                      ) : t.trialEndsAt ? (
-                        <div>
-                          <span className="text-amber-600 font-semibold">
-                            {new Date(t.trialEndsAt).toLocaleDateString('vi-VN')}
-                          </span>
-                          <span className="text-[10px] text-slate-400 block">Dùng thử (Trial)</span>
-                        </div>
-                      ) : (
-                        <span className="text-slate-400">Vĩnh viễn</span>
-                      )}
+                      {(() => {
+                        const isForced = Boolean(
+                          t.forcedUntil &&
+                          new Date(t.forcedUntil).getTime() > Date.now() &&
+                          (t.forcedType || t.forcedPackage)
+                        );
+                        if (isForced) {
+                          return (
+                            <div>
+                              <span className="font-bold text-purple-600 dark:text-purple-400">
+                                Ép đến: {new Date(t.forcedUntil!).toLocaleDateString('vi-VN')}
+                              </span>
+                              <span className="text-[10px] text-slate-400 block">
+                                Gói gốc: {t.package?.name || 'Free'}{' '}
+                                {t.paidUntil ? `(hạn ${new Date(t.paidUntil).toLocaleDateString('vi-VN')})` : ''}
+                              </span>
+                            </div>
+                          );
+                        }
+                        if (t.paidUntil) {
+                          return (
+                            <div>
+                              <span className="font-semibold text-emerald-600">
+                                {new Date(t.paidUntil).toLocaleDateString('vi-VN')}
+                              </span>
+                              <span className="text-[10px] text-slate-400 block">Đã mua gói</span>
+                            </div>
+                          );
+                        }
+                        if (t.trialEndsAt) {
+                          return (
+                            <div>
+                              <span className="text-amber-600 font-semibold">
+                                {new Date(t.trialEndsAt).toLocaleDateString('vi-VN')}
+                              </span>
+                              <span className="text-[10px] text-slate-400 block">Dùng thử (Trial)</span>
+                            </div>
+                          );
+                        }
+                        return <span className="text-slate-400">Vĩnh viễn</span>;
+                      })()}
                     </td>
                     <td className="p-4">
                       <span className={`px-2.5 py-1 rounded-full font-semibold ${
@@ -678,11 +781,28 @@ export default function AdminTenantsPage() {
         </div>
       )}
 
-      {/* Modal Chỉnh Sửa Doanh Nghiệp */}
+      {/* Modal Chỉnh Sửa Doanh Nghiệp & Ép Gói */}
       {editTenant && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-md rounded-2xl shadow-2xl p-6 space-y-4">
-            <h3 className="font-bold text-slate-900 dark:text-white text-lg">Chỉnh Sửa Doanh Nghiệp</h3>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-lg rounded-2xl shadow-2xl p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div>
+                <h3 className="font-bold text-slate-900 dark:text-white text-lg">
+                  Chỉnh Sửa Doanh Nghiệp
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Cập nhật thông tin và thiết lập quyền / ép gói cước
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditTenant(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
             <form onSubmit={handleSaveEdit} className="space-y-4">
               <div>
                 <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
@@ -692,27 +812,129 @@ export default function AdminTenantsPage() {
                   type="text"
                   value={editForm.name}
                   onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-purple-500"
                   required
                 />
               </div>
 
-              <div>
-                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                  Gói Dịch Vụ
+              {/* Thông tin gói gốc hiện tại */}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+                  Gói cước gốc của doanh nghiệp:
+                </span>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-800 dark:text-slate-200">
+                    {editTenant.package?.name ?? 'Gói Miễn Phí (Free)'}
+                  </span>
+                  <span className="text-slate-500">
+                    {editTenant.paidUntil
+                      ? `Đã mua đến: ${new Date(editTenant.paidUntil).toLocaleDateString('vi-VN')}`
+                      : editTenant.trialEndsAt
+                      ? `Hạn trial: ${new Date(editTenant.trialEndsAt).toLocaleDateString('vi-VN')}`
+                      : 'Miễn phí vĩnh viễn'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Chọn quyền ép gói */}
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">
+                  Quyền truy cập / Ép gói cước
                 </label>
                 <select
-                  value={editForm.packageId}
-                  onChange={(e) => setEditForm({ ...editForm, packageId: parseInt(e.target.value, 10) })}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm"
+                  value={editForm.forcedType}
+                  onChange={(e) => setEditForm({ ...editForm, forcedType: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
                 >
-                  <option value={1}>Gói Free</option>
-                  <option value={2}>Gói Pro</option>
-                  <option value={3}>Gói Enterprise</option>
+                  <option value="none">Theo gói gốc đã mua (Không ép gói)</option>
+                  <option value="free">Ép sang Gói Free (Miễn phí)</option>
+                  <option value="trial">Ép sang Dùng thử PRO (Trial)</option>
+                  <option value="pro">Ép sang Gói PRO Doanh Nghiệp</option>
+                  <option value="enterprise">Ép sang Gói Enterprise (Toàn quyền)</option>
                 </select>
               </div>
 
-              <div className="flex items-center gap-2 pt-2">
+              {/* Cấu hình thời hạn ép gói (chỉ hiện khi không chọn 'none') */}
+              {editForm.forcedType !== 'none' && (
+                <div className="space-y-3 p-4 rounded-xl border border-purple-200 dark:border-purple-900/60 bg-purple-50/40 dark:bg-purple-950/20">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-purple-900 dark:text-purple-300 flex items-center gap-1.5">
+                      <Clock className="w-4 h-4 text-purple-600" />
+                      Thời hạn ép gói
+                    </span>
+                    <span className="text-[11px] text-purple-600 dark:text-purple-400 font-semibold">
+                      {editForm.forcedDays === 0
+                        ? 'Vĩnh viễn'
+                        : editForm.forcedDays === -1
+                        ? `Đến ${editForm.customUntilDate || '...'}`
+                        : `+${editForm.forcedDays} ngày`}
+                    </span>
+                  </div>
+
+                  {/* Nút chọn nhanh số ngày */}
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[
+                      { days: 7, label: '7 Ngày' },
+                      { days: 14, label: '14 Ngày' },
+                      { days: 30, label: '30 Ngày' },
+                      { days: 60, label: '60 Ngày' },
+                      { days: 90, label: '90 Ngày' },
+                      { days: 180, label: '6 Tháng' },
+                      { days: 365, label: '1 Năm' },
+                      { days: 0, label: 'Vĩnh viễn' },
+                    ].map((preset) => (
+                      <button
+                        key={preset.days}
+                        type="button"
+                        onClick={() => setEditForm({ ...editForm, forcedDays: preset.days })}
+                        className={`py-1.5 px-2 rounded-lg text-xs font-bold border transition ${
+                          editForm.forcedDays === preset.days
+                            ? 'bg-purple-600 text-white border-purple-600 shadow-sm'
+                            : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-purple-400'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Hoặc chọn ngày cụ thể */}
+                  <div className="pt-2 border-t border-purple-100 dark:border-purple-900/40 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] text-slate-600 dark:text-slate-400">
+                        Hoặc chọn ngày kết thúc cụ thể:
+                      </span>
+                      {editForm.forcedDays !== -1 && (
+                        <button
+                          type="button"
+                          onClick={() => setEditForm({ ...editForm, forcedDays: -1 })}
+                          className="text-[11px] text-purple-600 hover:underline font-semibold"
+                        >
+                          Chọn ngày tùy ý
+                        </button>
+                      )}
+                    </div>
+                    {editForm.forcedDays === -1 && (
+                      <input
+                        type="date"
+                        value={editForm.customUntilDate}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, customUntilDate: e.target.value, forcedDays: -1 })
+                        }
+                        className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-purple-300 dark:border-purple-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-purple-500"
+                        min={new Date().toISOString().split('T')[0]}
+                      />
+                    )}
+                  </div>
+
+                  {/* Giải thích cơ chế bảo lưu gói gốc */}
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed border-t border-purple-100 dark:border-purple-900/40 pt-2">
+                    💡 <strong>Cơ chế ép gói:</strong> Trong thời hạn này, doanh nghiệp được hưởng trọn quyền của gói được ép. Gói gốc mà khách đã mua trước đó vẫn được giữ nguyên và thời gian vẫn tiếp tục trôi bình thường. Khi hết hạn ép gói, hệ thống sẽ tự động hoàn trả về gói cước gốc.
+                  </p>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 pt-1">
                 <input
                   type="checkbox"
                   id="isActiveEdit"
@@ -720,7 +942,7 @@ export default function AdminTenantsPage() {
                   onChange={(e) => setEditForm({ ...editForm, isActive: e.target.checked })}
                   className="w-4 h-4 rounded text-purple-600 focus:ring-purple-500"
                 />
-                <label htmlFor="isActiveEdit" className="text-sm font-medium cursor-pointer">
+                <label htmlFor="isActiveEdit" className="text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
                   Doanh nghiệp đang kích hoạt hoạt động
                 </label>
               </div>
@@ -729,13 +951,13 @@ export default function AdminTenantsPage() {
                 <button
                   type="button"
                   onClick={() => setEditTenant(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold"
+                  className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2 rounded-xl bg-purple-600 text-white text-xs font-semibold shadow-md"
+                  className="px-6 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-md transition"
                 >
                   Lưu Thay Đổi
                 </button>

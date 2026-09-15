@@ -484,10 +484,16 @@ export class PaymentService implements OnModuleInit {
     status: string;
     packageId: number | null;
     hasUsedTrial: boolean;
+    isForced?: boolean;
+    forcedType?: string | null;
+    forcedUntil?: string | null;
+    originalPackageId?: number | null;
+    originalPackageName?: string | null;
+    originalPaidUntil?: string | null;
   }> {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
-      include: { package: true },
+      include: { package: true, forcedPackage: true },
     });
     if (!tenant) {
       throw new NotFoundException('Tenant không tồn tại');
@@ -496,25 +502,56 @@ export class PaymentService implements OnModuleInit {
     const now = new Date();
     const paidUntil = tenant.paidUntil;
     const trialEndsAt = tenant.trialEndsAt;
-    const pkg = tenant.package;
 
-    // Xác định trạng thái
+    // ── Kiểm tra chế độ ÉP GÓI (Forced Package Override) ──
+    const isForcedActive = Boolean(
+      tenant.forcedUntil &&
+      new Date(tenant.forcedUntil).getTime() > now.getTime() &&
+      (tenant.forcedPackage || tenant.forcedType),
+    );
+
+    let effectivePkg = tenant.package;
     let status = 'free';
     let expiresAt = '';
     let daysRemaining = 0;
 
-    if (trialEndsAt && trialEndsAt > now && !tenant.hasUsedTrial) {
-      status = 'trial';
-      expiresAt = trialEndsAt.toLocaleDateString('vi-VN');
-      daysRemaining = Math.ceil((trialEndsAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-    } else if (paidUntil && paidUntil > now) {
-      status = 'active';
-      expiresAt = paidUntil.toLocaleDateString('vi-VN');
-      daysRemaining = Math.ceil((paidUntil.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-    } else if (paidUntil && paidUntil <= now) {
-      status = 'expired';
-      expiresAt = paidUntil.toLocaleDateString('vi-VN');
-      daysRemaining = 0;
+    if (isForcedActive) {
+      const forcedUntil = new Date(tenant.forcedUntil!);
+      expiresAt = forcedUntil.toLocaleDateString('vi-VN');
+      daysRemaining = Math.max(
+        1,
+        Math.ceil((forcedUntil.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)),
+      );
+
+      if (tenant.forcedType === 'trial') {
+        status = 'trial';
+        effectivePkg = await this.prisma.package.findFirst({
+          where: { slug: 'pro', isActive: true },
+        });
+      } else if (tenant.forcedPackage) {
+        effectivePkg = tenant.forcedPackage;
+        status = effectivePkg.priceMonthly > 0 ? 'active' : 'free';
+      } else if (tenant.forcedType) {
+        effectivePkg = await this.prisma.package.findFirst({
+          where: { slug: tenant.forcedType, isActive: true },
+        });
+        status = (effectivePkg?.priceMonthly ?? 0) > 0 ? 'active' : 'free';
+      }
+    } else {
+      // Đánh giá bình thường theo gói gốc
+      if (trialEndsAt && trialEndsAt > now && !tenant.hasUsedTrial) {
+        status = 'trial';
+        expiresAt = trialEndsAt.toLocaleDateString('vi-VN');
+        daysRemaining = Math.ceil((trialEndsAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+      } else if (paidUntil && paidUntil > now) {
+        status = 'active';
+        expiresAt = paidUntil.toLocaleDateString('vi-VN');
+        daysRemaining = Math.ceil((paidUntil.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+      } else if (paidUntil && paidUntil <= now) {
+        status = 'expired';
+        expiresAt = paidUntil.toLocaleDateString('vi-VN');
+        daysRemaining = 0;
+      }
     }
 
     const planDescriptions: Record<string, string> = {
@@ -523,18 +560,24 @@ export class PaymentService implements OnModuleInit {
       enterprise: 'Doanh nghiệp quy mô lớn',
     };
 
-    const planKey = pkg?.slug || pkg?.name || 'free';
+    const planKey = effectivePkg?.slug || effectivePkg?.name || 'free';
 
     return {
       planName: planKey,
-      packageName: pkg?.name || 'Gói dịch vụ',
-      description: pkg?.description || planDescriptions[planKey] || 'Gói dịch vụ',
+      packageName: effectivePkg?.name || 'Gói dịch vụ',
+      description: effectivePkg?.description || planDescriptions[planKey] || 'Gói dịch vụ',
       expiresAt,
       daysRemaining,
-      monthlyPrice: pkg?.priceMonthly || 0,
+      monthlyPrice: effectivePkg?.priceMonthly || 0,
       status,
-      packageId: tenant.packageId,
+      packageId: effectivePkg?.id ?? tenant.packageId,
       hasUsedTrial: tenant.hasUsedTrial,
+      isForced: isForcedActive,
+      forcedType: isForcedActive ? tenant.forcedType : null,
+      forcedUntil: isForcedActive && tenant.forcedUntil ? tenant.forcedUntil.toISOString() : null,
+      originalPackageId: tenant.packageId,
+      originalPackageName: tenant.package?.name ?? null,
+      originalPaidUntil: tenant.paidUntil ? tenant.paidUntil.toISOString() : null,
     };
   }
 

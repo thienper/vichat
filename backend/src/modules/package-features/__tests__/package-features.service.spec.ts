@@ -390,5 +390,70 @@ describe('PackageFeaturesService (registry + enforcement)', () => {
       const maxZalo = await service.getQuotaValue('t-expired', 'maxZaloAccounts');
       expect(maxZalo).toBe(1);
     });
+
+    it('ép gói PRO cho tenant có gói gốc Free trong thời hạn ép gói', async () => {
+      const futureForcedUntil = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      prisma.tenant.findUnique.mockResolvedValue({
+        id: 't-forced-pro',
+        packageId: 1,
+        package: mockFreePkg,
+        paidUntil: null,
+        trialEndsAt: null,
+        hasUsedTrial: true,
+        forcedPackageId: 2,
+        forcedPackage: mockProPkg,
+        forcedType: 'pro',
+        forcedUntil: futureForcedUntil,
+      });
+
+      // Dù gói gốc là Free, nhưng do đang bị ép gói PRO nên broadcast phải được mở
+      await expect(service.assertFeature('t-forced-pro', 'broadcast')).resolves.toBeUndefined();
+      const maxZalo = await service.getQuotaValue('t-forced-pro', 'maxZaloAccounts');
+      expect(maxZalo).toBe(5);
+    });
+
+    it('ép gói FREE cho tenant có gói gốc PRO trong thời hạn ép gói', async () => {
+      const futureForcedUntil = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+      const futurePaidUntil = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000);
+      prisma.tenant.findUnique.mockResolvedValue({
+        id: 't-forced-free',
+        packageId: 2,
+        package: mockProPkg,
+        paidUntil: futurePaidUntil,
+        trialEndsAt: null,
+        hasUsedTrial: true,
+        forcedPackageId: 1,
+        forcedPackage: mockFreePkg,
+        forcedType: 'free',
+        forcedUntil: futureForcedUntil,
+      });
+
+      // Bị ép sang FREE nên broadcast phải bị chặn dù đã mua PRO
+      await expect(service.assertFeature('t-forced-free', 'broadcast')).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
+
+    it('tự động hoàn trả về gói gốc đã mua khi thời hạn ép gói kết thúc', async () => {
+      const pastForcedUntil = new Date(Date.now() - 1000);
+      const futurePaidUntil = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      prisma.tenant.findUnique.mockResolvedValue({
+        id: 't-forced-expired',
+        packageId: 2,
+        package: mockProPkg,
+        paidUntil: futurePaidUntil,
+        trialEndsAt: null,
+        hasUsedTrial: true,
+        forcedPackageId: 1,
+        forcedPackage: mockFreePkg,
+        forcedType: 'free',
+        forcedUntil: pastForcedUntil,
+      });
+
+      // Thời hạn ép đã hết -> Trả về gói gốc PRO đã mua
+      await expect(service.assertFeature('t-forced-expired', 'broadcast')).resolves.toBeUndefined();
+      const maxZalo = await service.getQuotaValue('t-forced-expired', 'maxZaloAccounts');
+      expect(maxZalo).toBe(5);
+    });
   });
 });
