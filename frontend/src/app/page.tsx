@@ -317,7 +317,7 @@ export default function ViChatLandingPage() {
 
             {isLoggedIn ? (
               <MagneticWrapper strength={0.3}>
-                <Button asChild size="sm" className="hidden xs:inline-flex rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-3 sm:px-4 h-9 shadow-xs cursor-pointer">
+                <Button asChild size="sm" className="inline-flex rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-3.5 sm:px-4 h-9 shadow-xs cursor-pointer">
                   <Link href="/dashboard" className="flex items-center gap-1.5">
                     <LayoutDashboard className="w-4 h-4" />
                     <span>Dashboard</span>
@@ -325,13 +325,21 @@ export default function ViChatLandingPage() {
                 </Button>
               </MagneticWrapper>
             ) : (
-              <MagneticWrapper strength={0.3}>
-                <Button asChild size="sm" className="hidden xs:inline-flex rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-3 sm:px-4 h-9 shadow-xs cursor-pointer">
-                  <Link href="/register">
-                    <span>Dùng thử</span>
+              <div className="flex items-center gap-1.5">
+                <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex rounded-full text-foreground/80 hover:text-foreground text-[12.5px] font-semibold px-3 h-9 cursor-pointer">
+                  <Link href="/login">
+                    <span>Đăng nhập</span>
                   </Link>
                 </Button>
-              </MagneticWrapper>
+                <MagneticWrapper strength={0.3}>
+                  <Button asChild size="sm" className="inline-flex rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-3.5 sm:px-4 h-9 shadow-xs cursor-pointer">
+                    <Link href="/register" className="flex items-center gap-1">
+                      <span>Dùng thử</span>
+                      <ArrowRight className="w-3.5 h-3.5 hidden sm:inline" />
+                    </Link>
+                  </Button>
+                </MagneticWrapper>
+              </div>
             )}
 
             {/* Mobile Hamburger Button */}
