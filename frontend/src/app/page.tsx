@@ -8,7 +8,7 @@ import ThemeToggle from '@/components/theme/ThemeToggle';
 import {
   LayoutDashboard, ArrowRight, Sparkles, Bot, Zap, ShieldCheck,
   CheckCircle2, Users, Send, MessageSquare, BarChart3, Globe,
-  Cpu, TrendingUp, Star, ChevronRight, Check, Play, Lock, RefreshCw,
+  Cpu, TrendingUp, Star, ChevronRight, ChevronDown, Check, Play, Lock, RefreshCw,
   Layers, MousePointer, Phone, Mail, MapPin, ShoppingCart, Clock,
   Menu, X,
 } from 'lucide-react';
@@ -158,6 +158,7 @@ const FAQS = [
 export default function ViChatLandingPage() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [featuresDropdownOpen, setFeaturesDropdownOpen] = useState(false);
   const [selectedConv, setSelectedConv] = useState('conv-1');
   const [aiThinking, setAiThinking] = useState(false);
   const [showOrderToast, setShowOrderToast] = useState(true);
@@ -291,19 +292,111 @@ export default function ViChatLandingPage() {
             </span>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-6 text-[13px] font-semibold text-muted-foreground">
-            <a href="#playground" className="hover:text-foreground transition-colors no-underline">
-              Trải nghiệm Live
-            </a>
-            <a href="#features" className="hover:text-foreground transition-colors no-underline">
-              Tính năng
-            </a>
-            <a href="#deepdive" className="hover:text-foreground transition-colors no-underline">
-              Công nghệ AI
-            </a>
-            <a href="#roi" className="hover:text-foreground transition-colors no-underline">
-              Tính ROI
-            </a>
+          <nav className="hidden md:flex items-center gap-7 text-[13px] font-semibold text-muted-foreground">
+            {/* Dropdown: Tính năng & AI */}
+            <div
+              className="relative"
+              onMouseEnter={() => setFeaturesDropdownOpen(true)}
+              onMouseLeave={() => setFeaturesDropdownOpen(false)}
+            >
+              <button
+                type="button"
+                onClick={() => setFeaturesDropdownOpen(!featuresDropdownOpen)}
+                className={`flex items-center gap-1.5 py-1.5 px-3 rounded-full text-[13px] font-semibold transition-all cursor-pointer ${
+                  featuresDropdownOpen
+                    ? 'text-primary bg-primary/10'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 text-primary" />
+                <span>Tính năng & AI</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                    featuresDropdownOpen ? 'rotate-180 text-primary' : 'text-muted-foreground'
+                  }`}
+                />
+              </button>
+
+              {/* Mega-menu Popup Panel */}
+              {featuresDropdownOpen && (
+                <div className="absolute left-1/2 -translate-x-1/2 top-full pt-2 z-50 w-[330px] animate-in fade-in zoom-in-95 duration-150">
+                  <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-200/80 dark:border-slate-800 rounded-2xl p-2 shadow-2xl space-y-1">
+                    <a
+                      href="#playground"
+                      onClick={() => setFeaturesDropdownOpen(false)}
+                      className="flex items-start gap-3 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition group no-underline"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                        <MessageSquare className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-primary transition-colors">
+                          Trải nghiệm Live Demo
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                          Thử nghiệm Cockpit inbox đa kênh thực tế
+                        </div>
+                      </div>
+                    </a>
+
+                    <a
+                      href="#features"
+                      onClick={() => setFeaturesDropdownOpen(false)}
+                      className="flex items-start gap-3 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition group no-underline"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                        <Zap className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                          Tính năng Nổi bật
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                          Hộp thư tập trung, chốt đơn, chống ban
+                        </div>
+                      </div>
+                    </a>
+
+                    <a
+                      href="#deepdive"
+                      onClick={() => setFeaturesDropdownOpen(false)}
+                      className="flex items-start gap-3 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition group no-underline"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                        <Bot className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                          Công nghệ Trợ lý AI
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                          AI Co-pilot phản hồi 0.5s, học bảng giá shop
+                        </div>
+                      </div>
+                    </a>
+
+                    <a
+                      href="#roi"
+                      onClick={() => setFeaturesDropdownOpen(false)}
+                      className="flex items-start gap-3 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition group no-underline"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                        <TrendingUp className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
+                          Tính toán ROI & Tiết kiệm
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                          Đo lường chi phí nhân sự & doanh thu
+                        </div>
+                      </div>
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <a href="#pricing" className="hover:text-foreground transition-colors no-underline">
               Bảng giá
             </a>
