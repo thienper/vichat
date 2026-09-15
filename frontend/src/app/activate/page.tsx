@@ -114,7 +114,7 @@ function ActivateContent() {
   return (
     <>
       <AuthLeftBanner />
-      <div className="flex-1 flex items-center justify-center p-6 lg:p-10 bg-slate-50">
+      <div className="flex-1 flex items-center justify-center p-3.5 sm:p-6 lg:p-10 bg-slate-50">
         <div className="w-full max-w-[480px]">
           <Link
             href="/login"
@@ -124,11 +124,11 @@ function ActivateContent() {
           </Link>
 
           <div className="bg-white rounded-3xl border border-slate-200 shadow-xl shadow-slate-200/50 overflow-hidden">
-            <div className="px-8 pt-8 pb-2 text-center">
-              <div className="inline-flex w-14 h-14 rounded-2xl bg-primary-50 text-primary-600 items-center justify-center mb-4">
-                <ShieldCheck className="w-7 h-7" />
+            <div className="px-5 sm:px-8 pt-6 sm:pt-8 pb-2 text-center">
+              <div className="inline-flex w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-primary-50 text-primary-600 items-center justify-center mb-4">
+                <ShieldCheck className="w-6 h-6 sm:w-7 sm:h-7" />
               </div>
-              <h1 className="text-2xl font-extrabold text-slate-800 mb-1">
+              <h1 className="text-xl sm:text-2xl font-extrabold text-slate-800 mb-1">
                 Kích hoạt tài khoản
               </h1>
               <p className="text-xs text-slate-500">
@@ -136,7 +136,7 @@ function ActivateContent() {
               </p>
             </div>
 
-            <div className="p-8">
+            <div className="p-5 sm:p-8">
               {loadingInfo ? (
                 <div className="py-12 text-center text-slate-400">
                   <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" />

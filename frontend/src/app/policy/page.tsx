@@ -20,54 +20,54 @@ export default function PrivacyPolicyPage() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans antialiased selection:bg-violet-600 selection:text-white transition-colors duration-200">
       {/* ================= HEADER NAVBAR ================= */}
-      <header className="sticky top-4 z-50 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 mb-8">
-        <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-xs px-6 h-16 flex items-center justify-between">
+      <header className="sticky top-4 z-50 max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 mb-6 sm:mb-8">
+        <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-xs px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between">
           {/* Logo */}
-          <Link href="/" className="flex items-center gap-3 no-underline group">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-violet-600 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-violet-500/20 group-hover:scale-105 transition-transform">
-              <ShieldCheck className="w-5 h-5 stroke-[2.5]" />
+          <Link href="/" className="flex items-center gap-2.5 sm:gap-3 no-underline group">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-violet-600 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-violet-500/20 group-hover:scale-105 transition-transform shrink-0">
+              <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />
             </div>
             <div>
-              <span className="text-lg font-extrabold text-slate-900 dark:text-slate-100 tracking-tight leading-none">
+              <span className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-slate-100 tracking-tight leading-none">
                 ViChat
               </span>
-              <span className="block text-[9px] font-bold text-violet-600 dark:text-violet-400 tracking-widest uppercase">
+              <span className="block text-[8px] sm:text-[9px] font-bold text-violet-600 dark:text-violet-400 tracking-widest uppercase">
                 Privacy Policy
               </span>
             </div>
           </Link>
 
           {/* Right Controls */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             <ThemeToggle />
             <Link
               href="/"
-              className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold transition flex items-center gap-1.5 no-underline"
+              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold transition flex items-center gap-1.5 no-underline"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> Trở về trang chủ
+              <ArrowLeft className="w-3.5 h-3.5" /> <span className="hidden xs:inline">Trở về</span> trang chủ
             </Link>
           </div>
         </div>
       </header>
 
       {/* ================= MAIN CONTENT ================= */}
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pb-20 space-y-8">
+      <main className="max-w-4xl mx-auto px-3.5 sm:px-6 lg:px-8 pb-16 sm:pb-20 space-y-6 sm:space-y-8">
         {/* Title Banner */}
-        <div className="bg-gradient-to-br from-violet-600 to-indigo-700 rounded-3xl p-8 text-white shadow-xl space-y-3 relative overflow-hidden">
+        <div className="bg-gradient-to-br from-violet-600 to-indigo-700 rounded-3xl p-5 sm:p-8 text-white shadow-xl space-y-3 relative overflow-hidden">
           <div className="absolute right-0 top-0 translate-x-8 -translate-y-8 w-64 h-64 bg-white/10 rounded-full blur-2xl pointer-events-none" />
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/20 text-white font-bold text-xs backdrop-blur-md">
-            <FileText className="w-3.5 h-3.5" /> Điều khoản & Bảo mật dữ liệu
+            <FileText className="w-3.5 h-3.5" /> Điều khoản &amp; Bảo mật dữ liệu
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">
+          <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight">
             Chính Sách Quyền Riêng Tư (Privacy Policy)
           </h1>
           <p className="text-violet-100 text-xs sm:text-sm max-w-2xl leading-relaxed">
-            Cập nhật mới nhất: Ngày 04 tháng 08 năm 2026. Cam kết bảo mật thông tin cá nhân và tuân thủ các quy định bảo vệ dữ liệu người dùng của Meta (Facebook), Zalo & Telegram Platform.
+            Cập nhật mới nhất: Ngày 04 tháng 08 năm 2026. Cam kết bảo mật thông tin cá nhân và tuân thủ các quy định bảo vệ dữ liệu người dùng của Meta (Facebook), Zalo &amp; Telegram Platform.
           </p>
         </div>
 
         {/* Content Card Body */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-10 shadow-sm space-y-8 leading-relaxed text-slate-700 dark:text-slate-300 text-sm font-medium">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-6 md:p-10 shadow-sm space-y-6 sm:space-y-8 leading-relaxed text-slate-700 dark:text-slate-300 text-xs sm:text-sm font-medium">
           
           {/* Section 1 */}
           <section className="space-y-3">

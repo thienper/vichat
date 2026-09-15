@@ -290,17 +290,17 @@ export default function ProductsPage() {
   return (
     <>
       <Topbar title="Quản lý Sản phẩm" />
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
         {/* Notice Subtext Header */}
-        <div className="text-xs text-muted-foreground font-normal leading-relaxed bg-muted/40 p-3.5 rounded-lg border border-border">
+        <div className="text-[11px] sm:text-xs text-muted-foreground font-normal leading-relaxed bg-muted/40 p-3 sm:p-3.5 rounded-xl border border-border">
           Quản lý sản phẩm: thêm/sửa, upload ảnh (gửi nhanh bằng <code className="text-primary font-mono font-bold">/sp &lt;mã&gt;</code> trong chat), gắn <strong>Nổi bật</strong> để AI ưu tiên gợi ý, chọn chia sẻ <strong>riêng tài khoản</strong> hay <strong>cả công ty</strong>.
         </div>
 
         {/* Filter & Action Controls Bar */}
-        <Card className="border-border bg-card p-4 shadow-xs">
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            <div className="flex items-center gap-2 flex-1 min-w-[280px] flex-wrap">
-              <div className="relative flex-1 max-w-[280px]">
+        <Card className="border-border bg-card p-3 sm:p-4 shadow-xs">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 sm:gap-4">
+            <div className="flex items-center gap-2 flex-1 w-full sm:w-auto flex-wrap sm:flex-nowrap">
+              <div className="relative flex-1 min-w-[140px] sm:max-w-[280px]">
                 <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   type="text"
@@ -312,7 +312,7 @@ export default function ProductsPage() {
               </div>
 
               {/* Account Selector */}
-              <div className="w-[180px]">
+              <div className="w-full sm:w-[180px]">
                 <Select value={selectedAccountFilter} onValueChange={setSelectedAccountFilter}>
                   <SelectTrigger className="text-xs h-9">
                     <SelectValue placeholder="— Tất cả tài khoản —" />
@@ -331,22 +331,22 @@ export default function ProductsPage() {
             </div>
 
             {/* Action Buttons Right */}
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap w-full sm:w-auto justify-between sm:justify-end">
               <Button
                 onClick={handleOpenCreateModal}
                 size="sm"
-                className="text-xs font-medium gap-1.5 h-9"
+                className="text-xs font-medium gap-1.5 h-8 sm:h-9 flex-1 sm:flex-none cursor-pointer"
               >
-                <Plus className="w-4 h-4" /> Thêm sản phẩm
+                <Plus className="w-4 h-4" /> <span>Thêm SP</span>
               </Button>
 
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setIsImportModalOpen(true)}
-                className="text-xs font-medium gap-1.5 h-9 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer shadow-2xs"
+                className="text-xs font-medium gap-1.5 h-8 sm:h-9 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer shadow-2xs flex-1 sm:flex-none"
               >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Nhập Excel / CSV
+                <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> <span>Nhập Excel</span>
               </Button>
 
               <Button
@@ -354,7 +354,7 @@ export default function ProductsPage() {
                 size="sm"
                 onClick={handleSyncVectors}
                 disabled={isSyncingVectors}
-                className="text-xs font-medium gap-1.5 h-9 text-purple-600 border-purple-200 hover:bg-purple-50 dark:hover:bg-purple-950/30"
+                className="text-xs font-medium gap-1.5 h-8 sm:h-9 text-purple-600 border-purple-200 hover:bg-purple-50 dark:hover:bg-purple-950/30 flex-1 sm:flex-none"
                 title="Tính toán vector ngữ nghĩa AI để tìm kiếm thông minh"
               >
                 {isSyncingVectors ? (
@@ -362,10 +362,10 @@ export default function ProductsPage() {
                 ) : (
                   <Sparkles className="w-4 h-4 text-purple-600 fill-purple-200" />
                 )}
-                <span>Đồng bộ AI Vector</span>
+                <span className="hidden sm:inline">Đồng bộ</span> AI
               </Button>
 
-              <Badge variant="outline" className="text-xs font-medium ml-1">
+              <Badge variant="outline" className="text-xs font-medium shrink-0">
                 {filteredProducts.length} SP
               </Badge>
 
@@ -647,15 +647,15 @@ export default function ProductsPage() {
 
       {/* ================= MODAL: THÊM / SỬA SẢN PHẨM ================= */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="sm:max-w-[680px] max-h-[90vh] flex flex-col p-0 overflow-hidden">
-          <DialogHeader className="px-6 py-4 border-b border-border">
+        <DialogContent className="w-[95vw] sm:max-w-[680px] max-h-[92vh] flex flex-col p-0 overflow-hidden rounded-2xl">
+          <DialogHeader className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-border">
             <DialogTitle className="text-base font-semibold flex items-center gap-2">
               <Database className="w-4 h-4 text-primary" />
               <span>{editingProduct ? 'Sửa sản phẩm' : 'Thêm sản phẩm'}</span>
             </DialogTitle>
           </DialogHeader>
 
-          <form onSubmit={handleFormSubmit} className="flex-1 overflow-y-auto p-6 space-y-5">
+          <form onSubmit={handleFormSubmit} className="flex-1 overflow-y-auto p-3.5 sm:p-6 space-y-4 sm:space-y-5">
             {/* Basic Info */}
             <div className="space-y-3.5 p-4 rounded-lg border border-border bg-muted/20">
               <div className="flex items-center gap-2 text-xs font-semibold text-primary border-b border-border pb-2">

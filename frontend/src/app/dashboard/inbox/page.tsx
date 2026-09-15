@@ -5,14 +5,16 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Topbar from '@/components/layout/Topbar';
 import toast from 'react-hot-toast';
 import { getInboxSocket, disconnectInboxSocket } from '@/lib/socket';
+import { playNotificationSound } from '@/lib/sound';
 import {
   Search, CheckCheck, Pin, Image as ImageIcon, FileText, Link2,
   Paperclip, SendHorizontal, Info, Tag as TagIcon, ChevronDown, ChevronUp, Check, Layers, Sparkles, Loader2,
   Volume2, VolumeX, Users, MoreHorizontal, PanelRightClose, PanelRightOpen, Download, ExternalLink, Globe, X,
   WifiOff, QrCode, Lock, Unlock, AlertTriangle, AlertCircle, Trash2, RotateCcw, Zap, ShoppingCart, Package,
-  Hand, UserCheck, UserMinus, ArrowRightLeft, Clock, Smile, Reply, Merge, Bot, User, Plus, Save, CheckCircle2,
+  Hand, UserCheck, UserMinus, ArrowRightLeft, ArrowLeft, Clock, Smile, Reply, Merge, Bot, User, Plus, Save, CheckCircle2,
   ShoppingBag,
 } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import {
   Dialog,
   DialogContent,
@@ -241,7 +243,14 @@ export default function InboxPage() {
   const [typingMap, setTypingMap] = useState<Record<string, { isTyping: boolean; sender?: string }>>({});
 
   // UI Sidebar & Accordion State
-  const [showRightSidebar, setShowRightSidebar] = useState(true);
+  const [showRightSidebar, setShowRightSidebar] = useState(false);
+
+  // Chỉ tự động mở right sidebar thông tin hội thoại trên Desktop rộng (>= 1280px)
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth >= 1280) {
+      setShowRightSidebar(true);
+    }
+  }, []);
   const [openImages, setOpenImages] = useState(true);
   const [openFiles, setOpenFiles] = useState(true);
   const [openLinks, setOpenLinks] = useState(true);
@@ -325,6 +334,11 @@ export default function InboxPage() {
   const handleSelectConv = useCallback((convId: string) => {
     activeConvIdRef.current = convId;
     setSelectedConvId(convId);
+
+    // Trên màn hình nhỏ (< 1280px), không tự mở sidebar thông tin khi chọn hội thoại
+    if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+      setShowRightSidebar(false);
+    }
 
     const cached = messagesCacheRef.current.get(convId);
     if (cached) {
@@ -514,7 +528,7 @@ export default function InboxPage() {
       );
       setConversations(data);
 
-      // Tự chọn hội thoại phù hợp từ URL query params (convId / remoteId / customerId) hoặc hội thoại đầu tiên
+      // Tự chọn hội thoại phù hợp từ URL query params (convId / remoteId / customerId) hoặc hội thoại đầu tiên trên Desktop
       setSelectedConvId((prev) => {
         let matched: ConversationItem | undefined;
         if (paramConvId) {
@@ -527,7 +541,9 @@ export default function InboxPage() {
           matched = data.find((c) => c.customerId === paramCustomerId || c.customer?.id === paramCustomerId);
         }
 
-        const target = matched ? matched.id : (!prev && data.length > 0 ? data[0].id : prev);
+        const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+        // Trên Mobile (<768px), không tự động chọn data[0] nếu không có URL param, để user thấy danh sách trước
+        const target = matched ? matched.id : (!isMobile && !prev && data.length > 0 ? data[0].id : prev);
         if (target && target !== prev) {
           activeConvIdRef.current = target;
           const cached = messagesCacheRef.current.get(target);
@@ -816,6 +832,15 @@ export default function InboxPage() {
           }
           return conv;
         });
+
+        // Phát âm thanh thông báo tin nhắn mới nếu là tin nhắn đến từ khách hàng và không bị tắt chuông
+        if (msg.direction === 'inbound') {
+          const targetConv = prev.find((c) => c.id === msg.conversationId);
+          if (!targetConv?.isMuted) {
+            playNotificationSound('message');
+          }
+        }
+
         // Sắp xếp: pinned trước, lastMessageAt mới nhất lên đầu
         return updated.sort((a, b) => {
           if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
@@ -850,6 +875,7 @@ export default function InboxPage() {
     // Badge + lý do chỉ biến mất khi nhân viên thật sự mở hội thoại đó ra.
     // assignedBy === 'SYSTEM' khi P1 auto-assignment tự chọn (không phải người chuyển tay).
     const handleConversationAssigned = (data: { conversationId: string; assignedBy: string; assignedByRole?: string | null; reason?: string | null }) => {
+      playNotificationSound('system');
       setNewlyAssignedMap((prev) => {
         const next = new Map(prev);
         next.set(data.conversationId, {
@@ -865,6 +891,7 @@ export default function InboxPage() {
     // cần biết (họ mới gán tay được), staff không cần bị làm phiền bởi cảnh báo này.
     const handleUnassignedAlert = (data: { conversationId: string; channelId?: string; reason?: string }) => {
       if (currentRole !== 'orgadmin' && currentRole !== 'manager') return;
+      playNotificationSound('system');
       // P2: hội thoại đang khóa không bị tự động bỏ gán khi người giữ bị vô hiệu
       // hóa (xem staff.service.ts) — vẫn cần báo riêng vì không ai được nhắc.
       const message =
@@ -1522,7 +1549,14 @@ export default function InboxPage() {
         />
 
         {/* Left — Conversation List */}
-        <div className="w-[320px] border-r border-slate-200 flex flex-col bg-white shrink-0 select-none">
+        <div
+          className={cn(
+            'border-r border-slate-200 flex flex-col bg-white shrink-0 select-none transition-all',
+            selectedConvId
+              ? 'hidden md:flex w-[300px] lg:w-[320px]'
+              : 'flex-1 w-full md:flex-initial md:w-[300px] lg:w-[320px]'
+          )}
+        >
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
             <span className="font-bold text-sm text-slate-800">
@@ -1654,7 +1688,11 @@ export default function InboxPage() {
               className="flex items-center justify-between p-2.5 rounded-xl border border-primary-200 bg-primary-50/50 hover:bg-primary-50 cursor-pointer transition shadow-2xs"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                {(selectedAccount as any).avatarUrl ? (
+                {selectedAccountId === 'all' ? (
+                  <div className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500 shrink-0">
+                    <Layers className="w-4 h-4 text-primary-500" />
+                  </div>
+                ) : (selectedAccount as any).avatarUrl ? (
                   <img
                     src={(selectedAccount as any).avatarUrl}
                     alt={selectedAccount.name}
@@ -2109,7 +2147,12 @@ export default function InboxPage() {
         </div>
 
         {/* Center — Chat Screen */}
-        <div className="flex-1 flex flex-col bg-slate-50 min-w-0 relative">
+        <div
+          className={cn(
+            'flex-1 flex flex-col bg-slate-50 min-w-0 relative',
+            !selectedConvId ? 'hidden md:flex' : 'flex w-full'
+          )}
+        >
           {/* Overlay khóa màn hình chat khi tài khoản bị Mất kết nối (Disconnected) */}
           {isSelectedConvDisconnected && (
             <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px] z-30 flex flex-col items-center justify-center p-6 text-center animate-in fade-in duration-150">
@@ -2131,10 +2174,29 @@ export default function InboxPage() {
             </div>
           )}
           {/* Chat Header */}
-          <div className="flex items-center justify-between px-4 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 gap-2 min-w-0">
+          <div className="flex items-center justify-between px-3 sm:px-4 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 gap-2 min-w-0">
             {selectedConvData ? (
-              <div className="flex items-center gap-3 min-w-0 flex-1">
-                <div className="relative shrink-0">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                {/* Mobile Back Button */}
+                <button
+                  onClick={() => {
+                    setSelectedConvId(null);
+                    setShowRightSidebar(false);
+                  }}
+                  aria-label="Quay lại danh sách hội thoại"
+                  className="md:hidden p-1.5 -ml-1 text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg shrink-0 transition cursor-pointer"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+
+                <div
+                  className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 cursor-pointer select-none"
+                  onClick={() => {
+                    setShowRightSidebar((prev) => !prev);
+                  }}
+                  title="Nhấn để xem thông tin chi tiết hội thoại"
+                >
+                  <div className="relative shrink-0">
                   <SafeAvatarImg
                     src={selectedConvData.avatarUrl}
                     alt={selectedConvData.title || ''}
@@ -2195,6 +2257,7 @@ export default function InboxPage() {
                   </div>
                 </div>
               </div>
+            </div>
             ) : (
               <div className="text-sm font-semibold text-slate-500">Chọn cuộc hội thoại để bắt đầu chat</div>
             )}
@@ -3125,17 +3188,23 @@ export default function InboxPage() {
 
         {/* Right — Customer Info Sidebar (Có thể bật/tắt đóng mở) */}
         {showRightSidebar && (
-          <div className="w-[300px] border-l border-slate-200 bg-white shrink-0 overflow-y-auto animate-in slide-in-from-right duration-200">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200">
-              <span className="font-bold text-xs text-slate-800">Thông tin hội thoại</span>
-              <button
-                onClick={() => setShowRightSidebar(false)}
-                className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:bg-slate-100 cursor-pointer"
-                title="Đóng thông tin"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+          <>
+            {/* Backdrop cho mobile & tablet (< 1280px) */}
+            <div
+              className="fixed inset-0 bg-black/40 z-40 xl:hidden animate-in fade-in duration-150"
+              onClick={() => setShowRightSidebar(false)}
+            />
+            <div className="fixed inset-y-0 right-0 z-50 w-[85vw] max-w-[340px] shadow-2xl xl:static xl:w-[300px] xl:shadow-none xl:z-auto border-l border-slate-200 bg-white dark:bg-slate-900 shrink-0 overflow-y-auto animate-in slide-in-from-right duration-200 flex flex-col">
+              <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+                <span className="font-bold text-xs text-slate-800 dark:text-slate-200">Thông tin hội thoại</span>
+                <button
+                  onClick={() => setShowRightSidebar(false)}
+                  className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  title="Đóng thông tin"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
             {selectedConvData ? (
               <>
@@ -3432,7 +3501,8 @@ export default function InboxPage() {
               </div>
             )}
           </div>
-        )}
+        </>
+      )}
       </div>
       {/* Trash Management Modal */}
       {showTrashModal && (

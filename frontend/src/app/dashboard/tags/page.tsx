@@ -409,36 +409,36 @@ export default function TagsPage() {
     <>
       <Topbar title="Quản lý Nhãn" />
 
-      <div className="flex-1 overflow-y-auto p-6 space-y-5 select-none bg-slate-50/50">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-5 select-none bg-slate-50/50">
         {/* ============= Notice banner ============= */}
-        <div className="text-xs text-slate-500 font-medium leading-relaxed bg-blue-50/70 p-3.5 rounded-2xl border border-blue-100 shadow-2xs flex items-center justify-between">
+        <div className="text-[11px] sm:text-xs text-slate-500 font-medium leading-relaxed bg-blue-50/70 p-3 sm:p-3.5 rounded-2xl border border-blue-100 shadow-2xs flex items-center justify-between">
           <div className="flex items-center gap-2">
             <TagIcon className="w-4 h-4 text-primary-500 shrink-0" />
             <span>
               <strong>Nhãn khách hàng:</strong> Phân loại khách theo nhãn (VD:
-              VIP, Đã chốt, Báo giá...) — dùng để lọc nhanh trong Hộp thư &
+              VIP, Đã chốt, Báo giá...) — dùng để lọc nhanh trong Hộp thư &amp;
               Pipeline.
             </span>
           </div>
         </div>
 
         {/* ============= Action strip ============= */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-2 flex-wrap">
+        <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-2.5 sm:gap-3 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
             {canManage ? (
               <>
                 <button
                   type="button"
                   onClick={handleSeed}
-                  className="px-3.5 py-2 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 transition cursor-pointer shadow-md shadow-blue-500/20 flex items-center gap-1.5"
+                  className="px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 transition cursor-pointer shadow-md shadow-blue-500/20 flex items-center gap-1.5 flex-1 sm:flex-none justify-center"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  Seed 7 nhãn mặc định
+                  Seed 7 nhãn
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('groups')}
-                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 transition cursor-pointer flex items-center gap-1.5"
+                  className="px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 transition cursor-pointer flex items-center gap-1.5 flex-1 sm:flex-none justify-center"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Tạo nhóm
@@ -449,7 +449,7 @@ export default function TagsPage() {
               type="button"
               onClick={() => loadData(true)}
               disabled={refreshing}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 transition cursor-pointer flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
+              className="px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 transition cursor-pointer flex items-center gap-1.5 flex-1 sm:flex-none justify-center disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`}
@@ -457,15 +457,15 @@ export default function TagsPage() {
               Làm mới
             </button>
           </div>
-          <span className="text-xs text-slate-500 font-medium">
+          <span className="text-xs text-slate-500 font-medium ml-auto sm:ml-0">
             {tags.length} nhãn · {groups.length} nhóm
           </span>
         </div>
 
         {/* ============= Filter bar ============= */}
-        <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-3.5 flex items-center gap-3 flex-wrap">
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-3 sm:p-3.5 flex items-center gap-2.5 sm:gap-3 flex-wrap">
           {/* Search */}
-          <div className="relative flex-1 min-w-[200px]">
+          <div className="relative flex-1 min-w-[160px] sm:min-w-[200px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
             <input
               type="text"

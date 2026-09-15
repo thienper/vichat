@@ -381,10 +381,10 @@ export default function BusinessHoursSettingsPage() {
   return (
     <>
       <Topbar title="Giờ hành chính" />
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
         
         {/* Info Banner */}
-        <div className="flex items-center justify-between gap-4 p-4 rounded-xl border border-border bg-muted/40 flex-wrap">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-xl border border-border bg-muted/40">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
               <Clock className="w-5 h-5" />
@@ -400,7 +400,7 @@ export default function BusinessHoursSettingsPage() {
           </div>
           <Badge
             variant="outline"
-            className={`text-xs px-3 py-1 font-semibold ${
+            className={`text-xs px-3 py-1 font-semibold whitespace-nowrap shrink-0 ${
               enabled
                 ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
                 : 'border-slate-500/30 bg-slate-500/10 text-muted-foreground'
@@ -418,7 +418,7 @@ export default function BusinessHoursSettingsPage() {
         )}
 
         {/* 2-Column Responsive Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
           
           {/* Left Column: Form Settings (lg:col-span-7) */}
           <div className="lg:col-span-7 space-y-6">

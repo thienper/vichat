@@ -102,45 +102,45 @@ export default function TasksPage() {
   return (
     <>
       <Topbar title="Giao việc" />
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
         {/* Header Description Subtext */}
-        <div className="text-xs text-muted-foreground font-normal leading-relaxed bg-muted/40 p-3.5 rounded-lg border border-border">
+        <div className="text-[11px] sm:text-xs text-muted-foreground font-normal leading-relaxed bg-muted/40 p-3 sm:p-3.5 rounded-xl border border-border">
           Theo dõi khách hàng đã giao cho từng nhân viên — ai <strong>đã xem</strong>, ai <strong>chưa xem</strong>. Khi bạn gán KH cho NV, NV nhận thông báo 🔔; NV mở KH lên là chuyển sang <strong>Đã xem</strong>.
         </div>
 
         {/* Metric Overview Cards (3 Cards) */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4">
           {/* Card 1: Total Assigned */}
           <Card className="border-border bg-card shadow-xs">
-            <CardContent className="p-4 flex flex-col justify-between min-h-[90px]">
-              <span className="text-3xl font-bold text-foreground tracking-tight">
+            <CardContent className="p-3 sm:p-4 flex flex-col justify-between min-h-[75px] sm:min-h-[90px]">
+              <span className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
                 {data.totalAssigned}
               </span>
-              <span className="text-xs text-muted-foreground font-medium mt-1">Tổng KH đã giao</span>
+              <span className="text-[11px] sm:text-xs text-muted-foreground font-medium mt-1">Tổng KH đã giao</span>
             </CardContent>
           </Card>
 
           {/* Card 2: Unviewed */}
           <Card className="border-border bg-card shadow-xs">
-            <CardContent className="p-4 flex flex-col justify-between min-h-[90px]">
+            <CardContent className="p-3 sm:p-4 flex flex-col justify-between min-h-[75px] sm:min-h-[90px]">
               <span
-                className={`text-3xl font-bold tracking-tight ${
+                className={`text-2xl sm:text-3xl font-bold tracking-tight ${
                   data.unviewedCount > 0 ? 'text-amber-500' : 'text-foreground'
                 }`}
               >
                 {data.unviewedCount}
               </span>
-              <span className="text-xs text-muted-foreground font-medium mt-1">Chưa được NV xem</span>
+              <span className="text-[11px] sm:text-xs text-muted-foreground font-medium mt-1">Chưa được NV xem</span>
             </CardContent>
           </Card>
 
           {/* Card 3: Active Staff Count */}
           <Card className="border-border bg-card shadow-xs">
-            <CardContent className="p-4 flex flex-col justify-between min-h-[90px]">
-              <span className="text-3xl font-bold text-foreground tracking-tight">
+            <CardContent className="p-3 sm:p-4 flex flex-col justify-between min-h-[75px] sm:min-h-[90px]">
+              <span className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
                 {data.activeStaffCount}
               </span>
-              <span className="text-xs text-muted-foreground font-medium mt-1">Nhân viên có việc</span>
+              <span className="text-[11px] sm:text-xs text-muted-foreground font-medium mt-1">Nhân viên có việc</span>
             </CardContent>
           </Card>
         </div>
@@ -160,22 +160,22 @@ export default function TasksPage() {
             </CardContent>
           </Card>
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-4 sm:space-y-5">
             {data.groups.map((group) => (
               <Card
                 key={group.staffId}
                 className="border-border bg-card overflow-hidden shadow-xs"
               >
                 {/* Staff Group Header Bar */}
-                <div className="flex items-center justify-between px-5 py-3.5 bg-muted/40 border-b border-border">
-                  <div className="flex items-center gap-3">
+                <div className="flex items-center justify-between px-3.5 sm:px-5 py-2.5 sm:py-3.5 bg-muted/40 border-b border-border flex-wrap gap-2">
+                  <div className="flex items-center gap-2.5 sm:gap-3">
                     <Avatar className="h-7 w-7">
                       <AvatarFallback className="bg-primary text-primary-foreground text-xs font-bold">
                         {group.avatar || group.staffName.charAt(0)}
                       </AvatarFallback>
                     </Avatar>
-                    <span className="font-semibold text-sm text-foreground">{group.staffName}</span>
-                    <Badge variant="outline" className="text-[11px] font-medium border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 gap-1">
+                    <span className="font-semibold text-xs sm:text-sm text-foreground">{group.staffName}</span>
+                    <Badge variant="outline" className="text-[10px] sm:text-[11px] font-medium border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 gap-1">
                       <CheckCircle2 className="w-3 h-3 text-emerald-500" />
                       <span>{group.viewedCount} đã xem</span>
                     </Badge>

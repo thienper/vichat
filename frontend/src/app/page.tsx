@@ -10,6 +10,7 @@ import {
   CheckCircle2, Users, Send, MessageSquare, BarChart3, Globe,
   Cpu, TrendingUp, Star, ChevronRight, Check, Play, Lock, RefreshCw,
   Layers, MousePointer, Phone, Mail, MapPin, ShoppingCart, Clock,
+  Menu, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -156,6 +157,7 @@ const FAQS = [
 
 export default function ViChatLandingPage() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedConv, setSelectedConv] = useState('conv-1');
   const [aiThinking, setAiThinking] = useState(false);
   const [showOrderToast, setShowOrderToast] = useState(true);
@@ -272,8 +274,8 @@ export default function ViChatLandingPage() {
 
       {/* ================= FLOATING TOP NAVIGATION ================= */}
       <div className="fixed top-[calc(var(--banner-top-offset,0px)+16px)] inset-x-0 z-40 flex justify-center px-4 pointer-events-none transition-all duration-300">
-        <header className="pointer-events-auto max-w-[980px] w-full bg-background/90 dark:bg-slate-900/90 backdrop-blur-xl border border-border rounded-full shadow-lg shadow-primary/5 px-6 h-14 flex items-center justify-between transition-all">
-          <Link href="/" className="flex items-center gap-2.5 no-underline group shrink-0">
+        <header className="pointer-events-auto max-w-[980px] w-full bg-background/90 dark:bg-slate-900/90 backdrop-blur-xl border border-border rounded-full shadow-lg shadow-primary/5 px-4 sm:px-6 h-14 flex items-center justify-between transition-all">
+          <Link href="/" className="flex items-center gap-2 sm:gap-2.5 no-underline group shrink-0">
             <div className="w-8 h-8 rounded-xl flex items-center justify-center overflow-hidden shrink-0 group-hover:scale-105 transition-transform">
               <img
                 src="/images/logo-vichat-Photoroom.png"
@@ -281,10 +283,10 @@ export default function ViChatLandingPage() {
                 className="w-full h-full object-contain"
               />
             </div>
-            <span className="font-semibold text-[16px] tracking-normal text-foreground">
+            <span className="font-semibold text-[15px] sm:text-[16px] tracking-normal text-foreground">
               ViChat
             </span>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+            <span className="text-[10px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
               v2.0
             </span>
           </Link>
@@ -310,12 +312,12 @@ export default function ViChatLandingPage() {
             </a>
           </nav>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <ThemeToggle />
 
             {isLoggedIn ? (
               <MagneticWrapper strength={0.3}>
-                <Button asChild size="sm" className="rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-4 h-9 shadow-xs cursor-pointer">
+                <Button asChild size="sm" className="hidden xs:inline-flex rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-3 sm:px-4 h-9 shadow-xs cursor-pointer">
                   <Link href="/dashboard" className="flex items-center gap-1.5">
                     <LayoutDashboard className="w-4 h-4" />
                     <span>Dashboard</span>
@@ -324,16 +326,99 @@ export default function ViChatLandingPage() {
               </MagneticWrapper>
             ) : (
               <MagneticWrapper strength={0.3}>
-                <Button asChild size="sm" className="rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-4 h-9 shadow-xs cursor-pointer">
+                <Button asChild size="sm" className="hidden xs:inline-flex rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-3 sm:px-4 h-9 shadow-xs cursor-pointer">
                   <Link href="/register">
-                    <span>Dùng thử miễn phí</span>
+                    <span>Dùng thử</span>
                   </Link>
                 </Button>
               </MagneticWrapper>
             )}
+
+            {/* Mobile Hamburger Button */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              className="md:hidden w-9 h-9 rounded-full border border-border bg-card/80 flex items-center justify-center text-foreground hover:bg-muted transition cursor-pointer"
+              aria-label="Toggle menu"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
           </div>
         </header>
       </div>
+
+      {/* Mobile Navigation Dropdown / Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-x-4 top-[calc(var(--banner-top-offset,0px)+76px)] z-50 md:hidden bg-card/95 backdrop-blur-2xl border border-border rounded-3xl p-5 shadow-2xl space-y-4 animate-in fade-in slide-in-from-top-4 duration-200">
+          <nav className="flex flex-col gap-2.5 text-sm font-semibold text-foreground">
+            <a
+              href="#playground"
+              onClick={() => setMobileMenuOpen(false)}
+              className="px-3 py-2 rounded-xl hover:bg-muted/80 transition"
+            >
+              Trải nghiệm Live Demo
+            </a>
+            <a
+              href="#features"
+              onClick={() => setMobileMenuOpen(false)}
+              className="px-3 py-2 rounded-xl hover:bg-muted/80 transition"
+            >
+              Tính năng nổi bật
+            </a>
+            <a
+              href="#deepdive"
+              onClick={() => setMobileMenuOpen(false)}
+              className="px-3 py-2 rounded-xl hover:bg-muted/80 transition"
+            >
+              Công nghệ Trợ lý AI
+            </a>
+            <a
+              href="#roi"
+              onClick={() => setMobileMenuOpen(false)}
+              className="px-3 py-2 rounded-xl hover:bg-muted/80 transition"
+            >
+              Tính toán ROI &amp; Tiết kiệm
+            </a>
+            <a
+              href="#pricing"
+              onClick={() => setMobileMenuOpen(false)}
+              className="px-3 py-2 rounded-xl hover:bg-muted/80 transition"
+            >
+              Bảng giá dịch vụ
+            </a>
+            <a
+              href="#faq"
+              onClick={() => setMobileMenuOpen(false)}
+              className="px-3 py-2 rounded-xl hover:bg-muted/80 transition"
+            >
+              Câu hỏi thường gặp (FAQ)
+            </a>
+          </nav>
+
+          <div className="pt-2 border-t border-border flex flex-col gap-2">
+            {isLoggedIn ? (
+              <Button asChild className="w-full rounded-2xl bg-primary text-white font-bold h-10 shadow-xs">
+                <Link href="/dashboard" onClick={() => setMobileMenuOpen(false)}>
+                  <LayoutDashboard className="w-4 h-4 mr-2" /> Vào Dashboard
+                </Link>
+              </Button>
+            ) : (
+              <>
+                <Button asChild className="w-full rounded-2xl bg-primary text-white font-bold h-10 shadow-xs">
+                  <Link href="/register" onClick={() => setMobileMenuOpen(false)}>
+                    Bắt đầu dùng thử miễn phí 30 ngày
+                  </Link>
+                </Button>
+                <Button asChild variant="outline" className="w-full rounded-2xl border-border h-10 font-bold">
+                  <Link href="/login" onClick={() => setMobileMenuOpen(false)}>
+                    Đăng nhập tài khoản
+                  </Link>
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ================= SECTION 1: HERO & COCKPIT PLAYGROUND ================= */}
       <section className="relative z-20 pt-[calc(var(--banner-top-offset,0px)+128px)] pb-16 px-6 max-w-[1240px] mx-auto text-center flex flex-col items-center gap-7 transition-all duration-300">

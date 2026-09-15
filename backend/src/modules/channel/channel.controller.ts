@@ -172,6 +172,21 @@ export class ChannelController {
   }
 
   /**
+   * POST /api/v1/channel/check-all-status
+   * Kiểm tra phiên đăng nhập thực tế của toàn bộ kênh trong tenant (Cập nhật connected / disconnected)
+   */
+  @Post('check-all-status')
+  @HttpCode(HttpStatus.OK)
+  async checkAllStatus(@Req() req: Request): Promise<ChannelResponseDto[]> {
+    const tenantId = await this.getTenantId(req);
+    const actor = this.getActor(req);
+    const accessibleChannelIds = actor
+      ? await this.staffService.getAccessibleChannelIds(actor)
+      : null;
+    return this.channelService.checkAllChannelsStatus(tenantId, actor ?? undefined, accessibleChannelIds);
+  }
+
+  /**
    * POST /api/v1/channel/:id/check-status
    * Kiểm tra phiên đăng nhập thực tế (Cập nhật connected / disconnected)
    */

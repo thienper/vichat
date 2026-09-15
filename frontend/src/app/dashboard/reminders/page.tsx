@@ -415,19 +415,19 @@ export default function RemindersPage() {
     <>
       <Topbar title="Nhắc việc" />
       <FeatureGate featureKey="reminders">
-        <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
         
         {/* Notice Info Banner */}
-        <div className="flex items-center justify-between gap-4 p-4 rounded-xl border border-border bg-muted/40 flex-wrap">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-              <ListTodo className="w-5 h-5" />
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 p-3 sm:p-4 rounded-xl border border-border bg-muted/40">
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <ListTodo className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div>
               <p className="text-xs font-semibold text-foreground">
                 Quản lý công việc &amp; Lịch nhắc nhở nội bộ
               </p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
+              <p className="text-[11px] text-muted-foreground mt-0.5 hidden sm:block">
                 Việc cần làm độc lập với hội thoại — ví dụ: &quot;gọi lại khách sau 3 ngày&quot;, &quot;gửi báo giá hợp đồng&quot;. Khác với &quot;Giao việc&quot; (theo dõi khách hàng đã phân công) ở menu bên cạnh.
               </p>
             </div>
@@ -435,19 +435,19 @@ export default function RemindersPage() {
           <Button
             onClick={() => setShowForm(true)}
             size="sm"
-            className="text-xs font-semibold gap-1.5 h-9 shrink-0 shadow-xs"
+            className="text-xs font-semibold gap-1.5 h-8 sm:h-9 w-full sm:w-auto shrink-0 shadow-xs cursor-pointer justify-center"
           >
             <Plus className="w-4 h-4" /> Tạo việc mới
           </Button>
         </div>
 
         {/* 4 Metric Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
           <Card className="border-border bg-card shadow-xs hover:border-primary/40 transition-colors">
-            <CardContent className="p-4 flex items-center justify-between">
-              <div className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">Tổng công việc</p>
-                <p className="text-2xl font-bold text-foreground tracking-tight">{metrics.total}</p>
+            <CardContent className="p-3 sm:p-4 flex items-center justify-between">
+              <div className="space-y-0.5 sm:space-y-1">
+                <p className="text-[11px] sm:text-xs font-medium text-muted-foreground">Tổng công việc</p>
+                <p className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">{metrics.total}</p>
                 <p className="text-[11px] text-muted-foreground">
                   {metrics.overdue > 0 ? (
                     <span className="text-destructive font-semibold flex items-center gap-1">

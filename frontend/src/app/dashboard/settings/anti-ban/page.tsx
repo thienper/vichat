@@ -80,18 +80,18 @@ export default function AntiBanSettingsPage() {
   return (
     <>
       <Topbar title="Cấu hình Chống khóa Tài khoản (Anti-Ban)" />
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
         
         {/* Status Dashboard Banner */}
         {stats && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
             <Card className="border-border bg-card shadow-xs">
-              <CardContent className="p-4 flex items-center justify-between">
+              <CardContent className="p-3.5 sm:p-4 flex items-center justify-between">
                 <div className="space-y-1">
                   <span className="text-xs text-muted-foreground font-medium flex items-center gap-1.5">
                     <BarChart3 className="w-3.5 h-3.5 text-primary" /> Đã gửi hôm nay
                   </span>
-                  <p className="text-xl font-bold text-foreground">
+                  <p className="text-lg sm:text-xl font-bold text-foreground">
                     {stats.todayOutboundCount} <span className="text-xs font-normal text-muted-foreground">/ {stats.config.dailyCapOut} tin</span>
                   </p>
                 </div>
@@ -111,12 +111,12 @@ export default function AntiBanSettingsPage() {
             </Card>
 
             <Card className="border-border bg-card shadow-xs">
-              <CardContent className="p-4 flex items-center justify-between">
+              <CardContent className="p-3.5 sm:p-4 flex items-center justify-between">
                 <div className="space-y-1">
                   <span className="text-xs text-muted-foreground font-medium flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-primary" /> Khung giờ gửi an toàn
+                    <Clock className="w-3.5 h-3.5 text-primary" /> Khung giờ an toàn
                   </span>
-                  <p className="text-sm font-semibold text-foreground">
+                  <p className="text-xs sm:text-sm font-semibold text-foreground">
                     {stats.config.workHoursFrom} - {stats.config.workHoursTo}
                   </p>
                 </div>
@@ -133,13 +133,13 @@ export default function AntiBanSettingsPage() {
               </CardContent>
             </Card>
 
-            <Card className="border-border bg-card shadow-xs">
-              <CardContent className="p-4 flex items-center justify-between">
+            <Card className="border-border bg-card shadow-xs sm:col-span-2 lg:col-span-1">
+              <CardContent className="p-3.5 sm:p-4 flex items-center justify-between">
                 <div className="space-y-1">
                   <span className="text-xs text-muted-foreground font-medium flex items-center gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5 text-primary" /> Trạng thái Anti-Ban
                   </span>
-                  <p className="text-sm font-semibold text-foreground">
+                  <p className="text-xs sm:text-sm font-semibold text-foreground">
                     {stats.config.enabled ? 'Đang bảo vệ 24/7' : 'Đã tắt bảo vệ'}
                   </p>
                 </div>
@@ -159,9 +159,9 @@ export default function AntiBanSettingsPage() {
         )}
 
         <Card className="border-border bg-card shadow-xs">
-          <CardHeader className="pb-3 border-b border-border flex flex-row items-center justify-between">
+          <CardHeader className="p-4 sm:p-6 pb-3 sm:pb-4 border-b border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div>
-              <CardTitle className="text-base font-semibold flex items-center gap-2">
+              <CardTitle className="text-sm sm:text-base font-semibold flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-emerald-500" />
                 <span>Bảo vệ tài khoản &amp; Giới hạn gửi tin an toàn</span>
               </CardTitle>
@@ -174,12 +174,12 @@ export default function AntiBanSettingsPage() {
               size="sm"
               onClick={loadData}
               disabled={loading}
-              className="text-xs h-8"
+              className="text-xs h-8 shrink-0"
             >
               Làm mới
             </Button>
           </CardHeader>
-          <CardContent className="p-6">
+          <CardContent className="p-4 sm:p-6">
             {loading ? (
               <div className="space-y-4">
                 <Skeleton className="h-12 w-full" />

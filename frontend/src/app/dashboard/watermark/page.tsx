@@ -305,14 +305,14 @@ export default function WatermarkPage() {
   return (
     <>
       <Topbar title="Watermark (đóng dấu ảnh)" />
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
         {/* Top Control Bar */}
-        <div className="flex items-center justify-between gap-4 flex-wrap">
-          <div className="flex items-center gap-2.5">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
             <Button
               onClick={handleOpenCreate}
               size="sm"
-              className="text-xs font-semibold gap-1.5"
+              className="flex-1 sm:flex-initial text-xs font-semibold gap-1.5"
             >
               <Plus className="w-4 h-4" /> Thêm watermark
             </Button>
@@ -321,7 +321,7 @@ export default function WatermarkPage() {
               variant="outline"
               size="sm"
               onClick={() => setIsTemplateModalOpen(true)}
-              className="text-xs font-medium gap-1.5"
+              className="flex-1 sm:flex-initial text-xs font-medium gap-1.5"
             >
               <Sparkles className="w-4 h-4 text-amber-500" /> Mẫu theo ngành
             </Button>
@@ -330,13 +330,13 @@ export default function WatermarkPage() {
 
         {/* Live Testing Box */}
         <Card className="border-border bg-card shadow-xs">
-          <CardHeader className="pb-3 border-b border-border">
+          <CardHeader className="p-3.5 sm:p-5 pb-3 border-b border-border">
             <CardTitle className="text-sm font-semibold flex items-center gap-2">
               <Zap className="w-4 h-4 text-amber-500" /> Áp thử watermark lên ảnh của bạn
             </CardTitle>
           </CardHeader>
-          <CardContent className="p-5 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+          <CardContent className="p-3.5 sm:p-5 space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-center">
               <div className="md:col-span-5 space-y-1.5">
                 <Label className="text-xs font-medium">Chọn ảnh (tối đa 12MB)</Label>
                 <Input
@@ -372,7 +372,7 @@ export default function WatermarkPage() {
                 </Select>
               </div>
 
-              <div className="md:col-span-2 pt-6">
+              <div className="md:col-span-2 pt-0 md:pt-6">
                 <Button
                   onClick={() => setTestedImageWithWm(true)}
                   size="sm"
@@ -385,7 +385,7 @@ export default function WatermarkPage() {
 
             {testImageSrc && (
               <div className="pt-3 space-y-4">
-                <div className="relative w-full max-w-[800px] min-h-[300px] max-h-[460px] rounded-xl overflow-hidden border border-border bg-slate-900 mx-auto flex items-center justify-center">
+                <div className="relative w-full max-w-[800px] min-h-[220px] sm:min-h-[300px] max-h-[460px] rounded-xl overflow-hidden border border-border bg-slate-900 mx-auto flex items-center justify-center">
                   <img src={testImageSrc} alt="Test" className="w-full h-full object-contain max-h-[460px]" />
                   {testedImageWithWm && (() => {
                     const targetWm = watermarks.find((w) => w.id === selectedTestWmId) || watermarks[0];
@@ -401,7 +401,7 @@ export default function WatermarkPage() {
                   })()}
                 </div>
 
-                <div className="flex items-center justify-center gap-3 pt-2">
+                <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 pt-2">
                   <Button
                     onClick={handleDownloadWatermarkedImage}
                     size="sm"
@@ -427,7 +427,7 @@ export default function WatermarkPage() {
         </Card>
 
         {/* Watermark Gallery Cards Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4">
           {watermarks.map((wm) => (
             <Card
               key={wm.id}
@@ -482,16 +482,16 @@ export default function WatermarkPage() {
 
       {/* Modal: Create / Edit Watermark */}
       <Dialog open={isCreateModalOpen} onOpenChange={setIsCreateModalOpen}>
-        <DialogContent className="sm:max-w-[760px] max-h-[90vh] flex flex-col p-0 overflow-hidden">
-          <DialogHeader className="px-6 py-4 border-b border-border">
+        <DialogContent className="w-[95vw] sm:max-w-[760px] max-h-[90vh] flex flex-col p-0 overflow-hidden rounded-xl">
+          <DialogHeader className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-border">
             <DialogTitle className="text-base font-semibold flex items-center gap-2">
               <Droplets className="w-4 h-4 text-primary" />
               <span>{editingWm ? 'Sửa watermark' : 'Thêm watermark'}</span>
             </DialogTitle>
           </DialogHeader>
 
-          <form onSubmit={handleSaveWatermark} className="flex-1 overflow-y-auto p-6 space-y-5">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form onSubmit={handleSaveWatermark} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 sm:space-y-5">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
               <div className="lg:col-span-7 space-y-4">
                 <div className="space-y-1.5">
                   <Label className="text-xs font-medium">Tên watermark *</Label>
@@ -504,7 +504,7 @@ export default function WatermarkPage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <Label className="text-xs font-medium">Loại</Label>
                     <Select value={formType} onValueChange={(val: any) => setFormType(val)}>
@@ -548,7 +548,7 @@ export default function WatermarkPage() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-4 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 pt-1">
                   <div className="space-y-1.5">
                     <div className="flex justify-between text-xs font-medium">
                       <span>Độ mờ:</span>
@@ -592,7 +592,7 @@ export default function WatermarkPage() {
               </div>
             </div>
 
-            <DialogFooter className="pt-3 border-t border-border">
+            <DialogFooter className="px-4 sm:px-6 py-3 border-t border-border flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
               <Button
                 type="button"
                 variant="outline"
@@ -612,15 +612,15 @@ export default function WatermarkPage() {
 
       {/* Modal: Industry Templates */}
       <Dialog open={isTemplateModalOpen} onOpenChange={setIsTemplateModalOpen}>
-        <DialogContent className="sm:max-w-[760px] max-h-[85vh] flex flex-col p-0">
-          <DialogHeader className="px-6 py-4 border-b border-border">
+        <DialogContent className="w-[95vw] sm:max-w-[760px] max-h-[85vh] flex flex-col p-0 rounded-xl">
+          <DialogHeader className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-border">
             <DialogTitle className="text-base font-semibold flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-amber-500" />
               <span>Mẫu watermark theo ngành</span>
             </DialogTitle>
           </DialogHeader>
 
-          <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {industryTemplates.map((tpl) => (
               <Card
                 key={tpl.id}

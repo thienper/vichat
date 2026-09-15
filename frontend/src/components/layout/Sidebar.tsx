@@ -41,6 +41,8 @@ import { getInboxSocket } from '@/lib/socket';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { useMobileNav } from '@/components/layout/MobileNavContext';
 import { cn } from '@/lib/utils';
 import { usePackageFeatures } from '@/components/providers/PackageFeaturesProvider';
 
@@ -167,6 +169,7 @@ export default function Sidebar() {
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [pendingOrdersCount, setPendingOrdersCount] = useState<number>(0);
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
+  const { isOpen, setIsOpen, close } = useMobileNav();
   // Snapshot các feature flag 1 lần khi load xong (tránh re-render từng item khi
   // các flag khác thay đổi). Context sẽ không thay đổi trong session thường.
   const { loading: pkgLoading, openUpgradeModal, isEnabled } = usePackageFeatures();
@@ -177,6 +180,9 @@ export default function Sidebar() {
       const saved = localStorage.getItem('sidebar_collapsed');
       if (saved !== null) {
         setIsCollapsed(saved === 'true');
+      } else if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+        // Trên tablet (< 1024px) mặc định thu gọn để giải phóng không gian
+        setIsCollapsed(true);
       }
     } catch {
       // Ignore storage errors
@@ -289,216 +295,259 @@ export default function Sidebar() {
    */
   const visibleMenuGroups = useMemo(() => initialMenuGroups, []);
 
-  return (
-    <aside
-      className={cn(
-        'h-[calc(100vh-var(--banner-top-offset,0px))] bg-slate-950 border-r border-slate-800/80 flex flex-col shrink-0 relative z-50 select-none transition-all duration-300 ease-in-out',
-        isCollapsed ? 'w-[72px]' : 'w-[260px]'
-      )}
+  const renderNavItems = (collapsed: boolean, onNavClick?: () => void) => (
+    <nav
+      data-lenis-prevent="true"
+      className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-3"
     >
-      {/* Header Logo & Collapse Toggle section */}
-      <div className="h-16 flex items-center justify-between px-3.5 border-b border-slate-800/80 shrink-0 bg-slate-950/80">
-        <Link href="/dashboard" className="flex items-center gap-3 no-underline group min-w-0 overflow-hidden">
-          <img
-            src="/images/logo-vichat-Photoroom.png"
-            alt="ViChat Logo"
-            className="w-8 h-8 object-contain shrink-0 rounded-lg"
-          />
-          {!isCollapsed && (
-            <div className="flex flex-col min-w-0 transition-opacity duration-200">
-              <span className="text-sm font-bold text-slate-100 tracking-normal truncate leading-tight">
-                ViChat
-              </span>
-              <span className="text-[10px] font-medium text-slate-400 mt-0.5 tracking-wider uppercase truncate">
-                Omnichannel AI
-              </span>
-            </div>
+      {visibleMenuGroups.map((group, groupIdx) => (
+        <div key={groupIdx} className="space-y-0.5">
+          {group.title && (
+            collapsed ? (
+              <Separator className="my-2 mx-2 w-auto bg-slate-800/80" />
+            ) : (
+              <div className="px-3 pt-2 pb-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                {group.title}
+              </div>
+            )
           )}
-        </Link>
+          {group.items.map((item) => {
+            const Icon = item.icon;
+            const active = isActive(item.href);
+            const isInbox = item.href === '/dashboard/inbox';
+            const isOrders = item.href === '/dashboard/orders';
+            const badgeCount = isInbox ? unreadCount : isOrders ? pendingOrdersCount : item.badge;
+            const hasBadge = badgeCount !== undefined && badgeCount > 0;
+            const locked = isLocked(item);
 
-        {/* Toggle Icon Button */}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              onClick={toggleCollapse}
-              variant="ghost"
-              size="icon"
-              aria-label={isCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
-              className="h-8 w-8 shrink-0 text-slate-400 hover:text-slate-100 hover:bg-slate-800"
-            >
-              {isCollapsed ? (
-                <PanelLeftOpen className="w-4 h-4" />
-              ) : (
-                <PanelLeftClose className="w-4 h-4" />
-              )}
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="right">
-            {isCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
-          </TooltipContent>
-        </Tooltip>
-      </div>
-
-      {/* Navigation — scrollable */}
-      <nav
-        data-lenis-prevent="true"
-        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-3"
-      >
-        {visibleMenuGroups.map((group, groupIdx) => (
-          <div key={groupIdx} className="space-y-0.5">
-            {group.title && (
-              isCollapsed ? (
-                <Separator className="my-2 mx-2 w-auto bg-slate-800/80" />
-              ) : (
-                <div className="px-3 pt-2 pb-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-                  {group.title}
-                </div>
-              )
-            )}
-            {group.items.map((item) => {
-              const Icon = item.icon;
-              const active = isActive(item.href);
-              const isInbox = item.href === '/dashboard/inbox';
-              const isOrders = item.href === '/dashboard/orders';
-              const badgeCount = isInbox ? unreadCount : isOrders ? pendingOrdersCount : item.badge;
-              const hasBadge = badgeCount !== undefined && badgeCount > 0;
-              const locked = isLocked(item);
-
-              const linkInner = (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  // A11Y: keyboard user (Enter/Space) cũng phải trigger modal thay
-                  // vì navigate. onClick chỉ bắt mouse — cần onKeyDown riêng.
-                  // Cũng set `tabIndex={locked ? -1 : undefined}` để tránh tab
-                  // focus vào item locked nhưng không hành động gì được.
-                  tabIndex={locked ? -1 : undefined}
-                  onClick={(e) => {
-                    if (locked && item.featureKey) {
-                      e.preventDefault();
-                      openUpgradeModal(item.featureKey);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (locked && item.featureKey && (e.key === 'Enter' || e.key === ' ')) {
-                      e.preventDefault();
-                      openUpgradeModal(item.featureKey);
-                    }
-                  }}
+            const linkInner = (
+              <Link
+                key={item.href}
+                href={item.href}
+                tabIndex={locked ? -1 : undefined}
+                onClick={(e) => {
+                  if (locked && item.featureKey) {
+                    e.preventDefault();
+                    openUpgradeModal(item.featureKey);
+                  } else if (onNavClick) {
+                    onNavClick();
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (locked && item.featureKey && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    openUpgradeModal(item.featureKey);
+                  }
+                }}
+                className={cn(
+                  'flex items-center gap-3 rounded-xl text-xs font-medium transition-all duration-150 no-underline mb-1 group relative',
+                  collapsed ? 'justify-center p-2.5' : 'px-3 py-2.5',
+                  active
+                    ? 'bg-primary text-white font-semibold shadow-xs'
+                    : locked
+                      ? 'text-slate-400 hover:text-amber-300 hover:bg-amber-500/10 border border-transparent hover:border-amber-500/25'
+                      : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100',
+                  locked && !active && 'opacity-80',
+                )}
+                aria-disabled={locked ? 'true' : undefined}
+                role={locked ? 'button' : undefined}
+              >
+                <Icon
                   className={cn(
-                    'flex items-center gap-3 rounded-xl text-xs font-medium transition-all duration-150 no-underline mb-1 group relative',
-                    isCollapsed ? 'justify-center p-2.5' : 'px-3 py-2.5',
+                    'w-4 h-4 shrink-0 transition-colors',
                     active
-                      ? 'bg-primary text-white font-semibold shadow-xs'
+                      ? 'text-white'
                       : locked
-                        ? 'text-slate-400 hover:text-amber-300 hover:bg-amber-500/10 border border-transparent hover:border-amber-500/25'
-                        : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100',
-                    locked && !active && 'opacity-80',
+                        ? 'text-amber-400/80 group-hover:text-amber-300'
+                        : 'text-slate-400 group-hover:text-slate-200'
                   )}
-                  aria-disabled={locked ? 'true' : undefined}
-                  role={locked ? 'button' : undefined}
-                >
-                  <Icon
-                    className={cn(
-                      'w-4 h-4 shrink-0 transition-colors',
-                      active
-                        ? 'text-white'
-                        : locked
-                          ? 'text-amber-400/80 group-hover:text-amber-300'
-                          : 'text-slate-400 group-hover:text-slate-200'
+                  strokeWidth={active ? 2.25 : 1.75}
+                />
+                {!collapsed && (
+                  <span className="flex-1 truncate leading-snug flex items-center gap-1.5">
+                    {item.label}
+                    {locked && (
+                      <Lock
+                        className="w-3.5 h-3.5 text-amber-400 shrink-0 group-hover:scale-110 transition-transform"
+                        strokeWidth={2.5}
+                      />
                     )}
-                    strokeWidth={active ? 2.25 : 1.75}
-                  />
-                  {!isCollapsed && (
-                    <span className="flex-1 truncate leading-snug flex items-center gap-1.5">
-                      {item.label}
-                      {locked && (
-                        <Lock
-                          className="w-3.5 h-3.5 text-amber-400 shrink-0 group-hover:scale-110 transition-transform"
-                          strokeWidth={2.5}
-                        />
+                  </span>
+                )}
+                {/* Lock badge cho collapsed mode */}
+                {collapsed && locked && (
+                  <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-amber-500 text-slate-950 flex items-center justify-center border-2 border-slate-950 shadow-xs">
+                    <Lock className="w-2 h-2" strokeWidth={3} />
+                  </span>
+                )}
+                {hasBadge && (
+                  collapsed ? (
+                    <span
+                      className={cn(
+                        'absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-extrabold flex items-center justify-center border-2 border-slate-950 shadow-xs',
+                        isOrders
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'bg-rose-500 text-white'
                       )}
+                    >
+                      {badgeCount > 99 ? '99+' : badgeCount}
                     </span>
-                  )}
-                  {/* Lock badge cho collapsed mode */}
-                  {isCollapsed && locked && (
-                    <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-amber-500 text-slate-950 flex items-center justify-center border-2 border-slate-950 shadow-xs">
-                      <Lock className="w-2 h-2" strokeWidth={3} />
+                  ) : (
+                    <span
+                      className={cn(
+                        'ml-auto min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-extrabold flex items-center justify-center tracking-normal shadow-xs transition-colors',
+                        active
+                          ? isOrders
+                            ? 'bg-amber-400 text-slate-950 font-black shadow-sm ring-1 ring-amber-300'
+                            : 'bg-white text-primary font-bold'
+                          : isOrders
+                            ? 'bg-amber-500 text-slate-950 font-black shadow-sm ring-2 ring-amber-400/40 animate-pulse'
+                            : 'bg-rose-500 text-white font-bold'
+                      )}
+                      title={isOrders ? `${badgeCount} đơn chờ tiếp nhận` : undefined}
+                    >
+                      {badgeCount > 99 ? '99+' : badgeCount}
                     </span>
-                  )}
-                  {hasBadge && (
-                    isCollapsed ? (
-                      <span
-                        className={cn(
-                          'absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-extrabold flex items-center justify-center border-2 border-slate-950 shadow-xs',
-                          isOrders
-                            ? 'bg-amber-500 text-slate-950'
-                            : 'bg-rose-500 text-white'
-                        )}
-                      >
-                        {badgeCount > 99 ? '99+' : badgeCount}
-                      </span>
-                    ) : (
-                      <span
-                        className={cn(
-                          'ml-auto min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-extrabold flex items-center justify-center tracking-normal shadow-xs transition-colors',
-                          active
-                            ? isOrders
-                              ? 'bg-amber-400 text-slate-950 font-black shadow-sm ring-1 ring-amber-300'
-                              : 'bg-white text-primary font-bold'
-                            : isOrders
-                              ? 'bg-amber-500 text-slate-950 font-black shadow-sm ring-2 ring-amber-400/40 animate-pulse'
-                              : 'bg-rose-500 text-white font-bold'
-                        )}
-                        title={isOrders ? `${badgeCount} đơn chờ tiếp nhận` : undefined}
-                      >
-                        {badgeCount > 99 ? '99+' : badgeCount}
-                      </span>
-                    )
-                  )}
-                </Link>
+                  )
+                )}
+              </Link>
+            );
+
+            // Tooltip cho collapsed mode HOẶC cho locked item (collapsed: hiện label;
+            // expanded: hiện thông báo "Tính năng không có trong gói — Nâng cấp")
+            if (collapsed) {
+              return (
+                <Tooltip key={item.href}>
+                  <TooltipTrigger asChild>{linkInner}</TooltipTrigger>
+                  <TooltipContent side="right">
+                    {locked
+                      ? `${item.label} — Tính năng không có trong gói. Nâng cấp để mở khoá.`
+                      : item.label}
+                  </TooltipContent>
+                </Tooltip>
               );
+            }
+            if (locked) {
+              return (
+                <Tooltip key={item.href}>
+                  <TooltipTrigger asChild>{linkInner}</TooltipTrigger>
+                  <TooltipContent side="right">
+                    Tính năng này không có trong gói cước hiện tại.
+                    <Link
+                      href="/dashboard/settings/payment"
+                      className="block mt-1 text-amber-300 hover:underline font-semibold"
+                    >
+                      Nâng cấp gói →
+                    </Link>
+                  </TooltipContent>
+                </Tooltip>
+              );
+            }
+            return linkInner;
+          })}
+        </div>
+      ))}
+    </nav>
+  );
 
-              // Tooltip cho collapsed mode HOẶC cho locked item (collapsed: hiện label;
-              // expanded: hiện thông báo "Tính năng không có trong gói — Nâng cấp")
-              if (isCollapsed) {
-                return (
-                  <Tooltip key={item.href}>
-                    <TooltipTrigger asChild>{linkInner}</TooltipTrigger>
-                    <TooltipContent side="right">
-                      {locked
-                        ? `${item.label} — Tính năng không có trong gói. Nâng cấp để mở khoá.`
-                        : item.label}
-                    </TooltipContent>
-                  </Tooltip>
-                );
-              }
-              if (locked) {
-                return (
-                  <Tooltip key={item.href}>
-                    <TooltipTrigger asChild>{linkInner}</TooltipTrigger>
-                    <TooltipContent side="right">
-                      Tính năng này không có trong gói cước hiện tại.
-                      <Link
-                        href="/dashboard/settings/payment"
-                        className="block mt-1 text-amber-300 hover:underline font-semibold"
-                      >
-                        Nâng cấp gói →
-                      </Link>
-                    </TooltipContent>
-                  </Tooltip>
-                );
-              }
-              return linkInner;
-            })}
+  return (
+    <>
+      {/* ── Mobile Navigation Drawer (Sheet) ── */}
+      <Sheet open={isOpen} onOpenChange={setIsOpen}>
+        <SheetContent
+          side="left"
+          className="w-[280px] p-0 bg-slate-950 border-r border-slate-800 text-slate-100 flex flex-col h-full overflow-hidden"
+          showCloseButton={true}
+        >
+          <SheetTitle className="sr-only">Menu điều hướng ViChat</SheetTitle>
+          <div className="h-14 sm:h-16 flex items-center px-4 border-b border-slate-800/80 shrink-0 bg-slate-950/80">
+            <Link
+              href="/dashboard"
+              onClick={close}
+              className="flex items-center gap-3 no-underline group min-w-0 overflow-hidden"
+            >
+              <img
+                src="/images/logo-vichat-Photoroom.png"
+                alt="ViChat Logo"
+                className="w-8 h-8 object-contain shrink-0 rounded-lg"
+              />
+              <div className="flex flex-col min-w-0">
+                <span className="text-sm font-bold text-slate-100 tracking-normal truncate leading-tight">
+                  ViChat
+                </span>
+                <span className="text-[10px] font-medium text-slate-400 mt-0.5 tracking-wider uppercase truncate">
+                  Omnichannel AI
+                </span>
+              </div>
+            </Link>
           </div>
-        ))}
-      </nav>
 
-      {/* Footer — Upgrade banner (chỉ hiện nếu tenant chưa đăng ký gói nào) */}
-      <div className={cn('shrink-0 border-t border-slate-800/80 bg-slate-950/80', isCollapsed ? 'p-2' : 'p-3')}>
-        <PackageUpgradeBanner isCollapsed={isCollapsed} />
-      </div>
-    </aside>
+          {renderNavItems(false, close)}
+
+          <div className="shrink-0 border-t border-slate-800/80 bg-slate-950/80 p-3">
+            <PackageUpgradeBanner isCollapsed={false} />
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      {/* ── Desktop & Tablet Sidebar ── */}
+      <aside
+        className={cn(
+          'hidden md:flex h-[calc(100vh-var(--banner-top-offset,0px))] bg-slate-950 border-r border-slate-800/80 flex-col shrink-0 relative z-50 select-none transition-all duration-300 ease-in-out',
+          isCollapsed ? 'w-[72px]' : 'w-[260px]'
+        )}
+      >
+        {/* Header Logo & Collapse Toggle section */}
+        <div className="h-16 flex items-center justify-between px-3.5 border-b border-slate-800/80 shrink-0 bg-slate-950/80">
+          <Link href="/dashboard" className="flex items-center gap-3 no-underline group min-w-0 overflow-hidden">
+            <img
+              src="/images/logo-vichat-Photoroom.png"
+              alt="ViChat Logo"
+              className="w-8 h-8 object-contain shrink-0 rounded-lg"
+            />
+            {!isCollapsed && (
+              <div className="flex flex-col min-w-0 transition-opacity duration-200">
+                <span className="text-sm font-bold text-slate-100 tracking-normal truncate leading-tight">
+                  ViChat
+                </span>
+                <span className="text-[10px] font-medium text-slate-400 mt-0.5 tracking-wider uppercase truncate">
+                  Omnichannel AI
+                </span>
+              </div>
+            )}
+          </Link>
+
+          {/* Toggle Icon Button */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                onClick={toggleCollapse}
+                variant="ghost"
+                size="icon"
+                aria-label={isCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+                className="h-8 w-8 shrink-0 text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+              >
+                {isCollapsed ? (
+                  <PanelLeftOpen className="w-4 h-4" />
+                ) : (
+                  <PanelLeftClose className="w-4 h-4" />
+                )}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right">
+              {isCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+            </TooltipContent>
+          </Tooltip>
+        </div>
+
+        {/* Navigation — scrollable */}
+        {renderNavItems(isCollapsed)}
+
+        {/* Footer — Upgrade banner (chỉ hiện nếu tenant chưa đăng ký gói nào) */}
+        <div className={cn('shrink-0 border-t border-slate-800/80 bg-slate-950/80', isCollapsed ? 'p-2' : 'p-3')}>
+          <PackageUpgradeBanner isCollapsed={isCollapsed} />
+        </div>
+      </aside>
+    </>
   );
 }

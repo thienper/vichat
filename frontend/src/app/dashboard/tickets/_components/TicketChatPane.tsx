@@ -21,6 +21,7 @@ import {
   Headphones,
   User,
   ShieldCheck,
+  ArrowLeft,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -28,6 +29,7 @@ interface TicketChatPaneProps {
   ticket: SupportTicket;
   onUpdateTicket: (updated: Partial<SupportTicket>) => void;
   onAddReply: (reply: TicketReply) => void;
+  onBack?: () => void;
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -52,7 +54,7 @@ const STATUS_CONFIG: Record<string, { label: string; className: string; icon: Re
   closed: { label: 'Đã đóng (Khoá)', className: 'bg-slate-500/10 text-slate-500 dark:text-slate-400 border-slate-500/30', icon: Lock },
 };
 
-export function TicketChatPane({ ticket, onUpdateTicket, onAddReply }: TicketChatPaneProps) {
+export function TicketChatPane({ ticket, onUpdateTicket, onAddReply, onBack }: TicketChatPaneProps) {
   const [content, setContent] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
@@ -103,8 +105,8 @@ export function TicketChatPane({ ticket, onUpdateTicket, onAddReply }: TicketCha
     try {
       setIsClosing(true);
       const updated = await TicketService.closeTicket(ticket.id);
-      onUpdateTicket({ status: 'closed', closedAt: updated.closedAt });
-      toast.success('Đã đóng ticket thành công');
+      onUpdateTicket(updated);
+      toast.success('Đã đóng ticket hỗ trợ thành công');
     } catch (err: unknown) {
       console.error('Lỗi đóng ticket:', err);
       const message = err instanceof Error ? err.message : 'Không thể đóng ticket';
@@ -133,26 +135,37 @@ export function TicketChatPane({ ticket, onUpdateTicket, onAddReply }: TicketCha
   return (
     <div className="flex flex-col h-full bg-white dark:bg-[#0B1120] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
       {/* ── Header ── */}
-      <div className="p-4 border-b border-slate-200 dark:border-slate-800 bg-white/50 dark:bg-slate-900/40 backdrop-blur-md flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="space-y-1 max-w-[70%]">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] font-mono font-bold text-slate-400 dark:text-slate-500">
-              #TCK-{ticket.id.slice(0, 8).toUpperCase()}
-            </span>
-            <Badge variant="outline" className={`text-[10px] py-0 px-2 font-semibold ${statusMeta.className} gap-1`}>
-              <StatusIcon className="w-3 h-3" />
-              {statusMeta.label}
-            </Badge>
-            <Badge variant="outline" className={`text-[10px] py-0 px-2 font-medium ${priorityMeta.className}`}>
-              Ưu tiên: {priorityMeta.label}
-            </Badge>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/70 px-2 py-0.5 rounded-md">
-              {CATEGORY_LABELS[ticket.category] || ticket.category}
-            </span>
+      <div className="p-3 sm:p-4 border-b border-slate-200 dark:border-slate-800 bg-white/50 dark:bg-slate-900/40 backdrop-blur-md flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+          {onBack && (
+            <button
+              onClick={onBack}
+              aria-label="Quay lại danh sách ticket"
+              className="lg:hidden p-1.5 -ml-1 text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg shrink-0 transition cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+          )}
+          <div className="space-y-1 min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+              <span className="text-[11px] font-mono font-bold text-slate-400 dark:text-slate-500">
+                #TCK-{ticket.id.slice(0, 8).toUpperCase()}
+              </span>
+              <Badge variant="outline" className={`text-[10px] py-0 px-2 font-semibold ${statusMeta.className} gap-1`}>
+                <StatusIcon className="w-3 h-3" />
+                {statusMeta.label}
+              </Badge>
+              <Badge variant="outline" className={`text-[10px] py-0 px-2 font-medium ${priorityMeta.className}`}>
+                Ưu tiên: {priorityMeta.label}
+              </Badge>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/70 px-2 py-0.5 rounded-md">
+                {CATEGORY_LABELS[ticket.category] || ticket.category}
+              </span>
+            </div>
+            <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 tracking-tight line-clamp-1">
+              {ticket.subject}
+            </h2>
           </div>
-          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 tracking-tight line-clamp-1">
-            {ticket.subject}
-          </h2>
         </div>
 
         <div className="flex items-center gap-2">

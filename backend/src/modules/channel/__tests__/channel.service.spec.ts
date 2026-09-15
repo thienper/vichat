@@ -39,7 +39,7 @@ describe('ChannelService', () => {
     channel: {
       findMany: jest.fn(),
       findFirst: jest.fn(),
-      update: jest.fn(),
+      update: jest.fn().mockResolvedValue({}),
       deleteMany: jest.fn(),
       delete: jest.fn(),
     },
@@ -245,4 +245,65 @@ describe('ChannelService', () => {
       ).rejects.toThrow(NotFoundException);
     });
   });
+
+  describe('checkChannelStatus', () => {
+    it('should validate session and update channel isConnected to true if valid', async () => {
+      mockPrismaService.channel.findFirst.mockResolvedValue(mockChannel);
+      mockBridge.validateSession.mockResolvedValue(true);
+      mockPrismaService.channel.update.mockResolvedValue({
+        ...mockChannel,
+        isConnected: true,
+      });
+
+      const result = await service.checkChannelStatus('tenant-1', 'channel-123');
+
+      expect(mockBridge.validateSession).toHaveBeenCalledWith(mockChannel);
+      expect(mockPrismaService.channel.update).toHaveBeenCalledWith({
+        where: { id: 'channel-123' },
+        data: { isConnected: true },
+      });
+      expect(result.isConnected).toBe(true);
+    });
+
+    it('should update channel isConnected to false if session is invalid/expired', async () => {
+      mockPrismaService.channel.findFirst.mockResolvedValue(mockChannel);
+      mockBridge.validateSession.mockResolvedValue(false);
+      mockPrismaService.channel.update.mockResolvedValue({
+        ...mockChannel,
+        isConnected: false,
+      });
+
+      const result = await service.checkChannelStatus('tenant-1', 'channel-123');
+
+      expect(mockBridge.validateSession).toHaveBeenCalledWith(mockChannel);
+      expect(mockPrismaService.channel.update).toHaveBeenCalledWith({
+        where: { id: 'channel-123' },
+        data: { isConnected: false },
+      });
+      expect(result.isConnected).toBe(false);
+    });
+  });
+
+  describe('checkAllChannelsStatus', () => {
+    it('should validate all channels in tenant and return updated statuses', async () => {
+      const channelA = { ...mockChannel, id: 'channel-a', isConnected: true };
+      const channelB = { ...mockChannel, id: 'channel-b', isConnected: true, platform: 'telegram' };
+
+      mockPrismaService.channel.findMany.mockResolvedValue([channelA, channelB]);
+      mockBridge.validateSession
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+
+      const result = await service.checkAllChannelsStatus('tenant-1');
+
+      expect(result).toHaveLength(2);
+      expect(result[0].isConnected).toBe(true);
+      expect(result[1].isConnected).toBe(false);
+      expect(mockPrismaService.channel.update).toHaveBeenCalledWith({
+        where: { id: 'channel-b' },
+        data: { isConnected: false },
+      });
+    });
+  });
 });
+

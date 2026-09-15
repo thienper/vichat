@@ -19,9 +19,11 @@ import {
   TicketService,
 } from '@/services/ticket.service';
 import { getInboxSocket } from '@/lib/socket';
+import { playNotificationSound } from '@/lib/sound';
 import { CreateTicketModal } from './_components/CreateTicketModal';
 import { TicketChatPane } from './_components/TicketChatPane';
 import toast from 'react-hot-toast';
+import { cn } from '@/lib/utils';
 
 const STATUS_TABS = [
   { key: 'all', label: 'Tất cả' },
@@ -58,6 +60,7 @@ function TicketsContent() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [mobileShowDetail, setMobileShowDetail] = useState(!!initialTicketId);
 
   // 1. Tải danh sách tickets (chỉ chạy khi statusFilter hoặc search thay đổi)
   useEffect(() => {
@@ -129,6 +132,7 @@ function TicketsContent() {
     socket.emit('join_ticket', { ticketId: activeTicketId });
 
     const handleTicketReply = (reply: TicketReply) => {
+      playNotificationSound('system');
       if (reply.ticketId === activeTicketId) {
         setActiveTicket((prev) => {
           if (!prev) return prev;
@@ -228,6 +232,7 @@ function TicketsContent() {
 
   const handleSelectTicket = (id: string) => {
     setSelectedTicketId(id);
+    setMobileShowDetail(true);
     if (typeof window !== 'undefined') {
       const currentUrl = new URL(window.location.href);
       if (currentUrl.searchParams.get('id') !== id) {
@@ -257,32 +262,38 @@ function TicketsContent() {
       {/* ── Topbar (Header chuẩn hệ thống có Chuông Thông Báo & Tài Khoản) ── */}
       <Topbar title="Hỗ trợ & Ticket" />
 
-      <div className="flex-1 flex flex-col min-h-0 p-4 gap-3 overflow-hidden">
+      <div className="flex-1 flex flex-col min-h-0 p-2.5 sm:p-4 gap-2.5 sm:gap-3 overflow-hidden">
         {/* ── Top Action & Filter Bar ── */}
-        <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 shrink-0">
           <div>
-            <h1 className="text-lg font-bold font-heading text-slate-900 dark:text-white flex items-center gap-2">
-              <LifeBuoy className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+            <h1 className="text-base sm:text-lg font-bold font-heading text-slate-900 dark:text-white flex items-center gap-1.5 sm:gap-2">
+              <LifeBuoy className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600 dark:text-indigo-400" />
               Trung Tâm Tiếp Nhận & Hỗ Trợ Kỹ Thuật
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 hidden sm:block">
               Trao đổi trực tiếp với SuperAdmin qua tin nhắn realtime. Giải đáp mọi thắc mắc và xử lý sự cố.
             </p>
           </div>
 
           <Button
             onClick={() => setIsModalOpen(true)}
-            className="h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs gap-1.5 shadow-sm shadow-indigo-500/20 cursor-pointer"
+            className="h-8 sm:h-9 px-3 sm:px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs gap-1.5 shadow-sm shadow-indigo-500/20 cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
-            Tạo ticket hỗ trợ mới
+            <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <span>Tạo ticket</span>
+            <span className="hidden sm:inline">hỗ trợ mới</span>
           </Button>
         </div>
 
         {/* ── Main Split View ── */}
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-0 overflow-hidden">
           {/* ── Left Column: Ticket List ── */}
-          <div className="lg:col-span-5 flex flex-col h-full bg-white dark:bg-[#0F172A] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+          <div
+            className={cn(
+              "lg:col-span-5 flex flex-col h-full bg-white dark:bg-[#0F172A] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden",
+              mobileShowDetail ? "hidden lg:flex" : "flex"
+            )}
+          >
             {/* Filter & Search Header */}
             <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0 bg-slate-50/50 dark:bg-slate-900/50">
               <div className="relative">
@@ -418,7 +429,12 @@ function TicketsContent() {
           </div>
 
           {/* ── Right Column: Ticket Chat Detail ── */}
-          <div className="lg:col-span-7 h-full flex flex-col min-h-0">
+          <div
+            className={cn(
+              "lg:col-span-7 h-full flex flex-col min-h-0",
+              !mobileShowDetail ? "hidden lg:flex" : "flex"
+            )}
+          >
             {detailLoading ? (
               <div className="h-full flex flex-col items-center justify-center bg-white dark:bg-[#0F172A] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center text-xs text-slate-400">
                 <Loader2 className="w-7 h-7 animate-spin mb-2 text-indigo-600" />
@@ -429,6 +445,7 @@ function TicketsContent() {
                 ticket={activeTicket}
                 onUpdateTicket={handleUpdateActiveTicket}
                 onAddReply={handleAddReply}
+                onBack={() => setMobileShowDetail(false)}
               />
             ) : (
               <div className="h-full flex flex-col items-center justify-center bg-white dark:bg-[#0F172A] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center">

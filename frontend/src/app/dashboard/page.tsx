@@ -208,12 +208,12 @@ export default function DashboardPage() {
   return (
     <>
       <Topbar title="Tổng quan" />
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
         
         {/* ================= Welcome Card (Greeting & Quick Actions) ================= */}
         <Card className="border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs relative overflow-hidden rounded-2xl">
           <div className="absolute top-0 right-0 w-96 h-96 bg-primary/5 dark:bg-primary/10 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
-          <CardContent className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10">
+          <CardContent className="p-3.5 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 relative z-10">
             {/* Left Greeting Info */}
             <div className="space-y-1">
               <div className="flex items-center gap-2">
@@ -222,7 +222,7 @@ export default function DashboardPage() {
                   <span>Omnichannel AI Platform</span>
                 </Badge>
               </div>
-              <h2 className="text-xl sm:text-2xl font-bold font-heading tracking-normal text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <h2 className="text-lg sm:text-2xl font-bold font-heading tracking-normal text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 {greeting}, <span className="text-primary dark:text-primary-400">{currentUser?.displayName || currentUser?.username || data?.tenantName || 'Chủ shop'}</span> 👋
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
@@ -231,7 +231,7 @@ export default function DashboardPage() {
             </div>
 
             {/* Right Action Column */}
-            <div className="flex items-center gap-2.5 shrink-0 flex-wrap sm:flex-nowrap">
+            <div className="flex items-center gap-2 shrink-0 flex-wrap sm:flex-nowrap w-full sm:w-auto">
               <Badge
                 variant="outline"
                 className="h-9 px-3.5 gap-2 font-semibold text-[11px] rounded-xl border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shadow-xs justify-center select-none"
@@ -266,27 +266,27 @@ export default function DashboardPage() {
 
         {/* ================= KPI Grid (Clean Cards & Subtle Shadows) ================= */}
         {loading ? (
-          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-2.5 sm:gap-3.5">
             {Array.from({ length: 7 }).map((_, i) => (
-              <Card key={i} className="border-slate-200/80 dark:border-slate-800 p-4 rounded-2xl">
+              <Card key={i} className="border-slate-200/80 dark:border-slate-800 p-3 sm:p-4 rounded-2xl">
                 <Skeleton className="h-16 w-full rounded-xl" />
               </Card>
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-2.5 sm:gap-3.5">
             {kpiData.map((kpi, idx) => (
               <Card
                 key={idx}
                 className={`border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs transition-all duration-150 hover:-translate-y-0.5 hover:shadow-card-hover ${kpi.theme.borderHover} cursor-pointer group rounded-2xl`}
               >
-                <CardContent className="p-4 space-y-2.5">
+                <CardContent className="p-3 sm:p-4 space-y-2 sm:space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-2xl font-semibold font-heading tracking-normal text-slate-900 dark:text-slate-100 group-hover:text-primary transition-colors tabular-nums">
+                    <span className="text-xl sm:text-2xl font-semibold font-heading tracking-normal text-slate-900 dark:text-slate-100 group-hover:text-primary transition-colors tabular-nums">
                       {kpi.value}
                     </span>
-                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${kpi.theme.iconBg}`}>
-                      <kpi.Icon className="w-4 h-4" />
+                    <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${kpi.theme.iconBg}`}>
+                      <kpi.Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
                   <div>
@@ -338,9 +338,9 @@ export default function DashboardPage() {
           
           {/* Double Bar Chart Card */}
           <Card className="border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs rounded-2xl">
-            <CardHeader className="pb-3 flex flex-row items-center justify-between flex-wrap gap-3">
+            <CardHeader className="pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary-300 flex items-center justify-center shadow-xs">
+                <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary-300 flex items-center justify-center shadow-xs shrink-0">
                   <BarChart2 className="w-4 h-4" />
                 </div>
                 <div>
@@ -354,7 +354,7 @@ export default function DashboardPage() {
               </div>
 
               {/* Time Range Filter Buttons & Hover Tooltip */}
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 sm:gap-3 w-full sm:w-auto justify-between sm:justify-end">
                 {hoveredIndex !== null && chartData[hoveredIndex] && (
                   <div className="hidden sm:flex text-xs font-medium text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 px-3 py-1 rounded-xl border border-slate-200 dark:border-slate-700 items-center gap-3 animate-in fade-in duration-150 shadow-xs">
                     <span className="font-bold">{chartData[hoveredIndex].date}</span>
@@ -367,7 +367,7 @@ export default function DashboardPage() {
                   </div>
                 )}
 
-                <div className="flex rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-100/70 dark:bg-slate-800/70 p-0.5">
+                <div className="flex rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto bg-slate-100/70 dark:bg-slate-800/70 p-0.5 max-w-full">
                   {[
                     { label: 'Hôm nay', value: 1 },
                     { label: '7 ngày', value: 7 },
@@ -377,7 +377,7 @@ export default function DashboardPage() {
                     <button
                       key={r.value}
                       onClick={() => setChartRange(r.value)}
-                      className={`px-3 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                      className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
                         chartRange === r.value
                           ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
                           : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -563,12 +563,12 @@ export default function DashboardPage() {
           <Card className="border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs rounded-2xl">
             <CardHeader className="pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center justify-between flex-wrap gap-2">
-                <div className="flex gap-2">
+                <div className="flex gap-2 w-full sm:w-auto">
                   <Button
                     size="sm"
                     variant={unrepliedTab === 'unreplied' ? 'default' : 'outline'}
                     onClick={() => setUnrepliedTab('unreplied')}
-                    className={`text-xs font-bold gap-1.5 h-8.5 rounded-xl cursor-pointer transition-all ${
+                    className={`text-xs font-bold gap-1.5 h-8 sm:h-8.5 rounded-xl cursor-pointer transition-all flex-1 sm:flex-none ${
                       unrepliedTab === 'unreplied'
                         ? 'bg-primary text-white shadow-xs'
                         : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
@@ -583,7 +583,7 @@ export default function DashboardPage() {
                     size="sm"
                     variant={unrepliedTab === 'new' ? 'default' : 'outline'}
                     onClick={() => setUnrepliedTab('new')}
-                    className={`text-xs font-bold gap-1.5 h-8.5 rounded-xl cursor-pointer transition-all ${
+                    className={`text-xs font-bold gap-1.5 h-8 sm:h-8.5 rounded-xl cursor-pointer transition-all flex-1 sm:flex-none ${
                       unrepliedTab === 'new'
                         ? 'bg-primary text-white shadow-xs'
                         : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
@@ -752,19 +752,19 @@ export default function DashboardPage() {
           <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-2">
             <Zap className="w-3.5 h-3.5 text-primary" /> Phím tắt công cụ nhanh
           </span>
-          <div className="flex gap-2.5 flex-wrap">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:flex gap-2 sm:gap-2.5 flex-wrap">
             {quickAccessItems.map((item, idx) => (
               <Button
                 key={idx}
                 variant="outline"
                 size="sm"
                 onClick={() => router.push(item.href)}
-                className={`gap-2 text-xs font-bold h-9.5 rounded-xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all hover:-translate-y-0.5 cursor-pointer shadow-xs`}
+                className={`gap-2 text-[11px] sm:text-xs font-bold h-9 sm:h-9.5 rounded-xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all hover:-translate-y-0.5 cursor-pointer shadow-xs justify-start sm:justify-center`}
               >
-                <div className={`w-5 h-5 rounded-lg flex items-center justify-center ${item.color}`}>
+                <div className={`w-5 h-5 rounded-lg flex items-center justify-center shrink-0 ${item.color}`}>
                   <item.Icon className="w-3 h-3" />
                 </div>
-                <span className="text-slate-700 dark:text-slate-300">{item.label}</span>
+                <span className="text-slate-700 dark:text-slate-300 truncate">{item.label}</span>
               </Button>
             ))}
           </div>

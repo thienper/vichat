@@ -1,0 +1,136 @@
+# Audit responsive — Hộp thư, Ticket và các cửa sổ dùng chung
+
+Ngày rà soát: 15/09/2026. Phạm vi: mã nguồn `frontend`, chỉ nghiên cứu và lập kế hoạch; chưa sửa application code. Các số dòng dưới đây theo bản nguồn tại thời điểm rà soát. Đây là đánh giá từ mã nguồn, chưa phải kết quả chạy trên thiết bị hoặc tài khoản có dữ liệu.
+
+## 1. Kết luận và kiến trúc đề xuất
+
+- **Hộp thư cần thay đổi cách điều hướng trên màn hình nhỏ.** Hiện danh sách rộng cứng 320px, phần thông tin rộng cứng 300px và mặc định mở; cộng thêm shell bên ngoài khiến phần chat bị ép rất nhỏ hoặc khuất. Bằng chứng: `src/app/dashboard/inbox/page.tsx:244,1491,1525,2112,3128`.
+- **Ticket cần cơ chế chuyển danh sách ↔ chi tiết.** `grid-cols-1 lg:grid-cols-12` hiện chỉ xếp hai pane thành hai hàng dưới 1024px, nhưng hai pane đều `h-full` trong nhiều tổ tiên `overflow-hidden`. Không có nút quay lại hoặc trạng thái chọn pane. Bằng chứng: `src/app/dashboard/tickets/page.tsx:256,283,285,421`.
+- **Tương tác cảm ứng phải là hạng mục riêng.** Menu mỗi tin nhắn chỉ hiện qua hover, đặt ngoài mép bubble và mặc định `pointer-events-none`; không có touch alternative. Menu dòng hội thoại cũng ẩn bằng hover. Bằng chứng: `MessageActionBar.tsx:53`, `inbox/page.tsx:2018`.
+
+### Mobile: chiều rộng dưới 768px
+
+- Hộp thư mở ở danh sách; chọn hội thoại chuyển sang chat toàn chiều rộng. Header chat có Quay lại, tên, Thông tin, Tùy chọn. Danh sách và chat dùng chung state/controller; không mount hai bản logic realtime để tạo hai giao diện.
+- Thông tin hội thoại là màn hình phụ hoặc sheet toàn màn hình. Đóng quay lại đúng vị trí tin nhắn, giữ bản nháp, reply, filter, tài khoản và vị trí cuộn danh sách. Đổi breakpoint không xóa state.
+- Ticket dùng cùng quy ước danh sách → chi tiết; link có `?id=` mở thẳng chi tiết. Tạo ticket thành công mở ticket vừa tạo. Quay lại vẫn giữ search/status.
+- Chỉ một vùng chính cuộn. Composer nằm cuối vùng chiều cao khả dụng, có safe-area và hoạt động khi bàn phím mở/đóng. Banner ghim/lịch/AI tóm tắt trước; mở nội dung dài trong vùng cuộn có giới hạn.
+- Các form dài và preview tài liệu chuyển thành dialog toàn màn hình; header/đóng và nút lưu tiếp cận được khi bàn phím mở. Xác nhận ngắn vẫn dùng dialog gọn.
+- Luôn có nút Tùy chọn tin nhắn khả dụng khi chạm; long-press chỉ là lối tắt tùy chọn, không là cách duy nhất. Nút chính và row chọn có vùng chạm mục tiêu 44px.
+
+### Tablet: 768–1199px
+
+- Hộp thư dùng hai pane: danh sách khoảng 280–320px và chat `minmax(0,1fr)`, shell bên ngoài phải thu gọn. Thông tin hội thoại mở dạng drawer phủ bên phải, không lấy tiếp 300px của chat.
+- Quyết định hai pane theo **chiều rộng vùng nội dung**, không chỉ width thiết bị: nếu shell hoặc split-screen khiến chat dưới khoảng 420px thì dùng một pane như mobile. Đây là ngưỡng thiết kế đề xuất cần kiểm chứng bằng preview thực.
+- Ticket có hai pane khi đủ chiều rộng thực; danh sách khoảng 300px, chat nhận phần còn lại. Tablet dọc hoặc split-screen thiếu chỗ chuyển list/detail. Không xếp hai vùng chat `h-full` thành hai hàng.
+- Form dùng 1–2 cột tùy độ rộng thực của dialog; popover canh mép viewport, giới hạn chiều cao, điều khiển được bằng cảm ứng. Nút tác vụ vẫn hiện khi dùng touch dù viewport rộng.
+
+### Desktop: từ 1200px
+
+- Giữ trải nghiệm nhiều pane khi đủ chỗ: list 300–320px, chat tối thiểu khoảng 440–480px, detail 280–300px. Nếu shell + ba pane không đủ thì detail vẫn dùng drawer; không ép ba pane chỉ vì viewport đã đạt 1200px.
+- Giữ thao tác chuột nhanh và phím tắt; bổ sung focus-visible/menu bàn phím và collision-aware popover. Các form không bị giới hạn khả năng co theo chiều cao khi zoom hoặc cửa sổ thấp.
+
+## 2. Coverage manifest — route Hộp thư
+
+Mỗi ID là một nhóm UI cần có ảnh/checklist nghiệm thu riêng; các nhánh liệt kê bên trong không được bỏ qua.
+
+### Danh sách và chọn hội thoại
+
+- **IN-01 — Điều hướng và lựa chọn:** `/dashboard/inbox`, query `convId`, `conversationId`, `id`, `customerId`, `remoteId`; tự chọn hội thoại đầu tiên, đổi tài khoản/filter, dữ liệu cache, loading chuyển hội thoại. Nguồn `page.tsx:173,303,325,506,530,645`. Cần tách “hội thoại đang chọn” khỏi “pane đang hiển thị”; không để auto-selection tự đẩy mobile từ danh sách sang chat ngoài ý muốn. Browser Back phải đi từ chi tiết về danh sách, deep link vẫn hoạt động.
+- **IN-02 — Header danh sách:** tên/count, Đánh dấu đã đọc tất cả; search; 6 tab Của tôi/Tất cả/Chưa ai nhận/Chưa đọc/Ghim/Nhóm. Nguồn `page.tsx:1479,1527,1546,1560`. Mobile dùng search đủ rộng, tab cuộn ngang có tín hiệu còn nội dung; tablet giữ header gọn; cần trạng thái selected và empty đúng filter.
+- **IN-03 — Lọc nhãn:** trigger/count, popup 220px, checkbox nhiều nhãn, bỏ chọn, xác nhận. Nguồn `page.tsx:1576,1604,1632`. Sheet lọc trên mobile; popover có tránh mép viewport trên tablet/desktop; nhãn dài xuống dòng và row chọn đủ lớn.
+- **IN-04 — Bộ chọn tài khoản:** Tất cả tài khoản, danh sách channel/avatar/platform/UID/check, không có account; badge mất kết nối và banner Kết nối lại. Nguồn `page.tsx:1651,1689,1709,1733`. Mobile mở sheet danh sách tìm được/cuộn được, không che search và các tab; cảnh báo và CTA xếp dọc. CTA tái kết nối giữ đích hiện có, không thêm flow kết nối mới.
+- **IN-05 — Dòng hội thoại:** avatar cá nhân/nhóm + avatar kênh, tên, timestamp, snippet/AI đang gõ, unread, pin, mute, VIP, assignee, “chưa ai nhận”, “vừa được giao”, platform, nhãn, đã xử lý. Nguồn `page.tsx:1843,1881,1898,1915,1925,1936,1960`. Chia hàng tên/thời gian, snippet, metadata; tránh tất cả badge tranh cùng một hàng; tên/snippet co với `min-width:0`.
+- **IN-06 — Tác vụ dòng:** nhận xử lý, chuyển người nhận, menu pin/mute/nhãn submenu/chuyển thùng rác. Nguồn `page.tsx:1969,1991,2018,2030,2066`. Nút overflow luôn truy cập được trên touch; mobile sheet menu, tablet popover portal. Giữ event propagation để mở menu không đồng thời chọn hội thoại.
+- **IN-07 — Trạng thái danh sách:** loading, chưa có hội thoại, chưa được cấp kênh, mọi hội thoại đã được nhận, không có kết quả filter. Nguồn `page.tsx:1803,1808`. Lỗi API hiện chủ yếu toast/console; khi triển khai phải thêm error/retry riêng, không trình bày lỗi mạng thành empty.
+
+### Khung chat và nội dung
+
+- **IN-08 — Chat header:** avatar/tên/platform/group/resolved/VIP/mute; sửa khách hàng; tạo đơn; hoàn tất/mở lại; AI tự động; khóa VIP; nhận thông báo; chuyển thùng rác; mở/đóng thông tin. Nguồn `page.tsx:2134,2205,2217,2228,2252,2292,2352`. Mobile giữ Quay lại + định danh + thông tin + menu; đặt tác vụ phụ trong menu có tên rõ ràng, không mất quyền truy cập khi ẩn label `xl/2xl`.
+- **IN-09 — Mất kết nối:** banner ở account, overlay khóa chat, CTA kết nối lại, banner trong messages và composer disabled. Nguồn `page.tsx:1689,2114,2445,3100`. Overlay chỉ che nội dung chat; nút Quay lại vẫn dùng được trên mobile. Banner không có dòng flex cứng đẩy CTA khỏi màn hình.
+- **IN-10 — Tin ghim:** không có/1/2/3 tin, xem thêm/thu gọn, preview, bỏ ghim, nhảy đến tin. Nguồn `page.tsx:2369`, `PinnedMessagesBanner.tsx:20,25,84`. Mobile banner một hàng tóm tắt + danh sách mở riêng; khi jump phải đi đúng vùng cuộn và đóng sheet. Giới hạn 3 tin vẫn giữ.
+- **IN-11 — Tin hẹn giờ:** không có/1/2/3 tin; ngày giờ, tần suất, preview, sửa, hủy, thêm, dropdown 320px. Nguồn `page.tsx:2393`, `ScheduledMessagesBanner.tsx:74,130,220`. Tránh hàng có nhiều `shrink-0` chiếm toàn chiều rộng; mobile tóm tắt giờ/count + sheet quản lý. Giữ giới hạn 3 và disabled khi mất kết nối.
+- **IN-12 — Lịch sử tin:** loading skeleton, empty, đang tải tin cũ, nút/load-on-scroll, message cache, realtime, AI typing. Nguồn `page.tsx:594,702,740,2418,2427,2462,2708`, `ChatSkeletonLoader.tsx:7`. Giữ scroll anchor khi prepend tin cũ; tin mới không kéo người đang đọc lịch sử xuống cuối; có affordance “tin mới” nếu cần. Skeleton không tạo vùng cuộn thứ hai hoặc padding lồng quá lớn.
+- **IN-13 — Bubble văn bản:** inbound/outbound, avatar, tên/time, reply quote, revoked, AI generated, reactions, gửi thất bại/Thử lại. Nguồn `page.tsx:2477,2506,2556,2563,2571,2584,2649,2661,2686`. Mobile bubble tối đa khoảng 85–90% phần chat khả dụng; tablet/desktop 70–80% nhưng vẫn có max-width đọc được. URL/chuỗi dài phải break; metadata xuống hàng; retry đủ vùng chạm.
+- **IN-14 — Ảnh và lightbox:** thumbnail, load, click phóng lớn, đóng overlay/nút. Nguồn `page.tsx:1495,1501,2633`. Ảnh dùng max-width theo bubble, không chỉ `max-w-xs`; nút đóng hiện ở trong safe-area thay vì `-top-11` có thể lọt khỏi màn hình. Giữ zoom tự nhiên, không chặn pinch-zoom toàn trang.
+- **IN-15 — File:** tên/type/size, xem trực tiếp, tải về, lỗi/format không hỗ trợ. Nguồn `FileMessageBubble.tsx:68,79,98,125`. Bố cục 1–2 hàng cho tên + nút; nút không tranh chiều rộng với filename; tên đầy đủ xem được qua chi tiết trên touch, không chỉ `title`.
+- **IN-16 — Vị trí:** địa chỉ, tọa độ tùy chọn, ảnh bản đồ tùy chọn, mở chỉ đường. Nguồn `LocationMessageBubble.tsx:19,29,47,59,69`. Co theo bubble; địa chỉ dài đọc được; đường dẫn mở bản đồ giữ nguyên.
+- **IN-17 — Danh thiếp:** avatar/tên/phone hoặc no-phone, mã QR nhỏ, mở/đóng QR lớn nội tuyến, Nhắn tin Zalo. Nguồn `ContactMessageBubble.tsx:45,62,86,102,115`. Mobile sắp tên và QR sao cho không chỉ còn 1–2 ký tự; QR mở rộng có max-width 100%; thử quay lại sau mở app bên ngoài.
+- **IN-18 — Sticker:** ảnh đang tải, fallback qua nhiều URL, unavailable fallback, loaded và animation. Nguồn `StickerMessageBubble.tsx:56,64,66,78`. Co trong bubble; placeholder giữ kích thước; giảm chuyển động khi người dùng bật reduced motion.
+- **IN-19 — Menu tin nhắn:** 6 reaction nhanh; reply/forward; thêm menu pin/unpin, revoke chỉ outbound, delete; revoked không có menu. Nguồn `MessageActionBar.tsx:18,48,53,65,107`, `page.tsx:2535,2542`. Đây là P0 mobile: nút chạm và menu/sheet có focus, đóng ngoài, Escape; không phụ thuộc hover; không để menu bị `overflow` của message-list cắt.
+
+### Soạn tin và thông tin hội thoại
+
+- **IN-20 — Soạn tin:** textarea, Enter gửi/Shift+Enter newline, send/loading/disable/double-send guard, upload file/ảnh, reply banner. Nguồn `page.tsx:2859,2922,3069,3076,3110`. Mobile text input tối thiểu 16px, send vùng chạm 44px; Enter trên bàn phím mềm ưu tiên xuống dòng hoặc hành vi được thiết kế rõ, nút Gửi luôn có; kiểm thử IME đang composition không gửi nhầm. Giữ phần upload pending/error và không tạo hai send handler.
+- **IN-21 — Emoji:** search/clear, recent lưu localStorage, category tabs, grid, empty recent/no-result, select. Nguồn `EmojiPicker.tsx:111,162,186,232,245`. Popup rộng 320px đặt lệch theo nút hiện dễ vượt mép ở 320–390px. Mobile sheet rộng viewport, grid auto-fit với cell 44px; tablet/desktop collision-aware popover. Tránh autoFocus search làm bật bàn phím không cần thiết khi người dùng chỉ muốn chọn emoji.
+- **IN-22 — Trả lời nhanh:** chip cuộn ngang, fallback mẫu khi chưa có DB, lọc scope kênh, slash suggestion, Enter/Tab chọn đầu tiên, biến tên/phone/staff/ngày/giờ. Nguồn `page.tsx:1319,1344,2879,3037,3078`. Tách hàng chip khỏi nhóm công cụ cố định trên mobile; sheet tìm mẫu khi thiếu chỗ, luôn giữ cả chip và slash behavior cho bàn phím cứng.
+- **IN-23 — Công cụ mở rộng:** gửi sản phẩm, yêu cầu AI (loading), menu 256px nằm trên toolbar. Nguồn `page.tsx:2999`. Mobile sheet action, tablet/desktop popover giới hạn theo viewport; đóng menu rồi mở modal phải trả focus hợp lý.
+- **IN-24 — Gợi ý AI:** provider, cảnh báo cần người thật, text dài, thẻ sản phẩm ngang, bỏ qua, chèn vào ô soạn, gửi ngay kèm sản phẩm. Nguồn `page.tsx:2732,2738,2758,2773,2784`. Không cho banner dài chiếm toàn bộ chiều cao chat khi bàn phím mở; tóm tắt/mở rộng, action 2 hàng khi cần; giữ draft/suggestion khi đổi orientation.
+- **IN-25 — Sidebar thông tin:** tên/avatar/group/cá nhân/platform/merged count, sửa khách hàng, nhãn hội thoại. Nguồn `page.tsx:3128,3142,3176,3187`. Mobile màn phụ, tablet drawer; nội dung cùng một component với desktop để không sao chép tag mutation.
+- **IN-26 — Lịch sử bàn giao:** mở/đóng accordion, ASSIGN/REASSIGN/SELF_CLAIM/UNASSIGN, người chuyển/người nhận/reason/timestamp. Nguồn `page.tsx:3213,3231`. Mobile bỏ vùng cuộn lồng 220px khi có thể, ưu tiên trang/sheet cuộn tự nhiên; reason và tên dài wrap.
+- **IN-27 — Tệp đã trao đổi:** 3 accordion ảnh/video, file, link; count, ảnh 4 cột, xem tất cả/thu gọn, tải file, domain/full URL và mở ngoài. Nguồn `page.tsx:3279,3301,3314,3326,3379`. Grid theo width thực; 3–4 cột tùy sheet, không giữ số cột theo viewport bên ngoài. Nguồn hiện không có một player audio/video riêng; giữ coverage theo renderer thực sự dùng, không suy diễn thêm tính năng từ tên accordion.
+
+### Cửa sổ và xác nhận của Inbox
+
+- **IN-28 — Thùng rác:** loading, empty, row avatar/name/platform/snippet, khôi phục, xóa vĩnh viễn, count/footer/đóng. Nguồn `page.tsx:3439,3463,3477,3495,3515`. Mobile dialog toàn màn hình, mỗi row dùng action dưới metadata; không để hai nút `shrink-0` ép mất tên.
+- **IN-29 — Xác nhận xóa vĩnh viễn:** mô tả hậu quả, hủy, xác nhận; lớp z-60 trên thùng rác. Nguồn `page.tsx:3530`. Dialog ngắn có scroll khi height thấp; khóa focus đúng overlay trên cùng và trả về thùng rác sau hủy.
+- **IN-30 — Chuyển hội thoại:** search staff; reason bắt buộc với Staff; quick reason chips; staff/manager avatar, tôi/đang giữ/role; loading/no-result; select; unassign chỉ OrgAdmin/Manager; footer. Nguồn `page.tsx:3779,3806,3813,3864,3903,3919,3943,4018`. Mobile sheet toàn màn hình; giới hạn `min-h-[200px]` và header/footer hiện tại cần nới theo keyboard; footer có wrap. Chỉ hiển thị người có channel access, không OrgAdmin trong recipient list.
+- **IN-31 — Gửi sản phẩm:** tên/code/featured/ảnh/giá/gốc, search, loading, empty, button gửi, footer đóng. Nguồn `page.tsx:3571,3577,3614,3638`. Mobile ảnh + tên/code thành hàng đầu, giá/gửi hàng sau; bỏ `min-h-[300px]` khi viewport thấp; thêm riêng no-search-result nếu kết quả lọc rỗng.
+- **IN-32 — Tạo/sửa tin hẹn giờ:** thời gian local, ONCE/DAILY/WEEKLY/MONTHLY, text, upload/remove/preview image, validation thời gian quá khứ/nội dung rỗng, submitting/error/success. Nguồn `ScheduledMessageModal.tsx:97,157,188,276`. Form một cột mobile, hai cột chỉ khi dialog đủ rộng; tránh native datetime overflow; nút xác nhận sticky trong vùng dialog, không bị bàn phím che.
+- **IN-33 — Chuyển tiếp:** preview, search, selected count, nhiều hội thoại/check, empty, gửi/loading/error/success. Nguồn `ForwardMessageModal.tsx:68,69,80,103,111,169`. Hiện width 420px không max-width và overlay không padding. Mobile toàn màn hình hoặc width calc trừ lề, danh sách co dãn theo keyboard; giữ selection khi scroll/search, không forward vào cuộc hiện tại.
+- **IN-34 — Preview tài liệu:** PDF; HTML Hiển thị/Mã nguồn; Office qua viewer ngoài; TXT/CSV/JSON/LOG; unsupported; download/open-tab/close. Nguồn `FilePreviewModal.tsx:26,45,68,124`. Mobile header 2 hàng, HTML tabs ở hàng riêng, close luôn hiện; `85vh` đổi sang chiều cao khả dụng. Viewer ngoài không bảo đảm responsive nội dung, nên nút mở ngoài/tải luôn truy cập được và có loading/error fallback.
+- **IN-35 — Native confirmations:** hủy lịch, revoke/delete message, merge/unmerge khách; cần kiểm tra riêng khi đổi overlay architecture. Nguồn `page.tsx:357,2535,2542`, `CustomerDetailModal.tsx:225,247`. Nếu chuyển sang primitive dialog chung phải giữ semantics destructive, confirm text và trạng thái sau hủy.
+
+## 3. Coverage manifest — modal dùng chung
+
+- **SH-01 — CustomerDetailModal / thông tin:** avatar header/name/merged badge, tên/phone/ngày sinh, nhãn nhiều chọn theo channel/count, metadata platform/channel/created; loading detail và lỗi hiện đang im lặng. Nguồn `CustomerDetailModal.tsx:143,308,340,376,573`. Mobile 1 cột; tablet form này max-width chỉ `sm:max-w-xl` nên `md:grid-cols-3` không tự bảo đảm 3 cột dễ dùng: đề xuất 1–2 cột theo container, phone dùng inputMode phù hợp, nhãn dài wrap.
+- **SH-02 — CustomerDetailModal / ghi chú:** nhập/thêm/disabled/loading, danh sách/empty, metadata tác giả/date, xóa. Nguồn `CustomerDetailModal.tsx:411,446,455,468`. Tránh notes nested-scroll khó vuốt; note/author/long URL wrap; tăng vùng chạm xóa 24px hiện tại.
+- **SH-03 — CustomerDetailModal / gộp:** duplicate candidates + merge, merge history + undone + undo, native confirms. Nguồn `CustomerDetailModal.tsx:483,520`. Mobile danh tính + hành động rõ ràng, có thể mở full text log bị truncate; giữ `canMerge` role gating và loading từng row.
+- **SH-04 — CustomerDetailModal / footer:** Mở nhắn tin tùy callback, Hủy, Cập nhật/Đang lưu. Nguồn `CustomerDetailModal.tsx:582`. Hiện footer flex không wrap; 3 CTA có thể vượt 320–390px. Mobile primary full-width, secondary xếp hàng riêng; dialog scroll body, footer không phủ form.
+- **SH-05 — CreateOrderModal / người nhận:** tên, SĐT bắt buộc, địa chỉ, header badge; nguồn `CreateOrderModal.tsx:200,267,307`. Một cột mobile, số điện thoại gọi bàn phím số/tel; label không truncate.
+- **SH-06 — CreateOrderModal / sản phẩm:** chọn kho, thêm tùy biến, search/tải/empty, danh sách chọn, sửa tên, đơn giá, trừ/cộng SL, thành tiền, xóa; nguồn `CreateOrderModal.tsx:347,380,435,445,478`. Đây là P0 modal: controls hiện `w-28 + quantity + w-24` cùng hàng `shrink-0` rộng hơn mobile. Mỗi sản phẩm thành card 2–3 hàng: danh tính; giá/SL; tổng/xóa. Không cần bảng cuộn ngang cho thao tác chốt đơn thường xuyên.
+- **SH-07 — CreateOrderModal / thanh toán:** COD/chuyển khoản/tiền mặt, ghi chú khách/nội bộ, phí ship, giảm giá, tạm tính/tổng, hủy/xác nhận/loading. Nguồn `CreateOrderModal.tsx:529,572,614`. Mobile 1 cột, tổng và CTA truy cập được ở cuối/sticky, formatter và payload dùng lại hiện có. Test nhiều item, số tiền lớn, quantity min 1, giảm giá > subtotal, lỗi submit giữ data.
+- **SH-08 — PaymentQrModal / pending:** timer, QR, bank/name/account number/amount/order code, copy 2 trường, polling, hướng dẫn, hủy, close. Nguồn `PaymentQrModal.tsx:114,115,137,167,185,193,227,245`. Container hiện không max-height/scroll, QR cố định 224px cộng padding lớn. Mobile dialog có body scroll + safe-area, QR hình vuông co theo khoảng trống và vẫn rõ; bank/name/code dài xuống dòng; copy có vùng chạm riêng. Hỗ trợ dùng cùng điện thoại bằng copy thông tin và nếu sản phẩm chấp thuận thì tải ảnh QR, không bắt buộc quét từ một thiết bị khác.
+- **SH-09 — PaymentQrModal / kết quả:** pending → paid (auto-success callback sau 2s), expired, cancelled, polling failure, đóng rồi mở đơn mới, background/foreground. Nguồn `PaymentQrModal.tsx:26,43,67,103,138,151`. Hiện `cancelled` không có body và state không reset theo order mới: ghi nhận làm rủi ro kiểm thử, không coi là lỗi CSS. Không tạo lại order hoặc duplicate polling khi đổi orientation/breakpoint; không báo mất kết nối là hết hạn. Test QR image error và trạng thái retry riêng.
+
+## 4. Coverage manifest — route Ticket
+
+- **TK-01 — Route/list navigation:** `/dashboard/tickets`, query `?id=`, auto chọn item đầu tiên; search/status làm fetch lại, create success chọn ticket; URL dùng replaceState. Nguồn `tickets/page.tsx:51,79,235,240`. Mobile phải quyết định pane độc lập selectedId và history; deep link filtered-out không tự chọn nhầm ticket khác. Dùng lại services/controller, không tạo bản mobile riêng gọi API.
+- **TK-02 — Header và danh sách:** Topbar, title/description, tạo ticket, search, 5 status chips, count reply, mã/time/subject/snippet/status/priority. Nguồn `tickets/page.tsx:258,261,283,286,304,353`. CTA rõ trên mobile, chip cuộn ngang, row text + metadata co dãn; chữ 9–11px hiện quá nhỏ cho nhiều nội dung nghiệp vụ.
+- **TK-03 — Loading/error/empty:** suspense page, list loading/no results/create first, detail loading/no selection, API failures hiện qua toast. Nguồn `tickets/page.tsx:37,82,110,325,423,434`. Thêm error/retry có layout tương tự loading/empty; tránh auto mở detail khi list vừa tải lần đầu mobile.
+- **TK-04 — Header chi tiết:** mã/status/priority/category, subject, đóng ticket/loading, closed timestamp. Nguồn `TicketChatPane.tsx:132,134,161`. `max-w-[70%]` tên header phải chuyển `w-full/min-w-0` hoặc phân hàng; mobile Quay lại + subject + menu, metadata mở rộng; subject đầy đủ có thể xem, không chỉ line-clamp-1.
+- **TK-05 — Lịch sử trao đổi:** yêu cầu ban đầu, replies admin/user, avatar, author, time, badge initial request, dedupe replies. Nguồn `TicketChatPane.tsx:194,196,225,269`. Bubble 85% hiện thiếu break-word cho token dài và metadata flex chưa wrap; sửa wrapping, min-width, avatar/content theo width; giữ dedupe logic.
+- **TK-06 — Composer:** multiline, Enter/Shift+Enter, send/sending/disabled, helper text, gửi vào resolved tự chuyển in_progress. Nguồn `TicketChatPane.tsx:69,94,290,323`. Tương tự Inbox về dvh/safe-area/IME; helper text wrap hoặc ẩn chỉ phần phím tắt trên touch; draft cần gắn ticketId để không đi lạc khi chuyển pane/ticket.
+- **TK-07 — Ticket đóng:** native confirm đóng; warning quy tắc 24h; timestamp; input disabled; thông báo tạo ticket mới. Nguồn `TicketChatPane.tsx:101,180,297,327`. Không sửa quy tắc business trong đợt responsive; banner có thể collapse để lịch sử vẫn đọc được trên landscape.
+- **TK-08 — Tạo ticket:** subject >=5 ký tự, category 5 lựa chọn (general/billing/bug/feature_request/security), priority 4 mức, description >=10, submitting/error/success/reset, Hủy/Gửi. Nguồn `CreateTicketModal.tsx:40,88,118,157,172`. `grid-cols-2` cố định phải thành 1 cột mobile; dialog hiện không giới hạn chiều cao/scroll nên cần viewport-aware shell; native/Radix select không vượt bàn phím; validation tập trung field lỗi thay vì chỉ toast.
+
+## 5. Thành phần đang dùng, phụ thuộc và rủi ro
+
+- **Đang dùng:** cả 14 file trong `components/inbox` đều được mount trực tiếp hoặc gián tiếp từ Inbox. `FilePreviewModal` được mount qua `FileMessageBubble.tsx:125`; `TicketChatPane` và `CreateTicketModal` được mount từ `tickets/page.tsx`.
+- **Shared callers:** CustomerDetailModal từ `inbox/page.tsx:3727` và `customers/page.tsx:728`; CreateOrderModal từ `inbox/page.tsx:3763` và `orders/page.tsx:1005`; PaymentQrModal từ `settings/payment/page.tsx:777`. PaymentQrModal **không** phải bước của CreateOrderModal. Không có UI component orphan trong nhóm này. Inbox còn một số import primitive không dùng (như Dialog/Input/Textarea) nhưng đó không phải màn hình ẩn cần xây responsive.
+- **Shared foundations:** `Topbar`, dashboard shell, `Dialog`, `DropdownMenu`, `Select`, `Input`, `Textarea`, `Button`, avatar/tag. Primitive Dialog hiện đã dùng Radix Portal và width trừ lề (`ui/dialog.tsx:59`), nhưng không có default max-height hoặc scroll body. Cần mở rộng có chủ đích, tránh sửa global làm mọi popup đổi trải nghiệm ngoài kiểm soát.
+- **State/realtime:** messages cache, selected ID, active ref, socket join/leave/update/delete/reaction/typing, polling, drafts, focus và scroll là phần dễ regress khi tách component. Dùng một controller/state tree; component mobile/desktop chỉ thay trình bày. Không unmount/remount controller theo media query.
+- **Quyền:** Staff mặc định tab mine (`inbox/page.tsx:219`); Staff/Manager tự nhận, Staff chỉ chuyển hội thoại của mình và không chuyển khi VIP lock, OrgAdmin/Manager lock/unassign/merge; recipient theo channel access (`page.tsx:189,193,1969,1991,2292,3734,3813`). Responsive không làm lộ thêm action bằng cách đưa toàn bộ nút vào menu chung không có guard.
+- **Mất kết nối và xác nhận:** menu/overlay mới phải giữ disabled và confirmation hiện có; overlay disconnect không chặn Quay lại. Chuẩn hóa z-index và focus của các tầng trash → hard-delete, chat → file-preview, detail → customer form.
+- **Phụ thuộc ngoài:** Office viewer, Zalo link/QR, map URL, upload media, payment polling, native file/date/time pickers. Chỉ bảo đảm responsive phần UI chủ động kiểm soát; có fallback khi viewer không tải được. Test thiết bị thật với keyboard và chuyển app, không chỉ screenshot desktop co cửa sổ.
+- **Package/test:** frontend có React 19.2.4, Next 16.2.12, Tailwind 4.3.3, Radix, Jest/ts-jest; chưa có test runner trình duyệt hoặc React Testing Library trong package được đọc. Existing tests chỉ có service/payment/shell ở phạm vi scan, chưa có test Inbox/Ticket. Audit dependency trước khi chọn test setup; đọc docs Next đi kèm node_modules trước triển khai. Không cần backend/schema migration cho việc bố trí responsive nếu không thêm dữ liệu mới.
+
+## 6. Trình tự triển khai và tiêu chí nghiệm thu
+
+1. **Nền tảng shell/overlay:** chốt breakpoint theo width nội dung, safe-area, chiều cao động, focus/scroll lock, target touch và typography. Xác nhận wrapper Drawer/Dialog có thể tái dùng từ Radix hiện có; chưa thêm thư viện chỉ vì cần mobile.
+2. **Inbox navigation + state:** tạo presentation cho list/chat/detail; test deep links, Back, resize/rotate, account/filter, keep drafts + scroll; sau đó mới đổi từng toolbar/bubble/menu.
+3. **Inbox interactions:** message action sheet, composer/keyboard, banners, emoji, reply/scheduled/product/AI; kiểm tra đầy đủ IN-01..IN-35.
+4. **Shared modal:** một owner cho SH-01..SH-09, chạy regression tất cả callers customers/orders/payment bên cạnh Inbox. Tách commit sửa lỗi state existing nếu xác nhận có lỗi, không lẫn âm thầm vào CSS.
+5. **Ticket:** list/detail presentation + deep links, rồi TK-02..TK-08. Tái dùng contract scroll/composer/overlay; không trộn message business logic giữa Ticket và Inbox.
+6. **Kiểm chứng:** test hành vi meaningful cho logic pane/history/state, integration API/socket mock, browser visual + functional; >90% coverage phần logic mới theo skill. Không chỉ snapshot JSX hoặc test phản chiếu class CSS.
+
+### Ma trận kiểm chứng tối thiểu cho nhóm này
+
+- Width 320, 360, 390, 430, 767, 768, 820, 1024, 1199, 1200, 1280, 1440; portrait/landscape; thêm cửa sổ thấp 667×375, browser zoom 200%, iPad split-screen. iOS Safari và Android Chrome với bàn phím mềm, desktop Chromium/Firefox theo hỗ trợ dự án.
+- Không có document horizontal overflow ở bất kỳ pane/modal nào. Horizontal scrolling chỉ bên trong nơi được thiết kế: quick-reply chips, category/status chips, AI product cards hoặc viewer tài liệu.
+- Ở mobile chỉ pane hoạt động có thể nhận focus; Back đóng overlay trước, rồi quay list; không mất filter/draft. Direct link đúng conv/ticket, reload và Back/Forward rõ ràng.
+- Mỗi overlay mở/đóng bằng nút và keyboard; focus đi vào đúng vùng, trở về trigger, nền không cuộn; có nhãn truy cập cho mọi icon-only button. Không có action chỉ thấy bằng hover.
+- Gửi text tiếng Việt đang composition, multiline, emoji, media; mở bàn phím ở cuối lịch sử; hẹn giờ datetime; đóng/mở keyboard liên tục; send chỉ một request và một optimistic bubble.
+- Cuộn tải tin cũ không nhảy vị trí; ảnh/sticker tải muộn và realtime tin mới không phá vị trí đang đọc; chuyển hội thoại không hiện tin cũ; resize không tạo thêm socket/polling hay xóa bản nháp.
+- Fixtures: tên/nhãn/account/staff/product dài 80–200 ký tự, URL dài không dấu cách, nhiều badge, 20+ notes, 10+ order items, số tiền lớn, 3 pins + 3 schedules + AI suggestion + keyboard đồng thời; avatar/media lỗi; network chậm/failed/retry.
+- Quyền Staff/Manager/OrgAdmin, private/group, assigned/unassigned/VIP, 0 channel, disconnected channel, resolved, all ticket statuses, paid/expired/cancelled. Không có thao tác quyền mới xuất hiện do responsive.
+- Chốt nghiệm thu bằng ảnh từng ID và tương tác trọng yếu tại mobile/tablet/desktop; một route chỉ được đánh dấu hoàn tất khi tất cả ID và trạng thái liên quan đều có kết quả, kèm lỗi còn mở nếu có.

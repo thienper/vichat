@@ -45,11 +45,24 @@ interface CurrentUser {
   role?: string;
 }
 
-const ROLE_LABELS: Record<StaffMember['role'], { label: string; bg: string }> = {
+const ROLE_LABELS: Record<string, { label: string; bg: string }> = {
   orgadmin: { label: 'Chủ DN', bg: 'bg-cyan-500 text-white' },
+  org_admin: { label: 'Chủ DN', bg: 'bg-cyan-500 text-white' },
+  admin: { label: 'Chủ DN', bg: 'bg-cyan-500 text-white' },
   manager: { label: 'Quản lý', bg: 'bg-violet-500 text-white' },
   staff: { label: 'Nhân viên', bg: 'bg-slate-500 text-white' },
+  agent: { label: 'Nhân viên', bg: 'bg-slate-500 text-white' },
+  user: { label: 'Nhân viên', bg: 'bg-slate-500 text-white' },
 };
+
+function getRoleBadge(role?: string): { label: string; bg: string } {
+  if (!role) return { label: 'Nhân viên', bg: 'bg-slate-500 text-white' };
+  const key = role.toLowerCase().replace(/[-_]/g, '');
+  if (ROLE_LABELS[key]) return ROLE_LABELS[key];
+  if (key.includes('admin')) return { label: 'Chủ DN', bg: 'bg-cyan-500 text-white' };
+  if (key.includes('manage')) return { label: 'Quản lý', bg: 'bg-violet-500 text-white' };
+  return { label: role, bg: 'bg-slate-500 text-white' };
+}
 
 const ACTION_LABELS: Record<string, string> = {
   CREATE: 'Tạo',
@@ -249,11 +262,11 @@ export default function StaffPage() {
   return (
     <>
       <Topbar title="Quản lý Nhân viên" />
-      <div className="flex-1 overflow-y-auto p-6 space-y-5 select-none bg-slate-50/50">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-5 select-none bg-slate-50/50">
         {/* ── Quota banner ──────────────────────────────────────── */}
         {quota && (
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-2xs">
-            <div className="flex items-center justify-between gap-4">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-3.5 sm:p-4 shadow-2xs">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center font-bold shrink-0">
                   <UsersIcon className="w-5 h-5" />
@@ -261,10 +274,6 @@ export default function StaffPage() {
                 <div className="min-w-0">
                   <span className="font-bold text-sm text-slate-800 flex items-center gap-2">
                     Hạn mức nhân viên
-                    {/* TODO(local-dev): chip 'Đã đầy' / 'Sắp đầy' đang được tạm ẩn vì
-                        backend quota check đã được comment. Bật lại khi go-live. */}
-                    {null}
-                    {null}
                   </span>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Đang dùng <strong className="text-slate-700">{quota.current}</strong> /{' '}
@@ -272,7 +281,7 @@ export default function StaffPage() {
                   </p>
                 </div>
               </div>
-              <div className="w-40 sm:w-56">
+              <div className="w-full sm:w-56">
                 <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
                   <div
                     className={`h-full ${quotaBarColor} transition-all duration-500`}
@@ -288,15 +297,15 @@ export default function StaffPage() {
         )}
 
         {/* ── Search + Filters + Actions ──────────────────────── */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+            <div className="relative flex-1 sm:flex-initial">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Tìm theo username, email, tên, SĐT…"
-                className="pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-medium w-72 focus:border-primary-500 focus:ring-2 focus:ring-primary-100 outline-none transition"
+                className="pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-medium w-full sm:w-72 focus:border-primary-500 focus:ring-2 focus:ring-primary-100 outline-none transition"
               />
             </div>
             <select
@@ -321,7 +330,7 @@ export default function StaffPage() {
             <button
               onClick={() => loadAll(true)}
               disabled={refreshing}
-              className="w-10 h-10 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 flex items-center justify-center transition cursor-pointer"
+              className="w-10 h-10 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 flex items-center justify-center transition cursor-pointer shrink-0"
               title="Làm mới"
             >
               <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
@@ -330,10 +339,8 @@ export default function StaffPage() {
 
           <button
             onClick={() => setCreateOpen(true)}
-            // TODO(local-dev): nút Thêm NV đang luôn enable vì quota check bị tắt ở backend.
-            // Bật lại: disabled={quota != null && quota.percent >= 100}
             disabled={false}
-            className="px-4 py-2.5 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 active:scale-[0.99] transition cursor-pointer shadow-md shadow-blue-500/20 flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-4 py-2.5 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 active:scale-[0.99] transition cursor-pointer shadow-md shadow-blue-500/20 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed w-full lg:w-auto"
           >
             <UserPlus className="w-4 h-4" /> Thêm nhân viên
           </button>
@@ -498,7 +505,7 @@ function StaffRow({
   onViewAudit: () => void;
   onAssignChannels?: () => void;
 }) {
-  const role = ROLE_LABELS[member.role];
+  const role = getRoleBadge(member?.role);
   const isOrgAdmin = myRole === 'orgadmin';
   const canEdit = isMe || isOrgAdmin || (myRole === 'manager' && member.role === 'staff');
   const canToggle = !isMe && canEdit;
@@ -513,7 +520,7 @@ function StaffRow({
       <td className="py-3.5 px-5">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-violet-500 to-indigo-500 text-white text-xs font-black flex items-center justify-center shrink-0">
-            {(member.displayName || member.username).charAt(0).toUpperCase()}
+            {(member.displayName || member.username || '?').charAt(0).toUpperCase()}
           </div>
           <div className="min-w-0">
             <div className="font-bold text-slate-800 truncate flex items-center gap-2">
@@ -548,10 +555,10 @@ function StaffRow({
       <td className="py-3.5 px-5">
         <div className="flex items-center gap-3 text-[11px] text-slate-600">
           <span className="inline-flex items-center gap-1">
-            <Inbox className="w-3 h-3" /> {member.workload.assignedConversations}
+            <Inbox className="w-3 h-3" /> {member.workload?.assignedConversations ?? 0}
           </span>
           <span className="inline-flex items-center gap-1">
-            <Briefcase className="w-3 h-3" /> {member.workload.assignedCustomers}
+            <Briefcase className="w-3 h-3" /> {member.workload?.assignedCustomers ?? 0}
           </span>
         </div>
       </td>
@@ -1520,8 +1527,8 @@ function ModalShell({
 }) {
   return (
     <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
-      <div className={`bg-white rounded-3xl shadow-2xl border border-slate-200 ${maxWidth} w-full overflow-hidden animate-in zoom-in-95 duration-150`}>
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+      <div className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-[95vw] ${maxWidth} max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150`}>
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 shrink-0">
           <div className="flex items-center gap-2.5 text-primary-600">{icon}<h3 className="text-base font-bold text-slate-800">{title}</h3></div>
           <button
             onClick={onClose}
@@ -1530,7 +1537,9 @@ function ModalShell({
             <X className="w-4 h-4" />
           </button>
         </div>
-        {children}
+        <div className="flex-1 overflow-y-auto">
+          {children}
+        </div>
       </div>
     </div>
   );

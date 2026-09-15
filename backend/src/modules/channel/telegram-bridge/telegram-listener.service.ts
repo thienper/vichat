@@ -637,8 +637,13 @@ export class TelegramListenerService implements OnModuleInit {
       this.logger.log(`Đã kích hoạt bộ lắng nghe Telegram cho tài khoản: ${channel.name} (${channel.uid})`);
     } catch (err) {
       this.logger.error(`Lỗi khi khởi tạo bộ lắng nghe Telegram cho ${channel.name}:`, err);
-      // Cleanup client hỏng khỏi map
+      // Cleanup client hỏng khỏi map và đánh dấu disconnected trong DB
       this.activeTelegramClients.delete(channel.id);
+      this.telegramChannelMeta.delete(channel.id);
+      await this.prisma.channel.update({
+        where: { id: channel.id },
+        data: { isConnected: false },
+      }).catch(() => {});
     }
   }
 

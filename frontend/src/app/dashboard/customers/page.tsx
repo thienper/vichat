@@ -326,21 +326,21 @@ export default function CustomersPage() {
   return (
     <>
       <Topbar title="Quản lý khách hàng (CRM 1-on-1)" />
-      <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-muted/30">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-3 sm:space-y-4 bg-muted/30">
         {/* Notice Header Banner */}
         <Card className="border-border/80 shadow-none">
-          <CardContent className="flex items-center gap-3 py-1">
-            <div className="w-9 h-9 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0">
-              <Users className="w-5 h-5" />
+          <CardContent className="flex items-center gap-2.5 sm:gap-3 p-3 sm:py-1">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0">
+              <Users className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-semibold text-sm text-foreground">Khách hàng 1-on-1</span>
-                <span className="text-xs text-muted-foreground">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <span className="font-semibold text-xs sm:text-sm text-foreground">Khách hàng 1-on-1</span>
+                <span className="text-[11px] sm:text-xs text-muted-foreground">
                   Hiển thị {filteredCustomers.length} / {allCustomers.length} KH (Loại trừ chat nhóm)
                 </span>
               </div>
-              <p className="text-xs text-muted-foreground mt-0.5">
+              <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5 hidden sm:block">
                 Click thẻ Nhãn phía trên để lọc nhanh, không cần tải lại trang.
               </p>
             </div>
@@ -348,7 +348,7 @@ export default function CustomersPage() {
         </Card>
 
         {/* Tag Filter Tabs (Lọc tức thì 0ms trên Client) */}
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap overflow-x-auto pb-0.5">
           {tagPillFilters.map((tab) => {
             const isSelected = selectedTagId === tab.id;
             const count = countsByTag[tab.id] ?? 0;
@@ -359,7 +359,7 @@ export default function CustomersPage() {
                 variant={isSelected ? 'default' : 'outline'}
                 size="sm"
                 onClick={() => setSelectedTagId(tab.id)}
-                className="rounded-full"
+                className="rounded-full h-7 sm:h-8 text-xs"
               >
                 {tab.dot && <span className={cn('w-2 h-2 rounded-full', tab.dot)} />}
                 <span>{tab.label}</span>
@@ -375,14 +375,14 @@ export default function CustomersPage() {
         </div>
 
         {/* Channel / Account Badges */}
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap overflow-x-auto pb-0.5">
           <Button
             variant={selectedChannelId === 'all' ? 'default' : 'outline'}
             size="sm"
             onClick={() => setSelectedChannelId('all')}
-            className="rounded-full"
+            className="rounded-full h-7 sm:h-8 text-xs"
           >
-            <Layers className="w-4 h-4" />
+            <Layers className="w-3.5 h-3.5" />
             <span>Tất cả TK Kênh</span>
           </Button>
           {channels.map((ch) => {
@@ -394,16 +394,16 @@ export default function CustomersPage() {
                 variant={isSelected ? 'default' : 'outline'}
                 size="sm"
                 onClick={() => setSelectedChannelId(ch.id)}
-                className="rounded-full"
+                className="rounded-full h-7 sm:h-8 text-xs"
               >
                 {ch.avatarUrl ? (
-                  <img src={ch.avatarUrl} alt={ch.name} className="w-5 h-5 rounded-full object-cover shrink-0" />
+                  <img src={ch.avatarUrl} alt={ch.name} className="w-4 h-4 sm:w-5 sm:h-5 rounded-full object-cover shrink-0" />
                 ) : (
-                  <div className="w-5 h-5 rounded-full bg-emerald-500 flex items-center justify-center text-white text-[10px] font-extrabold">
+                  <div className="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-emerald-500 flex items-center justify-center text-white text-[9px] sm:text-[10px] font-extrabold">
                     {letter}
                   </div>
                 )}
-                <span>{ch.name}</span>
+                <span className="truncate max-w-[120px]">{ch.name}</span>
               </Button>
             );
           })}
@@ -411,7 +411,7 @@ export default function CustomersPage() {
 
         {/* Customer Groups / Audience Badges */}
         <Card className="border-border/80 shadow-none">
-          <CardContent className="flex items-center gap-2 flex-wrap py-1">
+          <CardContent className="flex items-center gap-1.5 sm:gap-2 flex-wrap p-2.5 sm:py-1">
             <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1 shrink-0 mr-1">
               <Users className="w-3.5 h-3.5 text-primary" /> Nhóm đối tượng:
             </span>
@@ -419,7 +419,7 @@ export default function CustomersPage() {
               variant={selectedGroupId === 'all' ? 'secondary' : 'outline'}
               size="sm"
               onClick={() => setSelectedGroupId('all')}
-              className="rounded-full"
+              className="rounded-full h-7 text-xs"
             >
               Tất cả đối tượng
             </Button>
@@ -431,7 +431,7 @@ export default function CustomersPage() {
                   key={grp.id}
                   variant={isSelected ? 'default' : 'outline'}
                   onClick={() => setSelectedGroupId(grp.id)}
-                  className="h-7 px-3 gap-1.5 cursor-pointer text-xs"
+                  className="h-7 px-2.5 gap-1.5 cursor-pointer text-xs"
                 >
                   <span>{grp.name}</span>
                   <span
@@ -457,46 +457,50 @@ export default function CustomersPage() {
 
         {/* Search, Filter Bar & Tag Selector */}
         <Card className="shadow-none">
-          <CardContent className="flex items-center justify-between gap-3 flex-wrap py-1">
-            <div className="flex items-center gap-2 flex-1 min-w-[300px]">
-              <div className="relative flex-1 max-w-[380px]">
+          <CardContent className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 p-3 sm:py-1">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 w-full">
+              <div className="relative flex-1">
                 <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
                 <Input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Tìm theo tên hoặc số điện thoại..."
-                  className="pl-9"
+                  className="pl-9 h-9 text-xs"
                 />
               </div>
 
-              {/* Tag Selector */}
-              <Select value={selectedTagId} onValueChange={setSelectedTagId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Tất cả nhãn" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Tất cả nhãn</SelectItem>
-                  {Array.from(tagMap.values()).map((t) => (
-                    <SelectItem key={t.id} value={String(t.id)}>
-                      {t.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <div className="flex items-center gap-2">
+                {/* Tag Selector */}
+                <div className="flex-1 sm:w-44">
+                  <Select value={selectedTagId} onValueChange={setSelectedTagId}>
+                    <SelectTrigger className="h-9 text-xs">
+                      <SelectValue placeholder="Tất cả nhãn" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Tất cả nhãn</SelectItem>
+                      {Array.from(tagMap.values()).map((t) => (
+                        <SelectItem key={t.id} value={String(t.id)}>
+                          {t.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-              <Button onClick={() => loadCustomers()}>
-                <Filter className="w-3.5 h-3.5" /> Tìm kiếm
-              </Button>
+                <Button onClick={() => loadCustomers()} className="h-9 text-xs shrink-0 cursor-pointer">
+                  <Filter className="w-3.5 h-3.5" /> Tìm kiếm
+                </Button>
+              </div>
             </div>
 
             {/* Save Segment button */}
-            <div className="flex items-center gap-2">
-              <Badge variant="secondary" className="h-7 px-3 gap-1.5">
-                <Users className="w-3.5 h-3.5 text-muted-foreground" />
-                {activeGroupObj ? `Đang chọn: ${activeGroupObj.name} (${activeGroupObj.count})` : `Tất cả đối tượng`}
+            <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+              <Badge variant="secondary" className="h-8 px-3 gap-1.5 text-xs truncate">
+                <Users className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                <span className="truncate">{activeGroupObj ? `Đang chọn: ${activeGroupObj.name} (${activeGroupObj.count})` : `Tất cả đối tượng`}</span>
               </Badge>
-              <Button variant="outline" size="sm" onClick={handleOpenCreateGroupModal}>
+              <Button variant="outline" size="sm" onClick={handleOpenCreateGroupModal} className="h-8 text-xs shrink-0 cursor-pointer">
                 <Save className="w-3.5 h-3.5" /> Lưu đối tượng
               </Button>
             </div>
@@ -815,7 +819,7 @@ export default function CustomersPage() {
           </div>
 
           {/* Footer */}
-          <DialogFooter className="px-6 py-3 border-t mx-0 mb-0 rounded-b-xl">
+          <DialogFooter className="px-6 py-4 border-t rounded-b-xl">
             <Button variant="secondary" onClick={() => setShowCreateGroupModal(false)}>
               Hủy
             </Button>

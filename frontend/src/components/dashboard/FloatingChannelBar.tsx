@@ -44,7 +44,7 @@ export default function FloatingChannelBar({ className = '' }: FloatingChannelBa
         </div>
 
         {/* Right Floating Channel Cards Cluster */}
-        <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
+        <div className="flex items-center gap-2 sm:gap-2.5 overflow-x-auto pb-1 scrollbar-none sm:flex-wrap">
           {channels.map((ch) => (
             <div
               key={ch.id}

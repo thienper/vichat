@@ -74,18 +74,18 @@ export default function TrashPage() {
   return (
     <>
       <Topbar title="Thùng rác & Khôi phục dữ liệu" />
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
         {/* Banner Notice */}
         <Card className="border-border bg-card shadow-xs">
-          <CardContent className="p-4 flex items-center justify-between flex-wrap gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-muted text-muted-foreground flex items-center justify-center font-bold shrink-0">
+          <CardContent className="p-3 sm:p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
+            <div className="flex items-center gap-2.5 sm:gap-3">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-muted text-muted-foreground flex items-center justify-center font-bold shrink-0">
                 <Trash2 className="w-4 h-4" />
               </div>
               <div>
                 <h3 className="font-semibold text-foreground text-xs">Quản lý các mục đã Xóa mềm</h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Các cuộc hội thoại & khách hàng ở đây đã bị ẩn khỏi Hộp thư và CRM. Bạn có thể <strong>Khôi phục</strong> về vị trí cũ hoặc <strong>Xóa vĩnh viễn</strong>.
+                <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5">
+                  Các cuộc hội thoại &amp; khách hàng ở đây đã bị ẩn khỏi Hộp thư và CRM. Bạn có thể <strong>Khôi phục</strong> về vị trí cũ hoặc <strong>Xóa vĩnh viễn</strong>.
                 </p>
               </div>
             </div>
@@ -93,7 +93,7 @@ export default function TrashPage() {
               variant="outline"
               size="sm"
               asChild
-              className="text-xs font-semibold gap-1.5 shrink-0"
+              className="text-xs font-semibold gap-1.5 shrink-0 w-full sm:w-auto justify-center"
             >
               <Link href="/dashboard/inbox">
                 <ArrowLeft className="w-3.5 h-3.5" /> Quay lại Hộp thư

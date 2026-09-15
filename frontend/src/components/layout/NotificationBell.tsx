@@ -9,6 +9,7 @@ import {
   MessageSquare,
   Send,
   Sparkles,
+  Settings,
 } from 'lucide-react';
 import {
   Popover,
@@ -23,6 +24,8 @@ import {
   NotificationItem,
 } from '@/services/notification.service';
 import { getInboxSocket } from '@/lib/socket';
+import { playNotificationSound, showDesktopNotification } from '@/lib/sound';
+import NotificationSettingsModal from './NotificationSettingsModal';
 import toast from 'react-hot-toast';
 
 function formatRelativeTime(dateStr: string): string {
@@ -52,6 +55,7 @@ interface SocketCustomerMessagePayload {
   id?: string;
   senderType?: string;
   isOutbound?: boolean;
+  direction?: 'inbound' | 'outbound';
   content?: string;
   conversationId?: string;
 }
@@ -61,6 +65,7 @@ export default function NotificationBell() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadIds, setUnreadIds] = useState<Set<string>>(new Set());
   const [isOpen, setIsOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
 
   // Khởi tạo & nạp danh sách đã đọc từ localStorage
@@ -83,11 +88,11 @@ export default function NotificationBell() {
     }
   }, []);
 
-  // ───────────────────────── Realtime Socket Updates ─────────────────────────
+  // ───────────────────────── Realtime Socket Updates & Sound ─────────────────────────
   useEffect(() => {
     const socket = getInboxSocket();
 
-    // 1. Phản hồi ticket mới từ SuperAdmin
+    // 1. Phản hồi ticket mới từ SuperAdmin -> Âm thanh hệ thống
     const handleTicketReply = (data: SocketTicketReplyPayload) => {
       const newNotif: NotificationItem = {
         id: `tck-live-${data.reply.id || Date.now()}`,
@@ -100,10 +105,11 @@ export default function NotificationBell() {
 
       setNotifications((prev) => [newNotif, ...prev]);
       setUnreadIds((prev) => new Set([newNotif.id, ...prev]));
+      playNotificationSound('system');
       toast.success('Bạn có phản hồi mới cho ticket hỗ trợ!', { icon: '🎫' });
     };
 
-    // 2. Thông báo hệ thống từ SuperAdmin
+    // 2. Thông báo hệ thống từ SuperAdmin -> Âm thanh hệ thống
     const handleSystemNotif = (data: SocketSystemNotifPayload) => {
       const newNotif: NotificationItem = {
         id: `sys-live-${data.id || Date.now()}`,
@@ -116,12 +122,14 @@ export default function NotificationBell() {
 
       setNotifications((prev) => [newNotif, ...prev]);
       setUnreadIds((prev) => new Set([newNotif.id, ...prev]));
+      playNotificationSound('system');
       toast(data.title || 'Thông báo hệ thống mới', { icon: '📢' });
     };
 
-    // 3. Tin nhắn mới từ khách hàng
+    // 3. Tin nhắn mới từ khách hàng -> Âm thanh tin nhắn
     const handleNewCustomerMessage = (data: SocketCustomerMessagePayload) => {
-      if (data.senderType === 'customer' || data.isOutbound === false) {
+      const isInbound = data.senderType === 'customer' || data.isOutbound === false || data.direction === 'inbound';
+      if (isInbound) {
         const newNotif: NotificationItem = {
           id: `msg-live-${data.id || Date.now()}`,
           title: `Tin nhắn mới từ khách hàng`,
@@ -133,17 +141,28 @@ export default function NotificationBell() {
 
         setNotifications((prev) => [newNotif, ...prev.filter((n) => n.id !== newNotif.id)]);
         setUnreadIds((prev) => new Set([newNotif.id, ...prev]));
+        playNotificationSound('message');
+        showDesktopNotification('Tin nhắn mới từ khách hàng', {
+          body: data.content || 'Bạn có tin nhắn mới từ khách hàng',
+        });
       }
+    };
+
+    // 4. Thông báo giao việc mới cho bản thân -> Âm thanh hệ thống
+    const handleConversationAssigned = () => {
+      playNotificationSound('system');
     };
 
     socket.on('ticket_reply_notification', handleTicketReply);
     socket.on('system_notification', handleSystemNotif);
     socket.on('new_message', handleNewCustomerMessage);
+    socket.on('conversation_assigned', handleConversationAssigned);
 
     return () => {
       socket.off('ticket_reply_notification', handleTicketReply);
       socket.off('system_notification', handleSystemNotif);
       socket.off('new_message', handleNewCustomerMessage);
+      socket.off('conversation_assigned', handleConversationAssigned);
     };
   }, []);
 
@@ -225,7 +244,8 @@ export default function NotificationBell() {
   };
 
   return (
-    <Popover open={isOpen} onOpenChange={setIsOpen}>
+    <>
+      <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
         <Button
           variant="outline"
@@ -259,15 +279,27 @@ export default function NotificationBell() {
             )}
           </div>
 
-          {unreadCount > 0 && (
+          <div className="flex items-center gap-2">
+            {unreadCount > 0 && (
+              <button
+                onClick={markAllAsRead}
+                className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <CheckCheck className="w-3.5 h-3.5" />
+                Đã đọc tất cả
+              </button>
+            )}
             <button
-              onClick={markAllAsRead}
-              className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
+              onClick={() => {
+                setIsOpen(false);
+                setIsSettingsOpen(true);
+              }}
+              className="p-1 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition cursor-pointer"
+              title="Cài đặt thông báo & âm thanh"
             >
-              <CheckCheck className="w-3.5 h-3.5" />
-              Đã đọc tất cả
+              <Settings className="w-3.5 h-3.5" />
             </button>
-          )}
+          </div>
         </div>
 
         {/* Filter Tabs */}
@@ -342,5 +374,12 @@ export default function NotificationBell() {
         </ScrollArea>
       </PopoverContent>
     </Popover>
+
+    {/* Modal Cài đặt Âm thanh & Thông báo */}
+    <NotificationSettingsModal
+      open={isSettingsOpen}
+      onOpenChange={setIsSettingsOpen}
+    />
+  </>
   );
 }

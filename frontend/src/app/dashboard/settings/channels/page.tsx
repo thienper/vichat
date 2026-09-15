@@ -45,6 +45,7 @@ import {
   ZaloFriend,
 } from '@/services/channel.service';
 import PlatformLogo from '@/components/common/PlatformLogo';
+import { playNotificationSound } from '@/lib/sound';
 
 const InstagramIcon = (props: React.SVGProps<SVGSVGElement>) => (
   <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" {...props}>
@@ -85,7 +86,8 @@ export default function ChannelsPage() {
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [checkingIds, setCheckingIds] = useState<Set<string>>(new Set());
+  const [isCheckingAll, setIsCheckingAll] = useState(false);
 
   // QR Modal State (Zalo / Telegram)
   const [modalType, setModalType] = useState<'zalo' | 'telegram' | null>(null);
@@ -149,9 +151,41 @@ export default function ChannelsPage() {
   }, [searchParams]);
 
   /**
-   * Fetch connected channels from backend
+   * Tự động kiểm tra phiên đăng nhập thực tế của tất cả các kênh ngầm (Auto Health Check)
    */
-  const loadChannels = useCallback(async () => {
+  const autoCheckAllChannels = useCallback(async (currentChannels: ChannelItem[]) => {
+    if (!currentChannels || currentChannels.length === 0) return;
+    const allIds = new Set(currentChannels.map((c) => c.id));
+    setCheckingIds(allIds);
+
+    try {
+      const updatedChannels = await ChannelService.checkAllChannelsStatus();
+      if (updatedChannels && updatedChannels.length > 0) {
+        setChannels(updatedChannels);
+
+        // Kiểm tra xem có kênh nào bị disconnected không để cảnh báo
+        const disconnected = updatedChannels.filter((c) => !c.isConnected);
+        if (disconnected.length > 0) {
+          playNotificationSound('system');
+          disconnected.forEach((c) => {
+            toast.error(`Cảnh báo: Tài khoản "${c.name}" (${c.platform}) đã hết hạn phiên đăng nhập! Vui lòng kết nối lại.`, {
+              duration: 6000,
+              icon: '⚠️',
+            });
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('Lỗi auto check phiên đăng nhập:', err);
+    } finally {
+      setCheckingIds(new Set());
+    }
+  }, []);
+
+  /**
+   * Fetch connected channels from backend và tự động kích hoạt kiểm tra phiên ngầm
+   */
+  const loadChannels = useCallback(async (shouldAutoCheck = true) => {
     setLoading(true);
     try {
       const data = await ChannelService.getChannels();
@@ -159,6 +193,7 @@ export default function ChannelsPage() {
 
       const disconnected = data.filter((c) => !c.isConnected);
       if (disconnected.length > 0) {
+        playNotificationSound('system');
         disconnected.forEach((c) => {
           toast.error(`Cảnh báo: Tài khoản "${c.name}" (${c.platform}) bị ngắt kết nối!`, {
             duration: 5000,
@@ -166,16 +201,33 @@ export default function ChannelsPage() {
           });
         });
       }
+
+      // Tự động kiểm tra phiên ngầm sau khi tải dữ liệu ban đầu
+      if (shouldAutoCheck && data.length > 0) {
+        autoCheckAllChannels(data);
+      }
     } catch (err) {
       console.error('Lỗi khi tải danh sách kênh:', err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [autoCheckAllChannels]);
 
   useEffect(() => {
     loadChannels();
   }, [loadChannels]);
+
+  // Tự động kiểm tra lại phiên khi người dùng focus trở lại tab trình duyệt
+  useEffect(() => {
+    const handleTabFocus = () => {
+      if (channels.length > 0 && !loading && checkingIds.size === 0) {
+        autoCheckAllChannels(channels);
+      }
+    };
+
+    window.addEventListener('focus', handleTabFocus);
+    return () => window.removeEventListener('focus', handleTabFocus);
+  }, [channels, loading, checkingIds.size, autoCheckAllChannels]);
 
   // Lắng nghe sự kiện thông báo kết nối thành công từ cửa sổ Popup OAuth Facebook / Instagram
   useEffect(() => {
@@ -309,22 +361,73 @@ export default function ChannelsPage() {
   }, [modalType, sessionId, qrStatus, loadChannels]);
 
   /**
-   * Kiểm tra phiên kết nối thực tế
+   * Kiểm tra phiên kết nối thực tế cho 1 kênh
    */
   const handleCheckStatus = async (channelId: string) => {
-    setCheckingId(channelId);
+    setCheckingIds((prev) => new Set([...prev, channelId]));
     try {
-      const isOk = await ChannelService.checkChannelStatus(channelId);
-      if (isOk) {
-        toast.success('Phiên đăng nhập đang HOẠT ĐỘNG tốt');
-      } else {
-        toast.error('Phiên đăng nhập ĐÃ BỊ HỦY hoặc HẾT HẠN!');
+      const updatedChannel = await ChannelService.checkChannelStatus(channelId);
+      if (updatedChannel) {
+        setChannels((prev) => prev.map((c) => (c.id === channelId ? updatedChannel : c)));
+        if (updatedChannel.isConnected) {
+          toast.success(`Phiên đăng nhập "${updatedChannel.name}" đang HOẠT ĐỘNG tốt`);
+        } else {
+          playNotificationSound('system');
+          toast.error(`Phiên đăng nhập "${updatedChannel.name}" ĐÃ BỊ HỦY hoặc HẾT HẠN!`, {
+            duration: 6000,
+            icon: '⚠️',
+          });
+        }
       }
-      loadChannels();
     } catch (err) {
       toast.error('Không thể kiểm tra phiên đăng nhập');
     } finally {
-      setCheckingId(null);
+      setCheckingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(channelId);
+        return next;
+      });
+    }
+  };
+
+  /**
+   * Kiểm tra phiên đăng nhập thực tế của toàn bộ kênh thủ công (1-click check all)
+   */
+  const handleCheckAllManually = async () => {
+    if (channels.length === 0) {
+      toast('Không có kênh nào để kiểm tra');
+      return;
+    }
+
+    setIsCheckingAll(true);
+    const allIds = new Set(channels.map((c) => c.id));
+    setCheckingIds(allIds);
+    toast.loading('Đang kiểm tra phiên đăng nhập của tất cả các kênh...', { id: 'check-all-channels' });
+
+    try {
+      const updatedChannels = await ChannelService.checkAllChannelsStatus();
+      toast.dismiss('check-all-channels');
+      if (updatedChannels && updatedChannels.length > 0) {
+        setChannels(updatedChannels);
+        const disconnected = updatedChannels.filter((c) => !c.isConnected);
+        if (disconnected.length > 0) {
+          playNotificationSound('system');
+          toast.error(`Phát hiện ${disconnected.length} tài khoản bị hết hạn phiên đăng nhập!`, {
+            duration: 6000,
+            icon: '⚠️',
+          });
+        } else {
+          toast.success('Tất cả tài khoản kênh đang hoạt động bình thường!');
+        }
+      } else {
+        toast.error('Không thể kiểm tra phiên đăng nhập');
+      }
+    } catch (err) {
+      toast.dismiss('check-all-channels');
+      toast.error('Lỗi khi kiểm tra phiên đăng nhập');
+    } finally {
+      setIsCheckingAll(false);
+      setCheckingIds(new Set());
     }
   };
 
@@ -675,13 +778,13 @@ export default function ChannelsPage() {
               : 'Tài khoản kênh kết nối'
         }
       />
-      <div className="flex-1 overflow-y-auto p-6 space-y-5 select-none bg-slate-50/50">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-5 select-none bg-slate-50/50">
 
         {/* ================= MAIN NAVIGATION TABS ================= */}
-        <div className="flex items-center gap-2 border-b border-slate-200 pb-3 flex-wrap">
+        <div className="flex items-center gap-2 border-b border-slate-200 pb-3 overflow-x-auto scrollbar-none">
           <button
             onClick={() => setMainTab('channels')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-xs ${mainTab === 'channels'
+            className={`px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-xs whitespace-nowrap shrink-0 ${mainTab === 'channels'
                 ? 'bg-primary-600 text-white shadow-primary-500/20'
                 : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
               }`}
@@ -691,7 +794,7 @@ export default function ChannelsPage() {
 
           <button
             onClick={() => setMainTab('facebook')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-xs ${mainTab === 'facebook'
+            className={`px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-xs whitespace-nowrap shrink-0 ${mainTab === 'facebook'
                 ? 'bg-blue-600 text-white shadow-blue-600/20'
                 : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
               }`}
@@ -701,7 +804,7 @@ export default function ChannelsPage() {
 
           <button
             onClick={() => setMainTab('instagram')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-xs ${mainTab === 'instagram'
+            className={`px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-xs whitespace-nowrap shrink-0 ${mainTab === 'instagram'
                 ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white shadow-pink-600/20'
                 : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
               }`}
@@ -714,24 +817,24 @@ export default function ChannelsPage() {
         {mainTab === 'channels' && (
           <div className="space-y-4 animate-in fade-in duration-150">
             {/* Header toolbar */}
-            <div className="flex items-center justify-between flex-wrap gap-3">
-              <div className="flex items-center gap-3 flex-wrap">
-                <div className="relative">
+            <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 flex-wrap">
+                <div className="relative w-full sm:w-auto">
                   <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
                     placeholder="Tìm tên / SĐT / UID tài khoản..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-[280px] pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-xs outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100 transition bg-white"
+                    className="w-full sm:w-[280px] pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-xs outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100 transition bg-white"
                   />
                 </div>
-                <div className="flex gap-2">
+                <div className="flex gap-1.5 sm:gap-2 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
                   {filters.map((f) => (
                     <button
                       key={f.id}
                       onClick={() => setActiveFilter(f.id)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer transition border ${activeFilter === f.id
+                      className={`px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer transition border whitespace-nowrap shrink-0 ${activeFilter === f.id
                           ? 'bg-primary-600 text-white border-primary-600'
                           : 'bg-white text-slate-600 border-slate-200 hover:border-primary-300 hover:text-primary-600'
                         }`}
@@ -745,31 +848,40 @@ export default function ChannelsPage() {
               {/* Action Buttons */}
               <div className="flex gap-2 flex-wrap">
                 <button
-                  onClick={handleOpenFbConnectModal}
-                  className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                  onClick={handleCheckAllManually}
+                  disabled={isCheckingAll || loading || channels.length === 0}
+                  className="flex-1 sm:flex-initial justify-center px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-xs whitespace-nowrap disabled:opacity-50"
+                  title="Kiểm tra đồng loạt phiên đăng nhập của tất cả các kênh"
                 >
-                  <ExternalLink className="w-4 h-4" /> Liên kết Facebook
+                  <RefreshCw className={`w-3.5 h-3.5 ${isCheckingAll ? 'animate-spin text-primary-600' : ''}`} />
+                  <span>Kiểm tra tất cả ({channels.length})</span>
+                </button>
+                <button
+                  onClick={handleOpenFbConnectModal}
+                  className="flex-1 sm:flex-initial justify-center px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 transition cursor-pointer flex items-center gap-1.5 shadow-xs whitespace-nowrap"
+                >
+                  <ExternalLink className="w-4 h-4" /> FB Meta
                 </button>
                 <button
                   onClick={() => handleOpenQrModal('zalo')}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                  className="flex-1 sm:flex-initial justify-center px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition cursor-pointer flex items-center gap-1.5 shadow-xs whitespace-nowrap"
                 >
-                  <Plus className="w-4 h-4" /> Liên kết Zalo mới
+                  <Plus className="w-4 h-4" /> Zalo
                 </button>
                 <button
                   onClick={() => {
                     setDisplayName('');
                     setIsIgDirectConnectModalOpen(true);
                   }}
-                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 text-white text-xs font-bold hover:from-purple-700 hover:to-pink-700 transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                  className="flex-1 sm:flex-initial justify-center px-3.5 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 text-white text-xs font-bold hover:from-purple-700 hover:to-pink-700 transition cursor-pointer flex items-center gap-1.5 shadow-xs whitespace-nowrap"
                 >
-                  <InstagramIcon className="w-4 h-4" /> Liên kết Instagram
+                  <InstagramIcon className="w-4 h-4" /> Instagram
                 </button>
                 <button
                   onClick={() => handleOpenQrModal('telegram')}
-                  className="px-4 py-2 rounded-xl bg-sky-500 text-white text-xs font-bold hover:bg-sky-600 transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                  className="flex-1 sm:flex-initial justify-center px-3.5 py-2 rounded-xl bg-sky-500 text-white text-xs font-bold hover:bg-sky-600 transition cursor-pointer flex items-center gap-1.5 shadow-xs whitespace-nowrap"
                 >
-                  <Plus className="w-4 h-4" /> Liên kết Telegram
+                  <Plus className="w-4 h-4" /> Telegram
                 </button>
               </div>
             </div>
@@ -863,11 +975,11 @@ export default function ChannelsPage() {
                                 )}
                                 <button
                                   onClick={() => handleCheckStatus(ch.id)}
-                                  disabled={checkingId === ch.id}
+                                  disabled={checkingIds.has(ch.id)}
                                   className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition cursor-pointer disabled:opacity-50"
                                   title="Kiểm tra phiên đăng nhập"
                                 >
-                                  <RefreshCw className={`w-3 h-3 ${checkingId === ch.id ? 'animate-spin text-primary-500' : ''}`} />
+                                  <RefreshCw className={`w-3 h-3 ${checkingIds.has(ch.id) ? 'animate-spin text-primary-500' : ''}`} />
                                 </button>
                               </div>
                             </td>
@@ -1424,7 +1536,7 @@ export default function ChannelsPage() {
                                 <button
                                   onClick={async () => {
                                     try {
-                                      setCheckingId(ch.id);
+                                      setCheckingIds((prev) => new Set([...prev, ch.id]));
                                       const result = await ChannelService.testIgConfig(ch.id);
                                       if (result.isReady) {
                                         toast.success(`✅ ${result.accountName}: Token hoạt động tốt`);
@@ -1434,14 +1546,18 @@ export default function ChannelsPage() {
                                     } catch {
                                       toast.error('Lỗi kiểm tra trạng thái');
                                     } finally {
-                                      setCheckingId(null);
+                                      setCheckingIds((prev) => {
+                                        const next = new Set(prev);
+                                        next.delete(ch.id);
+                                        return next;
+                                      });
                                     }
                                   }}
-                                  disabled={checkingId === ch.id}
+                                  disabled={checkingIds.has(ch.id)}
                                   className="p-2 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer disabled:opacity-40"
                                   title="Kiểm tra kết nối"
                                 >
-                                  {checkingId === ch.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FlaskConical className="w-3.5 h-3.5" />}
+                                  {checkingIds.has(ch.id) ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FlaskConical className="w-3.5 h-3.5" />}
                                 </button>
                                 <button
                                   onClick={() => setDeleteTarget({ id: ch.id, name: ch.name, platform: ch.platform })}
@@ -1621,10 +1737,10 @@ export default function ChannelsPage() {
         )}
       </div>
 
-      {/* ================= MODAL: LIÊN KẾT FACEBOOK OAUTH ================= */}
+      {/* ================= MODAL: LIÊN KẾT FACEBOOK (OAUTH) ================= */}
       {isFbConnectModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150 select-none">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-[480px] w-full p-6 space-y-5 animate-in zoom-in-95 duration-150 relative">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-[95vw] sm:max-w-[480px] p-4 sm:p-6 space-y-4 sm:space-y-5 animate-in zoom-in-95 duration-150 relative max-h-[90vh] overflow-y-auto">
             <button
               onClick={() => setIsFbConnectModalOpen(false)}
               className="absolute top-5 right-5 w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-600 transition cursor-pointer"
@@ -1711,7 +1827,7 @@ export default function ChannelsPage() {
       {/* ================= MODAL: LIÊN KẾT INSTAGRAM (2 OPTIONS) ================= */}
       {isIgDirectConnectModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150 select-none">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-[540px] w-full p-6 space-y-5 animate-in zoom-in-95 duration-150 relative">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-[95vw] sm:max-w-[540px] p-4 sm:p-6 space-y-4 sm:space-y-5 animate-in zoom-in-95 duration-150 relative max-h-[90vh] overflow-y-auto">
             <button
               onClick={() => setIsIgDirectConnectModalOpen(false)}
               className="absolute top-5 right-5 w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-600 transition cursor-pointer"
@@ -1836,7 +1952,7 @@ export default function ChannelsPage() {
       {/* ================= MODAL: DANH BẠ ZALO ================= */}
       {activeZaloChannel && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150 select-none">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-xl w-full p-6 space-y-4 animate-in zoom-in-95 duration-150 relative">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-[95vw] sm:max-w-xl p-4 sm:p-6 space-y-4 animate-in zoom-in-95 duration-150 relative max-h-[90vh] overflow-y-auto">
             <button
               onClick={() => setActiveZaloChannel(null)}
               className="absolute top-5 right-5 w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-600 transition cursor-pointer"
@@ -1898,7 +2014,7 @@ export default function ChannelsPage() {
       {/* ================= MODAL: MÃ QR (ZALO / TELEGRAM) ================= */}
       {modalType && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150 select-none">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-sm w-full p-6 text-center space-y-4 animate-in zoom-in-95 duration-150 relative">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-[92vw] sm:max-w-sm p-4 sm:p-6 text-center space-y-4 animate-in zoom-in-95 duration-150 relative">
             <button
               onClick={handleCloseModal}
               className="absolute top-4 right-4 w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-600 transition cursor-pointer"
@@ -1911,7 +2027,7 @@ export default function ChannelsPage() {
               Kết nối {modalType === 'zalo' ? 'Zalo' : 'Telegram'} mới
             </h3>
 
-            <div className="w-56 h-56 mx-auto border-2 border-slate-100 rounded-2xl p-2 flex items-center justify-center bg-slate-50 relative overflow-hidden shadow-inner">
+            <div className="w-48 h-48 sm:w-56 sm:h-56 mx-auto border-2 border-slate-100 rounded-2xl p-2 flex items-center justify-center bg-slate-50 relative overflow-hidden shadow-inner">
               {isInitializing ? (
                 <div className="flex flex-col items-center gap-2 text-xs text-slate-400">
                   <Loader2 className="w-7 h-7 animate-spin text-primary-500" />
@@ -1932,7 +2048,7 @@ export default function ChannelsPage() {
       {/* Modal Tùy chọn Xóa / Làm sạch dữ liệu Kênh */}
       {deleteTarget && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150 select-none">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 max-w-lg w-full p-6 space-y-5 animate-in zoom-in-95 duration-150 relative">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 w-[95vw] sm:max-w-lg p-4 sm:p-6 space-y-4 sm:space-y-5 animate-in zoom-in-95 duration-150 relative max-h-[90vh] overflow-y-auto">
             <button
               onClick={() => setDeleteTarget(null)}
               className="absolute top-4 right-4 w-8 h-8 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 hover:text-slate-600 transition cursor-pointer"

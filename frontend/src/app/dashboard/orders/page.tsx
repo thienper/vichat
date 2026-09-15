@@ -304,26 +304,26 @@ export default function OrdersPage() {
     <div className="flex flex-col min-h-screen bg-slate-50/50 dark:bg-slate-950">
       <Topbar title="Quản lý Đơn hàng" />
 
-      <main className="flex-1 p-4 md:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto w-full">
+      <main className="flex-1 p-3.5 sm:p-5 md:p-6 lg:p-8 space-y-4 sm:space-y-6 max-w-7xl mx-auto w-full">
         {/* Header Title & CTA Button */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
           <div>
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center border border-amber-500/20 shadow-xs">
-                <ShoppingBag className="w-5 h-5" />
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center border border-amber-500/20 shadow-xs shrink-0">
+                <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
               <div>
-                <h1 className="text-xl md:text-2xl font-black text-slate-900 dark:text-slate-100 tracking-tight">
+                <h1 className="text-lg sm:text-xl md:text-2xl font-black text-slate-900 dark:text-slate-100 tracking-tight">
                   Quản Lý Đơn Hàng
                 </h1>
-                <p className="text-xs md:text-sm text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] sm:text-xs md:text-sm text-slate-500 dark:text-slate-400">
                   Theo dõi và xử lý đơn hàng do AI tự động chốt và nhân viên tạo
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 sm:gap-2.5 w-full sm:w-auto justify-end">
             <Button
               variant="outline"
               size="sm"
@@ -332,7 +332,7 @@ export default function OrdersPage() {
                 loadOrders();
               }}
               disabled={loading}
-              className="h-9 gap-1.5 text-xs cursor-pointer"
+              className="h-8 sm:h-9 gap-1.5 text-xs cursor-pointer flex-1 sm:flex-none"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               Làm mới
@@ -340,16 +340,17 @@ export default function OrdersPage() {
 
             <Button
               onClick={() => setIsCreateModalOpen(true)}
-              className="h-9 gap-1.5 text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-xs cursor-pointer"
+              className="h-8 sm:h-9 gap-1.5 text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-xs cursor-pointer flex-1 sm:flex-none"
             >
               <Plus className="w-4 h-4" />
-              Tạo đơn hàng mới
+              <span>Tạo đơn hàng</span>
+              <span className="hidden sm:inline">mới</span>
             </Button>
           </div>
         </div>
 
         {/* Thống kê Metrics Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 md:gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3.5 md:gap-4">
           {/* Tổng đơn */}
           <Card
             onClick={() => { setSelectedStatus('all'); setPage(1); }}
@@ -477,10 +478,10 @@ export default function OrdersPage() {
         </div>
 
         {/* Thanh tìm kiếm & Bộ lọc Tab */}
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-4 shadow-xs">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-3">
+        <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-3 sm:space-y-4 shadow-xs">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3">
             {/* Search Input */}
-            <div className="relative w-full md:w-80">
+            <div className="relative w-full sm:w-72 md:w-80">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <Input
                 value={searchQuery}
@@ -499,14 +500,14 @@ export default function OrdersPage() {
             </div>
 
             {/* Filter by Source */}
-            <div className="flex items-center gap-2 w-full md:w-auto">
+            <div className="flex items-center justify-between sm:justify-start gap-2 w-full sm:w-auto">
               <span className="text-xs text-slate-500 font-medium shrink-0 flex items-center gap-1">
                 <Filter className="w-3.5 h-3.5" /> Nguồn đơn:
               </span>
               <select
                 value={selectedSource}
                 onChange={(e) => { setSelectedSource(e.target.value); setPage(1); }}
-                className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium"
+                className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium flex-1 sm:flex-none"
               >
                 <option value="all">Tất cả nguồn</option>
                 <option value="AI">🤖 AI chốt đơn</option>
@@ -782,7 +783,7 @@ export default function OrdersPage() {
 
         {/* Modal Chi tiết đơn hàng */}
         <Dialog open={isDetailModalOpen} onOpenChange={setIsDetailModalOpen}>
-          <DialogContent className="max-w-xl max-h-[85vh] overflow-y-auto">
+          <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto w-[94vw] sm:w-full p-4 sm:p-6 rounded-2xl">
             {selectedOrder && (
               <>
                 <DialogHeader>
@@ -807,19 +808,20 @@ export default function OrdersPage() {
 
                 <div className="space-y-4 py-2 text-xs">
                   {/* Trạng thái hiện tại & Chuyển trạng thái */}
-                  <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-between">
+                  <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
                     <div>
                       <span className="text-slate-500 font-medium">Trạng thái đơn hàng:</span>
                       <div className="mt-1">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${
-                            STATUS_CONFIG[selectedOrder.status]?.bg
-                          } ${STATUS_CONFIG[selectedOrder.status]?.text} ${
-                            STATUS_CONFIG[selectedOrder.status]?.border
-                          }`}
-                        >
-                          {STATUS_CONFIG[selectedOrder.status]?.label}
-                        </span>
+                        {(() => {
+                          const cfg = STATUS_CONFIG[selectedOrder.status] || STATUS_CONFIG.PENDING;
+                          return (
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${cfg.bg} ${cfg.text} ${cfg.border}`}
+                            >
+                              {cfg.label}
+                            </span>
+                          );
+                        })()}
                       </div>
                     </div>
 

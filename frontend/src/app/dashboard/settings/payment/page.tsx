@@ -307,11 +307,11 @@ function PaymentSettingsContent(): React.ReactElement {
   return (
     <>
       <Topbar title="Gói của tôi" />
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
 
         {/* ================= KHỐI 1: CẢNH BÁO ĐƠN PENDING (NẾU CÓ) ================= */}
         {activePendingOrder && (
-          <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-amber-500/5 border-2 border-amber-500/30 shadow-sm flex items-center justify-between flex-wrap gap-4 animate-in fade-in slide-in-from-top-2 duration-300">
+          <div className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-amber-500/5 border-2 border-amber-500/30 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 animate-in fade-in slide-in-from-top-2 duration-300">
             <div className="flex items-center gap-3.5">
               <div className="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 shadow-xs">
                 <Clock className="w-5 h-5 animate-pulse" />
@@ -339,7 +339,7 @@ function PaymentSettingsContent(): React.ReactElement {
                 size="sm"
                 onClick={() => handleResumeOrder(activePendingOrder)}
                 disabled={actionLoadingId === activePendingOrder.id}
-                className="text-xs font-bold gap-1.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white rounded-xl shadow-xs px-4 h-9"
+                className="text-xs font-bold gap-1.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white rounded-xl shadow-xs px-4 h-9 flex-1 sm:flex-initial justify-center"
               >
                 {actionLoadingId === activePendingOrder.id ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -353,7 +353,7 @@ function PaymentSettingsContent(): React.ReactElement {
                 variant="outline"
                 onClick={() => handleCancelPendingOrder(activePendingOrder.id)}
                 disabled={actionLoadingId === activePendingOrder.id}
-                className="text-xs font-semibold text-muted-foreground hover:text-red-500 hover:border-red-500/40 rounded-xl h-9 px-3"
+                className="text-xs font-semibold text-muted-foreground hover:text-red-500 hover:border-red-500/40 rounded-xl h-9 px-3 shrink-0"
               >
                 <X className="w-3.5 h-3.5" /> Hủy đơn
               </Button>
@@ -362,7 +362,7 @@ function PaymentSettingsContent(): React.ReactElement {
         )}
 
         {/* ================= KHỐI 2: THÔNG TIN GÓI & QUYỀN LỢI ================= */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-stretch">
 
           {/* Card 1: Gói hiện tại */}
           <Card className="lg:col-span-7 border border-border/80 bg-card rounded-3xl shadow-xs overflow-hidden flex flex-col justify-between">

@@ -716,13 +716,13 @@ export default function AiAssistantSettingsPage() {
   return (
     <>
       <Topbar title="Cấu hình Trợ lý AI (ViChat AI)" />
-      <div className="flex-1 overflow-y-auto p-6 space-y-5 select-none bg-slate-50/50">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-5 select-none bg-slate-50/50">
         
-        {/* Navigation Tabs Bar (5 Main Tabs) */}
-        <div className="flex items-center gap-2 border-b border-slate-200/80 pb-3 flex-wrap">
+        {/* Navigation Tabs Bar */}
+        <div className="flex items-center gap-1.5 sm:gap-2 border-b border-slate-200/80 pb-3 overflow-x-auto scrollbar-none">
           <button
             onClick={() => setMainTab('config')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+            className={`px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 ${
               mainTab === 'config'
                 ? 'bg-primary-500 text-white shadow-sm'
                 : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
@@ -733,7 +733,7 @@ export default function AiAssistantSettingsPage() {
 
           <button
             onClick={() => setMainTab('pricing')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+            className={`px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 ${
               mainTab === 'pricing'
                 ? 'bg-primary-500 text-white shadow-sm'
                 : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
@@ -744,7 +744,7 @@ export default function AiAssistantSettingsPage() {
 
           <button
             onClick={() => setMainTab('product')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+            className={`px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 ${
               mainTab === 'product'
                 ? 'bg-primary-500 text-white shadow-sm'
                 : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
@@ -755,7 +755,7 @@ export default function AiAssistantSettingsPage() {
 
           <button
             onClick={() => setMainTab('knowledge')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+            className={`px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 ${
               mainTab === 'knowledge'
                 ? 'bg-primary-500 text-white shadow-sm'
                 : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
@@ -773,7 +773,7 @@ export default function AiAssistantSettingsPage() {
 
           <button
             onClick={() => setMainTab('persona')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+            className={`px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 ${
               mainTab === 'persona'
                 ? 'bg-primary-500 text-white shadow-sm'
                 : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
@@ -784,7 +784,7 @@ export default function AiAssistantSettingsPage() {
 
           <button
             onClick={() => setMainTab('scenario')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+            className={`px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 ${
               mainTab === 'scenario'
                 ? 'bg-primary-500 text-white shadow-sm'
                 : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
@@ -795,7 +795,7 @@ export default function AiAssistantSettingsPage() {
 
           <button
             onClick={() => setMainTab('chat')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+            className={`px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 ${
               mainTab === 'chat'
                 ? 'bg-primary-500 text-white shadow-sm'
                 : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'

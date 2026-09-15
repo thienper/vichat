@@ -52,12 +52,25 @@ export class ChannelService {
     });
 
     return channels.map((c) => {
-      // Kiểm tra nhanh qua active listener (in-memory, O(1), không tạo connection mới).
-      // isActive() luôn false cho platform không có persistent listener (vd Facebook)
-      // → tự động fallback về c.isConnected (DB flag), giữ nguyên hành vi cũ.
-      const isConnected = (c.encryptedToken || c.encryptedCookie)
-        ? (this.bridgeRegistry.tryGet(c.platform)?.isActive(c.id) ?? false) || c.isConnected
-        : c.isConnected;
+      const bridge = this.bridgeRegistry.tryGet(c.platform);
+      let isConnected = c.isConnected;
+
+      // Với platform có persistent listener (Zalo, Telegram): trạng thái kết nối thực tế phụ thuộc vào active listener
+      if (c.platform === 'zalo' || c.platform === 'telegram') {
+        const hasCredentials = !!(c.encryptedToken || c.encryptedCookie);
+        const isActive = bridge ? bridge.isActive(c.id) : false;
+        isConnected = hasCredentials ? isActive : false;
+
+        // Nếu DB đang lưu true nhưng thực tế listener đã mất kết nối -> tự động đồng bộ DB
+        if (c.isConnected && !isConnected) {
+          Promise.resolve(
+            this.prisma.channel.update({
+              where: { id: c.id },
+              data: { isConnected: false },
+            }),
+          ).catch(() => {});
+        }
+      }
 
       return {
         id: c.id,
@@ -67,6 +80,81 @@ export class ChannelService {
         uid: c.uid,
         avatarUrl: c.avatarUrl,
         isConnected,
+        receiveMessages: c.receiveMessages ?? true,
+        receiveGroupMessages: c.receiveGroupMessages ?? true,
+        aiEnabled: c.aiEnabled,
+        aiLevel: c.aiLevel,
+        createdAt: c.createdAt,
+        updatedAt: c.updatedAt,
+      };
+    });
+  }
+
+  /**
+   * Kiểm tra phiên đăng nhập thực tế của TOÀN BỘ kênh chat trong tenant
+   * Chạy validateSession song song cho tất cả channels và đồng bộ vào DB
+   */
+  async checkAllChannelsStatus(
+    tenantId: string,
+    actor?: { id: string; tenantId: string; role: 'orgadmin' | 'manager' | 'staff' },
+    accessibleChannelIds?: string[] | null,
+  ): Promise<ChannelResponseDto[]> {
+    const where: any = { tenantId };
+    if (accessibleChannelIds !== undefined && accessibleChannelIds !== null) {
+      if (accessibleChannelIds.length === 0) {
+        return [];
+      }
+      where.id = { in: accessibleChannelIds };
+    }
+
+    const channels = await this.prisma.channel.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const validationResults = await Promise.allSettled(
+      channels.map(async (c) => {
+        const bridge = this.bridgeRegistry.tryGet(c.platform);
+        const isValid = bridge ? await bridge.validateSession(c) : c.isConnected;
+
+        if (c.isConnected !== isValid) {
+          await this.prisma.channel.update({
+            where: { id: c.id },
+            data: { isConnected: isValid },
+          });
+        }
+
+        return {
+          id: c.id,
+          tenantId: c.tenantId,
+          platform: c.platform,
+          name: c.name,
+          uid: c.uid,
+          avatarUrl: c.avatarUrl,
+          isConnected: isValid,
+          receiveMessages: c.receiveMessages ?? true,
+          receiveGroupMessages: c.receiveGroupMessages ?? true,
+          aiEnabled: c.aiEnabled,
+          aiLevel: c.aiLevel,
+          createdAt: c.createdAt,
+          updatedAt: c.updatedAt,
+        };
+      }),
+    );
+
+    return validationResults.map((res, index) => {
+      if (res.status === 'fulfilled') {
+        return res.value;
+      }
+      const c = channels[index];
+      return {
+        id: c.id,
+        tenantId: c.tenantId,
+        platform: c.platform,
+        name: c.name,
+        uid: c.uid,
+        avatarUrl: c.avatarUrl,
+        isConnected: false,
         receiveMessages: c.receiveMessages ?? true,
         receiveGroupMessages: c.receiveGroupMessages ?? true,
         aiEnabled: c.aiEnabled,

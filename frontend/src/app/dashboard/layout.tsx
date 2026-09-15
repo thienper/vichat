@@ -10,6 +10,8 @@ import { Loader2 } from 'lucide-react';
 
 import { getInboxSocket } from '@/lib/socket';
 
+import { MobileNavProvider } from '@/components/layout/MobileNavContext';
+
 export default function DashboardLayout({
   children,
 }: {
@@ -61,16 +63,18 @@ export default function DashboardLayout({
 
   return (
     <PackageFeaturesProvider>
-      <div
-        data-dashboard="true"
-        data-lenis-prevent="true"
-        className="flex h-[calc(100vh-var(--banner-top-offset,0px))] max-h-[calc(100vh-var(--banner-top-offset,0px))] min-h-0 flex-1 overflow-hidden bg-background text-foreground transition-colors duration-200 font-sans"
-      >
-        <Sidebar />
-        <div className="flex-1 min-h-0 flex flex-col min-w-0 overflow-hidden bg-background font-sans">
-          <DashboardRouteGuard>{children}</DashboardRouteGuard>
+      <MobileNavProvider>
+        <div
+          data-dashboard="true"
+          data-lenis-prevent="true"
+          className="flex h-[calc(100vh-var(--banner-top-offset,0px))] max-h-[calc(100vh-var(--banner-top-offset,0px))] min-h-0 flex-1 overflow-hidden bg-background text-foreground transition-colors duration-200 font-sans"
+        >
+          <Sidebar />
+          <div className="flex-1 min-h-0 flex flex-col min-w-0 overflow-hidden bg-background font-sans">
+            <DashboardRouteGuard>{children}</DashboardRouteGuard>
+          </div>
         </div>
-      </div>
+      </MobileNavProvider>
     </PackageFeaturesProvider>
   );
 }

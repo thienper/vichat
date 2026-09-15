@@ -466,36 +466,36 @@ export default function BroadcastAutomationPage() {
     <>
       <Topbar title="Gửi hàng loạt & Khuyến mại (Broadcast & Automation)" />
       <FeatureGate featureKey="broadcast">
-        <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
         
         {/* Navigation Sub-Tabs Bar */}
-        <div className="flex items-center justify-between border-b border-border pb-3 flex-wrap gap-3">
-          <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between border-b border-border pb-2.5 sm:pb-3 flex-wrap gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 w-full sm:w-auto">
             <Button
               variant={activeTab === 'broadcast' ? 'default' : 'outline'}
               size="sm"
               onClick={() => setActiveTab('broadcast')}
-              className="text-xs font-semibold gap-1.5"
+              className="text-xs font-semibold gap-1.5 flex-1 sm:flex-none justify-center h-8 sm:h-9"
             >
-              <Megaphone className="w-4 h-4" /> Gửi hàng loạt
+              <Megaphone className="w-4 h-4" /> <span>Gửi hàng loạt</span>
             </Button>
 
             <Button
               variant={activeTab === 'followup' ? 'default' : 'outline'}
               size="sm"
               onClick={() => setActiveTab('followup')}
-              className="text-xs font-semibold gap-1.5"
+              className="text-xs font-semibold gap-1.5 flex-1 sm:flex-none justify-center h-8 sm:h-9"
             >
-              <Clock className="w-4 h-4" /> Follow-up tự động
+              <Clock className="w-4 h-4" /> <span>Follow-up</span>
             </Button>
 
             <Button
               variant={activeTab === 'birthday' ? 'default' : 'outline'}
               size="sm"
               onClick={() => setActiveTab('birthday')}
-              className="text-xs font-semibold gap-1.5"
+              className="text-xs font-semibold gap-1.5 flex-1 sm:flex-none justify-center h-8 sm:h-9"
             >
-              <Gift className="w-4 h-4" /> Sinh nhật KH
+              <Gift className="w-4 h-4" /> <span>Sinh nhật</span>
             </Button>
           </div>
 
@@ -504,7 +504,7 @@ export default function BroadcastAutomationPage() {
             size="sm"
             onClick={loadMasterData}
             disabled={loading}
-            className="text-xs gap-1 h-8"
+            className="text-xs gap-1 h-8 shrink-0 ml-auto sm:ml-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Làm mới</span>
@@ -1035,8 +1035,8 @@ export default function BroadcastAutomationPage() {
 
       {/* ================= MODAL: TẠO CHIẾN DỊCH GỬI HÀNG LOẠT (4 BƯỚC) ================= */}
       <Dialog open={isCampaignModalOpen} onOpenChange={setIsCampaignModalOpen}>
-        <DialogContent className="sm:max-w-[680px] max-h-[90vh] flex flex-col p-0 overflow-hidden">
-          <DialogHeader className="px-6 py-4 border-b border-border bg-muted/20">
+        <DialogContent className="w-[95vw] sm:max-w-[680px] max-h-[92vh] flex flex-col p-0 overflow-hidden rounded-2xl">
+          <DialogHeader className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-border bg-muted/20">
             <DialogTitle className="text-base font-semibold flex items-center gap-2">
               <Megaphone className="w-5 h-5 text-primary" />
               <span>Tạo chiến dịch gửi tin hàng loạt</span>
@@ -1047,8 +1047,8 @@ export default function BroadcastAutomationPage() {
           </DialogHeader>
 
           {/* Stepper Header */}
-          <div className="px-6 pt-4">
-            <div className="grid grid-cols-4 gap-2">
+          <div className="px-4 sm:px-6 pt-3 sm:pt-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2">
               {[
                 { step: 1, label: 'Kênh & Nền tảng' },
                 { step: 2, label: 'Đối tượng' },
@@ -1059,20 +1059,20 @@ export default function BroadcastAutomationPage() {
                   key={s.step}
                   type="button"
                   onClick={() => setCampaignStep(s.step as 1 | 2 | 3 | 4)}
-                  className={`p-2 rounded-lg text-xs font-medium text-center transition border ${
+                  className={`p-1.5 sm:p-2 rounded-lg text-xs font-medium text-center transition border ${
                     campaignStep === s.step
                       ? 'bg-primary text-primary-foreground font-semibold border-primary shadow-xs'
                       : 'bg-muted/40 text-muted-foreground border-border hover:text-foreground'
                   }`}
                 >
-                  <div>Bước {s.step}</div>
-                  <div className="text-[10px] truncate">{s.label}</div>
+                  <div className="text-[11px] sm:text-xs">Bước {s.step}</div>
+                  <div className="text-[9px] sm:text-[10px] truncate">{s.label}</div>
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-3.5 sm:py-4 space-y-4">
             {/* BƯỚC 1: KÊNH & NỀN TẢNG */}
             {campaignStep === 1 && (
               <div className="space-y-4">
@@ -1328,7 +1328,7 @@ export default function BroadcastAutomationPage() {
             )}
           </div>
 
-          <DialogFooter className="px-6 py-3 border-t border-border bg-muted/20 flex items-center justify-between">
+          <DialogFooter className="px-6 py-4 border-t border-border bg-muted/20 flex items-center justify-between">
             <div>
               {campaignStep > 1 && (
                 <Button
@@ -1627,7 +1627,7 @@ export default function BroadcastAutomationPage() {
             )}
           </div>
 
-          <DialogFooter className="px-6 py-3 border-t border-border bg-muted/20 flex items-center justify-between">
+          <DialogFooter className="px-6 py-4 border-t border-border bg-muted/20 flex items-center justify-between">
             <div>
               {followUpStep > 1 && (
                 <Button

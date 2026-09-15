@@ -863,6 +863,12 @@ export class ZaloListenerService {
       }
     } catch (err) {
       this.logger.error(`Lỗi khi khởi tạo bộ lắng nghe Zalo cho ${channel.name}:`, err);
+      // Tự động đánh dấu channel disconnected trong DB khi không thể khởi tạo listener (cookie hết hạn / bị thu hồi)
+      this.activeZaloApis.delete(channel.id);
+      await this.prisma.channel.update({
+        where: { id: channel.id },
+        data: { isConnected: false },
+      }).catch(() => {});
     }
   }
 }

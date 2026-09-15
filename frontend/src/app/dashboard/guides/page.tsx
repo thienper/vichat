@@ -105,9 +105,29 @@ export default function UserGuidePage() {
   return (
     <>
       <Topbar title="Hướng dẫn sử dụng" />
-      <div className="flex-1 overflow-hidden flex select-none bg-background text-foreground transition-colors duration-200">
-        {/* Left Table of Contents Sidebar */}
-        <div className="w-64 border-r border-border bg-card overflow-y-auto p-4 shrink-0 space-y-5">
+      <div className="flex-1 overflow-hidden flex flex-col md:flex-row select-none bg-background text-foreground transition-colors duration-200">
+        {/* Mobile Horizontal TOC Pills */}
+        <div className="md:hidden border-b border-border bg-card px-3.5 py-2.5 overflow-x-auto flex items-center gap-1.5 scrollbar-none shrink-0">
+          {tocSections.flatMap((s) => s.items).map((item) => {
+            const isActive = activeItem === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setActiveItem(item.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition cursor-pointer shrink-0 ${
+                  isActive
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    : 'bg-muted/60 text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Left Table of Contents Sidebar (Desktop) */}
+        <div className="hidden md:block w-64 border-r border-border bg-card overflow-y-auto p-4 shrink-0 space-y-5">
           <div className="flex items-center gap-2 font-semibold text-xs text-foreground border-b border-border pb-3">
             <BookOpen className="w-4 h-4 text-primary" />
             <span>Mục lục</span>
@@ -145,15 +165,15 @@ export default function UserGuidePage() {
         </div>
 
         {/* Right Main Content Area */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6">
           {/* Main Hero Banner */}
-          <Card className="relative overflow-hidden border-border bg-gradient-to-br from-slate-900 to-slate-800 text-white p-8 shadow-md space-y-6">
+          <Card className="relative overflow-hidden border-border bg-gradient-to-br from-slate-900 to-slate-800 text-white p-5 sm:p-6 md:p-8 shadow-md space-y-4 sm:space-y-6">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 backdrop-blur-md text-xs font-semibold text-white">
               <span>Phần mềm CRM bán hàng trên Zalo · có Trợ lý AI</span>
             </div>
 
-            <div className="space-y-3 max-w-[800px]">
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight leading-tight">
+            <div className="space-y-2 sm:space-y-3 max-w-[800px]">
+              <h2 className="text-xl sm:text-2xl md:text-3xl font-bold tracking-tight leading-tight">
                 Bán hàng &amp; chăm sóc khách trên Zalo — gọn trong một màn hình
               </h2>
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
@@ -161,7 +181,7 @@ export default function UserGuidePage() {
               </p>
             </div>
 
-            <div className="pt-3 border-t border-white/10 flex items-center gap-6 flex-wrap text-xs font-medium text-slate-300">
+            <div className="pt-3 border-t border-white/10 flex items-center gap-3 sm:gap-6 flex-wrap text-xs font-medium text-slate-300">
               <span className="flex items-center gap-1.5">
                 <Shield className="w-4 h-4 text-emerald-400" /> Tự lưu trữ — dữ liệu của bạn
               </span>
@@ -186,13 +206,13 @@ export default function UserGuidePage() {
             </div>
 
             {/* Feature Cards Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
               {featureCards.map((card, idx) => {
                 const IconComponent = card.icon;
                 return (
                   <Card
                     key={idx}
-                    className="border-border bg-card p-5 shadow-xs hover:border-primary/40 transition-all flex flex-col justify-between"
+                    className="border-border bg-card p-4 sm:p-5 shadow-xs hover:border-primary/40 transition-all flex flex-col justify-between"
                   >
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">

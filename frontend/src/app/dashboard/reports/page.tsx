@@ -26,10 +26,10 @@ function BarChart({ data }: { data: { label: string; value: number; percent: num
   return (
     <div className="space-y-3">
       {data.map((item, idx) => (
-        <div key={idx} className="flex items-center gap-3">
-          <span className="min-w-[140px] text-xs text-muted-foreground flex items-center gap-2 shrink-0">
-            <span className={`w-2 h-2 rounded-full ${item.color}`} />
-            {item.label}
+        <div key={idx} className="flex items-center gap-2 sm:gap-3">
+          <span className="min-w-[105px] sm:min-w-[140px] text-xs text-muted-foreground flex items-center gap-1.5 sm:gap-2 shrink-0 truncate">
+            <span className={`w-2 h-2 rounded-full shrink-0 ${item.color}`} />
+            <span className="truncate">{item.label}</span>
           </span>
           <div className="flex-1 h-3 bg-muted rounded-full overflow-hidden">
             <div
@@ -37,7 +37,7 @@ function BarChart({ data }: { data: { label: string; value: number; percent: num
               style={{ width: `${Math.max(item.percent, 1)}%` }}
             />
           </div>
-          <span className="min-w-[80px] text-right text-xs text-muted-foreground font-medium shrink-0">
+          <span className="min-w-[65px] sm:min-w-[80px] text-right text-[11px] sm:text-xs text-muted-foreground font-medium shrink-0">
             {item.value} · {item.percent}%
           </span>
         </div>
@@ -113,40 +113,40 @@ export default function ReportsPage() {
   return (
     <>
       <Topbar title="Báo cáo hiệu suất" />
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
         
         {/* Header Filters */}
-        <div className="flex items-center justify-between flex-wrap gap-4">
-          <div className="flex items-center gap-3">
+        <div className="flex items-center justify-between flex-wrap gap-3 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
             <Badge variant="outline" className="gap-1.5 px-3 py-1 text-xs font-semibold bg-muted/40 border-border">
               <Store className="w-3.5 h-3.5 text-primary" />
               <span>{data?.tenantName || 'Doanh nghiệp ViChat'}</span>
             </Badge>
-            <span className="text-xs text-muted-foreground">Dữ liệu thực tế 100% trong phạm vi doanh nghiệp</span>
+            <span className="text-[11px] sm:text-xs text-muted-foreground hidden sm:inline">Dữ liệu thực tế 100% trong phạm vi doanh nghiệp</span>
           </div>
 
-          <div className="flex items-center gap-3 flex-wrap">
-            <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 sm:gap-3 flex-wrap w-full sm:w-auto">
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap w-full sm:w-auto">
               <span className="text-xs text-muted-foreground">Từ</span>
               <Input
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="h-8 w-36 text-xs bg-background"
+                className="h-8 flex-1 sm:w-36 min-w-[120px] text-xs bg-background"
               />
               <span className="text-xs text-muted-foreground">Đến</span>
               <Input
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="h-8 w-36 text-xs bg-background"
+                className="h-8 flex-1 sm:w-36 min-w-[120px] text-xs bg-background"
               />
-              <Button size="sm" onClick={loadReport} className="h-8 text-xs gap-1.5 shadow-xs font-semibold">
+              <Button size="sm" onClick={loadReport} className="h-8 text-xs gap-1.5 shadow-xs font-semibold cursor-pointer">
                 <Search className="w-3.5 h-3.5" /> Lọc
               </Button>
             </div>
 
-            <div className="flex rounded-md border border-border overflow-hidden">
+            <div className="flex rounded-md border border-border overflow-hidden w-full sm:w-auto justify-center sm:justify-start">
               {['7', '30', '90'].map((d) => (
                 <button
                   key={d}
@@ -155,7 +155,7 @@ export default function ReportsPage() {
                     setStartDate('');
                     setEndDate('');
                   }}
-                  className={`px-3 py-1 text-xs font-medium border-r border-border last:border-r-0 transition cursor-pointer ${
+                  className={`flex-1 sm:flex-none px-3 py-1 text-xs font-medium border-r border-border last:border-r-0 transition cursor-pointer ${
                     dateRange === d && !startDate && !endDate
                       ? 'bg-primary text-primary-foreground font-semibold'
                       : 'bg-card text-muted-foreground hover:bg-muted'
@@ -170,22 +170,22 @@ export default function ReportsPage() {
 
         {/* 4 Metric Cards Grid */}
         {loading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
             {Array.from({ length: 4 }).map((_, i) => (
-              <Card key={i} className="border-border p-4">
+              <Card key={i} className="border-border p-3 sm:p-4">
                 <Skeleton className="h-16 w-full" />
               </Card>
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
             {kpiCards.map((kpi, idx) => (
               <Card key={idx} className="border-border bg-card shadow-xs hover:border-muted-foreground/30 transition-all">
-                <CardContent className="p-4 space-y-1.5">
+                <CardContent className="p-3 sm:p-4 space-y-1 sm:space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-2xl font-bold tracking-tight text-foreground">{kpi.value}</span>
-                    <div className="w-8 h-8 rounded-md bg-muted flex items-center justify-center text-muted-foreground">
-                      <kpi.Icon className="w-4 h-4" />
+                    <span className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">{kpi.value}</span>
+                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-md bg-muted flex items-center justify-center text-muted-foreground">
+                      <kpi.Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
                   <span className="text-xs font-medium text-muted-foreground block truncate">{kpi.label}</span>

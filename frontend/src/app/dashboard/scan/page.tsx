@@ -14,31 +14,31 @@ export default function ScanPage() {
   return (
     <>
       <Topbar title="Scan tài liệu &amp; OCR" />
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none bg-background text-foreground transition-colors duration-200">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
         
         {/* Hero Banner */}
-        <div className="p-6 rounded-2xl border border-border bg-linear-to-r from-primary/10 via-primary/5 to-transparent flex items-center justify-between gap-6 flex-wrap">
+        <div className="p-4 sm:p-6 rounded-2xl border border-border bg-linear-to-r from-primary/10 via-primary/5 to-transparent flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-4 sm:gap-6">
           <div className="space-y-2 max-w-2xl">
             <div className="flex items-center gap-2">
               <Badge variant="outline" className="border-primary/40 bg-primary/10 text-primary text-xs font-semibold">
                 <Sparkles className="w-3 h-3 mr-1" /> Sắp ra mắt (Beta 2.0)
               </Badge>
             </div>
-            <h2 className="text-xl font-bold text-foreground">
+            <h2 className="text-lg sm:text-xl font-bold text-foreground">
               Công nghệ AI Trích xuất Dữ liệu Thông minh từ Hình ảnh &amp; Tài liệu
             </h2>
-            <p className="text-xs text-muted-foreground leading-relaxed">
+            <p className="text-[11px] sm:text-xs text-muted-foreground leading-relaxed">
               Tự động đọc và trích xuất thông tin từ hóa đơn chuyển khoản ngân hàng, chứng từ thanh toán, danh sách đơn hàng viết tay của khách trong cuộc hội thoại để tạo đơn tức thì.
             </p>
           </div>
 
-          <div className="w-16 h-16 rounded-2xl bg-primary/15 text-primary flex items-center justify-center shrink-0 shadow-inner">
-            <ScanLine className="w-8 h-8 stroke-[1.75]" />
+          <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-2xl bg-primary/15 text-primary flex items-center justify-center shrink-0 shadow-inner">
+            <ScanLine className="w-6 h-6 sm:w-8 sm:h-8 stroke-[1.75]" />
           </div>
         </div>
 
         {/* Feature Cards Grid (3 Columns) */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 sm:gap-5">
           
           <Card className="border-border bg-card shadow-xs hover:border-primary/40 transition-colors">
             <CardHeader className="pb-2">

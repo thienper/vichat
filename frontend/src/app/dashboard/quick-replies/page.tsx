@@ -358,7 +358,7 @@ export default function QuickRepliesPage(): React.ReactElement {
     <>
       <Topbar title="Trả lời nhanh" />
 
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 select-none bg-background text-foreground transition-colors duration-200">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
         
         {/* ================= 1. EXPANDABLE INDUSTRY TEMPLATE LIBRARY ================= */}
         <div
@@ -369,12 +369,12 @@ export default function QuickRepliesPage(): React.ReactElement {
         >
           {/* Header Bar */}
           <div
-            className={`px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/20 ${
+            className={`px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/20 ${
               isLibraryExpanded ? 'border-b border-border' : ''
             }`}
           >
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-primary/15 text-primary flex items-center justify-center font-bold shadow-xs">
+            <div className="flex items-center gap-2.5 sm:gap-3">
+              <div className="w-8 h-8 rounded-lg bg-primary/15 text-primary flex items-center justify-center font-bold shadow-xs shrink-0">
                 <Briefcase className="w-4 h-4" />
               </div>
               <div>
@@ -394,7 +394,7 @@ export default function QuickRepliesPage(): React.ReactElement {
               variant="outline"
               size="sm"
               onClick={() => setIsLibraryExpanded(!isLibraryExpanded)}
-              className="text-xs font-semibold gap-1.5 h-8 rounded-lg border-border hover:bg-muted shrink-0 cursor-pointer"
+              className="text-xs font-semibold gap-1.5 h-8 rounded-lg border-border hover:bg-muted shrink-0 cursor-pointer w-full sm:w-auto justify-center"
             >
               {isLibraryExpanded ? (
                 <>
@@ -412,12 +412,12 @@ export default function QuickRepliesPage(): React.ReactElement {
 
           {/* Expanded Library Content */}
           {isLibraryExpanded && (
-            <div className="p-4 sm:p-5 space-y-4">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="p-3.5 sm:p-5 space-y-4">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
                 
                 {/* Left Category Selection Pills */}
-                <div className="lg:col-span-3 space-y-1 bg-muted/40 p-2 rounded-xl border border-border">
-                  <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider px-2 py-1 block">
+                <div className="lg:col-span-3 flex lg:flex-col gap-1 overflow-x-auto pb-1 lg:pb-0 bg-muted/40 p-2 rounded-xl border border-border scrollbar-none">
+                  <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider px-2 py-1 hidden lg:block">
                     Danh mục ngành
                   </span>
                   {categories.map((cat) => {

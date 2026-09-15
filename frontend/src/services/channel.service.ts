@@ -120,10 +120,22 @@ export class ChannelService {
   }
 
   /**
-   * Kiểm tra phiên đăng nhập thực tế với Zalo/Telegram xem có bị đăng xuất hay không
+   * Kiểm tra phiên đăng nhập thực tế với Zalo/Telegram/FB/IG xem có bị đăng xuất hay không
    */
   static async checkChannelStatus(channelId: string): Promise<ChannelItem> {
     return ApiService.post<ChannelItem>(`/channel/${channelId}/check-status`, {});
+  }
+
+  /**
+   * Kiểm tra phiên đăng nhập thực tế của TOÀN BỘ kênh chat trong hệ thống
+   */
+  static async checkAllChannelsStatus(): Promise<ChannelItem[]> {
+    try {
+      return await ApiService.post<ChannelItem[]>('/channel/check-all-status', {});
+    } catch (error) {
+      console.warn('Kiểm tra phiên hàng loạt thất bại:', error);
+      return [];
+    }
   }
 
   /**
