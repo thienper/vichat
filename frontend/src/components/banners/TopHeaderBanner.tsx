@@ -71,9 +71,6 @@ export default function TopHeaderBanner() {
 
     return () => {
       ro.disconnect();
-      if (typeof document !== 'undefined') {
-        document.documentElement.style.setProperty('--banner-top-offset', '0px');
-      }
     };
   }, [banner, closed]);
 

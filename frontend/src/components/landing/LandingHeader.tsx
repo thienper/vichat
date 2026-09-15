@@ -28,7 +28,12 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
   const pathname = usePathname();
   const isHome = isLandingPage !== undefined ? isLandingPage : pathname === '/';
 
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [isLoggedIn, setIsLoggedIn] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return AuthService.isAuthenticated();
+    }
+    return false;
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [featuresDropdownOpen, setFeaturesDropdownOpen] = useState(false);
 
@@ -41,7 +46,7 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
 
   return (
     <>
-      <div className="fixed top-[calc(var(--banner-top-offset,0px)+16px)] inset-x-0 z-40 flex justify-center px-4 pointer-events-none transition-all duration-300">
+      <div className="fixed top-[calc(var(--banner-top-offset,0px)+16px)] inset-x-0 z-40 flex justify-center px-4 pointer-events-none transition-[top] duration-200">
         <header className="pointer-events-auto max-w-[1020px] w-full bg-background/90 dark:bg-slate-900/90 backdrop-blur-xl border border-border rounded-full shadow-lg shadow-primary/5 px-4 sm:px-6 h-14 flex items-center justify-between transition-all">
           {/* Brand Logo */}
           <Link href="/" className="flex items-center gap-2 sm:gap-2.5 no-underline group shrink-0">
@@ -71,18 +76,16 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
               <button
                 type="button"
                 onClick={() => setFeaturesDropdownOpen(!featuresDropdownOpen)}
-                className={`flex items-center gap-1.5 py-1.5 px-3 rounded-full text-[13px] font-semibold transition-all cursor-pointer ${
-                  featuresDropdownOpen
+                className={`flex items-center gap-1.5 py-1.5 px-3 rounded-full text-[13px] font-semibold transition-all cursor-pointer ${featuresDropdownOpen
                     ? 'text-primary bg-primary/10'
                     : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
-                }`}
+                  }`}
               >
                 <Sparkles className="w-3.5 h-3.5 text-primary" />
                 <span>Tính năng &amp; AI</span>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                    featuresDropdownOpen ? 'rotate-180 text-primary' : 'text-muted-foreground'
-                  }`}
+                  className={`w-3.5 h-3.5 transition-transform duration-200 ${featuresDropdownOpen ? 'rotate-180 text-primary' : 'text-muted-foreground'
+                    }`}
                 />
               </button>
 
@@ -169,21 +172,18 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
             <Link href={getHref('#pricing')} className="hover:text-foreground transition-colors no-underline">
               Bảng giá
             </Link>
-
+            <Link href={getHref('#faq')} className="hover:text-foreground transition-colors no-underline">
+              FAQ
+            </Link>
             <Link
               href="/blog"
-              className={`transition-colors no-underline flex items-center gap-1.5 ${
-                pathname.startsWith('/blog') ? 'text-primary font-bold' : 'hover:text-foreground'
-              }`}
+              className={`transition-colors no-underline flex items-center gap-1.5 ${pathname.startsWith('/blog') ? 'text-primary font-bold' : 'hover:text-foreground'
+                }`}
             >
               <span>Blog</span>
               <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
                 Mới
               </span>
-            </Link>
-
-            <Link href={getHref('#faq')} className="hover:text-foreground transition-colors no-underline">
-              FAQ
             </Link>
           </nav>
 
