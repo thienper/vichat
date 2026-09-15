@@ -400,6 +400,12 @@ export default function ViChatLandingPage() {
             <a href="#pricing" className="hover:text-foreground transition-colors no-underline">
               Bảng giá
             </a>
+            <Link href="/blog" className="hover:text-foreground transition-colors no-underline flex items-center gap-1.5">
+              <span>Blog</span>
+              <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                Mới
+              </span>
+            </Link>
             <a href="#faq" className="hover:text-foreground transition-colors no-underline">
               FAQ
             </a>
@@ -425,10 +431,10 @@ export default function ViChatLandingPage() {
                   </Link>
                 </Button>
                 <MagneticWrapper strength={0.3}>
-                  <Button asChild size="sm" className="inline-flex rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-3.5 sm:px-4 h-9 shadow-xs cursor-pointer">
-                    <Link href="/register" className="flex items-center gap-1">
-                      <span>Dùng thử</span>
-                      <ArrowRight className="w-3.5 h-3.5 hidden sm:inline" />
+                  <Button asChild size="sm" className="inline-flex rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-4 sm:px-4.5 h-9 shadow-xs cursor-pointer">
+                    <Link href="/register" className="flex items-center gap-1.5">
+                      <span>Dùng thử miễn phí</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
                     </Link>
                   </Button>
                 </MagneticWrapper>
@@ -487,6 +493,16 @@ export default function ViChatLandingPage() {
             >
               Bảng giá dịch vụ
             </a>
+            <Link
+              href="/blog"
+              onClick={() => setMobileMenuOpen(false)}
+              className="px-3 py-2 rounded-xl hover:bg-muted/80 transition flex items-center justify-between"
+            >
+              <span>Blog &amp; Cẩm nang bán hàng</span>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                Mới
+              </span>
+            </Link>
             <a
               href="#faq"
               onClick={() => setMobileMenuOpen(false)}
