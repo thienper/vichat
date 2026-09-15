@@ -1,7 +1,8 @@
-import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Logger, Inject, forwardRef } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../../infra/prisma.service';
 import { AdminAuditLogService } from '../audit-log/admin-audit-log.service';
+import { InboxGateway } from '../../inbox/inbox.gateway';
 
 export interface CreateAdminUserDto {
   email: string;
@@ -29,6 +30,8 @@ export class AdminAccountService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLogService: AdminAuditLogService,
+    @Inject(forwardRef(() => InboxGateway))
+    private readonly inboxGateway: InboxGateway,
   ) {}
 
   async listUsers(
@@ -166,7 +169,13 @@ export class AdminAccountService {
 
     if (dto.displayName !== undefined) dataToUpdate.displayName = dto.displayName;
     if (dto.phone !== undefined) dataToUpdate.phone = dto.phone;
-    if (dto.isActive !== undefined) dataToUpdate.isActive = dto.isActive;
+    if (dto.isActive !== undefined) {
+      dataToUpdate.isActive = dto.isActive;
+      if (dto.isActive) {
+        dataToUpdate.failedLogins = 0;
+        dataToUpdate.lockedUntil = null;
+      }
+    }
 
     if (dto.tenantId && dto.tenantId !== existing.tenantId) {
       const tenant = await this.prisma.tenant.findUnique({ where: { id: dto.tenantId } });
@@ -195,14 +204,23 @@ export class AdminAccountService {
       },
     });
 
+    if (dto.isActive === false && existing.isActive) {
+      // Thu hồi toàn bộ refresh token và ngắt kết nối WebSocket realtime
+      await this.prisma.refreshToken.updateMany({
+        where: { userId: id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await this.inboxGateway.emitUserBlocked(id);
+    }
+
     await this.auditLogService.log({
       adminId,
       adminEmail,
       action: 'UPDATE_USER',
       entityType: 'user',
       entityId: id,
-      oldValue: { displayName: existing.displayName, role: existing.role.name, tenantId: existing.tenantId },
-      newValue: { displayName: updated.displayName, role: updated.role.name, tenantId: updated.tenantId },
+      oldValue: { displayName: existing.displayName, role: existing.role.name, tenantId: existing.tenantId, isActive: existing.isActive },
+      newValue: { displayName: updated.displayName, role: updated.role.name, tenantId: updated.tenantId, isActive: updated.isActive },
     });
 
     return updated;
@@ -221,8 +239,28 @@ export class AdminAccountService {
 
     const updated = await this.prisma.user.update({
       where: { id },
-      data: { isActive },
+      data: {
+        isActive,
+        ...(isActive ? { failedLogins: 0, lockedUntil: null } : {}),
+      },
     });
+
+    if (!isActive) {
+      // 1. Thu hồi toàn bộ Refresh Token của user bị khóa
+      await this.prisma.refreshToken.updateMany({
+        where: { userId: id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+
+      // 2. Bỏ gán các hội thoại mở để không bị treo
+      await this.prisma.conversation.updateMany({
+        where: { assignedUserId: id, isDeleted: false, isLocked: false },
+        data: { assignedUserId: null },
+      });
+
+      // 3. Đẩy thông báo cưỡng chế ngắt phiên qua WebSocket tới client
+      await this.inboxGateway.emitUserBlocked(id);
+    }
 
     await this.auditLogService.log({
       adminId,

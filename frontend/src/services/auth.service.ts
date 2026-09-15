@@ -148,6 +148,43 @@ export class AuthService {
   }
 
   /**
+   * Clear user token and profile from localStorage
+   */
+  static clearSession(): void {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('accessToken');
+      localStorage.removeItem('user');
+    }
+  }
+
+  /**
+   * Validate current session with backend (/user/me).
+   * If token is invalid or account is blocked/deactivated, clears session and returns null.
+   */
+  static async validateSession(): Promise<UserProfile | null> {
+    if (!this.isAuthenticated()) {
+      this.clearSession();
+      return null;
+    }
+
+    try {
+      const profile = await ApiService.get<UserProfile>('/user/me');
+      if (profile && profile.id) {
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('user', JSON.stringify(profile));
+        }
+        return profile;
+      }
+      this.clearSession();
+      return null;
+    } catch (err) {
+      console.warn('[AuthService] Session validation failed (account may be blocked or expired):', err);
+      this.clearSession();
+      return null;
+    }
+  }
+
+  /**
    * Check if user is authenticated (a real token from the backend is present)
    */
   static isAuthenticated(): boolean {
@@ -155,3 +192,4 @@ export class AuthService {
     return !!token && token !== 'null' && token !== 'undefined' && token !== 'mock-jwt-token';
   }
 }
+

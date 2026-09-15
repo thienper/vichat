@@ -43,10 +43,23 @@ function AuthFormInner() {
   const [infoMsg, setInfoMsg] = useState('');
 
   useEffect(() => {
-    if (AuthService.isAuthenticated()) {
-      router.replace('/dashboard');
+    const errorParam = searchParams.get('error');
+    if (errorParam === 'blocked') {
+      AuthService.clearSession();
+      setErrorMsg('Tài khoản của bạn đã bị khóa bởi Quản trị viên hệ thống. Vui lòng liên hệ để được hỗ trợ.');
+      return;
     }
-  }, [router]);
+
+    if (AuthService.isAuthenticated()) {
+      AuthService.validateSession().then((profile) => {
+        if (profile) {
+          router.replace('/dashboard');
+        } else {
+          AuthService.clearSession();
+        }
+      });
+    }
+  }, [router, searchParams]);
 
   // Handle Login
   const handleLogin = async (e: React.FormEvent) => {

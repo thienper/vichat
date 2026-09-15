@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
+import { PrismaService } from '../../infra/prisma.service';
 
 export interface JwtPayload {
   sub: string;
@@ -11,13 +12,14 @@ export interface JwtPayload {
 }
 
 /**
- * Validates Bearer JWTs and attaches the decoded payload to `request.user`.
- * Apply opt-in via `@UseGuards(JwtAuthGuard)` — not registered globally,
- * to avoid breaking modules that are not yet protected.
+ * Validates Bearer JWTs, checks active status against DB, and attaches the user to `request.user`.
  */
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor(configService: ConfigService) {
+  constructor(
+    configService: ConfigService,
+    private readonly prisma: PrismaService,
+  ) {
     // P0 Security: Fail-fast nếu JWT_SECRET chưa cấu hình.
     // Trước đây fallback sang secret hardcoded — bất kỳ ai đọc repo đều có thể forge
     // token hợp lệ. Bắt buộc cấu hình qua env để tránh silent misconfig.
@@ -35,13 +37,43 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: JwtPayload) {
+    if (!payload?.sub) {
+      throw new UnauthorizedException('Token xác thực không hợp lệ.');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: {
+        id: true,
+        email: true,
+        tenantId: true,
+        isActive: true,
+        role: { select: { name: true } },
+        tenant: { select: { id: true, name: true, isActive: true } },
+      },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('Tài khoản không tồn tại trong hệ thống.');
+    }
+
+    if (!user.isActive) {
+      throw new UnauthorizedException('Tài khoản đã bị khóa hoặc vô hiệu hóa. Vui lòng liên hệ quản trị viên.');
+    }
+
+    if (user.tenant && !user.tenant.isActive) {
+      throw new UnauthorizedException('Doanh nghiệp của bạn đã bị tạm ngưng hoạt động. Vui lòng liên hệ quản trị viên.');
+    }
+
     return {
-      id: payload.sub,
-      userId: payload.sub,
-      sub: payload.sub,
-      email: payload.email,
-      tenantId: payload.tenantId,
-      role: payload.role,
+      id: user.id,
+      userId: user.id,
+      sub: user.id,
+      email: user.email,
+      tenantId: user.tenantId,
+      role: user.role?.name?.toLowerCase() ?? (payload.role ? payload.role.toLowerCase() : 'staff'),
+      tenant: user.tenant,
     };
   }
 }
+

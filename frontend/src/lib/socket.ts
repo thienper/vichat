@@ -43,6 +43,16 @@ export function getInboxSocket(): Socket {
     console.warn('[InboxSocket] Connection error (retrying...):', err.message);
   });
 
+  socket.on('account_blocked', (data?: { message?: string }) => {
+    console.warn('[InboxSocket] Account has been blocked by admin:', data?.message);
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('accessToken');
+      localStorage.removeItem('user');
+      disconnectInboxSocket();
+      window.location.href = '/login?error=blocked';
+    }
+  });
+
   return socket;
 }
 

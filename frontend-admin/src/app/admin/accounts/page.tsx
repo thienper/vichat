@@ -7,8 +7,8 @@ import {
   Plus,
   Edit2,
   KeyRound,
-  UserCheck,
-  UserX,
+  Lock,
+  Unlock,
   Building2,
 } from 'lucide-react';
 import { AdminApiService } from '@/services/admin-api.service';
@@ -294,7 +294,14 @@ export default function AdminAccountsPage() {
                 </tr>
               ) : (
                 users.map((u) => (
-                  <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  <tr
+                    key={u.id}
+                    className={`transition-colors ${
+                      !u.isActive
+                        ? 'bg-red-50/40 dark:bg-red-950/20 hover:bg-red-50/60 dark:hover:bg-red-950/30'
+                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                    }`}
+                  >
                     <td className="p-4">
                       <div className="flex items-center gap-3">
                         <div className="w-9 h-9 rounded-xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 flex items-center justify-center font-bold text-sm">
@@ -350,12 +357,18 @@ export default function AdminAccountsPage() {
                         </button>
                         <button
                           onClick={() => handleToggleActive(u)}
-                          className={`p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 ${
-                            u.isActive ? 'text-slate-500 hover:text-red-600' : 'text-slate-500 hover:text-emerald-600'
-                          } hover:bg-slate-100 dark:hover:bg-slate-800`}
-                          title={u.isActive ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}
+                          className={`p-1.5 rounded-lg border transition-all ${
+                            !u.isActive
+                              ? 'bg-red-50 border-red-200 text-red-600 hover:bg-red-100 hover:border-red-300 dark:bg-red-950/50 dark:border-red-800 dark:text-red-400 shadow-xs'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:text-red-600 hover:border-red-200 hover:bg-red-50 dark:hover:bg-slate-800'
+                          }`}
+                          title={u.isActive ? 'Khóa tài khoản này' : 'Tài khoản đang bị khóa - Bấm để mở khóa'}
                         >
-                          {u.isActive ? <UserX className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
+                          {!u.isActive ? (
+                            <Lock className="w-4 h-4 text-red-600 dark:text-red-400" />
+                          ) : (
+                            <Unlock className="w-4 h-4" />
+                          )}
                         </button>
                       </div>
                     </td>

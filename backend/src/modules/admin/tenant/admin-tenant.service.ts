@@ -1,10 +1,11 @@
-import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Logger, Inject, forwardRef } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { Package } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma.service';
 import { UpdateTenantDto, ChangeTenantPackageDto, ExtendSubscriptionDto } from './dto/update-tenant.dto';
 import { AdminAuditLogService } from '../audit-log/admin-audit-log.service';
 import { PackageFeaturesService } from '../../package-features/package-features.service';
+import { InboxGateway } from '../../inbox/inbox.gateway';
 
 export interface CreateAdminTenantDto {
   name: string;
@@ -25,6 +26,8 @@ export class AdminTenantService {
     private readonly prisma: PrismaService,
     private readonly auditLogService: AdminAuditLogService,
     private readonly packageFeatures: PackageFeaturesService,
+    @Inject(forwardRef(() => InboxGateway))
+    private readonly inboxGateway: InboxGateway,
   ) {}
 
   async listTenants(
@@ -271,6 +274,15 @@ export class AdminTenantService {
       data: dataToUpdate,
       include: { package: true, forcedPackage: true },
     });
+
+    if (dataToUpdate.isActive === false && existing.isActive) {
+      // Khi khóa doanh nghiệp, thu hồi toàn bộ refresh tokens của tất cả user trong tenant
+      await this.prisma.refreshToken.updateMany({
+        where: { user: { tenantId: id }, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await this.inboxGateway.emitTenantBlocked(id);
+    }
 
     await this.auditLogService.log({
       adminId,

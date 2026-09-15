@@ -8,6 +8,8 @@ import { PackageFeaturesProvider } from '@/components/providers/PackageFeaturesP
 import { DashboardRouteGuard } from '@/components/layout/DashboardRouteGuard';
 import { Loader2 } from 'lucide-react';
 
+import { getInboxSocket } from '@/lib/socket';
+
 export default function DashboardLayout({
   children,
 }: {
@@ -17,12 +19,35 @@ export default function DashboardLayout({
   const [authorized, setAuthorized] = useState(false);
 
   useEffect(() => {
-    // Auth Guard check: If not logged in, block access and redirect to /login
-    if (!AuthService.isAuthenticated()) {
-      router.replace('/login');
-    } else {
+    let isCancelled = false;
+
+    const checkAuth = async () => {
+      // 1. Kiểm tra nhanh token cục bộ
+      if (!AuthService.isAuthenticated()) {
+        router.replace('/login');
+        return;
+      }
+
+      // 2. Xác thực trạng thái tài khoản trực tiếp với backend (/user/me)
+      const profile = await AuthService.validateSession();
+      if (isCancelled) return;
+
+      if (!profile) {
+        // Tài khoản đã bị khóa hoặc token không hợp lệ
+        router.replace('/login?error=blocked');
+        return;
+      }
+
+      // 3. Khởi tạo kết nối Socket để nhận realtime sự kiện (vd: admin bấm khóa)
+      getInboxSocket();
       setAuthorized(true);
-    }
+    };
+
+    checkAuth();
+
+    return () => {
+      isCancelled = true;
+    };
   }, [router]);
 
   if (!authorized) {

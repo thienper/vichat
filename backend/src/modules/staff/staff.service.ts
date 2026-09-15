@@ -692,6 +692,12 @@ export class StaffService {
       let unassignedConversationIds: string[] = [];
       let lockedConversationIds: string[] = [];
       if (!next) {
+        // Thu hồi toàn bộ refresh tokens
+        await tx.refreshToken.updateMany({
+          where: { userId: target.id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+
         const result = await this.unassignOpenConversations(
           tx,
           actor.tenantId,
@@ -705,6 +711,10 @@ export class StaffService {
 
       return { user: u, unassignedConversationIds, lockedConversationIds };
     });
+
+    if (!updated.isActive) {
+      await this.inboxGateway.emitUserBlocked(target.id);
+    }
 
     this.logger.log(
       `Staff TOGGLE_ACTIVE by ${actor.id} → user ${updated.id} isActive=${updated.isActive}` +
@@ -811,6 +821,12 @@ export class StaffService {
         },
       });
 
+      // Thu hồi toàn bộ refresh tokens
+      await tx.refreshToken.updateMany({
+        where: { userId: target.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+
       // P0 (Giao việc): xóa mềm cũng phải trả hội thoại đang mở về "Chưa gán",
       // cùng lý do với deactivate — không có nơi nào khác để chuyển tới.
       const { unassignedIds, lockedIds } = await this.unassignOpenConversations(
@@ -823,6 +839,8 @@ export class StaffService {
 
       return { user: u, unassignedConversationIds: unassignedIds, lockedConversationIds: lockedIds };
     });
+
+    await this.inboxGateway.emitUserBlocked(target.id);
 
     this.logger.log(
       `Staff SOFT_DELETE by ${actor.id} → user ${updated.id}` +

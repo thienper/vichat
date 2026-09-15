@@ -9,6 +9,7 @@ import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import * as jwt from 'jsonwebtoken';
 import { ConfigService } from '@nestjs/config';
+import { PrismaService } from '../../infra/prisma.service';
 
 /**
  * WebSocket Gateway cho Inbox — push realtime tin nhắn mới & cập nhật hội thoại.
@@ -53,7 +54,10 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   private readonly jwtSecret: string;
 
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly prisma: PrismaService,
+  ) {
     // P0 Security: Fail-fast nếu JWT_SECRET chưa cấu hình. Trước đây dùng secret
     // hardcoded làm fallback → bất kỳ ai đọc repo đều có thể forge token hợp lệ.
     const secret = this.configService.get<string>('JWT_SECRET');
@@ -68,7 +72,7 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
   /**
    * Xác thực JWT khi client kết nối, join vào room tenant
    */
-  handleConnection(client: Socket): void {
+  async handleConnection(client: Socket): Promise<void> {
     try {
       // P0 Security: Chỉ chấp nhận token từ `auth.token` hoặc Authorization header.
       // KHÔNG đọc từ query string (leak qua nginx log / browser referer).
@@ -94,6 +98,26 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
         this.logger.warn(`WS client ${client.id} token thiếu tenantId, ngắt kết nối.`);
         client.disconnect(true);
         return;
+      }
+
+      // Kiểm tra trạng thái hoạt động của tài khoản trong cơ sở dữ liệu
+      if (decoded.sub) {
+        const user = await this.prisma.user.findUnique({
+          where: { id: decoded.sub },
+          select: {
+            isActive: true,
+            tenant: { select: { isActive: true } },
+          },
+        });
+
+        if (!user || !user.isActive || (user.tenant && !user.tenant.isActive)) {
+          this.logger.warn(`WS client ${client.id} user ${decoded.sub} đã bị khóa hoặc doanh nghiệp bị ngừng, ngắt kết nối.`);
+          client.emit('account_blocked', {
+            message: 'Tài khoản của bạn đã bị khóa hoặc doanh nghiệp tạm ngưng hoạt động.',
+          });
+          client.disconnect(true);
+          return;
+        }
       }
 
       if (tenantId) {
@@ -124,6 +148,50 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   handleDisconnect(client: Socket): void {
     this.logger.log(`WS client ${client.id} đã ngắt kết nối`);
+  }
+
+  /**
+   * Phát thông báo tài khoản bị khóa và ngắt kết nối tất cả client của user
+   */
+  async emitUserBlocked(userId: string, reason?: string): Promise<void> {
+    const room = `user:${userId}`;
+    this.server?.to(room).emit('account_blocked', {
+      message: reason || 'Tài khoản của bạn đã bị khóa bởi Quản trị viên.',
+      timestamp: new Date().toISOString(),
+    });
+    try {
+      const sockets = await this.server?.in(room).fetchSockets();
+      if (sockets) {
+        for (const socket of sockets) {
+          socket.disconnect(true);
+        }
+      }
+    } catch (err) {
+      this.logger.warn(`Error disconnecting sockets for user ${userId}:`, err);
+    }
+    this.logger.log(`Emitted account_blocked and disconnected sockets for user ${userId}`);
+  }
+
+  /**
+   * Phát thông báo doanh nghiệp bị khóa và ngắt kết nối tất cả client trong tenant
+   */
+  async emitTenantBlocked(tenantId: string, reason?: string): Promise<void> {
+    const room = `tenant:${tenantId}`;
+    this.server?.to(room).emit('account_blocked', {
+      message: reason || 'Doanh nghiệp của bạn đã bị tạm khóa bởi Quản trị viên.',
+      timestamp: new Date().toISOString(),
+    });
+    try {
+      const sockets = await this.server?.in(room).fetchSockets();
+      if (sockets) {
+        for (const socket of sockets) {
+          socket.disconnect(true);
+        }
+      }
+    } catch (err) {
+      this.logger.warn(`Error disconnecting sockets for tenant ${tenantId}:`, err);
+    }
+    this.logger.log(`Emitted account_blocked and disconnected sockets for tenant ${tenantId}`);
   }
 
   // ───────────────────────── Client-to-Server Events ─────────────────────────
