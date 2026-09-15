@@ -42,9 +42,9 @@ export class PaymentService implements OnModuleInit {
     const PACKAGES = [
       {
         id: 1,
-        name: 'Dùng thử',
+        name: 'Gói Miễn Phí',
         slug: 'free',
-        description: 'Gói miễn phí cho người mới — đủ dùng thử các tính năng cơ bản.',
+        description: 'Gói miễn phí cho người mới — đủ dùng các tính năng cơ bản.',
         sortOrder: 1,
         isActive: true,
         badge: 'none',
@@ -55,7 +55,8 @@ export class PaymentService implements OnModuleInit {
         maxFacebookAccounts: 0,
         maxTelegramAccounts: 0,
         maxTiktokAccounts: 0,
-        aiMonthlyQuota: 100,
+        aiMonthlyQuota: 0,
+        trialDurationDays: 0,
         maxStaff: 1,
         featureFlags: {
           // Core features (core: true trong registry → luôn bật, nhưng vẫn set tường minh)
@@ -65,10 +66,10 @@ export class PaymentService implements OnModuleInit {
           quickReplies: true,
           tags: true,
           customers: true,
-          // Non-core features — gói free chỉ bật AI cơ bản
-          ai: true,
-          aiMessagesLimit: 100,
-          antiban: 'basic',
+          // Non-core features — gói free tắt các tính năng nâng cao
+          ai: false,
+          aiMessagesLimit: 0,
+          antiban: 'none',
           broadcast: false,
           automation: false,
           businessHours: false,
@@ -104,6 +105,7 @@ export class PaymentService implements OnModuleInit {
         maxTelegramAccounts: 1,
         maxTiktokAccounts: 0,
         aiMonthlyQuota: 5000,
+        trialDurationDays: 14,
         maxStaff: -1,
         featureFlags: {
           // Core features
@@ -152,6 +154,7 @@ export class PaymentService implements OnModuleInit {
         maxTelegramAccounts: -1,
         maxTiktokAccounts: -1,
         aiMonthlyQuota: -1,
+        trialDurationDays: 0,
         maxStaff: -1,
         featureFlags: {
           // Core features
@@ -205,6 +208,7 @@ export class PaymentService implements OnModuleInit {
           maxTelegramAccounts: pkg.maxTelegramAccounts,
           maxTiktokAccounts: pkg.maxTiktokAccounts,
           aiMonthlyQuota: pkg.aiMonthlyQuota,
+          trialDurationDays: (pkg as any).trialDurationDays ?? 0,
           maxStaff: pkg.maxStaff,
           featureFlags: pkg.featureFlags,
         },

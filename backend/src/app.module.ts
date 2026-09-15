@@ -40,6 +40,7 @@ import { TicketModule } from './modules/ticket/ticket.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ScheduledMessageModule } from './modules/scheduled-message/scheduled-message.module';
 import { PackageFeaturesModule } from './modules/package-features/package-features.module';
+import { PackageFeatureGuard } from './modules/package-features/guards/package-feature.guard';
 
 @Module({
   imports: [
@@ -88,6 +89,8 @@ import { PackageFeaturesModule } from './modules/package-features/package-featur
   providers: [
     // Global JWT auth — every route requires a valid token unless marked @Public()
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    // Global Package Feature guard — enforces package feature flags on routes with @RequireFeature
+    { provide: APP_GUARD, useClass: PackageFeatureGuard },
   ],
 })
 export class AppModule {}

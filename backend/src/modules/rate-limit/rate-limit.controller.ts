@@ -3,8 +3,10 @@ import { RateLimitService, AntiBanStatsResponse } from './rate-limit.service';
 import { SaveAntiBanConfigDto } from './dto/save-anti-ban-config.dto';
 import { CurrentUser } from '../../shared/decorators/current-user.decorator';
 import { AntiBanConfig } from '@prisma/client';
+import { RequireFeature } from '../package-features/decorators/require-feature.decorator';
 
 @Controller('anti-ban')
+@RequireFeature('antiban')
 export class RateLimitController {
   constructor(private readonly rateLimitService: RateLimitService) {}
 

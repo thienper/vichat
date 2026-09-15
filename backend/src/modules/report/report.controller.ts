@@ -2,11 +2,13 @@ import { Controller, Get, Query, Req, Logger } from '@nestjs/common';
 import { Request } from 'express';
 import { ReportService } from './report.service';
 import { PrismaService } from '../../infra/prisma.service';
+import { RequireFeature } from '../package-features/decorators/require-feature.decorator';
 
 /**
  * Controller Báo cáo & Thống kê KPI đa kênh (Report & Analytics)
  */
 @Controller('report')
+@RequireFeature('analytics')
 export class ReportController {
   private readonly logger = new Logger(ReportController.name);
 

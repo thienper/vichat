@@ -32,6 +32,7 @@ import { R2Service } from '../../infra/r2.service';
 import { MediaSignService } from '../../infra/media-sign.service';
 import { Public } from '../../shared/decorators/public.decorator';
 import { StaffService } from '../staff/staff.service';
+import { RequireFeature } from '../package-features/decorators/require-feature.decorator';
 
 @Controller('inbox')
 export class InboxController {
@@ -354,6 +355,7 @@ export class InboxController {
    * Lấy danh sách cuộc hội thoại trong thùng rác (đã xóa mềm)
    */
   @Get('trash')
+  @RequireFeature('trash')
   async getTrashItems(@Req() req: Request): Promise<ConversationResponseDto[]> {
     const tenantId = await this.getTenantId(req);
     return this.inboxService.getTrashItems(tenantId);
@@ -393,6 +395,7 @@ export class InboxController {
    * Khôi phục cuộc hội thoại từ thùng rác (và hiển thị lại khách hàng CRM)
    */
   @Post('conversations/:id/restore')
+  @RequireFeature('trash')
   async restoreConversation(
     @Req() req: Request,
     @Param('id') conversationId: string,
@@ -407,6 +410,7 @@ export class InboxController {
    * Xóa vĩnh viễn (xóa cứng) sạch hết data cuộc hội thoại & khách hàng từ DB
    */
   @Delete('conversations/:id/permanent')
+  @RequireFeature('trash')
   async hardDeleteConversation(
     @Req() req: Request,
     @Param('id') conversationId: string,
@@ -421,6 +425,7 @@ export class InboxController {
    * Alias POST cho hard delete (frontend dùng POST)
    */
   @Post('conversations/:id/permanent')
+  @RequireFeature('trash')
   @HttpCode(HttpStatus.OK)
   async hardDeleteConversationPost(
     @Req() req: Request,

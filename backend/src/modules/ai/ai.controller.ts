@@ -25,9 +25,11 @@ import { SandboxChatDto } from './dto/sandbox-chat.dto';
 import { VectorSearchTestDto } from './dto/vector-search-test.dto';
 import { CreateKnowledgeTextDto } from './dto/create-knowledge-text.dto';
 import { ToggleKnowledgeDto } from './dto/toggle-knowledge.dto';
+import { RequireFeature } from '../package-features/decorators/require-feature.decorator';
 
 @Controller('ai')
 @UseGuards(JwtAuthGuard)
+@RequireFeature('ai')
 export class AiController {
   constructor(private readonly aiService: AiService) {}
 

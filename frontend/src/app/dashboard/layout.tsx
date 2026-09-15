@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Sidebar from '@/components/layout/Sidebar';
 import { AuthService } from '@/services/auth.service';
 import { PackageFeaturesProvider } from '@/components/providers/PackageFeaturesProvider';
+import { DashboardRouteGuard } from '@/components/layout/DashboardRouteGuard';
 import { Loader2 } from 'lucide-react';
 
 export default function DashboardLayout({
@@ -42,7 +43,7 @@ export default function DashboardLayout({
       >
         <Sidebar />
         <div className="flex-1 min-h-0 flex flex-col min-w-0 overflow-hidden bg-background font-sans">
-          {children}
+          <DashboardRouteGuard>{children}</DashboardRouteGuard>
         </div>
       </div>
     </PackageFeaturesProvider>

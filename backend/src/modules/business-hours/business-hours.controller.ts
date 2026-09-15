@@ -2,11 +2,13 @@ import { Body, Controller, ForbiddenException, Get, Put, Req } from '@nestjs/com
 import { Request } from 'express';
 import { BusinessHoursService } from './business-hours.service';
 import { UpdateBusinessHoursDto } from './dto/update-business-hours.dto';
+import { RequireFeature } from '../package-features/decorators/require-feature.decorator';
 
 /**
  * P2 (Ca làm việc / Giờ hành chính) — 1 khung giờ dùng chung cho toàn tenant.
  */
 @Controller('business-hours')
+@RequireFeature('businessHours')
 export class BusinessHoursController {
   constructor(private readonly businessHoursService: BusinessHoursService) {}
 

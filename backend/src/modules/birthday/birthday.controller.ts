@@ -12,8 +12,10 @@ import { SaveBirthdayConfigDto } from './dto/save-birthday-config.dto';
 import { SendTestBirthdayDto } from './dto/send-test-birthday.dto';
 import { CurrentUser } from '../../shared/decorators/current-user.decorator';
 import { BirthdayConfig } from '@prisma/client';
+import { RequireFeature } from '../package-features/decorators/require-feature.decorator';
 
 @Controller('birthday')
+@RequireFeature('automation')
 export class BirthdayController {
   constructor(private readonly birthdayService: BirthdayService) {}
 

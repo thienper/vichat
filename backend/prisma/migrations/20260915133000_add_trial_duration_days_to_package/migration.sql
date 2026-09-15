@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "Package" ADD COLUMN IF NOT EXISTS "trialDurationDays" INTEGER NOT NULL DEFAULT 14;

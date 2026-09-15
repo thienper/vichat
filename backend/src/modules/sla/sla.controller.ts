@@ -2,12 +2,14 @@ import { Body, Controller, ForbiddenException, Get, Put, Req } from '@nestjs/com
 import { Request } from 'express';
 import { SlaService } from './sla.service';
 import { UpdateSlaDto } from './dto/update-sla.dto';
+import { RequireFeature } from '../package-features/decorators/require-feature.decorator';
 
 /**
  * P2 (SLA tracking + escalate) — ngưỡng thời gian phản hồi đầu tiên, dùng
  * chung cho toàn tenant.
  */
 @Controller('sla')
+@RequireFeature('sla')
 export class SlaController {
   constructor(private readonly slaService: SlaService) {}
 

@@ -5,14 +5,14 @@ import Link from 'next/link';
 import { usePackageFeatures } from '@/components/providers/PackageFeaturesProvider';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Sparkles, Lock, ArrowRight, CheckCircle2, Zap, ShieldCheck } from 'lucide-react';
+import { Sparkles, Lock, ArrowRight, CheckCircle2, Zap, ShieldCheck, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface FeatureGateProps {
   /** Key định danh feature trong feature registry (vd: 'broadcast', 'reminders', 'antiban', 'ai') */
   featureKey: string;
-  /** Nội dung cần hiển thị nếu có quyền */
-  children: ReactNode;
+  /** Nội dung cần hiển thị nếu có quyền (tùy chọn khi mode='card') */
+  children?: ReactNode;
   /** Tiêu đề hiển thị trên thẻ khóa (mặc định lấy từ feature registry) */
   customTitle?: string;
   /** Mô tả chi tiết (mặc định lấy từ feature registry) */
@@ -40,9 +40,17 @@ export function FeatureGate({
 }: FeatureGateProps) {
   const { isEnabled, getFeature, data, loading } = usePackageFeatures();
 
-  // Khi đang tải dữ liệu ban đầu, render nội dung không che để tránh layout shift thô
+  // Khi đang tải dữ liệu ban đầu
   if (loading) {
-    return <div className={className}>{children}</div>;
+    if (mode === 'card') {
+      return (
+        <div className={cn('p-12 flex flex-col items-center justify-center gap-3 text-slate-400', className)}>
+          <Loader2 className="w-8 h-8 text-amber-500 animate-spin" />
+          <span className="text-xs font-semibold text-slate-400">Đang kiểm tra quyền tính năng...</span>
+        </div>
+      );
+    }
+    return <div className={cn('opacity-40 pointer-events-none', className)}>{children}</div>;
   }
 
   const enabled = isEnabled(featureKey);

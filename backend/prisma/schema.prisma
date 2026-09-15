@@ -154,6 +154,7 @@ model Package {
   maxTelegramAccounts Int            @default(0)
   maxTiktokAccounts   Int            @default(0)
   aiMonthlyQuota      Int            @default(0) // quota AI messages/tháng, -1 = unlimited
+  trialDurationDays   Int            @default(14) // số ngày dùng thử miễn phí; 0 = tắt dùng thử
   maxStaff            Int
   featureFlags        Json // { ai: true, order: true, broadcast: true, ... }
   tenants             Tenant[]

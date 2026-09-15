@@ -31,6 +31,7 @@ export interface AdminPackage {
   maxTelegramAccounts: number;
   maxTiktokAccounts: number;
   aiMonthlyQuota: number;
+  trialDurationDays?: number;
   maxStaff: number;
   featureFlags: Record<string, unknown>;
   _count?: { tenants: number };
@@ -190,6 +191,7 @@ export interface CreatePackageInput {
   maxTelegramAccounts?: number;
   maxTiktokAccounts?: number;
   aiMonthlyQuota?: number;
+  trialDurationDays?: number;
   maxStaff: number;
   featureFlags?: Record<string, unknown>;
 }

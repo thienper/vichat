@@ -51,6 +51,7 @@ const DEFAULT_FORM: CreatePackageInput = {
   maxTiktokAccounts: 0,
   aiMonthlyQuota: 0,
   maxStaff: 1,
+  trialDurationDays: 0,
   featureFlags: {},
 };
 
@@ -63,7 +64,7 @@ const BADGE_OPTIONS: { value: PackageBadge; label: string }[] = [
 
 export function PackageFormModal({ editing, onClose, onSaved }: PackageFormModalProps) {
   const [form, setForm] = useState<CreatePackageInput>(DEFAULT_FORM);
-  const [tab, setTab] = useState<'general' | 'pricing' | 'quotas'>('general');
+  const [tab, setTab] = useState<'general' | 'pricing' | 'quotas' | 'trial'>('general');
   const [saving, setSaving] = useState(false);
   const [registry, setRegistry] = useState<PackageRegistry | null>(cachedPackageRegistry);
   const [registryLoading, setRegistryLoading] = useState(!cachedPackageRegistry);
@@ -111,6 +112,7 @@ export function PackageFormModal({ editing, onClose, onSaved }: PackageFormModal
         maxTiktokAccounts: editing.maxTiktokAccounts,
         aiMonthlyQuota: editing.aiMonthlyQuota,
         maxStaff: editing.maxStaff,
+        trialDurationDays: editing.trialDurationDays ?? (editing.slug === 'pro' ? 14 : 0),
         featureFlags: editing.featureFlags ?? {},
       });
     } else {
@@ -162,6 +164,10 @@ export function PackageFormModal({ editing, onClose, onSaved }: PackageFormModal
         discount6mPercent: toInt(form.discount6mPercent, 0),
         discount12mPercent: toInt(form.discount12mPercent, 0),
         sortOrder: toInt(form.sortOrder, 0),
+        trialDurationDays: toInt(
+          form.trialDurationDays,
+          form.slug === 'pro' || editing?.slug === 'pro' ? 14 : 0,
+        ),
         featureFlags: cleanedFeatureFlags,
       };
 
@@ -207,11 +213,18 @@ export function PackageFormModal({ editing, onClose, onSaved }: PackageFormModal
 
         {/* Tabs */}
         <div className="flex border-b border-slate-100 dark:border-slate-800 px-6">
-          {(['general', 'pricing', 'quotas'] as const).map((t) => (
+          {(
+            [
+              'general',
+              'pricing',
+              'quotas',
+              ...(form.slug === 'pro' || editing?.slug === 'pro' ? ['trial'] : []),
+            ] as const
+          ).map((t) => (
             <button
               key={t}
               type="button"
-              onClick={() => setTab(t)}
+              onClick={() => setTab(t as typeof tab)}
               className={`px-3 py-2.5 text-xs font-bold border-b-2 transition-colors ${
                 tab === t
                   ? 'border-violet-600 text-violet-600 dark:border-violet-400 dark:text-violet-400'
@@ -221,6 +234,7 @@ export function PackageFormModal({ editing, onClose, onSaved }: PackageFormModal
               {t === 'general' && 'Thông tin chung'}
               {t === 'pricing' && 'Bảng giá'}
               {t === 'quotas' && 'Giới hạn & Tính năng'}
+              {t === 'trial' && 'Dùng thử miễn phí'}
             </button>
           ))}
         </div>
@@ -345,6 +359,55 @@ export function PackageFormModal({ editing, onClose, onSaved }: PackageFormModal
               update={update}
               setFeatureFlag={setFeatureFlag}
             />
+          )}
+
+          {tab === 'trial' && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-2xl bg-violet-50 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-900/50 space-y-2">
+                <div className="flex items-center gap-2 text-violet-700 dark:text-violet-300 font-bold text-sm">
+                  <Info className="w-4 h-4" />
+                  <span>Cấu hình dùng thử cho Gói PRO</span>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Khi người dùng đăng ký tài khoản mới, hệ thống sẽ tự động cấp quyền dùng thử gói PRO theo số ngày được cấu hình tại đây.
+                  Sau khi hết hạn dùng thử, tài khoản sẽ tự động chuyển về <strong>Gói Miễn Phí (Free)</strong>.
+                </p>
+              </div>
+
+              <Field label="Số ngày dùng thử miễn phí">
+                <input
+                  type="number"
+                  min={0}
+                  max={365}
+                  value={form.trialDurationDays ?? 0}
+                  onChange={(e) => update('trialDurationDays', parseInt(e.target.value, 10) || 0)}
+                  className={inputCls}
+                  placeholder="VD: 14"
+                />
+              </Field>
+
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-slate-500">Gợi ý nhanh:</span>
+                {[0, 7, 14, 30].map((days) => (
+                  <button
+                    key={days}
+                    type="button"
+                    onClick={() => update('trialDurationDays', days)}
+                    className={`px-2.5 py-1 text-xs rounded-lg font-medium border transition-colors ${
+                      form.trialDurationDays === days
+                        ? 'bg-violet-600 text-white border-violet-600'
+                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-violet-400'
+                    }`}
+                  >
+                    {days === 0 ? 'Tắt dùng thử (0 ngày)' : `${days} ngày`}
+                  </button>
+                ))}
+              </div>
+
+              <p className="text-[11px] text-slate-400">
+                * Đặt = 0 nếu không muốn cho phép tài khoản mới dùng thử gói PRO (tài khoản mới sẽ bắt đầu ngay ở Gói Miễn Phí).
+              </p>
+            </div>
           )}
         </div>
 

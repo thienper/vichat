@@ -14,6 +14,7 @@ import { Request } from 'express';
 import { ReminderService } from './reminder.service';
 import { CreateTaskDto } from './dto/create-task.dto';
 import { CompleteTaskDto, RespondTaskDto, UpdateTaskDto } from './dto/update-task.dto';
+import { RequireFeature } from '../package-features/decorators/require-feature.decorator';
 
 /**
  * P2 (Task CRM độc lập — "Nhắc việc"). Route `/reminders` — KHÔNG dùng
@@ -21,6 +22,7 @@ import { CompleteTaskDto, RespondTaskDto, UpdateTaskDto } from './dto/update-tas
  * (customer/task.controller.ts), khác mục đích hoàn toàn.
  */
 @Controller('reminders')
+@RequireFeature('reminders')
 export class ReminderController {
   constructor(private readonly reminderService: ReminderService) {}
 

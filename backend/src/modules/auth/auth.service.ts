@@ -152,16 +152,23 @@ export class AuthService {
       '-' +
       Math.floor(1000 + Math.random() * 9000);
 
-    const defaultPackage = await this.prisma.package.findFirst({
+    const proPackage = await this.prisma.package.findFirst({
       where: { slug: 'pro', isActive: true },
     });
+    const freePackage = await this.prisma.package.findFirst({
+      where: { slug: 'free', isActive: true },
+    });
+
+    const trialDays = proPackage?.trialDurationDays ?? 14;
+    const isTrialEnabled = trialDays > 0;
 
     const tenant = await this.prisma.tenant.create({
       data: {
         name: pending.companyName,
         slug,
-        packageId: defaultPackage?.id ?? null,
-        trialEndsAt: new Date(Date.now() + TRIAL_DURATION_MS),
+        packageId: isTrialEnabled ? (proPackage?.id ?? null) : (freePackage?.id ?? null),
+        trialEndsAt: isTrialEnabled ? new Date(Date.now() + trialDays * 86400000) : null,
+        hasUsedTrial: !isTrialEnabled,
       },
     });
 

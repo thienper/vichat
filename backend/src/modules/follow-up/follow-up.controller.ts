@@ -14,8 +14,10 @@ import { CreateFollowUpRuleDto } from './dto/create-follow-up-rule.dto';
 import { UpdateFollowUpRuleDto } from './dto/update-follow-up-rule.dto';
 import { CurrentUser } from '../../shared/decorators/current-user.decorator';
 import { FollowUpRule } from '@prisma/client';
+import { RequireFeature } from '../package-features/decorators/require-feature.decorator';
 
 @Controller('follow-up')
+@RequireFeature('automation')
 export class FollowUpController {
   constructor(private readonly followUpService: FollowUpService) {}
 

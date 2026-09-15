@@ -47,6 +47,9 @@ export class AdminBillingService {
    */
   async listPackages() {
     return this.prisma.package.findMany({
+      where: {
+        slug: { in: ['free', 'pro', 'enterprise'] },
+      },
       include: { _count: { select: { tenants: true } } },
       orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
       take: MAX_PAGE_SIZE,
@@ -85,6 +88,7 @@ export class AdminBillingService {
         maxTelegramAccounts: dto.maxTelegramAccounts ?? 0,
         maxTiktokAccounts: dto.maxTiktokAccounts ?? 0,
         aiMonthlyQuota: dto.aiMonthlyQuota ?? 0,
+        trialDurationDays: dto.trialDurationDays ?? 0,
         maxStaff: dto.maxStaff,
         featureFlags: validated.flags as Prisma.InputJsonValue,
       },
@@ -164,6 +168,9 @@ export class AdminBillingService {
           ? { maxTiktokAccounts: data.maxTiktokAccounts }
           : {}),
         ...(data.aiMonthlyQuota !== undefined ? { aiMonthlyQuota: data.aiMonthlyQuota } : {}),
+        ...(data.trialDurationDays !== undefined
+          ? { trialDurationDays: data.trialDurationDays }
+          : {}),
         ...(data.maxStaff !== undefined ? { maxStaff: data.maxStaff } : {}),
         ...(data.featureFlags !== undefined
           ? { featureFlags: (validatedFlags ?? data.featureFlags) as Prisma.InputJsonValue }

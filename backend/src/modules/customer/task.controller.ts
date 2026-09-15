@@ -2,12 +2,14 @@ import { Controller, Get, Req, ForbiddenException } from '@nestjs/common';
 import { Request } from 'express';
 import { CustomerService } from './customer.service';
 import { PrismaService } from '../../infra/prisma.service';
+import { RequireFeature } from '../package-features/decorators/require-feature.decorator';
 
 /**
  * "Giao việc" — tổng quan khách hàng đã giao cho từng nhân viên (đã xem/chưa
  * xem). Route riêng `/task` (khác `/customer`) để khớp đúng menu sidebar.
  */
 @Controller('task')
+@RequireFeature('taskAssignment')
 export class TaskController {
   constructor(
     private readonly customerService: CustomerService,

@@ -95,6 +95,11 @@ export class CreatePackageDto {
   aiMonthlyQuota?: number;
 
   @IsInt()
+  @Min(0)
+  @IsOptional()
+  trialDurationDays?: number;
+
+  @IsInt()
   @Min(-1)
   maxStaff: number;
 
@@ -189,6 +194,11 @@ export class UpdatePackageDto {
   @Min(-1)
   @IsOptional()
   aiMonthlyQuota?: number;
+
+  @IsInt()
+  @Min(0)
+  @IsOptional()
+  trialDurationDays?: number;
 
   @IsInt()
   @Min(-1)

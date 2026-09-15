@@ -14,11 +14,13 @@ import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { ImportProductsDto } from './dto/import-product.dto';
 import { CurrentUser } from '../../shared/decorators/current-user.decorator';
+import { RequireFeature } from '../package-features/decorators/require-feature.decorator';
 
 /**
  * Quản lý Sản phẩm — CRUD & Seed mặc định
  */
 @Controller('product')
+@RequireFeature('products')
 export class ProductController {
   constructor(private readonly productService: ProductService) {}
 

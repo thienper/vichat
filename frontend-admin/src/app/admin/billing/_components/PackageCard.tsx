@@ -46,13 +46,20 @@ export function PackageCard({ pkg, registry, onEdit, onDisable, onViewTenants }:
           <span className="text-[10px] font-bold text-violet-600 dark:text-violet-400 uppercase tracking-wider">
             {pkg.slug ?? `MÃ GÓI #${pkg.id}`}
           </span>
-          {badgeMeta.label && (
-            <span
-              className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${badgeMeta.cls}`}
-            >
-              {badgeMeta.label.toUpperCase()}
-            </span>
-          )}
+          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+            {pkg.trialDurationDays && pkg.trialDurationDays > 0 ? (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                THỬ {pkg.trialDurationDays} NGÀY
+              </span>
+            ) : null}
+            {badgeMeta.label && (
+              <span
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${badgeMeta.cls}`}
+              >
+                {badgeMeta.label.toUpperCase()}
+              </span>
+            )}
+          </div>
         </div>
 
         <h4 className="text-lg font-black text-slate-900 dark:text-white uppercase">
