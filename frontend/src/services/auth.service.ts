@@ -1,5 +1,7 @@
 import { ApiService } from './api.service';
 
+export const USER_PROFILE_UPDATED_EVENT = 'vichat:user-profile-updated';
+
 export interface UserProfile {
   id?: string;
   email?: string;
@@ -7,6 +9,36 @@ export interface UserProfile {
   phone?: string;
   tenantName?: string;
   role?: string;
+  avatarUrl?: string | null;
+  hasManagedAvatar?: boolean;
+  tenant?: { id?: string; name?: string };
+  permissions?: string[];
+  effectivePermissions?: string[];
+}
+
+export interface UserSession {
+  id: string;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  userAgent: string | null;
+  ip: string | null;
+  isCurrent: boolean;
+  status: 'active' | 'expired' | 'revoked';
+  canRevoke: boolean;
+  canDelete: boolean;
+}
+
+export interface UpdateProfilePayload {
+  displayName?: string;
+  phone?: string;
+  currentPassword: string;
+}
+
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
 }
 
 export interface AuthResponse {
@@ -94,7 +126,7 @@ export class AuthService {
       localStorage.setItem('accessToken', data.accessToken);
     }
     if (data.user) {
-      localStorage.setItem('user', JSON.stringify(data.user));
+      this.persistProfile(data.user);
     }
     return data;
   }
@@ -105,7 +137,7 @@ export class AuthService {
   static setSession(accessToken: string, user: UserProfile): void {
     if (typeof window !== 'undefined') {
       localStorage.setItem('accessToken', accessToken);
-      localStorage.setItem('user', JSON.stringify(user));
+      this.persistProfile(user);
     }
   }
 
@@ -170,9 +202,7 @@ export class AuthService {
     try {
       const profile = await ApiService.get<UserProfile>('/user/me');
       if (profile && profile.id) {
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('user', JSON.stringify(profile));
-        }
+        this.persistProfile(profile);
         return profile;
       }
       this.clearSession();
@@ -181,6 +211,55 @@ export class AuthService {
       console.warn('[AuthService] Session validation failed (account may be blocked or expired):', err);
       this.clearSession();
       return null;
+    }
+  }
+
+  static async updateProfile(payload: UpdateProfilePayload): Promise<UserProfile> {
+    const profile = await ApiService.patch<UserProfile>('/user/me', payload);
+    this.persistProfile(profile);
+    return profile;
+  }
+
+  static async changePassword(payload: ChangePasswordPayload): Promise<{ success: boolean; message: string }> {
+    return ApiService.post<{ success: boolean; message: string }>('/user/me/change-password', payload);
+  }
+
+  static async uploadAvatar(file: File): Promise<UserProfile> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const profile = await ApiService.upload<UserProfile>('/user/me/avatar', formData);
+    this.persistProfile(profile);
+    return profile;
+  }
+
+  static async deleteAvatar(): Promise<UserProfile> {
+    const profile = await ApiService.delete<UserProfile>('/user/me/avatar');
+    this.persistProfile(profile);
+    return profile;
+  }
+
+  static async getSessions(): Promise<UserSession[]> {
+    return ApiService.get<UserSession[]>('/user/me/sessions');
+  }
+
+  static async revokeSession(sessionId: string): Promise<void> {
+    await ApiService.post(`/user/me/sessions/${sessionId}/revoke`);
+  }
+
+  static async deleteExpiredSession(sessionId: string): Promise<void> {
+    await ApiService.delete(`/user/me/sessions/${sessionId}`);
+  }
+
+  static async deleteAllExpiredSessions(): Promise<{ deletedCount: number }> {
+    return ApiService.delete<{ deletedCount: number }>('/user/me/sessions/expired');
+  }
+
+  private static persistProfile(profile: UserProfile): void {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('user', JSON.stringify(profile));
+      window.dispatchEvent(
+        new CustomEvent<UserProfile>(USER_PROFILE_UPDATED_EVENT, { detail: profile }),
+      );
     }
   }
 

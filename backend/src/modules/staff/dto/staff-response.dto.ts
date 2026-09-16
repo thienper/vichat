@@ -25,6 +25,10 @@ export class StaffResponseDto {
   workload!: StaffWorkloadDto;
   /** P1 (Giao việc): null = không giới hạn số hội thoại auto-assign cùng lúc. */
   maxConcurrentConversations!: number | null;
+  /** Danh sách quyền đã được tùy biến riêng cho user (hoặc mảng rỗng nếu chưa tùy biến) */
+  permissions!: string[];
+  /** Danh sách quyền thực tế có hiệu lực (đã resolve từ vai trò hoặc tùy biến) */
+  effectivePermissions!: string[];
 }
 
 export class StaffQuotaDto {

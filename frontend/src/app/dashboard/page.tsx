@@ -22,15 +22,15 @@ import DashboardInlineBanner from '@/components/banners/DashboardInlineBanner';
 
 
 const quickAccessItems = [
-  { Icon: Inbox, label: 'Hộp thư', href: '/dashboard/inbox', color: 'text-indigo-500 bg-indigo-500/10 hover:bg-indigo-500/20' },
-  { Icon: Users, label: 'Khách hàng', href: '/dashboard/customers', color: 'text-sky-500 bg-sky-500/10 hover:bg-sky-500/20' },
-  { Icon: Kanban, label: 'Giao việc', href: '/dashboard/tasks', color: 'text-purple-500 bg-purple-500/10 hover:bg-purple-500/20' },
-  { Icon: Zap, label: 'Trả lời nhanh', href: '/dashboard/quick-replies', color: 'text-amber-500 bg-amber-500/10 hover:bg-amber-500/20' },
-  { Icon: BarChart3, label: 'Báo cáo', href: '/dashboard/reports', color: 'text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20' },
-  { Icon: Settings, label: 'Cấu hình AI', href: '/dashboard/settings/ai', color: 'text-rose-500 bg-rose-500/10 hover:bg-rose-500/20' },
-  { Icon: Send, label: 'Gửi hàng loạt', href: '/dashboard/broadcast', color: 'text-blue-500 bg-blue-500/10 hover:bg-blue-500/20' },
-  { Icon: UserCog, label: 'Nhân viên', href: '/dashboard/settings/staff', color: 'text-teal-500 bg-teal-500/10 hover:bg-teal-500/20' },
-  { Icon: CreditCard, label: 'Gói của tôi', href: '/dashboard/settings/payment', color: 'text-violet-500 bg-violet-500/10 hover:bg-violet-500/20' },
+  { Icon: Inbox, label: 'Hộp thư', href: '/dashboard/inbox', color: 'text-indigo-500 bg-indigo-500/10 hover:bg-indigo-500/20', permissionKey: 'inbox' },
+  { Icon: Users, label: 'Khách hàng', href: '/dashboard/customers', color: 'text-sky-500 bg-sky-500/10 hover:bg-sky-500/20', permissionKey: 'customers' },
+  { Icon: Kanban, label: 'Giao việc', href: '/dashboard/tasks', color: 'text-purple-500 bg-purple-500/10 hover:bg-purple-500/20', permissionKey: 'tasks' },
+  { Icon: Zap, label: 'Trả lời nhanh', href: '/dashboard/quick-replies', color: 'text-amber-500 bg-amber-500/10 hover:bg-amber-500/20', permissionKey: 'quick_replies' },
+  { Icon: BarChart3, label: 'Báo cáo', href: '/dashboard/reports', color: 'text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20', permissionKey: 'reports' },
+  { Icon: Settings, label: 'Cấu hình AI', href: '/dashboard/settings/ai', color: 'text-rose-500 bg-rose-500/10 hover:bg-rose-500/20', permissionKey: 'ai' },
+  { Icon: Send, label: 'Gửi hàng loạt', href: '/dashboard/broadcast', color: 'text-blue-500 bg-blue-500/10 hover:bg-blue-500/20', permissionKey: 'broadcast' },
+  { Icon: UserCog, label: 'Nhân viên', href: '/dashboard/settings/staff', color: 'text-teal-500 bg-teal-500/10 hover:bg-teal-500/20', permissionKey: 'staff' },
+  { Icon: CreditCard, label: 'Gói của tôi', href: '/dashboard/settings/payment', color: 'text-violet-500 bg-violet-500/10 hover:bg-violet-500/20', permissionKey: 'payment' },
 ];
 
 export default function DashboardPage() {
@@ -51,6 +51,20 @@ export default function DashboardPage() {
       return null;
     }
   })();
+
+  const visibleQuickAccess = useMemo(() => {
+    if (!currentUser) return quickAccessItems;
+    const role = (currentUser.role || '').toLowerCase();
+    if (role === 'orgadmin' || role === 'org_admin' || role === 'admin') return quickAccessItems;
+
+    const eff = currentUser.effectivePermissions || currentUser.permissions || [];
+    if (eff.length === 0) {
+      if (role === 'manager') return quickAccessItems.filter((i) => i.permissionKey !== 'payment');
+      const defaultStaff = ['inbox', 'customers', 'tasks', 'quick_replies'];
+      return quickAccessItems.filter((i) => !i.permissionKey || defaultStaff.includes(i.permissionKey));
+    }
+    return quickAccessItems.filter((i) => !i.permissionKey || eff.includes(i.permissionKey));
+  }, [currentUser]);
 
   const now = new Date();
   const greeting = now.getHours() < 12 ? 'Chào buổi sáng' : now.getHours() < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
@@ -753,7 +767,7 @@ export default function DashboardPage() {
             <Zap className="w-3.5 h-3.5 text-primary" /> Phím tắt công cụ nhanh
           </span>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:flex gap-2 sm:gap-2.5 flex-wrap">
-            {quickAccessItems.map((item, idx) => (
+            {visibleQuickAccess.map((item, idx) => (
               <Button
                 key={idx}
                 variant="outline"

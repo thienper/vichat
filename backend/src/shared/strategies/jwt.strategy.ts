@@ -9,6 +9,7 @@ export interface JwtPayload {
   email: string;
   tenantId: string;
   role: string;
+  sid: string;
 }
 
 /**
@@ -37,12 +38,21 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: JwtPayload) {
-    if (!payload?.sub) {
+    if (!payload?.sub || !payload.sid) {
       throw new UnauthorizedException('Token xác thực không hợp lệ.');
     }
 
     const user = await this.prisma.user.findUnique({
-      where: { id: payload.sub },
+      where: {
+        id: payload.sub,
+        refreshTokens: {
+          some: {
+            sessionId: payload.sid,
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+          },
+        },
+      },
       select: {
         id: true,
         email: true,
@@ -54,7 +64,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
 
     if (!user) {
-      throw new UnauthorizedException('Tài khoản không tồn tại trong hệ thống.');
+      throw new UnauthorizedException('Phiên đăng nhập không còn hiệu lực. Vui lòng đăng nhập lại.');
     }
 
     if (!user.isActive) {
@@ -72,6 +82,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       email: user.email,
       tenantId: user.tenantId,
       role: user.role?.name?.toLowerCase() ?? (payload.role ? payload.role.toLowerCase() : 'staff'),
+      sid: payload.sid,
       tenant: user.tenant,
     };
   }

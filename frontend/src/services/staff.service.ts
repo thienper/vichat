@@ -25,6 +25,47 @@ export interface StaffMember {
   };
   /** P1 (Giao việc): null = không giới hạn số hội thoại auto-assign cùng lúc. */
   maxConcurrentConversations: number | null;
+  /** Danh sách quyền đã tùy biến riêng cho user (mảng rỗng nếu dùng quyền vai trò) */
+  permissions?: string[];
+  /** Danh sách quyền thực tế có hiệu lực */
+  effectivePermissions?: string[];
+}
+
+export type PermissionCategoryKey =
+  | 'inbox_crm'
+  | 'sales_tools'
+  | 'operations'
+  | 'automation_cfg';
+
+export interface PermissionDefinition {
+  key: string;
+  label: string;
+  description: string;
+  category: PermissionCategoryKey;
+  defaultForStaff: boolean;
+  order: number;
+}
+
+export interface PermissionCategoryMeta {
+  label: string;
+  description: string;
+  icon: string;
+  order: number;
+}
+
+export interface PermissionMetadataResponse {
+  categories: Record<PermissionCategoryKey, PermissionCategoryMeta>;
+  permissions: PermissionDefinition[];
+}
+
+export interface StaffPermissionsData {
+  userId: string;
+  role: string;
+  displayName: string;
+  permissions: string[];
+  effectivePermissions: string[];
+  categories: Record<PermissionCategoryKey, PermissionCategoryMeta>;
+  availablePermissions: PermissionDefinition[];
 }
 
 export interface StaffQuota {
@@ -236,5 +277,26 @@ export class StaffService {
     return ApiService.put<ChannelSummary[]>(`/staff/${id}/channel-access`, {
       channelIds,
     });
+  }
+
+  /**
+   * Lấy danh mục metadata toàn bộ quyền hạn & nhóm quyền.
+   */
+  static async getPermissionMetadata(): Promise<PermissionMetadataResponse> {
+    return ApiService.get<PermissionMetadataResponse>('/staff/permissions/metadata');
+  }
+
+  /**
+   * Lấy chi tiết phân quyền của 1 nhân viên.
+   */
+  static async getPermissions(id: string): Promise<StaffPermissionsData> {
+    return ApiService.get<StaffPermissionsData>(`/staff/${id}/permissions`);
+  }
+
+  /**
+   * Cập nhật danh sách phân quyền cho nhân viên.
+   */
+  static async setPermissions(id: string, permissions: string[]): Promise<StaffMember> {
+    return ApiService.put<StaffMember>(`/staff/${id}/permissions`, { permissions });
   }
 }

@@ -8,6 +8,7 @@ import { PrismaService } from '../../infra/prisma.service';
 import { MailerService } from '../../infra/mailer.service';
 import { JwtService } from '@nestjs/jwt';
 import { QuickReplyService } from '../quick-reply/quick-reply.service';
+import { getEffectivePermissions } from '../staff/permissions.constant';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 
@@ -39,6 +40,8 @@ export interface AuthUser {
   phone: string | null;
   tenantName: string;
   role: string;
+  permissions: string[];
+  effectivePermissions: string[];
 }
 
 const MAX_FAILED_LOGINS = 5;
@@ -353,25 +356,36 @@ export class AuthService {
     const record = await this.createRefreshTokenRecord(user.id, meta);
 
     return {
-      accessToken: this.signToken(user.id, user.email, user.tenantId, user.role.name),
+      accessToken: this.signToken(
+        user.id,
+        user.email,
+        user.tenantId,
+        user.role.name,
+        record.sessionId,
+      ),
       refreshToken: record.raw,
       user: this.toAuthUser(user),
     };
   }
 
-  private async createRefreshTokenRecord(userId: string, meta: ClientMeta) {
+  private async createRefreshTokenRecord(
+    userId: string,
+    meta: ClientMeta,
+    sessionId: string = crypto.randomUUID(),
+  ) {
     const raw = crypto.randomBytes(48).toString('base64url');
     const tokenHash = this.hashToken(raw);
     const created = await this.prisma.refreshToken.create({
       data: {
         userId,
         tokenHash,
+        sessionId,
         expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
         userAgent: meta.userAgent,
         ip: meta.ip,
       },
     });
-    return { id: created.id, raw };
+    return { id: created.id, raw, sessionId };
   }
 
   private async revokeAllUserTokens(userId: string) {
@@ -393,7 +407,9 @@ export class AuthService {
     phone: string | null;
     tenant: { name: string } | null;
     role: { name: string };
+    permissions?: string[];
   }): AuthUser {
+    const customPermissions = (user as any).permissions || [];
     return {
       id: user.id,
       email: user.email,
@@ -401,6 +417,8 @@ export class AuthService {
       phone: user.phone,
       tenantName: user.tenant?.name || 'ViChat Store',
       role: user.role.name.toUpperCase(),
+      permissions: customPermissions,
+      effectivePermissions: getEffectivePermissions(user.role.name, customPermissions),
     };
   }
 
@@ -427,8 +445,14 @@ export class AuthService {
     });
   }
 
-  private signToken(sub: string, email: string, tenantId: string, role: string) {
-    return this.jwtService.sign({ sub, email, tenantId, role });
+  private signToken(
+    sub: string,
+    email: string,
+    tenantId: string,
+    role: string,
+    sessionId?: string,
+  ) {
+    return this.jwtService.sign({ sub, email, tenantId, role, sid: sessionId });
   }
 
   /**

@@ -8,7 +8,6 @@ import { RequireFeature } from '../package-features/decorators/require-feature.d
  * Controller Báo cáo & Thống kê KPI đa kênh (Report & Analytics)
  */
 @Controller('report')
-@RequireFeature('analytics')
 export class ReportController {
   private readonly logger = new Logger(ReportController.name);
 
@@ -45,6 +44,7 @@ export class ReportController {
 
   /**
    * GET /report/overview — Thống kê KPI tổng quan Dashboard
+   * Cung cấp số liệu tổng quan cơ bản cho dashboard
    */
   @Get('overview')
   async getOverview(@Req() req: Request, @Query('range') range?: string) {
@@ -55,8 +55,10 @@ export class ReportController {
 
   /**
    * GET /report/performance — Báo cáo hiệu suất nhân viên & kênh theo thời gian
+   * Yêu cầu gói có tính năng Báo cáo & Phân tích chuyên sâu (analytics)
    */
   @Get('performance')
+  @RequireFeature('analytics')
   async getPerformance(
     @Req() req: Request,
     @Query('range') range?: string,

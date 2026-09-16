@@ -33,6 +33,14 @@ import {
   ActivationInfoDto,
   InviteStaffDto,
 } from './dto/invite-staff.dto';
+import { SetPermissionsDto } from './dto/set-permissions.dto';
+import {
+  ALL_PERMISSIONS,
+  ALL_PERMISSION_KEYS,
+  PERMISSION_CATEGORIES,
+  getDefaultPermissions,
+  getEffectivePermissions,
+} from './permissions.constant';
 import { AccessibleChannelIds } from './staff-scope';
 
 interface ActorContext {
@@ -574,8 +582,14 @@ export class StaffService {
     const target = await this.findScopedOrThrow(actor.tenantId, id);
     const targetRole = target.role.name as ActorContext['role'];
 
+    if (target.id === actor.id) {
+      throw new ForbiddenException(
+        'Không thể chỉnh sửa hồ sơ của chính mình tại Quản lý nhân viên. Vui lòng vào Thông tin cá nhân để xác thực mật khẩu.',
+      );
+    }
+
     // BR-04 — OrgAdmin đủ quyền với mọi role trong tenant; Manager chỉ với Staff;
-    // không ai được sửa OrgAdmin (trừ chính mình cho displayName/avatar).
+    // không ai được sửa OrgAdmin.
     this.assertCanManageTarget(actor, targetRole, target.id);
 
     if (dto.role && dto.role !== targetRole) {
@@ -587,7 +601,7 @@ export class StaffService {
       }
     }
 
-    if (dto.email && dto.email.toLowerCase() !== target.email.toLowerCase()) {
+    if (dto.email && target.email && dto.email.toLowerCase() !== target.email.toLowerCase()) {
       await this.assertUsernameEmailAvailable(
         actor.tenantId,
         undefined,
@@ -607,7 +621,6 @@ export class StaffService {
           ...(dto.displayName !== undefined ? { displayName: dto.displayName } : {}),
           ...(dto.email !== undefined ? { email: dto.email.toLowerCase() } : {}),
           ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
-          ...(dto.avatarUrl !== undefined ? { avatarUrl: dto.avatarUrl } : {}),
           ...(newRoleId !== undefined ? { roleId: newRoleId } : {}),
           ...(dto.maxConcurrentConversations !== undefined
             ? { maxConcurrentConversations: dto.maxConcurrentConversations }
@@ -1249,6 +1262,82 @@ export class StaffService {
     );
   }
 
+
+  // ─── Permissions Management ────────────────────────────────────
+
+  /**
+   * Lấy cấu hình phân quyền chi tiết của 1 nhân viên + danh mục quyền khả dụng.
+   */
+  async getPermissions(actor: ActorContext, id: string) {
+    const target = await this.findScopedOrThrow(actor.tenantId, id);
+    const targetRole = target.role.name;
+    const customPermissions = (target as any).permissions || [];
+    const effective = getEffectivePermissions(targetRole, customPermissions);
+
+    return {
+      userId: target.id,
+      role: targetRole,
+      displayName: target.displayName || target.username,
+      permissions: customPermissions,
+      effectivePermissions: effective,
+      categories: PERMISSION_CATEGORIES,
+      availablePermissions: ALL_PERMISSIONS,
+    };
+  }
+
+  /**
+   * Cập nhật danh sách quyền hạn cho 1 nhân viên.
+   * - OrgAdmin có thể phân quyền cho Manager và Staff.
+   * - Manager chỉ có thể phân quyền cho Staff.
+   */
+  async setPermissions(
+    actor: ActorContext,
+    id: string,
+    dto: SetPermissionsDto,
+  ): Promise<StaffResponseDto> {
+    const target = await this.findScopedOrThrow(actor.tenantId, id);
+    const targetRole = target.role.name;
+
+    if (actor.role === 'manager' && targetRole !== 'staff') {
+      throw new ForbiddenException('Quản lý chỉ có quyền phân quyền cho Nhân viên');
+    }
+
+    // Lọc chỉ giữ các permission keys hợp lệ trong hệ thống
+    const validSet = new Set(ALL_PERMISSION_KEYS);
+    const sanitized = (dto.permissions || []).filter((k) => validSet.has(k));
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const res = await tx.user.update({
+        where: { id: target.id },
+        data: {
+          permissions: sanitized,
+        },
+        include: { role: true },
+      });
+
+      await tx.staffAuditLog.create({
+        data: {
+          tenantId: actor.tenantId,
+          actorId: actor.id,
+          targetId: target.id,
+          action: 'PERMISSION_CHANGE',
+          meta: {
+            previousPermissions: (target as any).permissions || [],
+            newPermissions: sanitized,
+          },
+        },
+      });
+
+      return res;
+    });
+
+    this.logger.log(
+      `Permissions updated for user ${target.id} by ${actor.id} (${actor.role}): [${sanitized.join(', ')}]`,
+    );
+
+    return this.attachWorkloadForOne(actor.tenantId, updated);
+  }
+
   /** Gắn workload (số conversation/customer đang được assign) cho list users. */
   private async attachWorkload(
     tenantId: string,
@@ -1332,6 +1421,8 @@ export class StaffService {
       activatedAt: user.activatedAt ?? null,
       workload,
       maxConcurrentConversations: user.maxConcurrentConversations ?? null,
+      permissions: user.permissions || [],
+      effectivePermissions: getEffectivePermissions(user.role?.name, user.permissions),
     };
   }
 

@@ -13,6 +13,7 @@ import {
   UpdateStaffDto,
 } from '@/services/staff.service';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
+import StaffPermissionsModal from '@/components/staff/StaffPermissionsModal';
 import {
   Search,
   UserPlus,
@@ -181,6 +182,7 @@ export default function StaffPage() {
   const [confirmDelete, setConfirmDelete] = useState<StaffMember | null>(null);
   const [resetPwdPlain, setResetPwdPlain] = useState<string | null>(null);
   const [channelAccessTarget, setChannelAccessTarget] = useState<StaffMember | null>(null);
+  const [permissionsTarget, setPermissionsTarget] = useState<StaffMember | null>(null);
 
   const loadAll = async (silent = false) => {
     if (!silent) setLoading(true);
@@ -300,6 +302,14 @@ export default function StaffPage() {
     return false;
   };
 
+  const canAssignPermissions = (member: StaffMember): boolean => {
+    if (member.role === 'orgadmin') return false;
+    if (member.id === me.id) return false;
+    if (isOrgAdmin) return true;
+    if (myRole === 'manager' && member.role === 'staff') return true;
+    return false;
+  };
+
   const activeCount = useMemo(() => staff.filter((s) => s.isActive).length, [staff]);
   const inactiveCount = useMemo(() => staff.filter((s) => !s.isActive).length, [staff]);
 
@@ -338,11 +348,11 @@ export default function StaffPage() {
     <>
       <Topbar title="Quản lý Nhân viên" />
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 sm:space-y-6 select-none bg-slate-50/50">
-        
+
         {/* ── Quota & KPI Overview Card ────────────────────────── */}
         <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-xs">
           <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
-            
+
             {/* Left info */}
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-primary-50 to-indigo-50 text-primary-600 border border-primary-100/80 flex items-center justify-center shrink-0 shadow-2xs">
@@ -379,7 +389,7 @@ export default function StaffPage() {
 
             {/* Right KPI Badges & Progress */}
             <div className="flex flex-wrap sm:flex-nowrap items-center gap-4 w-full lg:w-auto">
-              
+
               {/* Mini stats chips */}
               <div className="flex items-center gap-2 text-xs font-semibold">
                 <div className="px-3 py-1.5 rounded-xl bg-slate-100/80 border border-slate-200/60 text-slate-700 flex items-center gap-1.5">
@@ -421,7 +431,7 @@ export default function StaffPage() {
 
         {/* ── Search + Filters + Actions ──────────────────────── */}
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-          
+
           <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
             {/* Search Input */}
             <div className="relative flex-1 sm:flex-initial">
@@ -554,6 +564,11 @@ export default function StaffPage() {
                           ? () => setChannelAccessTarget(s)
                           : undefined
                       }
+                      onAssignPermissions={
+                        canAssignPermissions(s)
+                          ? () => setPermissionsTarget(s)
+                          : undefined
+                      }
                     />
                   ))
                 )}
@@ -617,6 +632,18 @@ export default function StaffPage() {
         />
       )}
 
+      {/* ─── Permissions modal ─────────────────────────────────── */}
+      {permissionsTarget && (
+        <StaffPermissionsModal
+          staff={permissionsTarget}
+          onClose={() => setPermissionsTarget(null)}
+          onSuccess={() => {
+            loadAll(true);
+            setPermissionsTarget(null);
+          }}
+        />
+      )}
+
       {/* ─── Hard delete confirm ──────────────────────────────── */}
       <ConfirmModal
         isOpen={!!confirmDelete}
@@ -650,6 +677,7 @@ function StaffRow({
   onViewAudit,
   onResendInvite,
   onAssignChannels,
+  onAssignPermissions,
 }: {
   member: StaffMember;
   isMe: boolean;
@@ -663,6 +691,7 @@ function StaffRow({
   onViewAudit: () => void;
   onResendInvite: () => void;
   onAssignChannels?: () => void;
+  onAssignPermissions?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -671,7 +700,7 @@ function StaffRow({
   const RoleIcon = roleMeta.icon;
 
   const isOrgAdmin = myRole === 'orgadmin';
-  const canEdit = isMe || isOrgAdmin || (myRole === 'manager' && member.role === 'staff');
+  const canEdit = !isMe && (isOrgAdmin || (myRole === 'manager' && member.role === 'staff'));
   const canToggle = !isMe && canEdit;
   const canSoft = isOrgAdmin && !isMe && member.role !== 'orgadmin';
   const canHard = isOrgAdmin && !isMe && member.role !== 'orgadmin' && !member.isActive;
@@ -701,12 +730,26 @@ function StaffRow({
 
   return (
     <tr className="hover:bg-slate-50/70 transition-colors group">
-      
+
       {/* 1. Nhân viên Info */}
       <td className="py-3.5 px-5">
         <div className="flex items-center gap-3">
+          {member.avatarUrl ? (
+            <img
+              src={member.avatarUrl}
+              alt={member.displayName || member.username}
+              className="w-9 h-9 rounded-xl object-cover shrink-0 shadow-2xs border border-slate-200/80"
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+                if (e.currentTarget.nextElementSibling) {
+                  (e.currentTarget.nextElementSibling as HTMLElement).style.display = 'flex';
+                }
+              }}
+            />
+          ) : null}
           <div
-            className={`w-9 h-9 rounded-xl bg-gradient-to-tr ${avatarBg} text-white text-xs font-bold flex items-center justify-center shrink-0 shadow-2xs`}
+            className={`w-9 h-9 rounded-xl bg-gradient-to-tr ${avatarBg} text-white text-xs font-bold items-center justify-center shrink-0 shadow-2xs ${member.avatarUrl ? 'hidden' : 'flex'
+              }`}
           >
             {nameInitial}
           </div>
@@ -749,14 +792,27 @@ function StaffRow({
         )}
       </td>
 
-      {/* 3. Vai trò Badge */}
+      {/* 3. Vai trò Badge & Phân quyền riêng */}
       <td className="py-3.5 px-5">
-        <span
-          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold ${roleMeta.bg} ${roleMeta.border} ${roleMeta.text}`}
-        >
-          <RoleIcon className="w-3 h-3" />
-          <span>{roleMeta.label}</span>
-        </span>
+        <div className="flex flex-col items-start gap-1">
+          <span
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold ${roleMeta.bg} ${roleMeta.border} ${roleMeta.text}`}
+          >
+            <RoleIcon className="w-3 h-3" />
+            <span>{roleMeta.label}</span>
+          </span>
+          {member.permissions && member.permissions.length > 0 && member.role !== 'orgadmin' && (
+            <button
+              onClick={onAssignPermissions}
+              disabled={!onAssignPermissions}
+              className="text-[10px] font-medium text-sky-700 bg-sky-50 border border-sky-200/80 px-1.5 py-0.5 rounded-md hover:bg-sky-100 transition inline-flex items-center gap-1 cursor-pointer disabled:cursor-default"
+              title="Nhấp để cấu hình phân quyền tính năng"
+            >
+              <Shield className="w-2.5 h-2.5 text-sky-600" />
+              <span>{member.permissions.length} quyền riêng</span>
+            </button>
+          )}
+        </div>
       </td>
 
       {/* 4. Đang xử lý (Workload) */}
@@ -805,7 +861,7 @@ function StaffRow({
       {/* 6. Thao tác Actions */}
       <td className="py-3.5 px-5 text-right pr-6">
         <div className="flex items-center justify-end gap-1.5">
-          
+
           {/* Quick Edit */}
           {canEdit && (
             <button
@@ -828,6 +884,17 @@ function StaffRow({
             </button>
           )}
 
+          {/* Quick Permission Access */}
+          {onAssignPermissions && (
+            <button
+              onClick={onAssignPermissions}
+              className="w-8 h-8 rounded-lg border border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 flex items-center justify-center transition cursor-pointer shadow-2xs"
+              title="Phân quyền tính năng / Menu tabs"
+            >
+              <Shield className="w-3.5 h-3.5" />
+            </button>
+          )}
+
           {/* More actions dropdown */}
           <div className="relative" ref={menuRef}>
             <button
@@ -840,7 +907,7 @@ function StaffRow({
 
             {menuOpen && (
               <div className="absolute right-0 top-9 w-48 bg-white border border-slate-200/90 rounded-xl shadow-xl py-1 z-30 animate-in fade-in-50 zoom-in-95 duration-100 text-left">
-                
+
                 {/* Reset Password */}
                 {canReset && (
                   <button
@@ -980,11 +1047,10 @@ function CreateStaffModal({
           <button
             type="button"
             onClick={() => setTab('direct')}
-            className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-              tab === 'direct'
+            className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${tab === 'direct'
                 ? 'bg-white text-primary-600 shadow-xs'
                 : 'text-slate-600 hover:text-slate-800'
-            }`}
+              }`}
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>Tạo trực tiếp</span>
@@ -992,11 +1058,10 @@ function CreateStaffModal({
           <button
             type="button"
             onClick={() => setTab('invite')}
-            className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-              tab === 'invite'
+            className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${tab === 'invite'
                 ? 'bg-white text-primary-600 shadow-xs'
                 : 'text-slate-600 hover:text-slate-800'
-            }`}
+              }`}
           >
             <Mail className="w-3.5 h-3.5" />
             <span>Mời qua email</span>
@@ -1065,11 +1130,10 @@ function ChannelAccessPicker({
             return (
               <label
                 key={c.id}
-                className={`flex items-center gap-2.5 p-2 rounded-xl border cursor-pointer transition ${
-                  checked
+                className={`flex items-center gap-2.5 p-2 rounded-xl border cursor-pointer transition ${checked
                     ? 'border-primary-500 bg-primary-50/40'
                     : 'border-slate-200/80 hover:bg-slate-50'
-                }`}
+                  }`}
               >
                 <input
                   type="checkbox"
@@ -1330,11 +1394,10 @@ function InviteTab({
     return (
       <div className="p-6 space-y-4">
         <div
-          className={`p-4 rounded-xl border text-xs flex items-start gap-3 ${
-            emailFailed
+          className={`p-4 rounded-xl border text-xs flex items-start gap-3 ${emailFailed
               ? 'bg-amber-50 border-amber-200 text-amber-800'
               : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-          }`}
+            }`}
         >
           {emailFailed ? (
             <AlertTriangle className="w-5 h-5 mt-0.5 shrink-0 text-amber-600" />
@@ -1470,7 +1533,6 @@ function EditStaffModal({
   onUpdated: (s: StaffMember) => void;
 }) {
   const [displayName, setDisplayName] = useState(target.displayName || '');
-  const [email, setEmail] = useState(target.email);
   const [phone, setPhone] = useState(target.phone || '');
   const [role, setRole] = useState<'manager' | 'staff'>(
     target.role === 'orgadmin' ? 'manager' : target.role,
@@ -1479,6 +1541,33 @@ function EditStaffModal({
     target.maxConcurrentConversations != null ? String(target.maxConcurrentConversations) : '',
   );
   const [submitting, setSubmitting] = useState(false);
+
+  if (isSelf) {
+    return (
+      <ModalShell onClose={onClose} title="Hồ sơ cá nhân" icon={<Edit3 className="w-5 h-5" />}>
+        <div className="p-6 space-y-4 text-center">
+          <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-2 border border-amber-200/80">
+            <AlertTriangle className="w-6 h-6" />
+          </div>
+          <h3 className="text-sm font-bold text-slate-800">
+            Cần xác thực mật khẩu để sửa hồ sơ bản thân
+          </h3>
+          <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
+            Để đảm bảo an toàn, bạn không thể chỉnh sửa thông tin của chính mình tại trang Quản lý nhân viên. Vui lòng vào trang <strong>Thông tin cá nhân</strong> để xác thực mật khẩu hiện tại khi cập nhật.
+          </p>
+          <div className="pt-2 flex justify-center">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 cursor-pointer transition shadow-xs"
+            >
+              Đã hiểu
+            </button>
+          </div>
+        </div>
+      </ModalShell>
+    );
+  }
 
   const canChangeRole = isOrgAdmin && !isSelf && target.role !== 'orgadmin';
   const showCapacityField = (canChangeRole ? role : target.role) !== 'orgadmin';
@@ -1494,7 +1583,6 @@ function EditStaffModal({
     try {
       const dto: UpdateStaffDto = {
         displayName: displayName.trim() || (null as any),
-        email: email.trim(),
         phone: phone.trim() || (null as any),
       };
       if (canChangeRole && role !== target.role) dto.role = role;
@@ -1523,14 +1611,17 @@ function EditStaffModal({
           />
         </Field>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Field label="Email" required>
+          <Field label="Email đăng nhập (Cố định)">
             <input
               type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-primary-500 focus:ring-2 focus:ring-primary-100 text-xs font-medium outline-none"
+              value={target.email}
+              readOnly
+              disabled
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-100/90 text-slate-500 text-xs font-medium outline-none cursor-not-allowed"
             />
+            <p className="text-[10px] text-slate-400 mt-1">
+              Email đăng nhập cố định, không thể thay đổi sau khi tạo.
+            </p>
           </Field>
           <Field label="Số điện thoại">
             <input
@@ -1903,11 +1994,10 @@ function ChannelAccessModal({
                       return (
                         <label
                           key={c.id}
-                          className={`flex items-center gap-3 p-2.5 rounded-xl border cursor-pointer transition ${
-                            checked
+                          className={`flex items-center gap-3 p-2.5 rounded-xl border cursor-pointer transition ${checked
                               ? 'border-primary-500 bg-white shadow-2xs ring-1 ring-primary-500'
                               : 'border-slate-200 bg-white hover:bg-slate-50'
-                          }`}
+                            }`}
                         >
                           <input
                             type="checkbox"

@@ -24,6 +24,9 @@ describe('StaffService - Auto-unassign khi deactivate/soft-delete (P0 giao việ
       findFirst: jest.fn(),
       update: jest.fn(),
     },
+    refreshToken: {
+      updateMany: jest.fn(),
+    },
     staffAuditLog: {
       create: jest.fn(),
     },
@@ -45,6 +48,7 @@ describe('StaffService - Auto-unassign khi deactivate/soft-delete (P0 giao việ
   const mockInboxGateway = {
     emitConversationUpdated: jest.fn(),
     emitUnassignedAlert: jest.fn(),
+    emitUserBlocked: jest.fn(),
   };
 
   // PackageFeaturesService stub — không có test nào trong file này đụng quota,
@@ -91,6 +95,24 @@ describe('StaffService - Auto-unassign khi deactivate/soft-delete (P0 giao việ
     mockPrismaService.conversation.findMany.mockResolvedValue([]);
     mockPrismaService.conversation.count.mockResolvedValue(0);
     mockPrismaService.customer.count.mockResolvedValue(0);
+  });
+
+  describe('update', () => {
+    it('từ chối tự sửa thông tin qua staff management kể cả với orgadmin', async () => {
+      mockPrismaService.user.findFirst.mockResolvedValue({
+        ...targetActiveUser,
+        id: actor.id,
+      });
+
+      await expect(
+        service.update(actor, actor.id, { email: 'new-email@example.com' }),
+      ).rejects.toThrow(
+        'Không thể chỉnh sửa hồ sơ của chính mình tại Quản lý nhân viên',
+      );
+
+      expect(mockPrismaService.user.update).not.toHaveBeenCalled();
+      expect(mockPrismaService.staffAuditLog.create).not.toHaveBeenCalled();
+    });
   });
 
   describe('toggleActive', () => {

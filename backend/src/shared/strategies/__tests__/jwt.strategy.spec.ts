@@ -35,6 +35,7 @@ describe('JwtStrategy', () => {
       email: 'user@example.com',
       tenantId: 'tenant-123',
       role: 'orgadmin',
+      sid: 'session-123',
     };
 
     mockPrismaService.user.findUnique.mockResolvedValue({
@@ -55,8 +56,23 @@ describe('JwtStrategy', () => {
       email: 'user@example.com',
       tenantId: 'tenant-123',
       role: 'orgadmin',
+      sid: 'session-123',
       tenant: { id: 'tenant-123', name: 'Test Shop', isActive: true },
     });
+    expect(mockPrismaService.user.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: 'user-123',
+          refreshTokens: {
+            some: {
+              sessionId: 'session-123',
+              revokedAt: null,
+              expiresAt: { gt: expect.any(Date) },
+            },
+          },
+        },
+      }),
+    );
   });
 
   it('should throw UnauthorizedException when payload has no sub', async () => {
@@ -65,12 +81,18 @@ describe('JwtStrategy', () => {
     );
   });
 
-  it('should throw UnauthorizedException when user does not exist in DB', async () => {
+  it('should throw UnauthorizedException when the login session is no longer active', async () => {
     mockPrismaService.user.findUnique.mockResolvedValue(null);
 
     await expect(
-      strategy.validate({ sub: 'non-existent-user', email: 'test@test.com', tenantId: 't1', role: 'staff' }),
-    ).rejects.toThrow(new UnauthorizedException('Tài khoản không tồn tại trong hệ thống.'));
+      strategy.validate({
+        sub: 'user-123',
+        email: 'test@test.com',
+        tenantId: 't1',
+        role: 'staff',
+        sid: 'revoked-session',
+      }),
+    ).rejects.toThrow(new UnauthorizedException('Phiên đăng nhập không còn hiệu lực. Vui lòng đăng nhập lại.'));
   });
 
   it('should throw UnauthorizedException when user is blocked (isActive = false)', async () => {
@@ -84,7 +106,13 @@ describe('JwtStrategy', () => {
     });
 
     await expect(
-      strategy.validate({ sub: 'blocked-user', email: 'blocked@example.com', tenantId: 'tenant-1', role: 'staff' }),
+      strategy.validate({
+        sub: 'blocked-user',
+        email: 'blocked@example.com',
+        tenantId: 'tenant-1',
+        role: 'staff',
+        sid: 'session-123',
+      }),
     ).rejects.toThrow(
       new UnauthorizedException('Tài khoản đã bị khóa hoặc vô hiệu hóa. Vui lòng liên hệ quản trị viên.'),
     );
@@ -101,7 +129,13 @@ describe('JwtStrategy', () => {
     });
 
     await expect(
-      strategy.validate({ sub: 'user-2', email: 'user2@example.com', tenantId: 'tenant-blocked', role: 'orgadmin' }),
+      strategy.validate({
+        sub: 'user-2',
+        email: 'user2@example.com',
+        tenantId: 'tenant-blocked',
+        role: 'orgadmin',
+        sid: 'session-123',
+      }),
     ).rejects.toThrow(
       new UnauthorizedException('Doanh nghiệp của bạn đã bị tạm ngưng hoạt động. Vui lòng liên hệ quản trị viên.'),
     );

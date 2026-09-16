@@ -33,6 +33,9 @@ model User {
   passwordHash        String
   displayName         String?
   avatarUrl           String?
+  /// R2 object key owned by ViChat. Kept separately so replacing/removing an
+  /// avatar never attempts to delete a third-party URL.
+  avatarKey           String?
   isActive            Boolean        @default(true)
   activatedAt         DateTime?
   activationToken     String?
@@ -40,6 +43,8 @@ model User {
   activationExpiresAt DateTime?
   failedLogins        Int            @default(0)
   lockedUntil         DateTime?
+  /// Quyền hạn chi tiết được cấp cho nhân viên (rỗng = sử dụng quyền mặc định của vai trò)
+  permissions         String[]       @default([])
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
 
@@ -67,7 +72,7 @@ model StaffAuditLog {
   tenantId  String
   actorId   String
   targetId  String
-  action    String // CREATE, UPDATE, TOGGLE_ACTIVE, RESET_PASSWORD, SOFT_DELETE, RESTORE, HARD_DELETE, ROLE_CHANGE, CHANNEL_ACCESS_CHANGED
+  action    String // CREATE, UPDATE, TOGGLE_ACTIVE, RESET_PASSWORD, SOFT_DELETE, RESTORE, HARD_DELETE, ROLE_CHANGE, CHANNEL_ACCESS_CHANGED, PERMISSION_CHANGE
   meta      Json?
   createdAt DateTime @default(now())
 
@@ -102,6 +107,9 @@ model RefreshToken {
   userId       String
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   tokenHash    String    @unique // sha256 of the raw opaque token
+  /// Stable login-session identity. A refresh-token rotation keeps this value,
+  /// so the security screen shows one device login instead of every rotation.
+  sessionId    String
   expiresAt    DateTime
   revokedAt    DateTime? // null = still active
   replacedById String? // id of the token that replaced this one (rotation chain)
@@ -110,6 +118,7 @@ model RefreshToken {
   createdAt    DateTime  @default(now())
 
   @@index([userId])
+  @@index([userId, sessionId])
 }
 
 // ── Tenant & Billing ─────────────────

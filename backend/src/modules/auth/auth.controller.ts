@@ -40,7 +40,7 @@ function clientMeta(req: Request) {
     userAgent: req.headers['user-agent'],
     ip: (typeof forwarded === 'string' ? forwarded : undefined)
       ?.split(',')[0]
-      ?.trim(),
+      ?.trim() || req.ip,
   };
 }
 

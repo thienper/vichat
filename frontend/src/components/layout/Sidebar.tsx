@@ -45,21 +45,15 @@ import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useMobileNav } from '@/components/layout/MobileNavContext';
 import { cn } from '@/lib/utils';
 import { usePackageFeatures } from '@/components/providers/PackageFeaturesProvider';
+import { AuthService, UserProfile, USER_PROFILE_UPDATED_EVENT } from '@/services/auth.service';
 
 interface MenuItem {
   icon: React.ElementType;
   label: string;
   href: string;
   badge?: number;
-  /**
-   * Nếu set: tên feature key trong registry. Nếu feature tắt → item sẽ hiển thị
-   * với icon khoá + tooltip "Nâng cấp gói". Bỏ trống nếu menu LUÔN hiển thị
-   * (vd. Hướng dẫn, Gói của tôi, Trợ lý AI setting khi admin mở cho cấu hình).
-   *
-   *   Lưu ý: `featureKey` tham chiếu `FeatureDefinition.key` trong
-   *   backend/src/modules/package-features/feature-registry.ts.
-   */
   featureKey?: string;
+  permissionKey?: string;
 }
 
 interface MenuGroup {
@@ -71,51 +65,51 @@ const initialMenuGroups: MenuGroup[] = [
   {
     title: 'CHÍNH',
     items: [
-      { icon: LayoutDashboard, label: 'Tổng quan', href: '/dashboard', featureKey: 'dashboard' },
-      { icon: Inbox, label: 'Hộp thư', href: '/dashboard/inbox', featureKey: 'inbox' },
-      { icon: ShoppingBag, label: 'Đơn hàng', href: '/dashboard/orders' },
-      { icon: ListChecks, label: 'Nhắc việc', href: '/dashboard/reminders', featureKey: 'reminders' },
-      { icon: BarChart3, label: 'Báo cáo', href: '/dashboard/reports', featureKey: 'analytics' },
-      { icon: LifeBuoy, label: 'Hỗ trợ & Ticket', href: '/dashboard/tickets' },
+      { icon: LayoutDashboard, label: 'Tổng quan', href: '/dashboard', featureKey: 'dashboard', permissionKey: 'dashboard' },
+      { icon: Inbox, label: 'Hộp thư', href: '/dashboard/inbox', featureKey: 'inbox', permissionKey: 'inbox' },
+      { icon: ShoppingBag, label: 'Đơn hàng', href: '/dashboard/orders', permissionKey: 'orders' },
+      { icon: ListChecks, label: 'Nhắc việc', href: '/dashboard/reminders', featureKey: 'reminders', permissionKey: 'reminders' },
+      { icon: BarChart3, label: 'Báo cáo', href: '/dashboard/reports', featureKey: 'analytics', permissionKey: 'reports' },
+      { icon: LifeBuoy, label: 'Hỗ trợ & Ticket', href: '/dashboard/tickets', permissionKey: 'tickets' },
     ],
   },
   {
     title: 'QUẢN LÝ',
     items: [
-      { icon: Users, label: 'Khách hàng', href: '/dashboard/customers', featureKey: 'customers' },
-      { icon: ClipboardList, label: 'Giao việc', href: '/dashboard/tasks', featureKey: 'taskAssignment' },
-      { icon: Clock, label: 'Giờ hành chính', href: '/dashboard/settings/business-hours', featureKey: 'businessHours' },
-      { icon: Timer, label: 'SLA phản hồi', href: '/dashboard/settings/sla', featureKey: 'sla' },
-      { icon: Link2, label: 'Tài khoản kênh', href: '/dashboard/settings/channels', featureKey: 'channels' },
-      { icon: Trash2, label: 'Thùng rác', href: '/dashboard/trash', featureKey: 'trash' },
+      { icon: Users, label: 'Khách hàng', href: '/dashboard/customers', featureKey: 'customers', permissionKey: 'customers' },
+      { icon: ClipboardList, label: 'Giao việc', href: '/dashboard/tasks', featureKey: 'taskAssignment', permissionKey: 'tasks' },
+      { icon: Clock, label: 'Giờ hành chính', href: '/dashboard/settings/business-hours', featureKey: 'businessHours', permissionKey: 'business_hours' },
+      { icon: Timer, label: 'SLA phản hồi', href: '/dashboard/settings/sla', featureKey: 'sla', permissionKey: 'sla' },
+      { icon: Link2, label: 'Tài khoản kênh', href: '/dashboard/settings/channels', featureKey: 'channels', permissionKey: 'channels' },
+      { icon: Trash2, label: 'Thùng rác', href: '/dashboard/trash', featureKey: 'trash', permissionKey: 'trash' },
     ],
   },
   {
     title: 'CÔNG CỤ',
     items: [
-      { icon: Zap, label: 'Trả lời nhanh', href: '/dashboard/quick-replies', featureKey: 'quickReplies' },
-      { icon: Package, label: 'Sản phẩm', href: '/dashboard/products', featureKey: 'products' },
-      { icon: ScanLine, label: 'Scan tài liệu', href: '/dashboard/scan', featureKey: 'scanDocument' },
-      { icon: Droplets, label: 'Watermark', href: '/dashboard/watermark', featureKey: 'watermark' },
+      { icon: Zap, label: 'Trả lời nhanh', href: '/dashboard/quick-replies', featureKey: 'quickReplies', permissionKey: 'quick_replies' },
+      { icon: Package, label: 'Sản phẩm', href: '/dashboard/products', featureKey: 'products', permissionKey: 'products' },
+      { icon: ScanLine, label: 'Scan tài liệu', href: '/dashboard/scan', featureKey: 'scanDocument', permissionKey: 'scan' },
+      { icon: Droplets, label: 'Watermark', href: '/dashboard/watermark', featureKey: 'watermark', permissionKey: 'watermark' },
     ],
   },
   {
     title: 'HƯỚNG DẪN',
     items: [
-      // Hướng dẫn — LUÔN hiển thị (không cần featureKey)
-      { icon: BookOpen, label: 'Hướng dẫn sử dụng', href: '/dashboard/guides' },
-      { icon: Tag, label: 'Nhãn', href: '/dashboard/tags', featureKey: 'tags' },
+      // Hướng dẫn — LUÔN hiển thị
+      { icon: BookOpen, label: 'Hướng dẫn sử dụng', href: '/dashboard/guides', permissionKey: 'guides' },
+      { icon: Tag, label: 'Nhãn', href: '/dashboard/tags', featureKey: 'tags', permissionKey: 'tags' },
     ],
   },
   {
     title: 'QUẢN TRỊ',
     items: [
-      { icon: UserCog, label: 'Nhân viên', href: '/dashboard/settings/staff', featureKey: 'advancedStaff' },
+      { icon: UserCog, label: 'Nhân viên', href: '/dashboard/settings/staff', featureKey: 'advancedStaff', permissionKey: 'staff' },
       // Gói của tôi — LUÔN hiển thị để user xem gói hiện tại & nâng cấp
-      { icon: CreditCard, label: 'Gói của tôi', href: '/dashboard/settings/payment' },
-      { icon: Bot, label: 'Trợ lý AI', href: '/dashboard/settings/ai', featureKey: 'ai' },
-      { icon: Send, label: 'Gửi tin & Tự động', href: '/dashboard/broadcast', featureKey: 'broadcast' },
-      { icon: ShieldAlert, label: 'Chống khóa TK', href: '/dashboard/settings/anti-ban', featureKey: 'antiban' },
+      { icon: CreditCard, label: 'Gói của tôi', href: '/dashboard/settings/payment', permissionKey: 'payment' },
+      { icon: Bot, label: 'Trợ lý AI', href: '/dashboard/settings/ai', featureKey: 'ai', permissionKey: 'ai' },
+      { icon: Send, label: 'Gửi tin & Tự động', href: '/dashboard/broadcast', featureKey: 'broadcast', permissionKey: 'broadcast' },
+      { icon: ShieldAlert, label: 'Chống khóa TK', href: '/dashboard/settings/anti-ban', featureKey: 'antiban', permissionKey: 'antiban' },
     ],
   },
 ];
@@ -285,15 +279,64 @@ export default function Sidebar() {
     return !isEnabled(item.featureKey);
   };
 
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => AuthService.getUser());
+
+  useEffect(() => {
+    const handleProfileUpdate = () => {
+      setCurrentUser(AuthService.getUser());
+    };
+    window.addEventListener(USER_PROFILE_UPDATED_EVENT, handleProfileUpdate);
+    window.addEventListener('storage', handleProfileUpdate);
+    return () => {
+      window.removeEventListener(USER_PROFILE_UPDATED_EVENT, handleProfileUpdate);
+      window.removeEventListener('storage', handleProfileUpdate);
+    };
+  }, []);
+
+  const hasPermission = useCallback((item: MenuItem): boolean => {
+    if (!item.permissionKey) return true;
+    if (!currentUser) return true;
+    const role = (currentUser.role || '').toLowerCase();
+    if (role === 'orgadmin' || role === 'org_admin' || role === 'admin') return true;
+
+    if (currentUser.effectivePermissions && Array.isArray(currentUser.effectivePermissions)) {
+      return currentUser.effectivePermissions.includes(item.permissionKey);
+    }
+    if (currentUser.permissions && Array.isArray(currentUser.permissions) && currentUser.permissions.length > 0) {
+      return currentUser.permissions.includes(item.permissionKey);
+    }
+    if (role === 'manager') {
+      return item.permissionKey !== 'payment';
+    }
+    const defaultStaff = [
+      'inbox',
+      'orders',
+      'reminders',
+      'tickets',
+      'customers',
+      'tasks',
+      'quick_replies',
+      'products',
+      'scan',
+      'watermark',
+      'guides',
+      'tags',
+    ];
+    return defaultStaff.includes(item.permissionKey);
+  }, [currentUser]);
+
   /**
-   * Lọc danh sách: nếu cả group trống sau khi filter locked items, vẫn giữ
-   * group đó (hiện empty state).
-   *
-   * Tuy nhiên ta KHÔNG filter locked items khỏi DOM — chỉ render với style bị
-   * khoá. Lý do: nếu filter hẳn thì user không biết tính năng tồn tại, không
-   * có cơ hội nâng cấp. Hiển thị khoá + tooltip "Nâng cấp" sẽ tốt hơn về UX.
+   * Lọc danh sách menu theo quyền của nhân viên/quản lý.
+   * Nếu cả group không còn item nào được phép xem → ẩn toàn bộ group.
    */
-  const visibleMenuGroups = useMemo(() => initialMenuGroups, []);
+  const visibleMenuGroups = useMemo(() => {
+    return initialMenuGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => hasPermission(item)),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [hasPermission]);
 
   const renderNavItems = (collapsed: boolean, onNavClick?: () => void) => (
     <nav

@@ -4,15 +4,19 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Bell, Settings, RefreshCw, ChevronDown,
-  Shield, LogOut, Menu, UserCircle,
+  LogOut, Menu, UserCircle,
 } from 'lucide-react';
-import { AuthService } from '@/services/auth.service';
+import {
+  AuthService,
+  USER_PROFILE_UPDATED_EVENT,
+  type UserProfile as AuthUserProfile,
+} from '@/services/auth.service';
 import ThemeToggle from '@/components/theme/ThemeToggle';
 import NotificationBell from './NotificationBell';
 import NotificationSettingsModal from './NotificationSettingsModal';
 import { useMobileNav } from '@/components/layout/MobileNavContext';
 import { Button } from '@/components/ui/button';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,38 +29,60 @@ interface TopbarProps {
   title: string;
 }
 
-interface UserProfile {
+interface TopbarUserProfile {
   displayName?: string;
   role?: string;
   email?: string;
   tenantName?: string;
+  avatarUrl?: string | null;
+}
+
+function toTopbarUserProfile(profile: AuthUserProfile): TopbarUserProfile {
+  return {
+    displayName: profile.displayName || 'Chủ shop PRO',
+    role: (profile.role || 'ORGADMIN').toUpperCase(),
+    email: profile.email,
+    tenantName: profile.tenantName,
+    avatarUrl: profile.avatarUrl,
+  };
 }
 
 export default function Topbar({ title }: TopbarProps) {
   const router = useRouter();
   const { toggle } = useMobileNav();
   const [isNotificationSettingsOpen, setIsNotificationSettingsOpen] = useState(false);
-  const [user, setUser] = useState<UserProfile>({
+  const [user, setUser] = useState<TopbarUserProfile>({
     displayName: 'Chủ shop PRO',
     role: 'ORGADMIN',
   });
 
-  // Load real logged-in user profile from localStorage
+  // Đồng bộ profile sau khi cập nhật trong tab hiện tại và giữa các tab.
   useEffect(() => {
-    try {
-      const storedUser = localStorage.getItem('user');
-      if (storedUser) {
-        const parsed = JSON.parse(storedUser);
-        queueMicrotask(() => setUser({
-          displayName: parsed.displayName || parsed.name || 'Chủ shop PRO',
-          role: (parsed.role || 'ORGADMIN').toUpperCase(),
-          email: parsed.email,
-          tenantName: parsed.tenantName,
-        }));
+    const syncUser = (profile?: AuthUserProfile | null): void => {
+      const currentProfile = profile || AuthService.getUser();
+      if (currentProfile) {
+        setUser(toTopbarUserProfile(currentProfile));
       }
-    } catch (e) {
-      console.error('Failed to parse user profile', e);
-    }
+    };
+
+    const handleProfileUpdated = (event: Event): void => {
+      syncUser((event as CustomEvent<AuthUserProfile>).detail);
+    };
+
+    const handleStorage = (event: StorageEvent): void => {
+      if (event.key === 'user' && event.storageArea === localStorage) {
+        syncUser();
+      }
+    };
+
+    queueMicrotask(() => syncUser());
+    window.addEventListener(USER_PROFILE_UPDATED_EVENT, handleProfileUpdated);
+    window.addEventListener('storage', handleStorage);
+
+    return () => {
+      window.removeEventListener(USER_PROFILE_UPDATED_EVENT, handleProfileUpdated);
+      window.removeEventListener('storage', handleStorage);
+    };
   }, []);
 
   const handleLogout = () => {
@@ -121,6 +147,7 @@ export default function Topbar({ title }: TopbarProps) {
               className="h-8 sm:h-9 pl-1 pr-1.5 sm:pr-2.5 rounded-full border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1 sm:gap-2 ml-0.5 sm:ml-1 cursor-pointer transition-all"
             >
               <Avatar className="h-6 w-6 sm:h-7 sm:h-7">
+                {user.avatarUrl && <AvatarImage src={user.avatarUrl} alt={user.displayName || 'Ảnh đại diện'} />}
                 <AvatarFallback className="bg-primary text-white text-[11px] sm:text-xs font-bold font-heading">
                   {initialLetter}
                 </AvatarFallback>
@@ -140,6 +167,7 @@ export default function Topbar({ title }: TopbarProps) {
           <DropdownMenuContent align="end" className="w-56 p-1.5">
             <div className="flex items-center gap-2.5 p-2 rounded-md bg-muted/50 mb-1">
               <Avatar className="h-8 w-8">
+                {user.avatarUrl && <AvatarImage src={user.avatarUrl} alt={user.displayName || 'Ảnh đại diện'} />}
                 <AvatarFallback className="bg-primary text-primary-foreground text-xs font-bold">
                   {initialLetter}
                 </AvatarFallback>
@@ -162,14 +190,6 @@ export default function Topbar({ title }: TopbarProps) {
             >
               <UserCircle className="h-4 w-4 text-muted-foreground" />
               <span>Thông tin cá nhân</span>
-            </DropdownMenuItem>
-
-            <DropdownMenuItem
-              onClick={() => router.push('/dashboard/settings/staff')}
-              className="cursor-pointer gap-2 text-xs py-2"
-            >
-              <Shield className="h-4 w-4 text-muted-foreground" />
-              <span>Đổi mật khẩu</span>
             </DropdownMenuItem>
 
             <DropdownMenuItem

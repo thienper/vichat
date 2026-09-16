@@ -24,6 +24,8 @@ import { UpdateStaffDto } from './dto/update-staff.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { ListStaffQuery } from './dto/list-staff.query';
 import { SetChannelAccessDto } from './dto/channel-access.dto';
+import { SetPermissionsDto } from './dto/set-permissions.dto';
+import { ALL_PERMISSIONS, PERMISSION_CATEGORIES } from './permissions.constant';
 import {
   ActivateStaffDto,
   ActivationInfoDto,
@@ -296,6 +298,55 @@ export class StaffController {
     @Body() dto: SetChannelAccessDto,
   ) {
     return this.staffService.setChannelAccess(
+      { id: user.id, tenantId: user.tenantId, role: user.role },
+      id,
+      dto,
+    );
+  }
+
+  /**
+   * GET /api/v1/staff/permissions/metadata
+   * Lấy danh mục toàn bộ quyền hạn & nhóm quyền trong hệ thống để FE render form phân quyền.
+   */
+  @Get('permissions/metadata')
+  @Roles('orgadmin', 'manager')
+  async getPermissionsMetadata() {
+    return {
+      categories: PERMISSION_CATEGORIES,
+      permissions: ALL_PERMISSIONS,
+    };
+  }
+
+  /**
+   * GET /api/v1/staff/:id/permissions
+   * Lấy chi tiết quyền đã cấp & quyền có hiệu lực của một nhân viên.
+   */
+  @Get(':id/permissions')
+  @Roles('orgadmin', 'manager', 'staff')
+  async getPermissions(@CurrentUser() user: any, @Param('id') id: string) {
+    // Staff chỉ được xem quyền của chính mình (để đồng bộ UI nếu cần)
+    if (user.role === 'staff' && user.id !== id) {
+      throw new ForbiddenException('Staff chỉ có thể xem phân quyền của chính mình');
+    }
+    return this.staffService.getPermissions(
+      { id: user.id, tenantId: user.tenantId, role: user.role },
+      id,
+    );
+  }
+
+  /**
+   * PUT /api/v1/staff/:id/permissions
+   * Cập nhật danh sách quyền hạn cho một nhân viên. OrgAdmin/Manager.
+   */
+  @Put(':id/permissions')
+  @Roles('orgadmin', 'manager')
+  @HttpCode(HttpStatus.OK)
+  async setPermissions(
+    @CurrentUser() user: any,
+    @Param('id') id: string,
+    @Body() dto: SetPermissionsDto,
+  ) {
+    return this.staffService.setPermissions(
       { id: user.id, tenantId: user.tenantId, role: user.role },
       id,
       dto,
