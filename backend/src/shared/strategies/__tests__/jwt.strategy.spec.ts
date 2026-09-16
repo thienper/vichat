@@ -140,4 +140,26 @@ describe('JwtStrategy', () => {
       new UnauthorizedException('Doanh nghiệp của bạn đã bị tạm ngưng hoạt động. Vui lòng liên hệ quản trị viên.'),
     );
   });
+
+  it('should allow superadmin even when associated tenant is inactive', async () => {
+    mockPrismaService.user.findUnique.mockResolvedValue({
+      id: 'super-user',
+      email: 'superadmin@vichat.vn',
+      tenantId: 'tenant-sys',
+      isActive: true,
+      role: { name: 'superadmin' },
+      tenant: { id: 'tenant-sys', name: 'System', isActive: false },
+    });
+
+    const result = await strategy.validate({
+      sub: 'super-user',
+      email: 'superadmin@vichat.vn',
+      tenantId: 'tenant-sys',
+      role: 'superadmin',
+      sid: 'session-super',
+    });
+
+    expect(result.role).toBe('superadmin');
+    expect(result.userId).toBe('super-user');
+  });
 });

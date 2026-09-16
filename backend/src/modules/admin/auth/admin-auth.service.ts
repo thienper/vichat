@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
+import * as crypto from 'crypto';
 import { PrismaService } from '../../../infra/prisma.service';
 import { AdminLoginDto } from './dto/admin-login.dto';
 import { AdminAuditLogService } from '../audit-log/admin-audit-log.service';
@@ -20,6 +21,8 @@ export interface AdminAuthResult {
     avatarUrl: string | null;
   };
 }
+
+const ADMIN_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 @Injectable()
 export class AdminAuthService {
@@ -59,11 +62,27 @@ export class AdminAuthService {
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
     }
 
+    const sessionId = crypto.randomUUID();
+    const rawToken = crypto.randomBytes(48).toString('base64url');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+    await this.prisma.refreshToken.create({
+      data: {
+        userId: user.id,
+        tokenHash,
+        sessionId,
+        expiresAt: new Date(Date.now() + ADMIN_SESSION_TTL_MS),
+        userAgent,
+        ip,
+      },
+    });
+
     const payload = {
       sub: user.id,
       email: user.email,
       tenantId: user.tenantId,
       role: 'superadmin',
+      sid: sessionId,
     };
 
     const accessToken = this.jwtService.sign(payload);

@@ -71,7 +71,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('Tài khoản đã bị khóa hoặc vô hiệu hóa. Vui lòng liên hệ quản trị viên.');
     }
 
-    if (user.tenant && !user.tenant.isActive) {
+    if (user.tenant && !user.tenant.isActive && user.role?.name?.toLowerCase() !== 'superadmin') {
       throw new UnauthorizedException('Doanh nghiệp của bạn đã bị tạm ngưng hoạt động. Vui lòng liên hệ quản trị viên.');
     }
 
@@ -87,4 +87,3 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     };
   }
 }
-

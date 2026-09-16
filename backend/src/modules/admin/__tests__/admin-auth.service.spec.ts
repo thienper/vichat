@@ -17,6 +17,9 @@ describe('AdminAuthService', () => {
       findFirst: jest.fn(),
       findUnique: jest.fn(),
     },
+    refreshToken: {
+      create: jest.fn().mockResolvedValue({ id: 'rt-1' }),
+    },
   };
 
   const mockJwt = {
@@ -92,6 +95,23 @@ describe('AdminAuthService', () => {
       expect(result.accessToken).toBe('mock-jwt-token');
       expect(result.user.role).toBe('superadmin');
       expect(result.user.email).toBe('superadmin@vichat.vn');
+      expect(mockPrisma.refreshToken.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            userId: 'super-1',
+            sessionId: expect.any(String),
+            tokenHash: expect.any(String),
+          }),
+        }),
+      );
+      expect(mockJwt.sign).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sub: 'super-1',
+          email: 'superadmin@vichat.vn',
+          role: 'superadmin',
+          sid: expect.any(String),
+        }),
+      );
       expect(mockAuditLog.log).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'ADMIN_LOGIN' }),
       );
