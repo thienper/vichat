@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Bell, Settings, RefreshCw, ChevronDown,
-  Shield, LogOut, Menu,
+  Shield, LogOut, Menu, UserCircle,
 } from 'lucide-react';
 import { AuthService } from '@/services/auth.service';
 import ThemeToggle from '@/components/theme/ThemeToggle';
@@ -13,7 +13,6 @@ import NotificationSettingsModal from './NotificationSettingsModal';
 import { useMobileNav } from '@/components/layout/MobileNavContext';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -48,12 +47,12 @@ export default function Topbar({ title }: TopbarProps) {
       const storedUser = localStorage.getItem('user');
       if (storedUser) {
         const parsed = JSON.parse(storedUser);
-        setUser({
+        queueMicrotask(() => setUser({
           displayName: parsed.displayName || parsed.name || 'Chủ shop PRO',
           role: (parsed.role || 'ORGADMIN').toUpperCase(),
           email: parsed.email,
           tenantName: parsed.tenantName,
-        });
+        }));
       }
     } catch (e) {
       console.error('Failed to parse user profile', e);
@@ -156,6 +155,14 @@ export default function Topbar({ title }: TopbarProps) {
             </div>
 
             <DropdownMenuSeparator />
+
+            <DropdownMenuItem
+              onClick={() => router.push('/dashboard/profile')}
+              className="cursor-pointer gap-2 text-xs py-2"
+            >
+              <UserCircle className="h-4 w-4 text-muted-foreground" />
+              <span>Thông tin cá nhân</span>
+            </DropdownMenuItem>
 
             <DropdownMenuItem
               onClick={() => router.push('/dashboard/settings/staff')}
