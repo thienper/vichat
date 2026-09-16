@@ -155,7 +155,7 @@ export default function ChannelsPage() {
   }, [searchParams]);
 
   /**
-   * Tự động kiểm tra phiên đăng nhập thực tế của tất cả các kênh ngầm (Auto Health Check)
+   * Tự động kiểm tra phiên đăng nhập thực tế của tất cả các kênh ngầm (Auto Health Check - Chạy ngầm êm ái)
    */
   const autoCheckAllChannels = useCallback(async (currentChannels: ChannelItem[]) => {
     if (!currentChannels || currentChannels.length === 0) return;
@@ -166,18 +166,6 @@ export default function ChannelsPage() {
       const updatedChannels = await ChannelService.checkAllChannelsStatus();
       if (updatedChannels && updatedChannels.length > 0) {
         setChannels(updatedChannels);
-
-        // Kiểm tra xem có kênh nào bị disconnected không để cảnh báo
-        const disconnected = updatedChannels.filter((c) => !c.isConnected);
-        if (disconnected.length > 0) {
-          playNotificationSound('system');
-          disconnected.forEach((c) => {
-            toast.error(`Cảnh báo: Tài khoản "${c.name}" (${c.platform}) đã hết hạn phiên đăng nhập! Vui lòng kết nối lại.`, {
-              duration: 6000,
-              icon: '⚠️',
-            });
-          });
-        }
       }
     } catch (err) {
       console.warn('Lỗi auto check phiên đăng nhập:', err);
@@ -187,7 +175,7 @@ export default function ChannelsPage() {
   }, []);
 
   /**
-   * Fetch connected channels from backend và tự động kích hoạt kiểm tra phiên ngầm
+   * Fetch connected channels from backend và kích hoạt kiểm tra phiên ngầm
    */
   const loadChannels = useCallback(async (shouldAutoCheck = true) => {
     setLoading(true);
@@ -195,18 +183,7 @@ export default function ChannelsPage() {
       const data = await ChannelService.getChannels();
       setChannels(data);
 
-      const disconnected = data.filter((c) => !c.isConnected);
-      if (disconnected.length > 0) {
-        playNotificationSound('system');
-        disconnected.forEach((c) => {
-          toast.error(`Cảnh báo: Tài khoản "${c.name}" (${c.platform}) bị ngắt kết nối!`, {
-            duration: 5000,
-            icon: '⚠️',
-          });
-        });
-      }
-
-      // Tự động kiểm tra phiên ngầm sau khi tải dữ liệu ban đầu
+      // Tự động kiểm tra phiên ngầm cập nhật trạng thái bảng mà không spam toast
       if (shouldAutoCheck && data.length > 0) {
         autoCheckAllChannels(data);
       }
@@ -220,18 +197,6 @@ export default function ChannelsPage() {
   useEffect(() => {
     loadChannels();
   }, [loadChannels]);
-
-  // Tự động kiểm tra lại phiên khi người dùng focus trở lại tab trình duyệt
-  useEffect(() => {
-    const handleTabFocus = () => {
-      if (channels.length > 0 && !loading && checkingIds.size === 0) {
-        autoCheckAllChannels(channels);
-      }
-    };
-
-    window.addEventListener('focus', handleTabFocus);
-    return () => window.removeEventListener('focus', handleTabFocus);
-  }, [channels, loading, checkingIds.size, autoCheckAllChannels]);
 
   // Lắng nghe sự kiện thông báo kết nối thành công từ cửa sổ Popup OAuth Facebook / Instagram
   useEffect(() => {
@@ -782,92 +747,92 @@ export default function ChannelsPage() {
               : 'Tài khoản kênh kết nối'
         }
       />
-      <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3 select-none bg-slate-50/50">
+      <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-5 select-none bg-slate-50/50">
 
         {/* ================= MAIN NAVIGATION TABS ================= */}
-        <div className="flex items-center gap-1.5 p-1 bg-slate-100/80 rounded-xl border border-slate-200/70 w-fit overflow-x-auto scrollbar-none max-w-full">
+        <div className="flex items-center gap-2 p-1.5 bg-slate-100/90 rounded-2xl border border-slate-200/80 w-fit overflow-x-auto scrollbar-none max-w-full shadow-2xs">
           <button
             onClick={() => setMainTab('channels')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${mainTab === 'channels'
-                ? 'bg-white text-slate-900 shadow-2xs border border-slate-200/60'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+            className={`px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${mainTab === 'channels'
+                ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
               }`}
           >
-            <Users className="w-3.5 h-3.5 text-primary-600" />
+            <Users className="w-4 h-4 text-primary-600" />
             <span>Danh sách kênh ({channels.length})</span>
           </button>
 
           <button
             onClick={() => setMainTab('facebook')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${mainTab === 'facebook'
-                ? 'bg-white text-blue-700 shadow-2xs border border-slate-200/60'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+            className={`px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${mainTab === 'facebook'
+                ? 'bg-white text-blue-700 shadow-sm border border-slate-200/80'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
               }`}
           >
-            <PlatformLogo platform="facebook" size="2xs" />
+            <PlatformLogo platform="facebook" size="xs" />
             <span>Cấu hình Facebook Meta</span>
           </button>
 
           <button
             onClick={() => setMainTab('instagram')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${mainTab === 'instagram'
-                ? 'bg-white text-pink-700 shadow-2xs border border-slate-200/60'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+            className={`px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${mainTab === 'instagram'
+                ? 'bg-white text-pink-700 shadow-sm border border-slate-200/80'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
               }`}
           >
-            <PlatformLogo platform="instagram" size="2xs" />
+            <PlatformLogo platform="instagram" size="xs" />
             <span>Cấu hình Instagram ({igChannelsList.length})</span>
           </button>
         </div>
 
         {/* ================= MAIN TAB 1: DANH SÁCH TÀI KHOẢN KÊNH ================= */}
         {mainTab === 'channels' && (
-          <div className="space-y-2.5 animate-in fade-in duration-150">
+          <div className="space-y-4 animate-in fade-in duration-150">
             {/* 1. COMPACT CHANNEL QUICK CONNECT CARDS */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {/* Facebook Meta */}
-              <div className="bg-white border border-slate-200/80 hover:border-blue-300 rounded-xl p-2 shadow-2xs transition-all flex items-center justify-between gap-2 group">
-                <div className="flex items-center gap-2 min-w-0">
-                  <PlatformLogo platform="facebook" size="xs" className="rounded-md shrink-0 shadow-2xs group-hover:scale-105 transition-transform" />
+              <div className="bg-white border border-slate-200/90 hover:border-blue-300 rounded-2xl p-3.5 shadow-2xs hover:shadow-xs transition-all flex items-center justify-between gap-3 group">
+                <div className="flex items-center gap-3 min-w-0">
+                  <PlatformLogo platform="facebook" size="md" className="rounded-xl shrink-0 shadow-2xs group-hover:scale-105 transition-transform" />
                   <div className="min-w-0">
-                    <h4 className="font-bold text-xs text-slate-800 truncate leading-tight">Facebook Meta</h4>
-                    <p className="text-[10px] text-slate-400 truncate mt-0.5">{fbCount > 0 ? `${fbCount} Fanpage` : 'Chưa kết nối'}</p>
+                    <h4 className="font-bold text-sm text-slate-800 truncate leading-tight">Facebook Meta</h4>
+                    <p className="text-xs text-slate-400 truncate mt-1">{fbCount > 0 ? `${fbCount} Fanpage` : 'Chưa kết nối'}</p>
                   </div>
                 </div>
                 <button
                   onClick={handleOpenFbConnectModal}
-                  className="px-2 py-0.8 rounded-md bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white font-bold text-[10px] transition-all flex items-center gap-1 cursor-pointer shrink-0 border border-blue-200/60 hover:border-blue-600 shadow-2xs active:scale-95"
+                  className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer shrink-0 border border-blue-200/60 hover:border-blue-600 shadow-2xs active:scale-95"
                   title="Liên kết Fanpage Facebook"
                 >
-                  <Plus className="w-2.5 h-2.5" /> Kết nối
+                  <Plus className="w-3.5 h-3.5" /> Kết nối
                 </button>
               </div>
 
               {/* Zalo */}
-              <div className="bg-white border border-slate-200/80 hover:border-emerald-300 rounded-xl p-2 shadow-2xs transition-all flex items-center justify-between gap-2 group">
-                <div className="flex items-center gap-2 min-w-0">
-                  <PlatformLogo platform="zalo" size="xs" className="rounded-md shrink-0 shadow-2xs group-hover:scale-105 transition-transform" />
+              <div className="bg-white border border-slate-200/90 hover:border-emerald-300 rounded-2xl p-3.5 shadow-2xs hover:shadow-xs transition-all flex items-center justify-between gap-3 group">
+                <div className="flex items-center gap-3 min-w-0">
+                  <PlatformLogo platform="zalo" size="md" className="rounded-xl shrink-0 shadow-2xs group-hover:scale-105 transition-transform" />
                   <div className="min-w-0">
-                    <h4 className="font-bold text-xs text-slate-800 truncate leading-tight">Zalo</h4>
-                    <p className="text-[10px] text-slate-400 truncate mt-0.5">{zaloCount > 0 ? `${zaloCount} tài khoản` : 'Chưa kết nối'}</p>
+                    <h4 className="font-bold text-sm text-slate-800 truncate leading-tight">Zalo</h4>
+                    <p className="text-xs text-slate-400 truncate mt-1">{zaloCount > 0 ? `${zaloCount} tài khoản` : 'Chưa kết nối'}</p>
                   </div>
                 </div>
                 <button
                   onClick={() => handleOpenQrModal('zalo')}
-                  className="px-2 py-0.8 rounded-md bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white font-bold text-[10px] transition-all flex items-center gap-1 cursor-pointer shrink-0 border border-emerald-200/60 hover:border-emerald-600 shadow-2xs active:scale-95"
+                  className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer shrink-0 border border-emerald-200/60 hover:border-emerald-600 shadow-2xs active:scale-95"
                   title="Quét mã QR kết nối Zalo"
                 >
-                  <Plus className="w-2.5 h-2.5" /> Quét QR
+                  <Plus className="w-3.5 h-3.5" /> Quét QR
                 </button>
               </div>
 
               {/* Instagram */}
-              <div className="bg-white border border-slate-200/80 hover:border-pink-300 rounded-xl p-2 shadow-2xs transition-all flex items-center justify-between gap-2 group">
-                <div className="flex items-center gap-2 min-w-0">
-                  <PlatformLogo platform="instagram" size="xs" className="rounded-md shrink-0 shadow-2xs group-hover:scale-105 transition-transform" />
+              <div className="bg-white border border-slate-200/90 hover:border-pink-300 rounded-2xl p-3.5 shadow-2xs hover:shadow-xs transition-all flex items-center justify-between gap-3 group">
+                <div className="flex items-center gap-3 min-w-0">
+                  <PlatformLogo platform="instagram" size="md" className="rounded-xl shrink-0 shadow-2xs group-hover:scale-105 transition-transform" />
                   <div className="min-w-0">
-                    <h4 className="font-bold text-xs text-slate-800 truncate leading-tight">Instagram</h4>
-                    <p className="text-[10px] text-slate-400 truncate mt-0.5">{igCount > 0 ? `${igCount} tài khoản` : 'Chưa kết nối'}</p>
+                    <h4 className="font-bold text-sm text-slate-800 truncate leading-tight">Instagram</h4>
+                    <p className="text-xs text-slate-400 truncate mt-1">{igCount > 0 ? `${igCount} tài khoản` : 'Chưa kết nối'}</p>
                   </div>
                 </div>
                 <button
@@ -875,62 +840,62 @@ export default function ChannelsPage() {
                     setDisplayName('');
                     setIsIgDirectConnectModalOpen(true);
                   }}
-                  className="px-2 py-0.8 rounded-md bg-pink-50 hover:bg-gradient-to-r hover:from-purple-600 hover:to-pink-600 text-pink-700 hover:text-white font-bold text-[10px] transition-all flex items-center gap-1 cursor-pointer shrink-0 border border-pink-200/60 hover:border-transparent shadow-2xs active:scale-95"
+                  className="px-3 py-1.5 rounded-lg bg-pink-50 hover:bg-gradient-to-r hover:from-purple-600 hover:to-pink-600 text-pink-700 hover:text-white font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer shrink-0 border border-pink-200/60 hover:border-transparent shadow-2xs active:scale-95"
                   title="Liên kết tài khoản Instagram"
                 >
-                  <Plus className="w-2.5 h-2.5" /> Kết nối
+                  <Plus className="w-3.5 h-3.5" /> Kết nối
                 </button>
               </div>
 
               {/* Telegram */}
-              <div className="bg-white border border-slate-200/80 hover:border-sky-300 rounded-xl p-2 shadow-2xs transition-all flex items-center justify-between gap-2 group">
-                <div className="flex items-center gap-2 min-w-0">
-                  <PlatformLogo platform="telegram" size="xs" className="rounded-md shrink-0 shadow-2xs group-hover:scale-105 transition-transform" />
+              <div className="bg-white border border-slate-200/90 hover:border-sky-300 rounded-2xl p-3.5 shadow-2xs hover:shadow-xs transition-all flex items-center justify-between gap-3 group">
+                <div className="flex items-center gap-3 min-w-0">
+                  <PlatformLogo platform="telegram" size="md" className="rounded-xl shrink-0 shadow-2xs group-hover:scale-105 transition-transform" />
                   <div className="min-w-0">
-                    <h4 className="font-bold text-xs text-slate-800 truncate leading-tight">Telegram</h4>
-                    <p className="text-[10px] text-slate-400 truncate mt-0.5">{teleCount > 0 ? `${teleCount} tài khoản` : 'Chưa kết nối'}</p>
+                    <h4 className="font-bold text-sm text-slate-800 truncate leading-tight">Telegram</h4>
+                    <p className="text-xs text-slate-400 truncate mt-1">{teleCount > 0 ? `${teleCount} tài khoản` : 'Chưa kết nối'}</p>
                   </div>
                 </div>
                 <button
                   onClick={() => handleOpenQrModal('telegram')}
-                  className="px-2 py-0.8 rounded-md bg-sky-50 hover:bg-sky-500 text-sky-700 hover:text-white font-bold text-[10px] transition-all flex items-center gap-1 cursor-pointer shrink-0 border border-sky-200/60 hover:border-sky-500 shadow-2xs active:scale-95"
+                  className="px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-500 text-sky-700 hover:text-white font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer shrink-0 border border-sky-200/60 hover:border-sky-500 shadow-2xs active:scale-95"
                   title="Quét mã QR kết nối Telegram"
                 >
-                  <Plus className="w-2.5 h-2.5" /> Quét QR
+                  <Plus className="w-3.5 h-3.5" /> Quét QR
                 </button>
               </div>
             </div>
 
-            {/* 2. COMPACT SEARCH & FILTER TOOLBAR */}
-            <div className="bg-white rounded-xl border border-slate-200/80 p-1.5 sm:p-2 shadow-2xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-1.5">
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 flex-1 min-w-0">
-                <div className="relative min-w-[160px] sm:w-[220px] shrink-0">
-                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            {/* 2. SEARCH & FILTER TOOLBAR */}
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-2.5 sm:p-3 shadow-2xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1 min-w-0">
+                <div className="relative min-w-[200px] sm:w-[260px] shrink-0">
+                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
                     placeholder="Tìm theo tên, SĐT, UID..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full pl-7.5 pr-2.5 py-1 border border-slate-200 rounded-lg text-xs outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-100 transition bg-slate-50/50 hover:bg-white focus:bg-white h-7.5"
+                    className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-sm outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100 transition bg-slate-50/50 hover:bg-white focus:bg-white h-9.5"
                   />
                 </div>
-                <div className="flex gap-1 overflow-x-auto pb-0.5 sm:pb-0 scrollbar-none items-center">
+                <div className="flex gap-1.5 overflow-x-auto pb-0.5 sm:pb-0 scrollbar-none items-center">
                   {filters.map((f) => (
                     <button
                       key={f.id}
                       onClick={() => setActiveFilter(f.id)}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-all border flex items-center gap-1 whitespace-nowrap shrink-0 h-7.5 ${activeFilter === f.id
-                          ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                      className={`px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer transition-all border flex items-center gap-1.5 whitespace-nowrap shrink-0 h-9.5 ${activeFilter === f.id
+                          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
                           : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
                         }`}
                     >
                       {f.platform ? (
-                        <PlatformLogo platform={f.platform} size="2xs" />
+                        <PlatformLogo platform={f.platform} size="xs" />
                       ) : (
-                        <Users className="w-3 h-3" />
+                        <Users className="w-3.5 h-3.5" />
                       )}
                       <span>{f.label}</span>
-                      <span className={`text-[9px] px-1 py-0.1 rounded-full font-bold ${activeFilter === f.id ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                      <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${activeFilter === f.id ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
                         {f.count}
                       </span>
                     </button>
@@ -939,42 +904,42 @@ export default function ChannelsPage() {
               </div>
 
               {/* Right: Refresh button */}
-              <div className="flex items-center gap-1 self-end sm:self-auto shrink-0">
+              <div className="flex items-center gap-1.5 self-end sm:self-auto shrink-0">
                 <button
                   onClick={handleCheckAllManually}
                   disabled={isCheckingAll || loading || channels.length === 0}
-                  className="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs whitespace-nowrap disabled:opacity-50 h-7.5"
+                  className="px-3.5 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs sm:text-sm font-bold transition cursor-pointer flex items-center gap-2 shadow-2xs whitespace-nowrap disabled:opacity-50 h-9.5"
                   title="Kiểm tra đồng loạt phiên đăng nhập của tất cả các kênh"
                 >
-                  <RefreshCw className={`w-3 h-3 ${isCheckingAll ? 'animate-spin text-primary-600' : 'text-slate-500'}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 ${isCheckingAll ? 'animate-spin text-primary-600' : 'text-slate-500'}`} />
                   <span>Kiểm tra ({channels.length})</span>
                 </button>
               </div>
             </div>
 
-            {/* 3. COMPACT REFINED TABLE */}
-            <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-2xs">
+            {/* 3. REFINED TABLE */}
+            <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-2xs">
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[800px]">
+                <table className="w-full text-left border-collapse min-w-[900px]">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50/80 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                      <th className="w-8 px-2.5 py-2 text-center">#</th>
-                      <th className="min-w-[200px] px-2.5 py-2">Tài khoản kênh</th>
-                      <th className="min-w-[130px] px-2.5 py-2">UID / Page ID</th>
-                      <th className="min-w-[120px] px-2.5 py-2">Phiên đăng nhập</th>
-                      <th className="px-2.5 py-2 text-center">Nhận tin</th>
-                      <th className="px-2.5 py-2 text-center">Nhận nhóm</th>
-                      <th className="px-2.5 py-2 text-center">AI Chat</th>
-                      <th className="px-2.5 py-2">Quyền</th>
-                      <th className="px-2.5 py-2 text-right pr-3">Thao tác</th>
+                    <tr className="border-b border-slate-200 bg-slate-50/90 text-xs font-bold text-slate-600 uppercase tracking-wider">
+                      <th className="w-10 px-4 py-3.5 text-center">#</th>
+                      <th className="min-w-[220px] px-4 py-3.5">Tài khoản kênh</th>
+                      <th className="min-w-[150px] px-4 py-3.5">UID / Page ID</th>
+                      <th className="min-w-[140px] px-4 py-3.5">Phiên đăng nhập</th>
+                      <th className="px-4 py-3.5 text-center">Nhận tin</th>
+                      <th className="px-4 py-3.5 text-center">Nhận nhóm</th>
+                      <th className="px-4 py-3.5 text-center">AI Chat</th>
+                      <th className="px-4 py-3.5">Quyền</th>
+                      <th className="px-4 py-3.5 text-right pr-4">Thao tác</th>
                     </tr>
                   </thead>
                   <tbody>
                     {loading ? (
                       <tr>
-                        <td colSpan={9} className="text-center py-8 text-slate-400">
-                          <div className="flex items-center justify-center gap-2 text-xs font-medium">
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-primary-500" />
+                        <td colSpan={9} className="text-center py-12 text-slate-400">
+                          <div className="flex items-center justify-center gap-2.5 text-sm font-medium">
+                            <Loader2 className="w-4 h-4 animate-spin text-primary-500" />
                             <span>Đang tải danh sách tài khoản kênh...</span>
                           </div>
                         </td>
@@ -982,13 +947,13 @@ export default function ChannelsPage() {
                     ) : filteredChannels.length === 0 ? (
                       <tr>
                         <td colSpan={9} className="p-0">
-                          <div className="p-6 text-center space-y-1.5">
-                            <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-                              <QrCode className="w-4 h-4 stroke-[1.5]" />
+                          <div className="p-10 text-center space-y-2">
+                            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                              <QrCode className="w-6 h-6 stroke-[1.5]" />
                             </div>
-                            <div className="space-y-0.5">
-                              <p className="text-xs font-bold text-slate-800">Không tìm thấy tài khoản nào</p>
-                              <p className="text-[10px] text-slate-400 max-w-sm mx-auto">
+                            <div className="space-y-1">
+                              <p className="text-sm font-bold text-slate-800">Không tìm thấy tài khoản nào</p>
+                              <p className="text-xs text-slate-400 max-w-sm mx-auto">
                                 Sử dụng các nút kết nối ở các thẻ phía trên để thêm kênh mới vào hệ thống.
                               </p>
                             </div>
@@ -1007,143 +972,143 @@ export default function ChannelsPage() {
                         const avatarLetter = ch.name ? ch.name.charAt(0).toUpperCase() : 'C';
 
                         return (
-                          <tr key={ch.id} className="border-b border-slate-100 hover:bg-slate-50/60 transition">
-                            <td className="px-2.5 py-1.5 text-[11px] text-slate-400 font-bold text-center">{idx + 1}</td>
-                            <td className="px-2.5 py-1.5">
-                              <div className="flex items-center gap-2">
+                          <tr key={ch.id} className="border-b border-slate-100 hover:bg-slate-50/70 transition">
+                            <td className="px-4 py-3.5 text-xs text-slate-400 font-bold text-center">{idx + 1}</td>
+                            <td className="px-4 py-3.5">
+                              <div className="flex items-center gap-3">
                                 <div className="relative shrink-0">
                                   {ch.avatarUrl ? (
                                     <img
                                       src={ch.avatarUrl}
                                       alt={ch.name}
-                                      className="w-7 h-7 rounded-full object-cover border border-slate-200 shadow-2xs"
+                                      className="w-9 h-9 rounded-full object-cover border border-slate-200 shadow-2xs"
                                     />
                                   ) : (
                                     <div
-                                      className={`w-7 h-7 rounded-full ${pf.color} flex items-center justify-center text-white text-[11px] font-bold shadow-2xs`}
+                                      className={`w-9 h-9 rounded-full ${pf.color} flex items-center justify-center text-white text-xs font-bold shadow-2xs`}
                                     >
                                       {avatarLetter}
                                     </div>
                                   )}
-                                  <div className="absolute -bottom-0.5 -right-0.5 ring-1 ring-white rounded-full bg-white shadow-2xs">
-                                    <PlatformLogo platform={ch.platform} size="2xs" />
+                                  <div className="absolute -bottom-1 -right-1 ring-2 ring-white rounded-full bg-white shadow-2xs">
+                                    <PlatformLogo platform={ch.platform} size="xs" />
                                   </div>
                                 </div>
                                 <div className="min-w-0">
-                                  <span className="font-bold text-xs text-slate-900 block truncate max-w-[170px] leading-tight">{ch.name}</span>
-                                  <div className="flex items-center gap-1 mt-0.5">
-                                    <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold whitespace-nowrap ${pf.bg} ${pf.text} border ${pf.border}`}>
+                                  <span className="font-bold text-sm text-slate-900 block truncate max-w-[190px] leading-snug">{ch.name}</span>
+                                  <div className="flex items-center gap-1.5 mt-0.5">
+                                    <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap ${pf.bg} ${pf.text} border ${pf.border}`}>
                                       {pf.label}
                                     </span>
                                   </div>
                                 </div>
                               </div>
                             </td>
-                            <td className="px-2.5 py-1.5 text-xs text-slate-600">
-                              <div className="flex items-center gap-1 font-mono text-[10px] text-slate-700 bg-slate-100/80 px-1.5 py-0.5 rounded-md w-fit border border-slate-200/60">
-                                <span className="truncate max-w-[110px]">{ch.uid}</span>
+                            <td className="px-4 py-3.5 text-xs text-slate-600">
+                              <div className="flex items-center gap-1.5 font-mono text-xs text-slate-700 bg-slate-100/90 px-2.5 py-1 rounded-lg w-fit border border-slate-200/80">
+                                <span className="truncate max-w-[120px] font-medium">{ch.uid}</span>
                                 <button
                                   onClick={() => {
                                     navigator.clipboard.writeText(ch.uid);
                                     toast.success('Đã sao chép ID tài khoản!');
                                   }}
-                                  className="text-slate-400 hover:text-slate-700 transition cursor-pointer"
+                                  className="text-slate-400 hover:text-slate-700 transition cursor-pointer p-0.5"
                                   title="Sao chép UID / Page ID"
                                 >
-                                  <Copy className="w-2.5 h-2.5" />
+                                  <Copy className="w-3.5 h-3.5" />
                                 </button>
                               </div>
                             </td>
 
-                            <td className="px-2.5 py-1.5">
-                              <div className="flex items-center gap-1">
+                            <td className="px-4 py-3.5">
+                              <div className="flex items-center gap-1.5">
                                 {ch.isConnected ? (
-                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[9px] font-bold border border-emerald-200/60 shadow-2xs whitespace-nowrap">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> connected
+                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200/80 shadow-2xs whitespace-nowrap">
+                                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> connected
                                   </span>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-50 text-red-600 text-[9px] font-bold border border-red-200/60 shadow-2xs whitespace-nowrap">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-red-500" /> disconnected
+                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-50 text-red-600 text-xs font-bold border border-red-200/80 shadow-2xs whitespace-nowrap">
+                                    <span className="w-2 h-2 rounded-full bg-red-500" /> disconnected
                                   </span>
                                 )}
                                 <button
                                   onClick={() => handleCheckStatus(ch.id)}
                                   disabled={checkingIds.has(ch.id)}
-                                  className="w-5 h-5 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition cursor-pointer disabled:opacity-50"
+                                  className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition cursor-pointer disabled:opacity-50"
                                   title="Kiểm tra phiên đăng nhập"
                                 >
-                                  <RefreshCw className={`w-2.5 h-2.5 ${checkingIds.has(ch.id) ? 'animate-spin text-primary-500' : ''}`} />
+                                  <RefreshCw className={`w-3.5 h-3.5 ${checkingIds.has(ch.id) ? 'animate-spin text-primary-500' : ''}`} />
                                 </button>
                               </div>
                             </td>
 
-                            <td className="px-2.5 py-1.5 text-center">
+                            <td className="px-4 py-3.5 text-center">
                               <button
                                 type="button"
                                 role="switch"
                                 aria-checked={ch.receiveMessages}
                                 onClick={() => handleToggleReceive(ch.id, ch.receiveMessages)}
-                                className={`relative inline-flex h-4 w-7 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ease-in-out p-0.5 ${
+                                className={`relative inline-flex h-5.5 w-10 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ease-in-out p-0.5 ${
                                   ch.receiveMessages ? 'bg-emerald-500' : 'bg-slate-200'
                                 }`}
                                 title={ch.receiveMessages ? 'Đang nhận tin nhắn (Bấm để tắt)' : 'Đã tắt nhận tin (Bấm để bật)'}
                               >
                                 <span
-                                  className={`pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow-xs transition duration-200 ease-in-out ${
-                                    ch.receiveMessages ? 'translate-x-3' : 'translate-x-0'
+                                  className={`pointer-events-none inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition duration-200 ease-in-out ${
+                                    ch.receiveMessages ? 'translate-x-4.5' : 'translate-x-0'
                                   }`}
                                 />
                               </button>
                             </td>
 
                             {/* Toggle Nhận tin nhóm */}
-                            <td className="px-2.5 py-1.5 text-center">
+                            <td className="px-4 py-3.5 text-center">
                               <button
                                 type="button"
                                 role="switch"
                                 aria-checked={ch.receiveGroupMessages}
                                 onClick={() => handleToggleReceiveGroup(ch.id, ch.receiveGroupMessages)}
-                                className={`relative inline-flex h-4 w-7 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ease-in-out p-0.5 ${
+                                className={`relative inline-flex h-5.5 w-10 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ease-in-out p-0.5 ${
                                   ch.receiveGroupMessages ? 'bg-emerald-500' : 'bg-slate-200'
                                 }`}
                                 title={ch.receiveGroupMessages ? 'Đang nhận tin nhắn nhóm (Bấm để tắt)' : 'Đã tắt nhận tin nhóm (Bấm để bật)'}
                               >
                                 <span
-                                  className={`pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow-xs transition duration-200 ease-in-out ${
-                                    ch.receiveGroupMessages ? 'translate-x-3' : 'translate-x-0'
+                                  className={`pointer-events-none inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition duration-200 ease-in-out ${
+                                    ch.receiveGroupMessages ? 'translate-x-4.5' : 'translate-x-0'
                                   }`}
                                 />
                               </button>
                             </td>
 
                             {/* Toggle AI Tự động */}
-                            <td className="px-2.5 py-1.5 text-center">
+                            <td className="px-4 py-3.5 text-center">
                               <button
                                 type="button"
                                 role="switch"
                                 aria-checked={ch.aiEnabled}
                                 onClick={() => handleToggleAi(ch.id, ch.aiEnabled)}
-                                className={`relative inline-flex h-4 w-7 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ease-in-out p-0.5 ${
+                                className={`relative inline-flex h-5.5 w-10 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ease-in-out p-0.5 ${
                                   ch.aiEnabled ? 'bg-purple-600' : 'bg-slate-200'
                                 }`}
                                 title={ch.aiEnabled ? 'AI đang tự động trả lời (Bấm để tắt)' : 'AI đang tắt (Bấm để bật)'}
                               >
                                 <span
-                                  className={`pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow-xs transition duration-200 ease-in-out ${
-                                    ch.aiEnabled ? 'translate-x-3' : 'translate-x-0'
+                                  className={`pointer-events-none inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition duration-200 ease-in-out ${
+                                    ch.aiEnabled ? 'translate-x-4.5' : 'translate-x-0'
                                   }`}
                                 />
                               </button>
                             </td>
 
-                            <td className="px-2.5 py-1.5 text-xs text-slate-600 font-medium whitespace-nowrap">
-                              <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-semibold text-[9px]">
+                            <td className="px-4 py-3.5 text-xs text-slate-600 font-medium whitespace-nowrap">
+                              <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold text-xs border border-slate-200/60">
                                 Chính chủ
                               </span>
                             </td>
 
-                            <td className="px-2.5 py-1.5 text-right pr-3">
-                              <div className="flex items-center justify-end gap-1">
+                            <td className="px-4 py-3.5 text-right pr-4">
+                              <div className="flex items-center justify-end gap-1.5">
                                 {/* Nếu kênh bị MẤT KẾT NỐI (disconnected), hiển thị nút Kết nối lại ngay */}
                                 {!ch.isConnected && (
                                   <button
@@ -1158,29 +1123,29 @@ export default function ChannelsPage() {
                                         setIsIgDirectConnectModalOpen(true);
                                       }
                                     }}
-                                    className="px-1.5 py-0.8 rounded bg-red-500 hover:bg-red-600 text-white font-bold text-[9px] transition cursor-pointer flex items-center gap-1 shadow-2xs active:scale-95 shrink-0 whitespace-nowrap"
+                                    className="px-2.5 py-1.5 rounded-lg bg-red-500 hover:bg-red-600 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95 shrink-0 whitespace-nowrap"
                                     title="Phiên đăng nhập đã hết hạn. Bấm để kết nối lại tài khoản này."
                                   >
-                                    <RotateCcw className="w-2.5 h-2.5" /> Kết nối lại
+                                    <RotateCcw className="w-3.5 h-3.5" /> Kết nối lại
                                   </button>
                                 )}
 
                                 {ch.platform === 'zalo' && ch.isConnected && (
                                   <button
                                     onClick={() => handleOpenZaloFriends(ch)}
-                                    className="px-1.5 py-0.8 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/80 font-bold text-[9px] hover:bg-emerald-100 transition cursor-pointer flex items-center gap-1 shadow-2xs whitespace-nowrap"
+                                    className="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/80 font-bold text-xs hover:bg-emerald-100 transition cursor-pointer flex items-center gap-1.5 shadow-2xs whitespace-nowrap"
                                     title="Danh bạ bạn bè Zalo"
                                   >
-                                    <Users className="w-2.5 h-2.5" /> Danh bạ
+                                    <Users className="w-3.5 h-3.5" /> Danh bạ
                                   </button>
                                 )}
 
                                 <button
                                   onClick={() => setDeleteTarget({ id: ch.id, name: ch.name, platform: ch.platform })}
-                                  className="w-5.5 h-5.5 rounded bg-rose-50 text-rose-600 border border-rose-200/60 flex items-center justify-center hover:bg-rose-100 transition cursor-pointer"
+                                  className="w-7.5 h-7.5 rounded-lg bg-rose-50 text-rose-600 border border-rose-200/60 flex items-center justify-center hover:bg-rose-100 transition cursor-pointer"
                                   title="Xóa kênh"
                                 >
-                                  <Trash2 className="w-2.5 h-2.5" />
+                                  <Trash2 className="w-3.5 h-3.5" />
                                 </button>
                               </div>
                             </td>
@@ -1264,52 +1229,52 @@ export default function ChannelsPage() {
                       </div>
                     </div>
                   ) : (
-                    <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                      <table className="w-full text-left border-collapse min-w-[700px]">
+                    <div className="overflow-x-auto border border-slate-200/90 rounded-2xl shadow-2xs">
+                      <table className="w-full text-left border-collapse min-w-[750px]">
                         <thead>
-                          <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold text-slate-500 uppercase">
-                            <th className="py-2.5 px-4">#</th>
-                            <th className="py-2.5 px-4">TÊN FANPAGE</th>
-                            <th className="py-2.5 px-4">PAGE ID</th>
-                            <th className="py-2.5 px-4">TRẠNG THÁI</th>
-                            <th className="py-2.5 px-4 text-right pr-6">THAO TÁC</th>
+                          <tr className="bg-slate-50/90 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase tracking-wider">
+                            <th className="py-3.5 px-4">#</th>
+                            <th className="py-3.5 px-4">TÊN FANPAGE</th>
+                            <th className="py-3.5 px-4">PAGE ID</th>
+                            <th className="py-3.5 px-4">TRẠNG THÁI</th>
+                            <th className="py-3.5 px-4 text-right pr-6">THAO TÁC</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 text-xs font-medium">
+                        <tbody className="divide-y divide-slate-100 text-sm font-medium">
                           {fbChannelsList.map((p, idx) => (
-                            <tr key={p.id} className="hover:bg-slate-50">
-                              <td className="py-3.5 px-4 text-slate-400 font-bold">{idx + 1}</td>
-                              <td className="py-3.5 px-4 font-bold text-slate-800 flex items-center gap-2.5">
+                            <tr key={p.id} className="hover:bg-slate-50/70 transition">
+                              <td className="py-3.5 px-4 text-slate-400 font-bold text-xs">{idx + 1}</td>
+                              <td className="py-3.5 px-4 font-bold text-slate-800 flex items-center gap-3">
                                 {p.avatarUrl ? (
                                   <img
                                     src={p.avatarUrl}
                                     alt={p.name}
-                                    className="w-7 h-7 rounded-full object-cover border border-slate-200 shadow-2xs"
+                                    className="w-9 h-9 rounded-full object-cover border border-slate-200 shadow-2xs"
                                   />
                                 ) : (
-                                  <div className="w-7 h-7 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center shadow-2xs">
+                                  <div className="w-9 h-9 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center shadow-2xs">
                                     FB
                                   </div>
                                 )}
-                                <span>{p.name}</span>
+                                <span className="text-sm font-bold text-slate-900">{p.name}</span>
                               </td>
-                              <td className="py-3.5 px-4 font-mono font-bold text-pink-600">{p.uid}</td>
-                              <td className="py-3.5 px-4 space-x-1.5">
+                              <td className="py-3.5 px-4 font-mono font-bold text-xs text-pink-600">{p.uid}</td>
+                              <td className="py-3.5 px-4 space-x-2">
                                 {p.isConnected ? (
-                                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-600 font-bold text-[10px] inline-flex items-center gap-1">
-                                    <CheckCircle2 className="w-3 h-3" /> connected
+                                  <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-bold text-xs inline-flex items-center gap-1.5 border border-emerald-200/80">
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> connected
                                   </span>
                                 ) : (
-                                  <span className="px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-600 font-bold text-[10px] inline-flex items-center gap-1">
-                                    <AlertTriangle className="w-3 h-3" /> mất kết nối
+                                  <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-600 font-bold text-xs inline-flex items-center gap-1.5 border border-rose-200/80">
+                                    <AlertTriangle className="w-3.5 h-3.5 text-rose-600" /> mất kết nối
                                   </span>
                                 )}
                                 {p.receiveMessages ? (
-                                  <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 font-bold text-[10px] inline-flex items-center gap-1">
-                                    <Bell className="w-3 h-3" /> Đang nhận tin
+                                  <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 font-bold text-xs inline-flex items-center gap-1.5 border border-blue-200/80">
+                                    <Bell className="w-3.5 h-3.5" /> Đang nhận tin
                                   </span>
                                 ) : (
-                                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px] inline-flex items-center gap-1">
+                                  <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 font-bold text-xs inline-flex items-center gap-1.5 border border-slate-200/80">
                                     Tắt nhận tin
                                   </span>
                                 )}
@@ -1318,7 +1283,7 @@ export default function ChannelsPage() {
                                 <button
                                   onClick={() => handleTestPageConfig(p.id)}
                                   disabled={testingPageId === p.id}
-                                  className="px-3 py-1.5 rounded-xl border border-sky-200 bg-sky-50 text-sky-700 font-bold text-xs hover:bg-sky-100 cursor-pointer transition flex items-center gap-1"
+                                  className="px-3 py-1.5 rounded-lg border border-sky-200 bg-sky-50 text-sky-700 font-bold text-xs hover:bg-sky-100 cursor-pointer transition flex items-center gap-1.5"
                                 >
                                   <Zap className="w-3.5 h-3.5" />
                                   {testingPageId === p.id ? 'Đang test...' : 'Test'}
@@ -1326,7 +1291,7 @@ export default function ChannelsPage() {
 
                                 <button
                                   onClick={() => handleToggleReceive(p.id, p.receiveMessages)}
-                                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 ${p.receiveMessages
+                                  className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${p.receiveMessages
                                       ? 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                                       : 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
                                     }`}
@@ -1337,7 +1302,7 @@ export default function ChannelsPage() {
 
                                 <button
                                   onClick={() => setDeleteTarget({ id: p.id, name: p.name, platform: p.platform })}
-                                  className="px-3 py-1.5 rounded-xl bg-red-50 text-red-600 border border-red-200 font-bold text-xs hover:bg-red-100 cursor-pointer transition flex items-center gap-1"
+                                  className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 border border-red-200 font-bold text-xs hover:bg-red-100 cursor-pointer transition flex items-center gap-1.5"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" /> Xoá
                                 </button>
@@ -1635,9 +1600,9 @@ export default function ChannelsPage() {
                       </p>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           {igChannelsList.map((ch) => (
-                            <div key={ch.id} className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-2xl p-4 hover:border-slate-300 transition">
+                            <div key={ch.id} className="flex items-center justify-between bg-white border border-slate-200/90 rounded-2xl p-4 hover:border-pink-300 hover:shadow-xs transition">
                               <div className="flex items-center gap-3 min-w-0">
-                                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center text-white text-xs font-bold flex-shrink-0 overflow-hidden">
+                                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center text-white text-xs font-bold shrink-0 overflow-hidden shadow-2xs">
                                   {ch.avatarUrl ? (
                                     <img src={ch.avatarUrl} alt="" className="w-full h-full object-cover" />
                                   ) : (
@@ -1645,13 +1610,13 @@ export default function ChannelsPage() {
                                   )}
                                 </div>
                                 <div className="min-w-0">
-                                  <p className="text-xs font-bold text-slate-800 truncate">{ch.name}</p>
-                                  <p className="text-[11px] text-slate-500 font-mono">IG ID: {ch.uid}</p>
+                                  <p className="text-sm font-bold text-slate-800 truncate">{ch.name}</p>
+                                  <p className="text-xs text-slate-500 font-mono">IG ID: {ch.uid}</p>
                                 </div>
                               </div>
-                              <div className="flex items-center gap-2 flex-shrink-0">
-                                <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold ${ch.isConnected ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-600'}`}>
-                                  {ch.isConnected ? <><CheckCircle2 className="w-3 h-3 text-emerald-600" /> Sẵn sàng</> : <><AlertCircle className="w-3 h-3 text-rose-600" /> Mất kết nối</>}
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${ch.isConnected ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80' : 'bg-rose-50 text-rose-600 border-rose-200/80'}`}>
+                                  {ch.isConnected ? <><CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Sẵn sàng</> : <><AlertCircle className="w-3.5 h-3.5 text-rose-600" /> Mất kết nối</>}
                                 </span>
                                 <button
                                   onClick={async () => {
