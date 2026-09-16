@@ -93,23 +93,33 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
               {featuresDropdownOpen && (
                 <div className="absolute left-1/2 -translate-x-1/2 top-full pt-2 z-50 w-[340px] animate-in fade-in zoom-in-95 duration-150">
                   <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-200/80 dark:border-slate-800 rounded-2xl p-2 shadow-2xl space-y-1">
-                    <Link
-                      href={getHref('#playground')}
-                      onClick={() => setFeaturesDropdownOpen(false)}
-                      className="flex items-start gap-3 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition group no-underline"
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFeaturesDropdownOpen(false);
+                        if (typeof window !== 'undefined') {
+                          window.dispatchEvent(
+                            new CustomEvent('open-demo-booking', {
+                              detail: { source: 'header_dropdown_demo' },
+                            }),
+                          );
+                        }
+                      }}
+                      className="w-full flex items-start gap-3 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition group no-underline text-left cursor-pointer"
                     >
                       <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                         <MessageSquare className="w-4 h-4" />
                       </div>
                       <div>
-                        <div className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-primary transition-colors">
-                          Trải nghiệm Live Demo
+                        <div className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-primary transition-colors flex items-center gap-1.5">
+                          <span>Trải nghiệm Live Demo</span>
+                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-primary/15 text-primary">Form 1-1</span>
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                          Thử nghiệm Cockpit inbox đa kênh thực tế
+                          Đăng ký nhận tư vấn và trải nghiệm tài khoản demo trực tiếp
                         </div>
                       </div>
-                    </Link>
+                    </button>
 
                     <Link
                       href={getHref('#features')}
@@ -235,13 +245,23 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
       {mobileMenuOpen && (
         <div className="fixed inset-x-4 top-[calc(var(--banner-top-offset,0px)+76px)] z-50 md:hidden bg-card/95 backdrop-blur-2xl border border-border rounded-3xl p-5 shadow-2xl space-y-4 animate-in fade-in slide-in-from-top-4 duration-200">
           <nav className="flex flex-col gap-2.5 text-sm font-semibold text-foreground">
-            <Link
-              href={getHref('#playground')}
-              onClick={() => setMobileMenuOpen(false)}
-              className="px-3 py-2 rounded-xl hover:bg-muted/80 transition"
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(
+                    new CustomEvent('open-demo-booking', {
+                      detail: { source: 'header_mobile_menu_demo' },
+                    }),
+                  );
+                }
+              }}
+              className="text-left px-3 py-2 rounded-xl hover:bg-muted/80 transition cursor-pointer flex items-center justify-between"
             >
-              Trải nghiệm Live Demo
-            </Link>
+              <span>Trải nghiệm Live Demo</span>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary">Đăng ký</span>
+            </button>
             <Link
               href={getHref('#features')}
               onClick={() => setMobileMenuOpen(false)}

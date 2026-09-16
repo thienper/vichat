@@ -42,15 +42,19 @@ export interface AdminBanner {
   ctaLink?: string;
   linkUrl?: string;
   position: 'top_header' | 'popup_modal' | 'dashboard_inline' | 'login' | 'landing' | string;
+  modalLayout?: 'standard_card' | 'image_only' | 'split_horizontal' | 'bottom_sheet' | string;
+  modalSize?: 'compact' | 'standard' | 'large' | 'wide' | string;
+  imageFit?: 'contain' | 'cover' | string;
+  mobileLayout?: 'responsive_card' | 'bottom_sheet' | string;
   targetAudience: string;
   priority: number;
   isActive: boolean;
   closeable: boolean;
   autoCloseSeconds?: number;
+  appearanceDelaySeconds?: number;
   dismissPolicy?: string;
   dismissCooldownMinutes?: number;
   startDate?: string;
-
   endDate?: string;
   displayTimeRange?: string;
   daysOfWeek?: number[];

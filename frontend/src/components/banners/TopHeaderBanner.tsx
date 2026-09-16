@@ -100,8 +100,24 @@ export default function TopHeaderBanner() {
   const handleNavigate = (targetUrl?: string) => {
     const url = targetUrl || banner?.ctaLink || banner?.linkUrl;
     if (!url || url.trim() === '') return;
-    if (banner.id) {
+    if (banner?.id) {
       BannerService.recordClick(banner.id);
+    }
+    if (
+      url === '#demo' ||
+      url === '#demo-booking' ||
+      url === '#book-demo' ||
+      url.toLowerCase().includes('demo-booking') ||
+      url.toLowerCase().includes('/demo')
+    ) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('open-demo-booking', {
+            detail: { bannerId: banner?.id, bannerTitle: banner?.title, source: 'landing_banner_top' },
+          }),
+        );
+      }
+      return;
     }
     if (url.startsWith('http')) {
       window.open(url, '_blank', 'noopener,noreferrer');

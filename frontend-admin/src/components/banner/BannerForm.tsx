@@ -59,6 +59,7 @@ import {
 import { BANNER_TEMPLATES, BannerTemplate, BannerSlideItem } from '@/lib/banner-templates';
 import { AdminApiService } from '@/services/admin-api.service';
 import BannerSchedulePicker from './BannerSchedulePicker';
+import BannerImageUploader from './BannerImageUploader';
 import toast from 'react-hot-toast';
 
 export interface BannerFormData {
@@ -77,6 +78,11 @@ export interface BannerFormData {
   ctaLink: string;
   linkUrl: string;
   position: 'top_header' | 'popup_modal' | 'dashboard_inline' | 'login';
+  modalLayout?: 'standard_card' | 'image_only' | 'split_horizontal' | 'bottom_sheet';
+  modalSize?: 'compact' | 'standard' | 'large' | 'wide' | 'cinema';
+  imageFit?: 'contain' | 'cover';
+  mobileLayout?: 'responsive_card' | 'bottom_sheet';
+  appearanceDelaySeconds?: number;
   targetAudience: string;
   priority: number;
   isActive: boolean;
@@ -157,36 +163,46 @@ export default function BannerForm({ initialData, bannerId }: BannerFormProps) {
   );
 
   const [form, setForm] = useState<BannerFormData>(
-    initialData || {
-      title: 'Tặng Voucher 500K Cho Doanh Nghiệp Mới',
-      description: 'Nhận ngay mã giảm giá 500.000đ khi gia hạn hoặc nâng cấp gói cước năm.',
-      type: 'rich_content',
-      imageUrl: 'https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=1200&auto=format&fit=crop&q=80',
-      fallbackImageUrl: '',
-      sliderImages: defaultSliderPresets,
-      sliderInterval: 4,
-      marqueeText: 'VICHAT500K',
-      marqueeSpeed: 22,
-      backgroundColor: '#6D28D9',
-      textColor: '#FFFFFF',
-      ctaText: 'LẤY MÃ NGAY',
-      ctaLink: '/billing',
-      linkUrl: '/billing',
-      position: 'top_header',
-      targetAudience: 'all',
-      priority: 10,
-      isActive: true,
-      closeable: true,
-      autoCloseSeconds: 0,
-      dismissPolicy: 'always_reload',
-      dismissCooldownMinutes: 1440,
-      targetPagesMode: 'all',
-      targetUrls: [],
-      startDate: '',
-      endDate: '',
-      displayTimeRange: '08:00-22:00',
-      daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
-    },
+    initialData
+      ? {
+          ...initialData,
+          appearanceDelaySeconds: initialData.appearanceDelaySeconds ?? 1,
+        }
+      : {
+          title: 'Tặng Voucher 500K Cho Doanh Nghiệp Mới',
+          description: 'Nhận ngay mã giảm giá 500.000đ khi gia hạn hoặc nâng cấp gói cước năm.',
+          type: 'rich_content',
+          imageUrl: 'https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=1200&auto=format&fit=crop&q=80',
+          fallbackImageUrl: '',
+          sliderImages: defaultSliderPresets,
+          sliderInterval: 4,
+          marqueeText: 'VICHAT500K',
+          marqueeSpeed: 22,
+          backgroundColor: '#6D28D9',
+          textColor: '#FFFFFF',
+          ctaText: 'LẤY MÃ NGAY',
+          ctaLink: '/billing',
+          linkUrl: '/billing',
+          position: 'top_header',
+          modalLayout: 'image_only',
+          modalSize: 'standard',
+          imageFit: 'contain',
+          mobileLayout: 'responsive_card',
+          appearanceDelaySeconds: 1,
+          targetAudience: 'all',
+          priority: 10,
+          isActive: true,
+          closeable: true,
+          autoCloseSeconds: 0,
+          dismissPolicy: 'always_reload',
+          dismissCooldownMinutes: 1440,
+          targetPagesMode: 'all',
+          targetUrls: [],
+          startDate: '',
+          endDate: '',
+          displayTimeRange: '08:00-22:00',
+          daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+        },
   );
 
   // Auto rotate preview mockup for image slider
@@ -203,8 +219,14 @@ export default function BannerForm({ initialData, bannerId }: BannerFormProps) {
     setTestClosed(false);
     setForm((prev) => {
       const updated = { ...prev, position: newPos };
-      if (newPos === 'popup_modal' && !prev.imageUrl) {
-        updated.imageUrl = 'https://images.unsplash.com/photo-1607083206869-4c7672e72a8a?w=1000&auto=format&fit=crop&q=80';
+      if (newPos === 'popup_modal') {
+        if (!prev.modalLayout) updated.modalLayout = 'image_only';
+        if (!prev.modalSize) updated.modalSize = 'large';
+        if (!prev.imageFit) updated.imageFit = 'contain';
+        if (!prev.mobileLayout) updated.mobileLayout = 'responsive_card';
+        if (!prev.imageUrl) {
+          updated.imageUrl = 'https://images.unsplash.com/photo-1607083206869-4c7672e72a8a?w=1000&auto=format&fit=crop&q=80';
+        }
       }
       return updated;
     });
@@ -240,6 +262,11 @@ export default function BannerForm({ initialData, bannerId }: BannerFormProps) {
       description: tmpl.description,
       type: tmpl.type,
       position: tmpl.position,
+      modalLayout: tmpl.modalLayout || (tmpl.position === 'popup_modal' ? 'image_only' : 'standard_card'),
+      modalSize: tmpl.modalSize || 'standard',
+      imageFit: tmpl.imageFit || 'contain',
+      mobileLayout: tmpl.mobileLayout || 'responsive_card',
+      appearanceDelaySeconds: tmpl.appearanceDelaySeconds ?? 1,
       imageUrl: tmpl.imageUrl || 'https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=1200&auto=format&fit=crop&q=80',
       sliderImages: tmpl.sliderImages || defaultSliderPresets,
       sliderInterval: tmpl.sliderInterval || 4,
@@ -517,6 +544,252 @@ export default function BannerForm({ initialData, bannerId }: BannerFormProps) {
                 </div>
               </div>
 
+              {/* POPUP MODAL LAYOUT & RESPONSIVE SETTINGS */}
+              {form.position === 'popup_modal' && (
+                <div className="space-y-4 p-4 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-200/80 dark:border-indigo-900/50 animate-in fade-in duration-200">
+                  <div className="flex items-center justify-between pb-2 border-b border-indigo-200/60 dark:border-indigo-900/50">
+                    <div className="flex items-center gap-2 text-indigo-900 dark:text-indigo-300">
+                      <div className="p-2 rounded-xl bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-300">
+                        <AppWindow className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <strong className="text-xs font-bold block">Tùy Chọn Bố Cục Popup Modal &amp; Responsive</strong>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Tối ưu hiển thị cho ảnh poster lớn, chia cột Desktop và hiển thị mượt trên Mobile
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 1. Kiểu Bố Cục (Modal Layout) */}
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                      <LayoutGrid className="w-3.5 h-3.5 text-indigo-600" />
+                      Kiểu Dáng Hiển Thị Popup (Modal Layout) *
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      {[
+                        {
+                          id: 'image_only',
+                          title: 'Poster Độc Quyền (Chỉ Ảnh)',
+                          badge: 'Khuyên Dùng',
+                          desc: 'Hiển thị 100% hình ảnh không bị cắt mép, nút đóng nổi góc trên, click mở Đặt lịch demo',
+                          icon: ImageIcon,
+                        },
+                        {
+                          id: 'split_horizontal',
+                          title: 'Chia Đôi 2 Cột Ngang',
+                          badge: 'Widescreen',
+                          desc: 'Cột trái là ảnh banner, cột phải là tiêu đề, mô tả và nút CTA (Tự cuộn dọc trên mobile)',
+                          icon: MoveHorizontal,
+                        },
+                        {
+                          id: 'standard_card',
+                          title: 'Thẻ Dọc Tiêu Chuẩn',
+                          badge: 'Cơ Bản',
+                          desc: 'Ảnh banner ở trên, tiêu đề và nút CTA ở dưới dạng popup thẻ dọc',
+                          icon: AppWindow,
+                        },
+                        {
+                          id: 'bottom_sheet',
+                          title: 'Trượt Từ Đáy (Bottom Sheet)',
+                          badge: 'Mobile App',
+                          desc: 'Trượt mượt mà từ cạnh đáy lên trên màn hình điện thoại, dễ chạm bằng ngón cái',
+                          icon: ArrowUp,
+                        },
+                      ].map((item) => {
+                        const isSelected = (form.modalLayout || 'standard_card') === item.id;
+                        const Icon = item.icon;
+                        return (
+                          <div
+                            key={item.id}
+                            onClick={() => {
+                              const updates: any = { modalLayout: item.id };
+                              if (item.id === 'image_only') {
+                                updates.imageFit = 'contain';
+                                if (!form.modalSize || form.modalSize === 'compact' || form.modalSize === 'standard') {
+                                  updates.modalSize = 'large';
+                                }
+                              }
+                              setForm({ ...form, ...updates });
+                            }}
+                            className={`p-3 rounded-xl border-2 cursor-pointer transition relative flex flex-col justify-between ${
+                              isSelected
+                                ? 'border-indigo-600 bg-white dark:bg-slate-900 shadow-md ring-2 ring-indigo-500/20'
+                                : 'border-slate-200 dark:border-slate-800 hover:border-indigo-300 bg-white/60 dark:bg-slate-900/60'
+                            }`}
+                          >
+                            <div>
+                              <div className="flex items-center justify-between mb-1.5">
+                                <div className={`p-1.5 rounded-lg ${isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'}`}>
+                                  <Icon className="w-4 h-4" />
+                                </div>
+                                {item.badge && (
+                                  <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded ${
+                                    isSelected ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-800'
+                                  }`}>
+                                    {item.badge}
+                                  </span>
+                                )}
+                              </div>
+                              <strong className="block text-xs font-bold text-slate-900 dark:text-white">
+                                {item.title}
+                              </strong>
+                              <span className="text-[10px] text-slate-500 dark:text-slate-400 block leading-tight mt-1">
+                                {item.desc}
+                              </span>
+                            </div>
+                            {isSelected && (
+                              <div className="mt-2 pt-1.5 border-t border-indigo-100 dark:border-indigo-900 flex items-center justify-between text-[10px] font-bold text-indigo-600 dark:text-indigo-400">
+                                <span>Đang chọn</span>
+                                <Check className="w-3 h-3" />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 2. Cài đặt chi tiết: Kích thước, Căn chỉnh ảnh & Chế độ Mobile */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+                    {/* Độ rộng Modal */}
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                        <Maximize2 className="w-3 h-3 text-indigo-600" />
+                        Kích Thước Khung (Desktop Size)
+                      </label>
+                      <select
+                        value={form.modalSize || (form.modalLayout === 'image_only' ? 'large' : 'standard')}
+                        onChange={(e) => setForm({ ...form, modalSize: e.target.value as any })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs outline-none focus:border-indigo-500 font-medium"
+                      >
+                        <option value="compact">Nhỏ gọn (Compact - 600px)</option>
+                        <option value="standard">Tiêu chuẩn (Standard - 800px) [Rõ nét, vừa vặn]</option>
+                        <option value="large">Rộng lớn (Large - 920px) [Khuyên dùng cho Poster Độc Quyền]</option>
+                        <option value="wide">Siêu rộng Widescreen (1060px) [Cho ảnh ngang 16:9]</option>
+                        <option value="cinema">Rạp chiếu Cinema (1200px) [Tràn viền màn hình lớn]</option>
+                      </select>
+                      <span className="text-[10px] text-slate-400 block">
+                        Poster ngang nên chọn &apos;Rộng lớn (920px)&apos; hoặc &apos;Siêu rộng (1060px)&apos; để chữ trong ảnh to rõ, không bị bé
+                      </span>
+                    </div>
+
+                    {/* Căn chỉnh ảnh (Image Fit) */}
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                        <ImageIcon className="w-3 h-3 text-indigo-600" />
+                        Chế Độ Vừa Khung Ảnh (Image Fit)
+                      </label>
+                      <select
+                        value={form.imageFit || 'contain'}
+                        onChange={(e) => setForm({ ...form, imageFit: e.target.value as any })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs outline-none focus:border-indigo-500"
+                      >
+                        <option value="contain">Giữ nguyên tỉ lệ (Contain - Không bị cắt mép/chữ)</option>
+                        <option value="cover">Lấp đầy khung (Cover - Có thể crop mép viền)</option>
+                      </select>
+                      <span className="text-[10px] text-slate-400 block">
+                        Khuyên dùng &apos;Contain&apos; cho poster có chữ hoặc infographic
+                      </span>
+                    </div>
+
+                    {/* Chế độ hiển thị trên Mobile */}
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                        <Smartphone className="w-3 h-3 text-indigo-600" />
+                        Giao Diện Trên Điện Thoại (Mobile Display)
+                      </label>
+                      <select
+                        value={form.mobileLayout || 'responsive_card'}
+                        onChange={(e) => setForm({ ...form, mobileLayout: e.target.value as any })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs outline-none focus:border-indigo-500"
+                      >
+                        <option value="responsive_card">Hộp thoại trung tâm (Center Dialog)</option>
+                        <option value="bottom_sheet">Khay trượt từ cạnh đáy (Bottom Sheet)</option>
+                      </select>
+                      <span className="text-[10px] text-slate-400 block">
+                        Trải nghiệm tối ưu cho người dùng smartphone
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* 3. Thời gian chờ xuất hiện (Appearance Delay) */}
+                  <div className="mt-3 pt-3 border-t border-indigo-100/60 dark:border-indigo-900/40 space-y-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                      <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                        <Timer className="w-3.5 h-3.5 text-indigo-600" />
+                        Thời Gian Chờ Xuất Hiện (Appearance Delay)
+                      </label>
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                        <span>
+                          {form.appearanceDelaySeconds
+                            ? `Xuất hiện sau ${form.appearanceDelaySeconds} giây`
+                            : 'Xuất hiện ngay lập tức (0s)'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[
+                        { label: '0s (Ngay lập tức)', val: 0 },
+                        { label: '3 giây', val: 3 },
+                        { label: '5 giây (Khuyên dùng)', val: 5 },
+                        { label: '10 giây', val: 10 },
+                        { label: '15 giây', val: 15 },
+                      ].map((preset) => {
+                        const isChosen = (form.appearanceDelaySeconds ?? 1) === preset.val;
+                        return (
+                          <button
+                            key={preset.val}
+                            type="button"
+                            onClick={() => setForm({ ...form, appearanceDelaySeconds: preset.val })}
+                            className={`px-2.5 py-1 text-xs rounded-lg font-medium border transition-all ${
+                              isChosen
+                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-300'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-center gap-3 pt-1">
+                      <input
+                        type="range"
+                        min="0"
+                        max="60"
+                        step="1"
+                        value={form.appearanceDelaySeconds ?? 1}
+                        onChange={(e) =>
+                          setForm({ ...form, appearanceDelaySeconds: parseInt(e.target.value, 10) || 0 })
+                        }
+                        className="w-full accent-indigo-600 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg cursor-pointer"
+                      />
+                      <div className="flex items-center gap-1 w-24">
+                        <input
+                          type="number"
+                          min="0"
+                          max="300"
+                          value={form.appearanceDelaySeconds ?? 1}
+                          onChange={(e) =>
+                            setForm({
+                              ...form,
+                              appearanceDelaySeconds: Math.max(0, parseInt(e.target.value, 10) || 0),
+                            })
+                          }
+                          className="w-14 px-2 py-1 text-xs text-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold"
+                        />
+                        <span className="text-[11px] text-slate-500 font-medium">giây</span>
+                      </div>
+                    </div>
+                    <span className="text-[10px] text-slate-400 block">
+                      Ví dụ: Đặt 5-10 giây giúp khách hàng lướt xem nội dung trang web trước khi banner quảng cáo hoặc popup đặt lịch xuất hiện, tránh gây phiền hà cho người xem.
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {/* SECTION B: ĐỊNH DẠNG BANNER */}
               <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
@@ -705,32 +978,24 @@ export default function BannerForm({ initialData, bannerId }: BannerFormProps) {
 
                 {/* 3. If IMAGE_GIF (ẢNH BANNER) */}
                 {form.type === 'image_gif' && (
-                  <div className="space-y-3 p-4 rounded-2xl bg-emerald-50/40 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/40 animate-in fade-in duration-150">
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                        Đường Dẫn Hình Ảnh / GIF (Image URL) *
-                      </label>
-                      <input
-                        type="url"
-                        placeholder="https://images.unsplash.com/photo-..."
-                        value={form.imageUrl}
-                        onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
-                        className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs outline-none focus:border-emerald-500 font-mono"
-                      />
-                    </div>
+                  <div className="space-y-4 p-4 rounded-2xl bg-emerald-50/40 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/40 animate-in fade-in duration-150">
+                    <BannerImageUploader
+                      label="Đường Dẫn Hình Ảnh / GIF (Image URL) *"
+                      value={form.imageUrl}
+                      onChange={(url) => setForm({ ...form, imageUrl: url })}
+                      accentColor="emerald"
+                      placeholder="https://images.unsplash.com/... hoặc bấm Tải ảnh lên"
+                      helperText="Ảnh hiển thị chính của banner. Hỗ trợ tải trực tiếp từ máy tính lên Cloudflare R2."
+                    />
 
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                        Ảnh Dự Phòng (Fallback Image)
-                      </label>
-                      <input
-                        type="url"
-                        placeholder="https://images.unsplash.com/photo-..."
-                        value={form.fallbackImageUrl}
-                        onChange={(e) => setForm({ ...form, fallbackImageUrl: e.target.value })}
-                        className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs outline-none focus:border-emerald-500 font-mono"
-                      />
-                    </div>
+                    <BannerImageUploader
+                      label="Ảnh Dự Phòng (Fallback Image)"
+                      value={form.fallbackImageUrl}
+                      onChange={(url) => setForm({ ...form, fallbackImageUrl: url })}
+                      accentColor="emerald"
+                      placeholder="https://images.unsplash.com/... hoặc bấm Tải ảnh lên"
+                      helperText="Hiển thị khi ảnh chính bị lỗi tải hoặc đường truyền yếu."
+                    />
                   </div>
                 )}
 
@@ -867,19 +1132,14 @@ export default function BannerForm({ initialData, bannerId }: BannerFormProps) {
                             </div>
 
                             {/* Slide Form Inputs */}
-                            <div className="md:col-span-9 space-y-2.5">
-                              <div>
-                                <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                                  Đường Dẫn Hình Ảnh (Image URL) *
-                                </label>
-                                <input
-                                  type="url"
-                                  placeholder="https://images.unsplash.com/photo-..."
-                                  value={slide.imageUrl}
-                                  onChange={(e) => handleUpdateSlide(sIdx, 'imageUrl', e.target.value)}
-                                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono outline-none focus:border-purple-500"
-                                />
-                              </div>
+                            <div className="md:col-span-9 space-y-3">
+                              <BannerImageUploader
+                                label="Đường Dẫn Hình Ảnh Slide *"
+                                value={slide.imageUrl}
+                                onChange={(url) => handleUpdateSlide(sIdx, 'imageUrl', url)}
+                                accentColor="purple"
+                                placeholder="https://images.unsplash.com/... hoặc bấm Tải ảnh lên"
+                              />
 
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <div>
@@ -1024,6 +1284,7 @@ export default function BannerForm({ initialData, bannerId }: BannerFormProps) {
                           {/* Quick Links */}
                           <div className="flex flex-wrap gap-1 pt-1">
                             {[
+                              { label: '📅 Đặt lịch Demo', url: '#demo-booking' },
                               { label: 'Bảng giá', url: '/billing' },
                               { label: 'Hộp thư', url: '/dashboard/inbox' },
                               { label: 'Kênh kết nối', url: '/dashboard/settings/channels' },
@@ -1827,195 +2088,321 @@ export default function BannerForm({ initialData, bannerId }: BannerFormProps) {
                   </div>
                 </div>
               ) : form.position === 'popup_modal' ? (
-                /* ── Popup Modal Mockup ── */
-                <div className="relative py-4 bg-slate-950/30 rounded-2xl flex items-center justify-center p-2">
-                  <div className="w-full max-w-[290px] bg-white dark:bg-slate-900 rounded-3xl border-0 shadow-2xl overflow-hidden relative text-center animate-in zoom-in-95 duration-200">
-                    {form.closeable && (
-                      <button
-                        type="button"
-                        onClick={() => setTestClosed(true)}
-                        className="w-6 h-6 rounded-full bg-black/60 text-white absolute top-2 right-2 z-10 flex items-center justify-center text-[10px] font-bold shadow-md cursor-pointer"
-                      >
-                        ✕
-                      </button>
-                    )}
+                /* ── Popup Modal Mockup with Dynamic Layout & Mobile Preview ── */
+                (() => {
+                  const isMobile = previewDevice === 'mobile';
+                  const layout = form.modalLayout || 'image_only';
+                  const fit = form.imageFit || 'contain';
+                  const isBottomSheet = layout === 'bottom_sheet' || (isMobile && form.mobileLayout === 'bottom_sheet');
 
-                    {form.type === 'image_slider' && form.sliderImages && form.sliderImages.length > 0 ? (
-                      /* Popup Modal Image Carousel Layout */
-                      (() => {
-                        const curSlide = form.sliderImages[previewSlideIdx] || form.sliderImages[0];
-                        return (
-                          <div>
-                            <div className="relative w-full h-40 overflow-hidden bg-slate-950">
-                              {curSlide.imageUrl ? (
+                  let maxWClass = 'max-w-[460px]';
+                  if (isMobile) {
+                    maxWClass = 'max-w-[310px]';
+                  } else if (form.modalSize === 'cinema') {
+                    maxWClass = 'max-w-[580px]';
+                  } else if (form.modalSize === 'wide' || layout === 'split_horizontal') {
+                    maxWClass = 'max-w-[540px]';
+                  } else if (form.modalSize === 'large' || layout === 'image_only') {
+                    maxWClass = 'max-w-[500px]';
+                  } else if (form.modalSize === 'compact') {
+                    maxWClass = 'max-w-[360px]';
+                  } else {
+                    maxWClass = 'max-w-[440px]';
+                  }
+
+                  return (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between px-1 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span className="flex items-center gap-1 font-medium">
+                          <Timer className="w-3.5 h-3.5 text-indigo-500" />
+                          Trễ xuất hiện: <strong className="text-indigo-600 dark:text-indigo-400">{form.appearanceDelaySeconds ?? 1}s</strong>
+                        </span>
+                        <span>Khung: <strong className="text-slate-700 dark:text-slate-300 capitalize">{form.modalSize || 'standard'}</strong></span>
+                      </div>
+                      <div className={`relative py-4 bg-slate-950/40 rounded-2xl flex items-center justify-center p-2 min-h-[320px] ${
+                        isBottomSheet ? 'items-end' : 'items-center'
+                      }`}>
+                      <div
+                        className={`w-full ${maxWClass} bg-white dark:bg-slate-900 border-0 shadow-2xl overflow-hidden relative text-center animate-in zoom-in-95 duration-200 ${
+                          isBottomSheet ? 'rounded-t-3xl rounded-b-none' : 'rounded-3xl'
+                        }`}
+                        style={{ boxShadow: '0 20px 50px -10px rgba(0, 0, 0, 0.4)' }}
+                      >
+                        {/* Close button X */}
+                        {form.closeable && (
+                          <button
+                            type="button"
+                            onClick={() => setTestClosed(true)}
+                            className="w-6 h-6 rounded-full bg-black/60 hover:bg-black/80 text-white absolute top-2.5 right-2.5 z-20 flex items-center justify-center text-[10px] font-bold shadow-md cursor-pointer backdrop-blur-xs"
+                            title="Đóng popup"
+                          >
+                            ✕
+                          </button>
+                        )}
+
+                        {/* Drag handle for bottom sheet */}
+                        {isBottomSheet && (
+                          <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto my-2" />
+                        )}
+
+                        {/* ── 1. IMAGE ONLY (POSTER CHỈ HÌNH ẢNH) ── */}
+                        {layout === 'image_only' ? (
+                          <div className="relative group overflow-hidden bg-slate-950/10">
+                            {form.imageUrl ? (
+                              <img
+                                src={form.imageUrl}
+                                alt="poster-preview"
+                                className={`w-full max-h-[360px] ${
+                                  fit === 'cover' ? 'object-cover' : 'object-contain'
+                                } transition duration-300`}
+                              />
+                            ) : (
+                              <div className="py-14 px-4 text-center text-slate-400 text-xs flex flex-col items-center justify-center gap-2">
+                                <ImageIcon className="w-8 h-8 opacity-40 text-purple-600" />
+                                <span className="font-semibold">Chưa có ảnh poster</span>
+                                <span className="text-[10px] text-slate-500">Tải ảnh lên ở mục &quot;Đường Dẫn Hình Ảnh&quot; phía trên</span>
+                              </div>
+                            )}
+
+                            {/* Floating CTA pill if CTA text exists */}
+                            {form.ctaText && (
+                              <div className="absolute bottom-3 inset-x-0 flex justify-center px-3 pointer-events-none">
+                                <span className="px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-xl flex items-center gap-1.5 pointer-events-auto">
+                                  <span>{form.ctaText}</span>
+                                  <ArrowRight className="w-3 h-3" />
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        ) : layout === 'split_horizontal' ? (
+                          /* ── 2. SPLIT HORIZONTAL (CHIA ĐÔI 2 CỘT NGANG) ── */
+                          <div className={`text-left ${isMobile ? 'flex flex-col' : 'grid grid-cols-2 items-stretch'}`}>
+                            <div className={`relative bg-slate-950 flex items-center justify-center overflow-hidden ${
+                              isMobile ? 'w-full h-40' : 'w-full h-full min-h-[240px]'
+                            }`}>
+                              {form.imageUrl ? (
                                 <img
-                                  src={curSlide.imageUrl}
-                                  alt="slider-popup"
-                                  className="w-full h-full object-cover transition duration-300"
+                                  src={form.imageUrl}
+                                  alt="split-preview"
+                                  className={`w-full h-full ${
+                                    fit === 'contain' ? 'object-contain' : 'object-cover'
+                                  }`}
                                 />
                               ) : (
-                                <div className="w-full h-full flex items-center justify-center text-slate-500 text-xs">
-                                  Chưa có ảnh slide
-                                </div>
-                              )}
-
-                              {/* Slide counter pill */}
-                              <div className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/60 text-white text-[9px] font-bold backdrop-blur-xs flex items-center gap-1">
-                                <Layers className="w-2.5 h-2.5" />
-                                <span>{previewSlideIdx + 1} / {form.sliderImages.length}</span>
-                              </div>
-
-                              {/* Prev / Next Arrows */}
-                              {form.sliderImages.length > 1 && (
-                                <div className="absolute inset-x-2 top-1/2 -translate-y-1/2 flex items-center justify-between pointer-events-auto">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setPreviewSlideIdx((prev) =>
-                                        prev === 0 ? form.sliderImages.length - 1 : prev - 1,
-                                      )
-                                    }
-                                    className="p-1 rounded-full bg-black/50 hover:bg-black/80 text-white cursor-pointer"
-                                  >
-                                    <ChevronLeft className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setPreviewSlideIdx((prev) => (prev + 1) % form.sliderImages.length)
-                                    }
-                                    className="p-1 rounded-full bg-black/50 hover:bg-black/80 text-white cursor-pointer"
-                                  >
-                                    <ChevronRight className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              )}
-
-                              {/* Pagination Dots */}
-                              {form.sliderImages.length > 1 && (
-                                <div className="absolute bottom-2 inset-x-0 flex items-center justify-center gap-1 z-10">
-                                  {form.sliderImages.map((_, dotIdx) => (
-                                    <button
-                                      key={dotIdx}
-                                      type="button"
-                                      onClick={() => setPreviewSlideIdx(dotIdx)}
-                                      className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                                        dotIdx === previewSlideIdx
-                                          ? 'w-4 bg-white'
-                                          : 'w-1.5 bg-white/50 hover:bg-white/80'
-                                      }`}
-                                    />
-                                  ))}
+                                <div className="text-slate-500 text-xs flex flex-col items-center gap-1">
+                                  <ImageIcon className="w-6 h-6 opacity-40" />
+                                  <span>Chưa có ảnh</span>
                                 </div>
                               )}
                             </div>
 
-                            <div className="p-4 space-y-2 text-left">
-                              <h4 className="font-bold text-xs text-slate-900 dark:text-white line-clamp-1">
-                                {curSlide.title || form.title}
-                              </h4>
-                              <p className="text-[10px] text-slate-500 dark:text-slate-400 line-clamp-2">
-                                {curSlide.description || form.description}
-                              </p>
-                              {(curSlide.ctaText || form.ctaText) && (
+                            <div className="p-4 flex flex-col justify-between space-y-3 bg-white dark:bg-slate-900">
+                              <div className="space-y-1.5">
+                                <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 inline-block">
+                                  ƯU ĐÃI ĐẶC QUYỀN
+                                </span>
+                                <h4 className="font-bold text-xs text-slate-900 dark:text-white line-clamp-2">
+                                  {form.title}
+                                </h4>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-3">
+                                  {form.description || 'Trải nghiệm ngay các tính năng cao cấp của nền tảng.'}
+                                </p>
+                              </div>
+
+                              {form.ctaText && (
                                 <button
                                   type="button"
-                                  className="w-full py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer flex items-center justify-center gap-1"
+                                  className="w-full py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-xl text-xs font-bold shadow-sm flex items-center justify-center gap-1 cursor-pointer"
                                 >
-                                  <span>{curSlide.ctaText || form.ctaText}</span>
+                                  <span>{form.ctaText}</span>
                                   <ArrowRight className="w-3 h-3" />
                                 </button>
                               )}
                             </div>
                           </div>
-                        );
-                      })()
-                    ) : form.type === 'rich_content' ? (
-                      /* Voucher Gift Card Modal Layout */
-                      <div>
-                        <div
-                          className="p-5 text-white relative overflow-hidden"
-                          style={{ backgroundColor: form.backgroundColor || '#6D28D9' }}
-                        >
-                          <div className="inline-flex p-2.5 rounded-2xl bg-white/15 backdrop-blur-md mb-1 shadow-inner">
-                            <Gift className="w-6 h-6 text-amber-300" />
-                          </div>
-                          <span className="block text-[9px] font-black uppercase tracking-widest text-amber-300">
-                            ƯU ĐÃI ĐẶC QUYỀN
-                          </span>
-                          <h5 className="font-black text-xs uppercase mt-0.5 line-clamp-1">{form.title}</h5>
-                        </div>
+                        ) : form.type === 'image_slider' && form.sliderImages && form.sliderImages.length > 0 ? (
+                          /* ── 3. IMAGE SLIDER POPUP ── */
+                          (() => {
+                            const curSlide = form.sliderImages[previewSlideIdx] || form.sliderImages[0];
+                            return (
+                              <div>
+                                <div className="relative w-full h-40 overflow-hidden bg-slate-950">
+                                  {curSlide.imageUrl ? (
+                                    <img
+                                      src={curSlide.imageUrl}
+                                      alt="slider-popup"
+                                      className="w-full h-full object-cover transition duration-300"
+                                    />
+                                  ) : (
+                                    <div className="w-full h-full flex items-center justify-center text-slate-500 text-xs">
+                                      Chưa có ảnh slide
+                                    </div>
+                                  )}
 
-                        <div className="p-4 space-y-3 bg-white dark:bg-slate-900 text-left">
-                          <p className="text-[10px] text-slate-500 dark:text-slate-400 text-center line-clamp-2">
-                            {form.description || 'Sao chép mã ưu đãi bên dưới và áp dụng khi thanh toán.'}
-                          </p>
+                                  {/* Slide counter pill */}
+                                  <div className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/60 text-white text-[9px] font-bold backdrop-blur-xs flex items-center gap-1">
+                                    <Layers className="w-2.5 h-2.5" />
+                                    <span>{previewSlideIdx + 1} / {form.sliderImages.length}</span>
+                                  </div>
 
-                          <div className="p-2.5 rounded-xl bg-purple-50 dark:bg-purple-950/40 border-2 border-dashed border-purple-400 dark:border-purple-800 flex items-center justify-between gap-2">
-                            <div>
-                              <span className="text-[9px] font-bold uppercase text-purple-600 dark:text-purple-400 flex items-center gap-0.5">
-                                <Ticket className="w-2.5 h-2.5" /> MÃ VOUCHER
+                                  {/* Prev / Next Arrows */}
+                                  {form.sliderImages.length > 1 && (
+                                    <div className="absolute inset-x-2 top-1/2 -translate-y-1/2 flex items-center justify-between pointer-events-auto">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setPreviewSlideIdx((prev) =>
+                                            prev === 0 ? form.sliderImages.length - 1 : prev - 1,
+                                          )
+                                        }
+                                        className="p-1 rounded-full bg-black/50 hover:bg-black/80 text-white cursor-pointer"
+                                      >
+                                        <ChevronLeft className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setPreviewSlideIdx((prev) => (prev + 1) % form.sliderImages.length)
+                                        }
+                                        className="p-1 rounded-full bg-black/50 hover:bg-black/80 text-white cursor-pointer"
+                                      >
+                                        <ChevronRight className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  )}
+
+                                  {/* Pagination Dots */}
+                                  {form.sliderImages.length > 1 && (
+                                    <div className="absolute bottom-2 inset-x-0 flex items-center justify-center gap-1 z-10">
+                                      {form.sliderImages.map((_, dotIdx) => (
+                                        <button
+                                          key={dotIdx}
+                                          type="button"
+                                          onClick={() => setPreviewSlideIdx(dotIdx)}
+                                          className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                                            dotIdx === previewSlideIdx
+                                              ? 'w-4 bg-white'
+                                              : 'w-1.5 bg-white/50 hover:bg-white/80'
+                                          }`}
+                                        />
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="p-4 space-y-2 text-left">
+                                  <h4 className="font-bold text-xs text-slate-900 dark:text-white line-clamp-1">
+                                    {curSlide.title || form.title}
+                                  </h4>
+                                  <p className="text-[10px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                                    {curSlide.description || form.description}
+                                  </p>
+                                  {(curSlide.ctaText || form.ctaText) && (
+                                    <button
+                                      type="button"
+                                      className="w-full py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer flex items-center justify-center gap-1"
+                                    >
+                                      <span>{curSlide.ctaText || form.ctaText}</span>
+                                      <ArrowRight className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })()
+                        ) : form.type === 'rich_content' ? (
+                          /* ── 4. VOUCHER RICH CONTENT MODAL ── */
+                          <div>
+                            <div
+                              className="p-5 text-white relative overflow-hidden"
+                              style={{ backgroundColor: form.backgroundColor || '#6D28D9' }}
+                            >
+                              <div className="inline-flex p-2.5 rounded-2xl bg-white/15 backdrop-blur-md mb-1 shadow-inner">
+                                <Gift className="w-6 h-6 text-amber-300" />
+                              </div>
+                              <span className="block text-[9px] font-black uppercase tracking-widest text-amber-300">
+                                ƯU ĐÃI ĐẶC QUYỀN
                               </span>
-                              <strong className="text-xs font-mono font-black text-slate-900 dark:text-white">
-                                {voucherCode}
-                              </strong>
+                              <h5 className="font-black text-xs uppercase mt-0.5 line-clamp-1">{form.title}</h5>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => handleCopyPreviewCode(voucherCode)}
-                              className="px-2 py-1 rounded-lg text-[10px] font-bold bg-purple-600 text-white shadow-xs flex items-center gap-1 cursor-pointer"
-                            >
-                              {copiedPreview ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />}
-                              <span>{copiedPreview ? 'Đã chép' : 'Chép mã'}</span>
-                            </button>
-                          </div>
+                            <div className="p-4 space-y-3 bg-white dark:bg-slate-900 text-left">
+                              <p className="text-[10px] text-slate-500 dark:text-slate-400 text-center line-clamp-2">
+                                {form.description || 'Sao chép mã ưu đãi bên dưới và áp dụng khi thanh toán.'}
+                              </p>
 
-                          {form.ctaText && (
-                            <button
-                              type="button"
-                              className="w-full py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-xl text-xs font-bold shadow-sm flex items-center justify-center gap-1 cursor-pointer"
-                            >
-                              <span>{form.ctaText}</span>
-                              <ArrowRight className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
+                              <div className="p-2.5 rounded-xl bg-purple-50 dark:bg-purple-950/40 border-2 border-dashed border-purple-400 dark:border-purple-800 flex items-center justify-between gap-2">
+                                <div>
+                                  <span className="text-[9px] font-bold uppercase text-purple-600 dark:text-purple-400 flex items-center gap-0.5">
+                                    <Ticket className="w-2.5 h-2.5" /> MÃ VOUCHER
+                                  </span>
+                                  <strong className="text-xs font-mono font-black text-slate-900 dark:text-white">
+                                    {voucherCode}
+                                  </strong>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyPreviewCode(voucherCode)}
+                                  className="px-2 py-1 rounded-lg text-[10px] font-bold bg-purple-600 text-white shadow-xs flex items-center gap-1 cursor-pointer"
+                                >
+                                  {copiedPreview ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />}
+                                  <span>{copiedPreview ? 'Đã chép' : 'Chép mã'}</span>
+                                </button>
+                              </div>
+
+                              {form.ctaText && (
+                                <button
+                                  type="button"
+                                  className="w-full py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-xl text-xs font-bold shadow-sm flex items-center justify-center gap-1 cursor-pointer"
+                                >
+                                  <span>{form.ctaText}</span>
+                                  <ArrowRight className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ) : form.imageUrl ? (
+                          /* ── 5. STANDARD CARD / BOTTOM SHEET WITH IMAGE ── */
+                          <div>
+                            <div className="relative overflow-hidden bg-slate-950 flex items-center justify-center">
+                              <img
+                                src={form.imageUrl}
+                                alt="popup"
+                                className={`w-full max-h-44 ${
+                                  fit === 'contain' ? 'object-contain' : 'object-cover'
+                                }`}
+                              />
+                            </div>
+                            <div className="p-4 space-y-2 text-left">
+                              <h4 className="font-bold text-xs text-slate-900 dark:text-white line-clamp-1">
+                                {form.title}
+                              </h4>
+                              <p className="text-[10px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                                {form.description}
+                              </p>
+                              {form.ctaText && (
+                                <button
+                                  type="button"
+                                  className="w-full py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer"
+                                >
+                                  {form.ctaText} →
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="p-5 text-center space-y-2" style={{ backgroundColor: form.backgroundColor || '#6D28D9', color: '#fff' }}>
+                            <Sparkles className="w-6 h-6 mx-auto text-amber-300" />
+                            <h4 className="font-bold text-xs">{form.title}</h4>
+                            <p className="text-[10px] opacity-90">{form.description}</p>
+                          </div>
+                        )}
                       </div>
-                    ) : form.imageUrl ? (
-                      /* Flyer Image Modal Layout */
-                      <div>
-                        <img
-                          src={form.imageUrl}
-                          alt="popup"
-                          className="w-full h-36 object-cover"
-                        />
-                        <div className="p-4 space-y-2">
-                          <h4 className="font-bold text-xs text-slate-900 dark:text-white line-clamp-1">
-                            {form.title}
-                          </h4>
-                          <p className="text-[10px] text-slate-400 line-clamp-2">
-                            {form.description}
-                          </p>
-                          {form.ctaText && (
-                            <button
-                              type="button"
-                              className="w-full py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer"
-                            >
-                              {form.ctaText} →
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="p-5 text-center space-y-2" style={{ backgroundColor: form.backgroundColor || '#6D28D9', color: '#fff' }}>
-                        <Sparkles className="w-6 h-6 mx-auto text-amber-300" />
-                        <h4 className="font-bold text-xs">{form.title}</h4>
-                        <p className="text-[10px] opacity-90">{form.description}</p>
-                      </div>
-                    )}
+                    </div>
                   </div>
-                </div>
+                );
+                })()
               ) : (
                 /* ── Dashboard Inline Mockup ── */
                 <div className="space-y-3">

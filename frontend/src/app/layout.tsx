@@ -6,6 +6,7 @@ import { SmoothScrollProvider } from "@/components/providers/SmoothScrollProvide
 import { TooltipProvider } from "@/components/ui/tooltip";
 import TopHeaderBanner from "@/components/banners/TopHeaderBanner";
 import PopupModalBanner from "@/components/banners/PopupModalBanner";
+import DemoBookingModal from "@/components/landing/DemoBookingModal";
 import "./globals.css";
 import { cn } from "@/lib/utils";
 
@@ -68,6 +69,7 @@ export default function RootLayout({
               {children}
               <ToastProvider />
               <PopupModalBanner />
+              <DemoBookingModal />
             </SmoothScrollProvider>
           </TooltipProvider>
         </ThemeProvider>

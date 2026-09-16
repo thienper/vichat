@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../infra/prisma.service';
 import { CreateBannerDto, UpdateBannerDto } from './dto/create-banner.dto';
 import { AdminAuditLogService } from '../audit-log/admin-audit-log.service';
+import { R2Service } from '../../../infra/r2.service';
 
 @Injectable()
 export class AdminBannerService {
@@ -10,6 +11,7 @@ export class AdminBannerService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLogService: AdminAuditLogService,
+    private readonly r2Service: R2Service,
   ) {}
 
   async listBanners(page = 1, limit = 50, position?: string, isActive?: boolean) {
@@ -85,10 +87,15 @@ export class AdminBannerService {
         isActive: dto.isActive ?? true,
         closeable: dto.closeable ?? true,
         autoCloseSeconds: dto.autoCloseSeconds ?? 0,
+        appearanceDelaySeconds: dto.appearanceDelaySeconds !== undefined ? dto.appearanceDelaySeconds : 1,
         dismissPolicy: dto.dismissPolicy ?? 'always_reload',
         dismissCooldownMinutes: dto.dismissCooldownMinutes ?? 1440,
         targetPagesMode: dto.targetPagesMode ?? 'all',
         targetUrls: dto.targetUrls ?? [],
+        modalLayout: dto.modalLayout ?? 'standard_card',
+        modalSize: dto.modalSize ?? 'standard',
+        imageFit: dto.imageFit ?? 'contain',
+        mobileLayout: dto.mobileLayout ?? 'responsive_card',
         startDate: dto.startDate ? new Date(dto.startDate) : null,
         endDate: dto.endDate ? new Date(dto.endDate) : null,
         displayTimeRange: dto.displayTimeRange ?? null,
@@ -144,10 +151,15 @@ export class AdminBannerService {
         isActive: dto.isActive !== undefined ? dto.isActive : existing.isActive,
         closeable: dto.closeable !== undefined ? dto.closeable : existing.closeable,
         autoCloseSeconds: dto.autoCloseSeconds !== undefined ? dto.autoCloseSeconds : existing.autoCloseSeconds,
+        appearanceDelaySeconds: dto.appearanceDelaySeconds !== undefined ? dto.appearanceDelaySeconds : existing.appearanceDelaySeconds,
         dismissPolicy: dto.dismissPolicy ?? existing.dismissPolicy,
         dismissCooldownMinutes: dto.dismissCooldownMinutes !== undefined ? dto.dismissCooldownMinutes : existing.dismissCooldownMinutes,
         targetPagesMode: dto.targetPagesMode ?? existing.targetPagesMode,
         targetUrls: dto.targetUrls !== undefined ? dto.targetUrls : existing.targetUrls,
+        modalLayout: dto.modalLayout !== undefined ? dto.modalLayout : existing.modalLayout,
+        modalSize: dto.modalSize !== undefined ? dto.modalSize : existing.modalSize,
+        imageFit: dto.imageFit !== undefined ? dto.imageFit : existing.imageFit,
+        mobileLayout: dto.mobileLayout !== undefined ? dto.mobileLayout : existing.mobileLayout,
         startDate: dto.startDate !== undefined ? (dto.startDate && dto.startDate.trim() !== '' ? new Date(dto.startDate) : null) : existing.startDate,
         endDate: dto.endDate !== undefined ? (dto.endDate && dto.endDate.trim() !== '' ? new Date(dto.endDate) : null) : existing.endDate,
         displayTimeRange: dto.displayTimeRange !== undefined ? dto.displayTimeRange : existing.displayTimeRange,
@@ -234,7 +246,66 @@ export class AdminBannerService {
       oldValue: existing as unknown as Record<string, unknown>,
     });
 
+    // Tự động dọn dẹp file ảnh trên Cloudflare R2 để tránh lãng phí dung lượng
+    if (existing.imageUrl && existing.imageUrl.includes('banners/')) {
+      await this.deleteBannerImage(existing.imageUrl).catch((err) =>
+        this.logger.warn(`Failed to cleanup banner imageUrl on R2: ${err.message}`),
+      );
+    }
+    if (existing.fallbackImageUrl && existing.fallbackImageUrl.includes('banners/')) {
+      await this.deleteBannerImage(existing.fallbackImageUrl).catch((err) =>
+        this.logger.warn(`Failed to cleanup banner fallbackImageUrl on R2: ${err.message}`),
+      );
+    }
+    if (existing.sliderImages && Array.isArray(existing.sliderImages)) {
+      for (const slide of existing.sliderImages as Array<Record<string, unknown>>) {
+        if (typeof slide?.imageUrl === 'string' && slide.imageUrl.includes('banners/')) {
+          await this.deleteBannerImage(slide.imageUrl).catch((err) =>
+            this.logger.warn(`Failed to cleanup banner slide image on R2: ${err.message}`),
+          );
+        }
+      }
+    }
+
     return { success: true, message: 'Đã xóa banner thành công' };
+  }
+
+  /**
+   * Upload file ảnh banner lên Cloudflare R2
+   */
+  async uploadBannerImage(
+    fileBuffer: Buffer,
+    fileName: string,
+    mimeType: string,
+  ): Promise<{ url: string; key: string }> {
+    const timestamp = Date.now();
+    const cleanFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const key = `banners/${timestamp}_${cleanFileName}`;
+
+    const url = await this.r2Service.uploadFile(key, fileBuffer, mimeType);
+    this.logger.log(`Uploaded banner image to Cloudflare R2: ${key} -> ${url}`);
+    return { url, key };
+  }
+
+  /**
+   * Xóa file ảnh banner khỏi Cloudflare R2
+   */
+  async deleteBannerImage(keyOrUrl: string): Promise<{ success: boolean; key: string }> {
+    if (!keyOrUrl) {
+      return { success: false, key: '' };
+    }
+
+    let key = keyOrUrl;
+    if (key.includes('banners/')) {
+      key = key.substring(key.indexOf('banners/'));
+    }
+    if (key.includes('?')) {
+      key = key.split('?')[0];
+    }
+
+    const success = await this.r2Service.deleteFile(key);
+    this.logger.log(`Deleted banner image from Cloudflare R2: ${key}, success=${success}`);
+    return { success, key };
   }
 
   // ── Client Facing Resolution ──

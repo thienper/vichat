@@ -13,6 +13,11 @@ export interface BannerTemplate {
   categoryLabel: string;
   type: 'image_gif' | 'running_text' | 'rich_content' | 'image_slider';
   position: 'top_header' | 'popup_modal' | 'dashboard_inline';
+  modalLayout?: 'standard_card' | 'image_only' | 'split_horizontal' | 'bottom_sheet';
+  modalSize?: 'compact' | 'standard' | 'large' | 'wide' | 'cinema';
+  imageFit?: 'contain' | 'cover';
+  mobileLayout?: 'responsive_card' | 'bottom_sheet';
+  appearanceDelaySeconds?: number;
   title: string;
   description: string;
   imageUrl?: string;
@@ -30,6 +35,28 @@ export interface BannerTemplate {
 }
 
 export const BANNER_TEMPLATES: BannerTemplate[] = [
+  {
+    id: 'tmpl-demo-poster',
+    name: 'Đặt Lịch Demo ViChat - Poster Popup 100% Ảnh',
+    category: 'features',
+    categoryLabel: 'Tính Năng & Giới Thiệu',
+    type: 'image_gif',
+    position: 'popup_modal',
+    modalLayout: 'image_only',
+    modalSize: 'large',
+    imageFit: 'contain',
+    mobileLayout: 'responsive_card',
+    title: 'Đặt Lịch Trải Nghiệm Demo Nền Tảng ViChat AI',
+    description: 'Trải nghiệm trực quan tính năng tự động hóa CSKH và bán hàng đa kênh cùng chuyên gia.',
+    imageUrl: 'https://images.unsplash.com/photo-1551836022-d5d88e9218df?w=1200&auto=format&fit=crop&q=80',
+    backgroundColor: '#0F172A',
+    textColor: '#FFFFFF',
+    ctaText: 'ĐẶT LỊCH DEMO NGAY',
+    ctaLink: '#demo-booking',
+    linkUrl: '#demo-booking',
+    priority: 50,
+    previewThumbnail: 'https://images.unsplash.com/photo-1551836022-d5d88e9218df?w=600&auto=format&fit=crop&q=80',
+  },
   // ── 1. KHUYẾN MÃI & GIẢM GIÁ ──
   {
     id: 'tmpl-sale-1',

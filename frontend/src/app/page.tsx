@@ -306,11 +306,23 @@ export default function ViChatLandingPage() {
           </MagneticWrapper>
 
           <MagneticWrapper strength={0.35}>
-            <Button asChild variant="outline" size="lg" className="rounded-full border-border bg-card/80 backdrop-blur-md text-foreground font-bold text-[13.5px] px-6 h-12 gap-2 shadow-xs cursor-pointer hover:border-primary/40 transition-all active:scale-[0.98]">
-              <a href="#playground">
-                <Play className="w-3.5 h-3.5 text-primary fill-primary" />
-                <span>Trải nghiệm Live Demo</span>
-              </a>
+            <Button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(
+                    new CustomEvent('open-demo-booking', {
+                      detail: { source: 'hero_live_demo_button' },
+                    }),
+                  );
+                }
+              }}
+              variant="outline"
+              size="lg"
+              className="rounded-full border-border bg-card/80 backdrop-blur-md text-foreground font-bold text-[13.5px] px-6 h-12 gap-2 shadow-xs cursor-pointer hover:border-primary/40 hover:bg-primary/5 transition-all active:scale-[0.98]"
+            >
+              <Play className="w-3.5 h-3.5 text-primary fill-primary" />
+              <span>Trải nghiệm Live Demo</span>
             </Button>
           </MagneticWrapper>
         </div>

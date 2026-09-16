@@ -18,6 +18,7 @@ import {
   LifeBuoy,
   PanelLeftClose,
   PanelLeftOpen,
+  CalendarCheck,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -53,6 +54,7 @@ const menuGroups: MenuGroup[] = [
     title: 'MARKETING & TRUYỀN THÔNG',
     items: [
       { icon: ImageIcon, label: 'Banner quảng cáo', href: '/admin/banners' },
+      { icon: CalendarCheck, label: 'Đặt lịch demo', href: '/admin/demo-bookings' },
       { icon: Mail, label: 'Chiến dịch Email', href: '/admin/email-campaigns' },
       { icon: Bell, label: 'Thông báo hệ thống', href: '/admin/notifications' },
     ],

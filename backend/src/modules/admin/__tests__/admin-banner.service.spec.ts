@@ -3,6 +3,7 @@ import { NotFoundException } from '@nestjs/common';
 import { AdminBannerService } from '../banner/admin-banner.service';
 import { PrismaService } from '../../../infra/prisma.service';
 import { AdminAuditLogService } from '../audit-log/admin-audit-log.service';
+import { R2Service } from '../../../infra/r2.service';
 import { BannerPosition, BannerAudience, BannerType } from '../banner/dto/create-banner.dto';
 
 describe('AdminBannerService', () => {
@@ -24,12 +25,18 @@ describe('AdminBannerService', () => {
     log: jest.fn().mockResolvedValue(undefined),
   };
 
+  const mockR2Service = {
+    uploadFile: jest.fn().mockResolvedValue('https://pub-r2.dev/banners/123_test.png'),
+    deleteFile: jest.fn().mockResolvedValue(true),
+  };
+
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AdminBannerService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: AdminAuditLogService, useValue: mockAuditLog },
+        { provide: R2Service, useValue: mockR2Service },
       ],
     }).compile();
 
@@ -214,6 +221,78 @@ describe('AdminBannerService', () => {
 
       const activeBanners = await service.getActiveBanners('top_header');
       expect(activeBanners.map((b) => b.id)).toEqual(['b-monday']);
+    });
+  });
+
+  describe('Cloudflare R2 Upload & Cleanup', () => {
+    it('should upload banner image to R2', async () => {
+      const buffer = Buffer.from('fake-image-content');
+      const result = await service.uploadBannerImage(buffer, 'banner-promo.png', 'image/png');
+
+      expect(mockR2Service.uploadFile).toHaveBeenCalled();
+      expect(result.url).toBe('https://pub-r2.dev/banners/123_test.png');
+      expect(result.key).toContain('banners/');
+    });
+
+    it('should delete banner image from R2 using key or url', async () => {
+      const result = await service.deleteBannerImage('https://pub-r2.dev/banners/sample_banner.png');
+      expect(mockR2Service.deleteFile).toHaveBeenCalledWith('banners/sample_banner.png');
+      expect(result.success).toBe(true);
+    });
+
+    it('should clean up R2 image files when deleting banner', async () => {
+      mockPrisma.adminBanner.findUnique.mockResolvedValue({
+        id: 'banner-to-del',
+        imageUrl: 'https://pub-r2.dev/banners/123_del.png',
+        fallbackImageUrl: 'https://pub-r2.dev/banners/fallback.png',
+        sliderImages: [{ imageUrl: 'https://pub-r2.dev/banners/slide1.png' }],
+      });
+      mockPrisma.adminBanner.delete.mockResolvedValue({});
+
+      await service.deleteBanner('banner-to-del', 'admin-id');
+      expect(mockPrisma.adminBanner.delete).toHaveBeenCalledWith({ where: { id: 'banner-to-del' } });
+      expect(mockR2Service.deleteFile).toHaveBeenCalledWith('banners/123_del.png');
+      expect(mockR2Service.deleteFile).toHaveBeenCalledWith('banners/fallback.png');
+      expect(mockR2Service.deleteFile).toHaveBeenCalledWith('banners/slide1.png');
+    });
+
+    it('should save appearanceDelaySeconds and modalLayout settings', async () => {
+      mockPrisma.adminBanner.create.mockResolvedValue({
+        id: 'banner-popup-1',
+        title: 'Popup Khuyến Mãi 5 Giây',
+        position: 'popup_modal',
+        modalLayout: 'image_only',
+        modalSize: 'large',
+        imageFit: 'contain',
+        mobileLayout: 'bottom_sheet',
+        appearanceDelaySeconds: 5,
+      });
+
+      const result = await service.createBanner(
+        {
+          title: 'Popup Khuyến Mãi 5 Giây',
+          position: BannerPosition.POPUP_MODAL,
+          targetAudience: BannerAudience.ALL,
+          modalLayout: 'image_only' as any,
+          modalSize: 'large' as any,
+          imageFit: 'contain' as any,
+          mobileLayout: 'bottom_sheet' as any,
+          appearanceDelaySeconds: 5,
+        },
+        'admin-id',
+        'superadmin@vichat.vn',
+      );
+
+      expect(mockPrisma.adminBanner.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            appearanceDelaySeconds: 5,
+            modalLayout: 'image_only',
+            modalSize: 'large',
+          }),
+        }),
+      );
+      expect(result.id).toBe('banner-popup-1');
     });
   });
 });

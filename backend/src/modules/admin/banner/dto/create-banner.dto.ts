@@ -140,6 +140,10 @@ export class CreateBannerDto {
   autoCloseSeconds?: number = 0;
 
   @IsOptional()
+  @IsInt()
+  appearanceDelaySeconds?: number = 1;
+
+  @IsOptional()
   @IsEnum(BannerDismissPolicy)
   dismissPolicy?: BannerDismissPolicy = BannerDismissPolicy.ALWAYS_RELOAD;
 
@@ -170,6 +174,23 @@ export class CreateBannerDto {
   @IsOptional()
   @IsArray()
   daysOfWeek?: number[] = [0, 1, 2, 3, 4, 5, 6];
+
+  @IsOptional()
+  @IsString()
+  modalLayout?: string = 'standard_card'; // standard_card, image_only, split_horizontal, bottom_sheet
+
+  @IsOptional()
+  @IsString()
+  modalSize?: string = 'standard'; // compact, standard, large, wide
+
+  @IsOptional()
+  @IsString()
+  imageFit?: string = 'contain'; // contain, cover
+
+  @IsOptional()
+  @IsString()
+  mobileLayout?: string = 'responsive_card'; // responsive_card, bottom_sheet
 }
 
 export class UpdateBannerDto extends CreateBannerDto {}
+

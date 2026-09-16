@@ -131,4 +131,98 @@ export class AdminApiService {
   public static delete<T = unknown>(endpoint: string): Promise<T> {
     return this.request<T>(endpoint, { method: 'DELETE' });
   }
+
+  // ── Cloudflare R2 Banner Upload ──
+  public static async uploadBannerImage(file: File): Promise<{ url: string; key: string }> {
+    const token = this.getToken();
+    const formData = new FormData();
+    formData.append('file', file);
+
+    const headers: Record<string, string> = {
+      ...(BASE_URL.includes('ngrok') ? { 'ngrok-skip-browser-warning': '69420' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+
+    const url = `${BASE_URL.replace(/\/$/, '')}/api/v1/admin/banners/upload`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const message = Array.isArray(data.message)
+        ? data.message.join(', ')
+        : data.message || 'Lỗi tải ảnh lên Cloudflare R2';
+      throw new Error(message);
+    }
+
+    return data as { url: string; key: string };
+  }
+
+  public static async deleteUploadedImage(keyOrUrl: string): Promise<{ success: boolean; key: string }> {
+    return this.post<{ success: boolean; key: string }>('/admin/banners/upload/delete', {
+      keyOrUrl,
+    });
+  }
+
+  // ── Demo Bookings ──
+  public static async getDemoBookings(params?: {
+    page?: number;
+    limit?: number;
+    status?: string;
+    search?: string;
+  }): Promise<{
+    items: Array<{
+      id: string;
+      fullName: string;
+      phone: string;
+      email: string;
+      companyName?: string;
+      businessScale?: string;
+      notes?: string;
+      status: 'pending' | 'processing' | 'completed' | 'cancelled';
+      source?: string;
+      bannerId?: string;
+      adminNotes?: string;
+      processedBy?: string;
+      processedAt?: string;
+      createdAt: string;
+      updatedAt: string;
+    }>;
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }> {
+    return this.get('/admin/demo-bookings', params as Record<string, unknown>);
+  }
+
+  public static async getDemoBookingStats(): Promise<{
+    total: number;
+    pending: number;
+    processing: number;
+    completed: number;
+    cancelled: number;
+  }> {
+    return this.get('/admin/demo-bookings/stats');
+  }
+
+  public static async getDemoBooking(id: string): Promise<Record<string, unknown>> {
+    return this.get(`/admin/demo-bookings/${id}`);
+  }
+
+  public static async updateDemoBookingStatus(
+    id: string,
+    status: string,
+    adminNotes?: string,
+  ): Promise<Record<string, unknown>> {
+    return this.patch(`/admin/demo-bookings/${id}/status`, { status, adminNotes });
+  }
+
+  public static async deleteDemoBooking(id: string): Promise<{ success: boolean; message: string }> {
+    return this.delete(`/admin/demo-bookings/${id}`);
+  }
 }
+

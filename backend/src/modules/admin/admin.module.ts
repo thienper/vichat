@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 
 import { MailerService } from '../../infra/mailer.service';
+import { R2Service } from '../../infra/r2.service';
 import { InboxModule } from '../inbox/inbox.module';
 
 // Services
@@ -19,6 +20,7 @@ import { AdminNotificationService } from './notification/admin-notification.serv
 import { AdminSystemService } from './system/admin-system.service';
 import { AdminTicketService } from './ticket/admin-ticket.service';
 import { AdminAiTemplateService } from './ai-template/admin-ai-template.service';
+import { AdminDemoBookingService } from './demo-booking/admin-demo-booking.service';
 
 // Controllers
 import { AdminAuditLogController } from './audit-log/admin-audit-log.controller';
@@ -42,6 +44,8 @@ import {
 import {
   AiTemplateClientController,
 } from './ai-template/ai-template-client.controller';
+import { AdminDemoBookingController } from './demo-booking/admin-demo-booking.controller';
+import { DemoBookingClientController } from './demo-booking/demo-booking-client.controller';
 
 @Module({
   imports: [
@@ -71,6 +75,8 @@ import {
     AdminAuditLogController,
     AdminAiTemplateController,
     AiTemplateClientController,
+    AdminDemoBookingController,
+    DemoBookingClientController,
   ],
   providers: [
     MailerService,
@@ -87,12 +93,15 @@ import {
     AdminSystemService,
     AdminTicketService,
     AdminAiTemplateService,
+    R2Service,
+    AdminDemoBookingService,
   ],
   exports: [
     AdminAuthService,
     AdminBannerService,
     AdminNotificationService,
     AdminAiTemplateService,
+    AdminDemoBookingService,
   ],
 })
 export class AdminModule {}

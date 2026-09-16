@@ -27,10 +27,15 @@ export interface ClientBanner {
   position: string;
   closeable?: boolean;
   autoCloseSeconds?: number;
+  appearanceDelaySeconds?: number;
   dismissPolicy?: 'always_reload' | 'session_only' | 'time_interval' | 'never_again' | string;
   dismissCooldownMinutes?: number;
   targetPagesMode?: 'all' | 'landing_only' | 'dashboard_all' | 'auth_pages' | 'specific_urls' | string;
   targetUrls?: string[];
+  modalLayout?: 'standard_card' | 'image_only' | 'split_horizontal' | 'bottom_sheet' | string;
+  modalSize?: 'compact' | 'standard' | 'large' | 'wide' | 'cinema' | string;
+  imageFit?: 'contain' | 'cover' | string;
+  mobileLayout?: 'responsive_card' | 'bottom_sheet' | string;
   priority?: number;
 }
 

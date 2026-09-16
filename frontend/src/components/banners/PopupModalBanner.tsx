@@ -32,6 +32,11 @@ export default function PopupModalBanner() {
         if (banners.length > 0) {
           const active = banners[0];
           if (!BannerService.isBannerDismissed(active)) {
+            const delaySec = active.appearanceDelaySeconds !== undefined && active.appearanceDelaySeconds !== null
+              ? active.appearanceDelaySeconds
+              : 1;
+            const delayMs = Math.max(delaySec * 1000, 200);
+
             const timer = setTimeout(() => {
               setBanner(active);
               setIsOpen(true);
@@ -44,7 +49,7 @@ export default function PopupModalBanner() {
                   BannerService.dismissBanner(active);
                 }, active.autoCloseSeconds * 1000);
               }
-            }, 800);
+            }, delayMs);
             return () => clearTimeout(timer);
           } else {
             setBanner(null);
@@ -87,15 +92,32 @@ export default function PopupModalBanner() {
   };
 
   const handleNavigate = (targetUrl?: string) => {
-    const url = targetUrl || banner.ctaLink || banner.linkUrl;
-    if (!url || url.trim() === '') return;
+    const rawUrl = (targetUrl || banner.ctaLink || banner.linkUrl || '#demo').trim();
     if (banner.id) {
       BannerService.recordClick(banner.id);
     }
-    if (url.startsWith('http')) {
-      window.open(url, '_blank', 'noopener,noreferrer');
+    if (
+      !rawUrl ||
+      rawUrl === '#' ||
+      rawUrl === '#demo' ||
+      rawUrl === '#demo-booking' ||
+      rawUrl === '#playground' ||
+      rawUrl.toLowerCase().includes('demo')
+    ) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('open-demo-booking', {
+            detail: { bannerId: banner.id, bannerTitle: banner.title, source: 'landing_banner_popup' },
+          }),
+        );
+      }
+      setIsOpen(false);
+      return;
+    }
+    if (rawUrl.startsWith('http')) {
+      window.open(rawUrl, '_blank', 'noopener,noreferrer');
     } else {
-      window.location.href = url;
+      window.location.href = rawUrl;
     }
   };
 
@@ -110,6 +132,74 @@ export default function PopupModalBanner() {
 
   const voucherCode = banner.marqueeText || 'VICHAT500K';
 
+  const layout = banner.modalLayout || 'standard_card';
+  const fit = banner.imageFit || 'contain';
+  const size = banner.modalSize || 'standard';
+  const isBottomSheet = layout === 'bottom_sheet' || banner.mobileLayout === 'bottom_sheet';
+
+  // Responsive modal max-width class with generous desktop sizes for posters
+  let maxWClass = 'max-w-[850px]';
+
+  if (layout === 'image_only') {
+    // Poster Độc Quyền (Chỉ Ảnh) hiển thị lớn, sắc nét, không bị teo nhỏ trên Desktop
+    switch (size) {
+      case 'compact':
+        maxWClass = 'max-w-[620px]';
+        break;
+      case 'standard':
+        maxWClass = 'max-w-[850px]';
+        break;
+      case 'large':
+        maxWClass = 'max-w-[980px]';
+        break;
+      case 'wide':
+        maxWClass = 'max-w-[1100px]';
+        break;
+      case 'cinema':
+        maxWClass = 'max-w-[1240px]';
+        break;
+      default:
+        maxWClass = 'max-w-[880px]';
+    }
+  } else if (layout === 'split_horizontal') {
+    switch (size) {
+      case 'compact':
+        maxWClass = 'max-w-[740px]';
+        break;
+      case 'standard':
+        maxWClass = 'max-w-[880px]';
+        break;
+      case 'large':
+        maxWClass = 'max-w-[1020px]';
+        break;
+      case 'wide':
+      case 'cinema':
+        maxWClass = 'max-w-[1160px]';
+        break;
+      default:
+        maxWClass = 'max-w-[920px]';
+    }
+  } else {
+    // standard_card or bottom_sheet
+    switch (size) {
+      case 'compact':
+        maxWClass = 'max-w-[460px]';
+        break;
+      case 'standard':
+        maxWClass = 'max-w-[560px]';
+        break;
+      case 'large':
+        maxWClass = 'max-w-[720px]';
+        break;
+      case 'wide':
+      case 'cinema':
+        maxWClass = 'max-w-[860px]';
+        break;
+      default:
+        maxWClass = 'max-w-[560px]';
+    }
+  }
+
   return (
     <div
       role="dialog"
@@ -118,14 +208,22 @@ export default function PopupModalBanner() {
       onClick={(e) => {
         if (e.target === e.currentTarget) handleClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-[3px] animate-in fade-in duration-200"
+      className={`fixed inset-0 z-50 flex justify-center bg-slate-950/50 backdrop-blur-[4px] animate-in fade-in duration-200 ${
+        isBottomSheet
+          ? 'items-end sm:items-center p-0 sm:p-4'
+          : 'items-center p-4'
+      }`}
     >
       <div
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
-        className="relative max-w-md w-full rounded-3xl bg-white dark:bg-slate-900 border-0 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200"
+        className={`relative w-full ${maxWClass} bg-white dark:bg-slate-900 border-0 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 ${
+          isBottomSheet
+            ? 'rounded-t-3xl rounded-b-none sm:rounded-3xl max-h-[90vh] overflow-y-auto'
+            : 'rounded-3xl max-h-[92vh] overflow-y-auto'
+        }`}
         style={{
-          boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.4)',
+          boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.45)',
         }}
       >
         {/* Close Button X on Top Right */}
@@ -138,8 +236,118 @@ export default function PopupModalBanner() {
           <X className="w-4 h-4" />
         </button>
 
-        {/* ── 1. IMAGE CAROUSEL / SLIDER POPUP FORMAT ── */}
-        {banner.type === 'image_slider' ? (
+        {/* Drag handle for mobile bottom sheet */}
+        {isBottomSheet && (
+          <div className="sm:hidden w-12 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto my-2" />
+        )}
+
+        {/* ── 1. LAYOUT: IMAGE ONLY (POSTER ĐỘC QUYỀN - 100% ẢNH KHÔNG CẮT) ── */}
+        {layout === 'image_only' ? (
+          <div
+            onClick={() => handleNavigate()}
+            className="relative group cursor-pointer overflow-hidden bg-slate-950/5"
+          >
+            {banner.imageUrl ? (
+              <img
+                src={banner.imageUrl}
+                alt={banner.title}
+                className={`w-full h-auto max-h-[85vh] ${
+                  fit === 'cover' ? 'object-cover' : 'object-contain'
+                } transition-transform duration-500 group-hover:scale-[1.005]`}
+              />
+            ) : (
+              <div className="py-20 px-6 text-center text-slate-400 text-sm">
+                Chưa có hình ảnh banner
+              </div>
+            )}
+
+            {/* Floating CTA pill if CTA text exists */}
+            {banner.ctaText && (
+              <div className="absolute bottom-4 inset-x-0 flex justify-center px-4 pointer-events-none">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleNavigate();
+                  }}
+                  className="pointer-events-auto px-6 py-3 rounded-full text-xs sm:text-sm font-black uppercase tracking-wider bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-xl shadow-black/40 transition-all hover:scale-105 active:scale-95 flex items-center gap-2 cursor-pointer"
+                >
+                  <span>{banner.ctaText}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
+        ) : layout === 'split_horizontal' ? (
+          /* ── 2. LAYOUT: SPLIT HORIZONTAL (CHIA ĐÔI 2 CỘT NGANG WIDESCREEN) ── */
+          <div className="grid grid-cols-1 md:grid-cols-2 items-stretch">
+            {/* Left Column: Image */}
+            <div
+              onClick={() => handleNavigate()}
+              className="relative w-full h-56 md:h-auto min-h-[220px] md:min-h-[360px] bg-slate-950 flex items-center justify-center overflow-hidden cursor-pointer group"
+            >
+              {banner.imageUrl ? (
+                <img
+                  src={banner.imageUrl}
+                  alt={banner.title}
+                  className={`w-full h-full ${
+                    fit === 'contain' ? 'object-contain' : 'object-cover'
+                  } transition-transform duration-500 group-hover:scale-105`}
+                />
+              ) : (
+                <div className="text-slate-500 text-xs">Không có hình ảnh</div>
+              )}
+            </div>
+
+            {/* Right Column: Content & CTA */}
+            <div className="p-6 md:p-8 flex flex-col justify-between bg-white dark:bg-slate-900 space-y-4">
+              <div className="space-y-2.5">
+                <span className="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 inline-block">
+                  ƯU ĐÃI ĐẶC QUYỀN
+                </span>
+                <h3 id="popup-banner-title" className="text-lg md:text-xl font-black tracking-tight text-slate-900 dark:text-white">
+                  {banner.title}
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                  {banner.description || banner.marqueeText || 'Khám phá ngay ưu đãi và tính năng độc quyền dành riêng cho bạn.'}
+                </p>
+
+                {banner.type === 'rich_content' && voucherCode && (
+                  <div className="p-3 rounded-xl bg-purple-50 dark:bg-purple-950/40 border-2 border-dashed border-purple-400 dark:border-purple-800 flex items-center justify-between gap-2 mt-3">
+                    <div>
+                      <span className="text-[9px] font-bold uppercase text-purple-600 dark:text-purple-400 flex items-center gap-1">
+                        <Ticket className="w-2.5 h-2.5" /> MÃ VOUCHER
+                      </span>
+                      <strong className="text-xs sm:text-sm font-mono font-black text-slate-900 dark:text-white">
+                        {voucherCode}
+                      </strong>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => handleCopyCode(e, voucherCode)}
+                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-purple-600 hover:bg-purple-700 text-white flex items-center gap-1 cursor-pointer"
+                    >
+                      {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      <span>{copied ? 'Đã chép' : 'Chép'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {banner.ctaText && (
+                <button
+                  type="button"
+                  onClick={() => handleNavigate()}
+                  className="w-full py-3.5 rounded-2xl text-xs sm:text-sm font-black uppercase tracking-wider bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-lg shadow-purple-600/30 transition-all hover:-translate-y-0.5 active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span>{banner.ctaText}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        ) : banner.type === 'image_slider' ? (
+          /* ── 3. IMAGE CAROUSEL / SLIDER POPUP FORMAT ── */
           (() => {
             let slides: BannerSlideItem[] = [];
             const rawSlides = banner.sliderImages;
@@ -268,7 +476,7 @@ export default function PopupModalBanner() {
             );
           })()
         ) : banner.type === 'rich_content' ? (
-          /* ── 2. THẺ KHUYẾN MÃI / VOUCHER MODAL FORMAT ── */
+          /* ── 4. THẺ KHUYẾN MÃI / VOUCHER MODAL FORMAT ── */
           <div className="overflow-hidden">
             {/* Top decorative header */}
             <div
@@ -338,7 +546,7 @@ export default function PopupModalBanner() {
             </div>
           </div>
         ) : (
-          /* ── 3. IMAGE / GIF OR RUNNING TEXT POPUP FORMAT ── */
+          /* ── 5. STANDARD CARD FORMAT WITH IMAGE ── */
           <div
             onClick={() => handleNavigate()}
             className="cursor-pointer overflow-hidden group"
@@ -348,7 +556,9 @@ export default function PopupModalBanner() {
                 <img
                   src={banner.imageUrl}
                   alt={banner.title}
-                  className="w-full max-h-[380px] object-cover transition-transform duration-300 group-hover:scale-105"
+                  className={`w-full max-h-[380px] ${
+                    fit === 'contain' ? 'object-contain' : 'object-cover'
+                  } transition-transform duration-300 group-hover:scale-105`}
                 />
               </div>
             ) : (
@@ -368,23 +578,31 @@ export default function PopupModalBanner() {
               </div>
             )}
 
-            {banner.ctaText && (
-              <div className="p-5 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800">
+            <div className="p-5 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 space-y-2">
+              <h3 id="popup-banner-title" className="font-extrabold text-base text-slate-900 dark:text-white line-clamp-1">
+                {banner.title}
+              </h3>
+              {banner.description && (
+                <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                  {banner.description}
+                </p>
+              )}
+              {banner.ctaText && (
                 <button
                   type="button"
                   onClick={() => handleNavigate()}
-                  className="w-full py-3 rounded-2xl text-xs font-black uppercase tracking-wider bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-lg shadow-purple-600/30 transition-all hover:-translate-y-0.5 active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-3 rounded-2xl text-xs font-black uppercase tracking-wider bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-lg shadow-purple-600/30 transition-all hover:-translate-y-0.5 active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer mt-2"
                 >
                   <span>{banner.ctaText}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         )}
 
         {/* Popup Footer with Don't show again */}
-        <div className="px-5 pb-4 pt-1 bg-white dark:bg-slate-900 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+        <div className="px-5 pb-4 pt-1 bg-white dark:bg-slate-900 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800/60">
           <label className="flex items-center gap-2 cursor-pointer select-none text-[11.5px]">
             <input
               type="checkbox"
