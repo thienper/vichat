@@ -6,7 +6,7 @@ export type PlatformType = 'zalo' | 'facebook' | 'instagram' | 'shopee' | 'teleg
 
 interface PlatformLogoProps {
   platform: PlatformType;
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  size?: '2xs' | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
   showBadge?: boolean;
 }
@@ -31,6 +31,7 @@ const logoMap: Record<string, { src: string; name: string }> = {
 };
 
 const sizeStyles = {
+  '2xs': 'w-3.5 h-3.5 rounded-[3px]',
   xs: 'w-4 h-4 rounded-[4px]',
   sm: 'w-5 h-5 rounded-[6px]',
   md: 'w-7 h-7 rounded-[8px]',

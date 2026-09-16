@@ -81,3 +81,5 @@ coverage/
 .claude/
 #antigarvity skill
 .agents/
+# OpenAI Codex
+.codex/

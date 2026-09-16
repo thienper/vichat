@@ -496,6 +496,7 @@ export default function InboxPage() {
 
   // Refs
   const accountRef = useRef<HTMLDivElement>(null);
+  const accountDropdownRef = useRef<HTMLDivElement>(null);
   const tagRef = useRef<HTMLDivElement>(null);
   const actionMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1483,7 +1484,31 @@ export default function InboxPage() {
     });
   });
 
+  const handleSelectAccount = (accId: string) => {
+    setSelectedAccountId(accId);
+    setAccountDropdownOpen(false);
+
+    // Tự động chuyển hội thoại nếu hội thoại hiện tại không thuộc kênh mới chọn
+    if (accId !== 'all') {
+      const isCurrentInChannel = conversations.some(
+        (c) => c.id === selectedConvId && c.channelId === accId,
+      );
+      if (!isCurrentInChannel) {
+        const firstInChannel = conversations.find((c) => c.channelId === accId);
+        if (firstInChannel) {
+          handleSelectConv(firstInChannel.id);
+        } else {
+          setSelectedConvId(null);
+          setMessages([]);
+        }
+      }
+    }
+  };
+
   const filteredConversations = conversations.filter((conv) => {
+    // 0. Lọc theo Kênh / Tài khoản đang chọn
+    if (selectedAccountId !== 'all' && conv.channelId !== selectedAccountId) return false;
+
     // 1. Lọc theo Tab (Tất cả, Chưa ai nhận, Chưa đọc, Ghim, Nhóm)
     if (activeTab === 'unread' && conv.unreadCount <= 0) return false;
     if (activeTab === 'pinned' && !conv.isPinned) return false;
@@ -1559,35 +1584,133 @@ export default function InboxPage() {
           {/* Compact Integrated Header */}
           <div className="p-2.5 border-b border-slate-200/80 dark:border-slate-800 space-y-2 relative">
             {/* Row 1: Account Selector + Quick Controls (Filter Tag, Trash, Refresh) */}
-            <div className="flex items-center justify-between gap-1.5" ref={accountRef}>
-              {/* Account Selector Pill Trigger */}
-              <div
-                onClick={() => setAccountDropdownOpen(!accountDropdownOpen)}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition min-w-0 flex-1 shadow-2xs"
-                title="Chọn kênh hội thoại"
-              >
-                {selectedAccountId === 'all' ? (
-                  <div className="w-5 h-5 rounded-full bg-primary-100 text-primary-600 flex items-center justify-center shrink-0">
-                    <Layers className="w-3 h-3" />
-                  </div>
-                ) : (selectedAccount as any).avatarUrl ? (
-                  <img
-                    src={(selectedAccount as any).avatarUrl}
-                    alt={selectedAccount.name}
-                    className="w-5 h-5 rounded-full object-cover shrink-0 border border-slate-200"
-                  />
-                ) : (
-                  <div className="w-5 h-5 rounded-full bg-primary-500 flex items-center justify-center text-white text-[10px] font-bold shrink-0">
-                    {selectedAccount.name.charAt(0).toUpperCase()}
+            <div className="flex items-center justify-between gap-1.5 relative">
+              {/* Account Selector Pill Trigger & Popup Container */}
+              <div className="relative min-w-0 flex-1" ref={accountRef}>
+                <div
+                  onClick={() => setAccountDropdownOpen((prev) => !prev)}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition min-w-0 w-full shadow-2xs"
+                  title="Chọn kênh hội thoại"
+                >
+                  {selectedAccountId === 'all' ? (
+                    <div className="w-5 h-5 rounded-full bg-primary-100 text-primary-600 flex items-center justify-center shrink-0">
+                      <Layers className="w-3 h-3" />
+                    </div>
+                  ) : (selectedAccount as any).avatarUrl ? (
+                    <img
+                      src={(selectedAccount as any).avatarUrl}
+                      alt={selectedAccount.name}
+                      className="w-5 h-5 rounded-full object-cover shrink-0 border border-slate-200"
+                    />
+                  ) : (
+                    <div className="w-5 h-5 rounded-full bg-primary-500 flex items-center justify-center text-white text-[10px] font-bold shrink-0">
+                      {selectedAccount.name.charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                  <span className="font-bold text-xs text-slate-800 dark:text-slate-200 truncate flex-1">
+                    {selectedAccount.name}
+                  </span>
+                  <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300 shrink-0">
+                    {filteredConversations.length}
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                </div>
+
+                {/* Account Selector Popup Dropdown */}
+                {accountDropdownOpen && (
+                  <div
+                    className="absolute left-0 right-0 top-10 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100"
+                  >
+                    <div className="space-y-1 max-h-60 overflow-y-auto">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleSelectAccount('all');
+                        }}
+                        onMouseDown={(e) => {
+                          e.stopPropagation();
+                        }}
+                        className={`w-full text-left flex items-center justify-between p-2 rounded-lg cursor-pointer transition ${selectedAccountId === 'all'
+                          ? 'bg-primary-50 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400 font-bold'
+                          : 'hover:bg-slate-50 dark:hover:bg-slate-700/60 text-slate-700 dark:text-slate-300'
+                          }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 flex items-center justify-center text-slate-500 shrink-0">
+                            <Layers className="w-3.5 h-3.5 text-primary-500" />
+                          </div>
+                          <span className="text-xs font-bold truncate">Tất cả tài khoản</span>
+                        </div>
+                        {selectedAccountId === 'all' && (
+                          <Check className="w-3.5 h-3.5 text-primary-500" strokeWidth={2.5} />
+                        )}
+                      </button>
+
+                      {channels.map((acc) => {
+                        const isSelected = selectedAccountId === acc.id;
+                        const pf = platformLabel[acc.platform] || {
+                          bg: 'bg-slate-100',
+                          text: 'text-slate-700',
+                          label: acc.platform,
+                          color: 'bg-slate-500',
+                        };
+
+                        return (
+                          <button
+                            type="button"
+                            key={acc.id}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              handleSelectAccount(acc.id);
+                            }}
+                            onMouseDown={(e) => {
+                              e.stopPropagation();
+                            }}
+                            className={`w-full text-left flex items-center justify-between p-2 rounded-lg cursor-pointer transition ${isSelected
+                              ? 'bg-primary-50 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400 font-bold'
+                              : 'hover:bg-slate-50 dark:hover:bg-slate-700/60 text-slate-700 dark:text-slate-300'
+                              }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              {acc.avatarUrl ? (
+                                <img
+                                  src={acc.avatarUrl}
+                                  alt={acc.name}
+                                  className="w-6 h-6 rounded-full object-cover shrink-0 border border-slate-200"
+                                />
+                              ) : (
+                                <div
+                                  className={`w-6 h-6 rounded-full ${pf.color} flex items-center justify-center text-white text-[10px] font-bold shrink-0`}
+                                >
+                                  {acc.name.charAt(0).toUpperCase()}
+                                </div>
+                              )}
+                              <div className="flex flex-col min-w-0">
+                                <span className="text-xs font-bold truncate">{acc.name}</span>
+                                <span className="text-[9px] text-slate-400 font-mono">{acc.uid}</span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              {!acc.isConnected && (
+                                <span className="px-1 py-0.2 rounded bg-red-50 text-red-600 font-bold text-[9px] border border-red-200">
+                                  Mất kết nối
+                                </span>
+                              )}
+                              <PlatformLogo platform={acc.platform} size="xs" />
+                              {isSelected && (
+                                <Check className="w-3.5 h-3.5 text-primary-500" strokeWidth={2.5} />
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
-                <span className="font-bold text-xs text-slate-800 dark:text-slate-200 truncate flex-1">
-                  {selectedAccount.name}
-                </span>
-                <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300 shrink-0">
-                  {filteredConversations.length}
-                </span>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               </div>
 
               {/* Action Buttons: Tag filter, Trash, Refresh */}
@@ -1681,90 +1804,6 @@ export default function InboxPage() {
               </div>
             </div>
 
-            {/* Account Selector Popup Dropdown */}
-            {accountDropdownOpen && (
-              <div className="absolute left-2.5 right-2.5 top-12 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
-                <div className="space-y-1 max-h-60 overflow-y-auto">
-                  <div
-                    onClick={() => {
-                      setSelectedAccountId('all');
-                      setAccountDropdownOpen(false);
-                    }}
-                    className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition ${selectedAccountId === 'all'
-                      ? 'bg-primary-50 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400 font-bold'
-                      : 'hover:bg-slate-50 dark:hover:bg-slate-700/60 text-slate-700 dark:text-slate-300'
-                      }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 flex items-center justify-center text-slate-500 shrink-0">
-                        <Layers className="w-3.5 h-3.5 text-primary-500" />
-                      </div>
-                      <span className="text-xs font-bold truncate">Tất cả tài khoản</span>
-                    </div>
-                    {selectedAccountId === 'all' && (
-                      <Check className="w-3.5 h-3.5 text-primary-500" strokeWidth={2.5} />
-                    )}
-                  </div>
-
-                  {channels.map((acc) => {
-                    const isSelected = selectedAccountId === acc.id;
-                    const pf = platformLabel[acc.platform] || {
-                      bg: 'bg-slate-100',
-                      text: 'text-slate-700',
-                      label: acc.platform,
-                      color: 'bg-slate-500',
-                    };
-
-                    return (
-                      <div
-                        key={acc.id}
-                        onClick={() => {
-                          setSelectedAccountId(acc.id);
-                          setAccountDropdownOpen(false);
-                        }}
-                        className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition ${isSelected
-                          ? 'bg-primary-50 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400 font-bold'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-700/60 text-slate-700 dark:text-slate-300'
-                          }`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          {acc.avatarUrl ? (
-                            <img
-                              src={acc.avatarUrl}
-                              alt={acc.name}
-                              className="w-6 h-6 rounded-full object-cover shrink-0 border border-slate-200"
-                            />
-                          ) : (
-                            <div
-                              className={`w-6 h-6 rounded-full ${pf.color} flex items-center justify-center text-white text-[10px] font-bold shrink-0`}
-                            >
-                              {acc.name.charAt(0).toUpperCase()}
-                            </div>
-                          )}
-                          <div className="flex flex-col min-w-0">
-                            <span className="text-xs font-bold truncate">{acc.name}</span>
-                            <span className="text-[9px] text-slate-400 font-mono">{acc.uid}</span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1 shrink-0">
-                          {!acc.isConnected && (
-                            <span className="px-1 py-0.2 rounded bg-red-50 text-red-600 font-bold text-[9px] border border-red-200">
-                              Mất kết nối
-                            </span>
-                          )}
-                          <PlatformLogo platform={acc.platform} size="xs" />
-                          {isSelected && (
-                            <Check className="w-3.5 h-3.5 text-primary-500" strokeWidth={2.5} />
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
             {/* Row 2: Compact Search Bar */}
             <div className="relative">
               <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -1777,8 +1816,8 @@ export default function InboxPage() {
               />
             </div>
 
-            {/* Row 3: Modern Segmented Filter Tabs Track */}
-            <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 overflow-x-auto no-scrollbar">
+            {/* Row 3: Modern Filter Tabs with Crisp Borders */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
               {tabs.map((tab) => {
                 const isTabActive = activeTab === tab.id;
                 return (
@@ -1786,13 +1825,13 @@ export default function InboxPage() {
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
                     className={cn(
-                      'px-2 py-1 rounded-md text-[11px] font-bold shrink-0 transition-all cursor-pointer whitespace-nowrap',
+                      'px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 transition-all cursor-pointer whitespace-nowrap border flex items-center gap-1',
                       isTabActive
-                        ? 'bg-white dark:bg-slate-900 text-primary-600 dark:text-primary-400 shadow-2xs'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                        ? 'border-primary-500 bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 font-bold shadow-2xs'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700/60 shadow-2xs'
                     )}
                   >
-                    {tab.label}
+                    <span>{tab.label}</span>
                   </button>
                 );
               })}
