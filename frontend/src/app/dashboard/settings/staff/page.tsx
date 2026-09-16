@@ -15,6 +15,13 @@ import {
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import StaffPermissionsModal from '@/components/staff/StaffPermissionsModal';
 import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu';
+import {
   Search,
   UserPlus,
   Edit3,
@@ -693,9 +700,6 @@ function StaffRow({
   onAssignChannels?: () => void;
   onAssignPermissions?: () => void;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
   const roleMeta = getRoleBadge(member?.role);
   const RoleIcon = roleMeta.icon;
 
@@ -706,18 +710,6 @@ function StaffRow({
   const canHard = isOrgAdmin && !isMe && member.role !== 'orgadmin' && !member.isActive;
   const canReset = !isMe && canEdit;
   const isPendingInvite = !member.activatedAt && !member.isActive;
-
-  // Close dropdown on click outside
-  useEffect(() => {
-    if (!menuOpen) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [menuOpen]);
 
   const nameInitial = (member.displayName || member.username || '?').charAt(0).toUpperCase();
   const avatarBg = getAvatarGradient(member.username || member.email || 'user');
@@ -895,128 +887,109 @@ function StaffRow({
             </button>
           )}
 
-          {/* More actions dropdown */}
-          <div className="relative" ref={menuRef}>
-            <button
-              onClick={() => setMenuOpen((v) => !v)}
-              className="w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-800 flex items-center justify-center transition cursor-pointer shadow-2xs"
-              title="Thao tác khác"
-            >
-              <MoreVertical className="w-3.5 h-3.5" />
-            </button>
+          {/* More actions dropdown (Radix UI Portal — Không bị che bởi overflow bảng) */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-800 flex items-center justify-center transition cursor-pointer shadow-2xs focus:outline-none"
+                title="Thao tác khác"
+              >
+                <MoreVertical className="w-3.5 h-3.5" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48 p-1 z-50 shadow-xl border-slate-200/90 rounded-xl bg-white">
 
-            {menuOpen && (
-              <div className="absolute right-0 top-9 w-48 bg-white border border-slate-200/90 rounded-xl shadow-xl py-1 z-30 animate-in fade-in-50 zoom-in-95 duration-100 text-left">
-
-                {/* Reset Password */}
-                {canReset && (
-                  <button
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onResetPwd();
-                    }}
-                    className="w-full px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 transition cursor-pointer"
-                  >
-                    <KeyRound className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Đặt lại mật khẩu</span>
-                  </button>
-                )}
-
-                {/* Resend Invite */}
-                {isPendingInvite && (
-                  <button
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onResendInvite();
-                    }}
-                    className="w-full px-3 py-2 text-xs font-semibold text-primary-600 hover:bg-primary-50 flex items-center gap-2 transition cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Gửi lại lời mời</span>
-                  </button>
-                )}
-
-                {/* Lock / Unlock */}
-                {canToggle && (
-                  <button
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onToggleActive();
-                    }}
-                    className="w-full px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 transition cursor-pointer"
-                  >
-                    {member.isActive ? (
-                      <>
-                        <Lock className="w-3.5 h-3.5 text-amber-500" />
-                        <span className="text-amber-700">Tạm khóa tài khoản</span>
-                      </>
-                    ) : (
-                      <>
-                        <Unlock className="w-3.5 h-3.5 text-emerald-500" />
-                        <span className="text-emerald-700">Kích hoạt tài khoản</span>
-                      </>
-                    )}
-                  </button>
-                )}
-
-                {/* View Audit */}
-                <button
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onViewAudit();
-                  }}
-                  className="w-full px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 transition cursor-pointer"
+              {/* Reset Password */}
+              {canReset && (
+                <DropdownMenuItem
+                  onClick={onResetPwd}
+                  className="cursor-pointer text-xs font-semibold text-slate-700 hover:bg-slate-50 focus:bg-slate-50 flex items-center gap-2 py-2"
                 >
-                  <Info className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Lịch sử thao tác</span>
-                </button>
+                  <KeyRound className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Đặt lại mật khẩu</span>
+                </DropdownMenuItem>
+              )}
 
-                {/* Soft delete / Restore */}
-                {canSoft && (
-                  <div className="border-t border-slate-100 my-1 pt-1">
-                    {member.isActive ? (
-                      <button
-                        onClick={() => {
-                          setMenuOpen(false);
-                          onSoftDelete();
-                        }}
-                        className="w-full px-3 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-50 flex items-center gap-2 transition cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5 text-amber-500" />
-                        <span>Xóa mềm (vô hiệu)</span>
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => {
-                          setMenuOpen(false);
-                          onRestore();
-                        }}
-                        className="w-full px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 flex items-center gap-2 transition cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                        <span>Khôi phục tài khoản</span>
-                      </button>
-                    )}
-                  </div>
-                )}
+              {/* Resend Invite */}
+              {isPendingInvite && (
+                <DropdownMenuItem
+                  onClick={onResendInvite}
+                  className="cursor-pointer text-xs font-semibold text-primary-600 hover:bg-primary-50 focus:bg-primary-50 flex items-center gap-2 py-2"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Gửi lại lời mời</span>
+                </DropdownMenuItem>
+              )}
 
-                {/* Hard delete */}
-                {canHard && (
-                  <button
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onHardDelete();
-                    }}
-                    className="w-full px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 flex items-center gap-2 transition cursor-pointer"
+              {/* Lock / Unlock */}
+              {canToggle && (
+                <DropdownMenuItem
+                  onClick={onToggleActive}
+                  className="cursor-pointer text-xs font-semibold text-slate-700 hover:bg-slate-50 focus:bg-slate-50 flex items-center gap-2 py-2"
+                >
+                  {member.isActive ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5 text-amber-500" />
+                      <span className="text-amber-700">Tạm khóa tài khoản</span>
+                    </>
+                  ) : (
+                    <>
+                      <Unlock className="w-3.5 h-3.5 text-emerald-500" />
+                      <span className="text-emerald-700">Kích hoạt tài khoản</span>
+                    </>
+                  )}
+                </DropdownMenuItem>
+              )}
+
+              {/* View Audit */}
+              <DropdownMenuItem
+                onClick={onViewAudit}
+                className="cursor-pointer text-xs font-semibold text-slate-700 hover:bg-slate-50 focus:bg-slate-50 flex items-center gap-2 py-2"
+              >
+                <Info className="w-3.5 h-3.5 text-slate-400" />
+                <span>Lịch sử thao tác</span>
+              </DropdownMenuItem>
+
+              {/* Soft delete / Restore */}
+              {canSoft && (
+                <>
+                  <DropdownMenuSeparator className="my-1 border-slate-100" />
+                  {member.isActive ? (
+                    <DropdownMenuItem
+                      onClick={onSoftDelete}
+                      className="cursor-pointer text-xs font-semibold text-amber-700 hover:bg-amber-50 focus:bg-amber-50 flex items-center gap-2 py-2"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 text-amber-500" />
+                      <span>Xóa mềm (vô hiệu)</span>
+                    </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem
+                      onClick={onRestore}
+                      className="cursor-pointer text-xs font-semibold text-emerald-700 hover:bg-emerald-50 focus:bg-emerald-50 flex items-center gap-2 py-2"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>Khôi phục tài khoản</span>
+                    </DropdownMenuItem>
+                  )}
+                </>
+              )}
+
+              {/* Hard delete */}
+              {canHard && (
+                <>
+                  {!canSoft && <DropdownMenuSeparator className="my-1 border-slate-100" />}
+                  <DropdownMenuItem
+                    onClick={onHardDelete}
+                    className="cursor-pointer text-xs font-semibold text-red-600 hover:bg-red-50 focus:bg-red-50 flex items-center gap-2 py-2"
                   >
                     <Trash2 className="w-3.5 h-3.5 text-red-500" />
                     <span>Xóa vĩnh viễn</span>
-                  </button>
-                )}
-
-              </div>
-            )}
-          </div>
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
 
         </div>
       </td>
@@ -1048,8 +1021,8 @@ function CreateStaffModal({
             type="button"
             onClick={() => setTab('direct')}
             className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${tab === 'direct'
-                ? 'bg-white text-primary-600 shadow-xs'
-                : 'text-slate-600 hover:text-slate-800'
+              ? 'bg-white text-primary-600 shadow-xs'
+              : 'text-slate-600 hover:text-slate-800'
               }`}
           >
             <UserPlus className="w-3.5 h-3.5" />
@@ -1059,8 +1032,8 @@ function CreateStaffModal({
             type="button"
             onClick={() => setTab('invite')}
             className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${tab === 'invite'
-                ? 'bg-white text-primary-600 shadow-xs'
-                : 'text-slate-600 hover:text-slate-800'
+              ? 'bg-white text-primary-600 shadow-xs'
+              : 'text-slate-600 hover:text-slate-800'
               }`}
           >
             <Mail className="w-3.5 h-3.5" />
@@ -1131,8 +1104,8 @@ function ChannelAccessPicker({
               <label
                 key={c.id}
                 className={`flex items-center gap-2.5 p-2 rounded-xl border cursor-pointer transition ${checked
-                    ? 'border-primary-500 bg-primary-50/40'
-                    : 'border-slate-200/80 hover:bg-slate-50'
+                  ? 'border-primary-500 bg-primary-50/40'
+                  : 'border-slate-200/80 hover:bg-slate-50'
                   }`}
               >
                 <input
@@ -1395,8 +1368,8 @@ function InviteTab({
       <div className="p-6 space-y-4">
         <div
           className={`p-4 rounded-xl border text-xs flex items-start gap-3 ${emailFailed
-              ? 'bg-amber-50 border-amber-200 text-amber-800'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            ? 'bg-amber-50 border-amber-200 text-amber-800'
+            : 'bg-emerald-50 border-emerald-200 text-emerald-800'
             }`}
         >
           {emailFailed ? (
@@ -1995,8 +1968,8 @@ function ChannelAccessModal({
                         <label
                           key={c.id}
                           className={`flex items-center gap-3 p-2.5 rounded-xl border cursor-pointer transition ${checked
-                              ? 'border-primary-500 bg-white shadow-2xs ring-1 ring-primary-500'
-                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                            ? 'border-primary-500 bg-white shadow-2xs ring-1 ring-primary-500'
+                            : 'border-slate-200 bg-white hover:bg-slate-50'
                             }`}
                         >
                           <input
