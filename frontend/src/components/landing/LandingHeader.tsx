@@ -57,8 +57,8 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
             </span>
           </Link>
 
-          {/* Desktop Navigation Links */}
-          <nav className="hidden md:flex items-center gap-6 lg:gap-7 text-[13px] font-semibold text-muted-foreground">
+          {/* Desktop Navigation Links (>= 941px) */}
+          <nav className="hidden min-[941px]:flex items-center gap-6 lg:gap-7 text-[13px] font-semibold text-muted-foreground">
             {/* Dropdown: Tính năng & AI */}
             <div
               className="relative"
@@ -193,9 +193,9 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <ThemeToggle />
 
-            {/* Desktop Auth Buttons (Hidden on Mobile, placed inside 3-bar hamburger drawer) */}
+            {/* Desktop Auth Buttons (Hidden on Mobile/Tablet <= 940px, placed inside 3-bar hamburger drawer) */}
             {isLoggedIn ? (
-              <div className="hidden md:block">
+              <div className="hidden min-[941px]:block">
                 <MagneticWrapper strength={0.3}>
                   <Button asChild size="sm" className="inline-flex rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-4 h-9 shadow-xs cursor-pointer">
                     <Link href="/dashboard" className="flex items-center gap-1.5">
@@ -206,7 +206,7 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
                 </MagneticWrapper>
               </div>
             ) : (
-              <div className="hidden md:flex items-center gap-1.5">
+              <div className="hidden min-[941px]:flex items-center gap-1.5">
                 <Button asChild variant="ghost" size="sm" className="rounded-full text-foreground/80 hover:text-foreground text-[12.5px] font-semibold px-3 h-9 cursor-pointer">
                   <Link href="/login">
                     <span>Đăng nhập</span>
@@ -223,11 +223,11 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
               </div>
             )}
 
-            {/* Mobile Hamburger Button */}
+            {/* Mobile/Tablet Hamburger Button (Visible <= 940px) */}
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden w-9 h-9 rounded-full border border-border bg-card/80 flex items-center justify-center text-foreground hover:bg-muted transition cursor-pointer"
+              className="min-[941px]:hidden w-9 h-9 rounded-full border border-border bg-card/80 flex items-center justify-center text-foreground hover:bg-muted transition cursor-pointer"
               aria-label="Toggle menu"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
@@ -236,9 +236,9 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
         </header>
       </div>
 
-      {/* Mobile Navigation Dropdown / Drawer */}
+      {/* Mobile/Tablet Navigation Dropdown / Drawer (Visible <= 940px) */}
       {mobileMenuOpen && (
-        <div className="fixed inset-x-4 top-[calc(var(--banner-top-offset,0px)+76px)] z-50 md:hidden bg-card/95 backdrop-blur-2xl border border-border rounded-3xl p-5 shadow-2xl space-y-4 animate-in fade-in slide-in-from-top-4 duration-200">
+        <div className="fixed inset-x-4 top-[calc(var(--banner-top-offset,0px)+76px)] z-50 min-[941px]:hidden bg-card/95 backdrop-blur-2xl border border-border rounded-3xl p-5 shadow-2xl space-y-4 animate-in fade-in slide-in-from-top-4 duration-200">
           <nav className="flex flex-col gap-2.5 text-sm font-semibold text-foreground">
             <button
               type="button"
