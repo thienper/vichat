@@ -1,6 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { getQueueToken } from '@nestjs/bull';
 import { InboxService } from '../inbox.service';
+import { OUTBOUND_SEND_QUEUE } from '../../../infra/queue/queue.constants';
 import { InboxGateway } from '../inbox.gateway';
 import { PrismaService } from '../../../infra/prisma.service';
 import { R2Service } from '../../../infra/r2.service';
@@ -13,6 +16,7 @@ import { BusinessHoursService } from '../../business-hours/business-hours.servic
 import { SlaService } from '../../sla/sla.service';
 import { AiEngineService } from '../../ai/engine/ai-engine.service';
 import { AiRateLimiterService } from '../../ai/engine/ai-rate-limiter.service';
+import { PushService } from '../../push/push.service';
 import { ActorScope } from '../../staff/staff-scope';
 
 describe('InboxService - receiveGroupMessages Logic', () => {
@@ -127,6 +131,16 @@ describe('InboxService - receiveGroupMessages Logic', () => {
     canReply: jest.fn().mockReturnValue({ allowed: true }),
     recordReply: jest.fn(),
   };
+  const mockConfigService = {
+    get: jest.fn().mockImplementation((key: string, defaultVal?: string) => defaultVal ?? null),
+  };
+  const mockPushService = {
+    sendToUser: jest.fn().mockResolvedValue({ total: 1, sent: 1, failed: 0, removed: 0 }),
+    sendToTenant: jest.fn().mockResolvedValue({ total: 1, sent: 1, failed: 0, removed: 0 }),
+  };
+  const mockOutboundQueue = {
+    add: jest.fn().mockResolvedValue({ id: 'job-1' }),
+  };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -135,8 +149,10 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         { provide: PrismaService, useValue: mockPrismaService },
         { provide: R2Service, useValue: mockR2Service },
         { provide: MediaSignService, useValue: mockMediaSignService },
+        { provide: ConfigService, useValue: mockConfigService },
         { provide: BridgeRegistry, useValue: mockBridgeRegistry },
         { provide: InboxGateway, useValue: mockInboxGateway },
+        { provide: getQueueToken(OUTBOUND_SEND_QUEUE), useValue: mockOutboundQueue },
         { provide: TagAssignService, useValue: mockTagAssignService },
         { provide: TagService, useValue: mockTagService },
         { provide: NotificationService, useValue: mockNotificationService },
@@ -144,6 +160,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         { provide: SlaService, useValue: mockSlaService },
         { provide: AiEngineService, useValue: mockAiEngineService },
         { provide: AiRateLimiterService, useValue: mockAiRateLimiterService },
+        { provide: PushService, useValue: mockPushService },
       ],
     }).compile();
 

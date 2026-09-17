@@ -1231,16 +1231,11 @@ export class InboxService {
 
       if (conversation.assignedUserId) {
         this.pushService
-          .sendToUser(conversation.assignedUserId, pushPayload, {
-            skipIfRecentActive: true,
-            activeThresholdSeconds: 30,
-          })
+          .sendToUser(conversation.assignedUserId, pushPayload)
           .catch((err: Error) => this.logger.warn(`Push to assigned user failed: ${err.message}`));
       } else {
         this.pushService
-          .sendToTenant(tenantId, pushPayload, {
-            skipIfRecentActive: true,
-          })
+          .sendToTenant(tenantId, pushPayload)
           .catch((err: Error) => this.logger.warn(`Push to tenant failed: ${err.message}`));
       }
     }
