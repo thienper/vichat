@@ -1,4 +1,7 @@
 import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, ConflictException, Inject, forwardRef } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bull';
+import type { Queue } from 'bull';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
 import { MediaSignService } from '../../infra/media-sign.service';
@@ -22,6 +25,7 @@ import { BusinessHoursService } from '../business-hours/business-hours.service';
 import { SlaService } from '../sla/sla.service';
 import { AiEngineService } from '../ai/engine/ai-engine.service';
 import { AiRateLimiterService } from '../ai/engine/ai-rate-limiter.service';
+import { OUTBOUND_SEND_QUEUE, OUTBOUND_JOB } from '../../infra/queue/queue.constants';
 
 // P1 (Giao việc): quá ngưỡng này trong khoảng thời gian ngắn → coi là "đá việc",
 // staff phải nhờ Manager/OrgAdmin xử lý thay vì tiếp tục tự chuyển.
@@ -45,9 +49,15 @@ export class InboxService {
     private readonly prisma: PrismaService,
     private readonly r2Service: R2Service,
     private readonly mediaSign: MediaSignService,
+    private readonly configService: ConfigService,
     @Inject(forwardRef(() => BridgeRegistry))
     private readonly bridgeRegistry: BridgeRegistry,
     private readonly inboxGateway: InboxGateway,
+    /**
+     * Phase 1: Outbound queue — sẽ là undefined nếu BULLMQ_ENABLED=false
+     * (fallback về fire-and-forget inline cũ).
+     */
+    @InjectQueue(OUTBOUND_SEND_QUEUE) private readonly outboundQueue: Queue | undefined,
     @Inject(forwardRef(() => TagAssignService))
     private readonly tagAssignService: TagAssignService,
     @Inject(forwardRef(() => TagService))
@@ -62,6 +72,15 @@ export class InboxService {
     @Inject(forwardRef(() => AiRateLimiterService))
     private readonly aiRateLimiter: AiRateLimiterService,
   ) { }
+
+  /**
+   * Phase 1 kill switch: BULLMQ_ENABLED=false → caller dùng legacy inline path.
+   * Lưu ý: `this.outboundQueue` luôn được BullModule inject (kể cả khi flag off)
+   * — check config flag là nguồn quyết định duy nhất. `!!this.outboundQueue` đã bỏ.
+   */
+  private get bullmqEnabled(): boolean {
+    return this.configService.get<string>('BULLMQ_ENABLED', 'true') === 'true';
+  }
 
   /**
    * Lấy danh sách hội thoại của tenant
@@ -603,24 +622,6 @@ export class InboxService {
     // Bridge tự xác định ThreadType (Group vs User) dựa vào prefix, sau đó strip nội bộ.
     const bridgeRecipientId = conversation.remoteId;
 
-    // Gửi tin nhắn thực tế qua ChannelBridge tương ứng platform (Zalo/Telegram/Facebook/...)
-    let sentSuccess = false;
-    const bridge = this.bridgeRegistry.tryGet(channel.platform);
-    if (bridge) {
-      sentSuccess = await bridge.sendMessage(channel, bridgeRecipientId, {
-        content: dto.content,
-        mediaUrl: dto.mediaUrl,
-      });
-    }
-    if (!sentSuccess) {
-      // Message model chưa có cột status để lưu trạng thái gửi thất bại (cần thêm nếu
-      // muốn hiển thị lỗi lên UI) — log ở đây để lỗi gửi tin không bị âm thầm nuốt mất.
-      this.logger.warn(
-        `Gửi tin nhắn thất bại trên platform (channel=${channel.id}, platform=${channel.platform}, ` +
-        `conversation=${conversation.id}) — vẫn lưu vào DB để giữ lịch sử chat, nhưng khách CHƯA nhận được tin này.`,
-      );
-    }
-
     // Xác định contentType chính xác (ưu tiên dto.contentType -> mediaUrl extension -> 'text')
     let contentType = dto.contentType;
     if (!contentType) {
@@ -634,6 +635,10 @@ export class InboxService {
 
     // Tạo message + cập nhật conversation trong 1 transaction — tránh trường hợp 1 trong 2
     // bước lỗi giữa chừng khiến Message và Conversation.lastMessageText/lastMessageAt lệch nhau.
+    //
+    // Phase 1 (Webhook Production Architecture): Outbox pattern.
+    // Ghi message với status='pending' TRƯỚC, enqueue worker SAU — không gọi platform
+    // API sync trong request scope. Worker xử lý platform call async với retry.
     const [message] = await this.prisma.$transaction([
       this.prisma.message.create({
         data: {
@@ -649,6 +654,7 @@ export class InboxService {
           aiPersonaVersion: dto.aiPersonaVersion ?? null,
           senderName: channel.name,
           senderAvatar: channel.avatarUrl,
+          status: 'pending', // ← Outbox pattern: pending → sent/failed
         },
       }),
       // Cập nhật cuộc hội thoại và reset unreadCount = 0 (vì user đang tương tác gửi tin nhắn)
@@ -681,10 +687,14 @@ export class InboxService {
       isAiGenerated: message.isAiGenerated,
       senderName: message.senderName,
       senderAvatar: message.senderAvatar,
+      status: message.status,
+      error: (message as any).error ?? null,
       createdAt: message.createdAt,
     };
 
-    // Phát sự kiện WebSocket realtime
+    // Phát sự kiện WebSocket realtime — emit message mới với status='pending' ngay
+    // để frontend hiển thị bubble (icon spinner/clock). Worker sẽ emit message_status
+    // sau khi xử lý xong.
     this.inboxGateway.emitNewMessage(tenantId, messageResponse as unknown as Record<string, unknown>);
     this.inboxGateway.emitConversationUpdated(tenantId, {
       id: conversation.id,
@@ -692,6 +702,75 @@ export class InboxService {
       lastMessageText: dto.content || (dto.mediaUrl ? '[Hình ảnh/File]' : ''),
       unreadCount: 0,
     });
+
+    // Phase 1: Enqueue job để worker gửi qua platform API.
+    if (this.bullmqEnabled && this.outboundQueue) {
+      await this.outboundQueue.add(
+        OUTBOUND_JOB.SEND_MESSAGE,
+        {
+          messageId: message.id,
+          channelId: channel.id,
+          bridgeRecipientId,
+          tenantId,
+          payload: {
+            content: dto.content,
+            mediaUrl: dto.mediaUrl,
+          },
+        },
+        {
+          // Idempotency key — nếu cùng message được retry enqueue, chỉ 1 job chạy.
+          jobId: `outbound-${message.id}`,
+          // removeOnComplete/removeOnFail kế thừa từ DEFAULT_JOB_OPTIONS.
+        },
+      );
+      this.logger.debug(
+        `[sendMessage] messageId=${message.id} enqueued. Worker sẽ gửi qua ${channel.platform}.`,
+      );
+    } else {
+      // Fallback path: BULLMQ_ENABLED=false. Gọi bridge sync như code cũ (backward compat).
+      // Sẽ được giữ cho đến khi rollout ổn định → có thể xóa ở Phase 2.
+      this.logger.warn(
+        `[sendMessage] BULLMQ_ENABLED=false — gọi bridge sync (legacy fallback).`,
+      );
+      const bridge = this.bridgeRegistry.tryGet(channel.platform);
+      if (bridge) {
+        bridge
+          .sendMessage(channel, bridgeRecipientId, {
+            content: dto.content,
+            mediaUrl: dto.mediaUrl,
+          })
+          .then(async (result) => {
+            // Review F4: result giờ là { success, remoteId } thay vì boolean.
+            if (result.success) {
+              await this.prisma.message.update({
+                where: { id: message.id },
+                data: {
+                  status: 'sent',
+                  error: null,
+                  ...(result.remoteId ? { remoteId: result.remoteId } : {}),
+                },
+              });
+              this.inboxGateway.emitMessageStatus(tenantId, {
+                messageId: message.id,
+                conversationId: conversation.id,
+                status: 'sent',
+              });
+            } else {
+              await this.prisma.message.update({
+                where: { id: message.id },
+                data: { status: 'failed', error: 'Bridge returned success=false' },
+              });
+            }
+          })
+          .catch(async (err) => {
+            this.logger.error(`[sendMessage legacy] bridge error: ${(err as Error).message}`);
+            await this.prisma.message.update({
+              where: { id: message.id },
+              data: { status: 'failed', error: (err as Error).message.slice(0, 500) },
+            });
+          });
+      }
+    }
 
     return messageResponse;
   }

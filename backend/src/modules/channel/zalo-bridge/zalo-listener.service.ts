@@ -1,9 +1,13 @@
-import { Injectable, Logger, Inject, forwardRef } from '@nestjs/common';
+import { Injectable, Logger, Inject, forwardRef, Optional } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bull';
+import type { Queue } from 'bull';
+import { ConfigService } from '@nestjs/config';
 import { Zalo, ThreadType } from 'zca-js';
 import { PrismaService } from '../../../infra/prisma.service';
 import { R2Service } from '../../../infra/r2.service';
 import { MediaSignService } from '../../../infra/media-sign.service';
 import { InboxService } from '../../inbox/inbox.service';
+import { WEBHOOK_INGEST_QUEUE, WEBHOOK_JOB } from '../../../infra/queue/queue.constants';
 
 /**
  * Engine của Zalo listener: WebSocket connection (zca-js), echo-detection, parse
@@ -40,9 +44,24 @@ export class ZaloListenerService {
     private readonly prisma: PrismaService,
     private readonly r2Service: R2Service,
     private readonly mediaSign: MediaSignService,
+    private readonly configService: ConfigService,
     @Inject(forwardRef(() => InboxService))
     private readonly inboxService: InboxService,
+    /**
+     * Phase 1.5 (Plan B): webhook-ingest queue. Listener enqueue thay vì gọi
+     * trực tiếp inboxService.receiveInboundMessage — restart-safe + retry/DLQ.
+     * Optional để tương thích BULLMQ_ENABLED=false (caller fallback inline).
+     */
+    @Optional() @InjectQueue(WEBHOOK_INGEST_QUEUE) private readonly webhookQueue?: Queue,
   ) { }
+
+  /**
+   * Phase 1.5 kill switch: check cờ BULLMQ_ENABLED. Khi false → caller dùng
+   * legacy inline path (trực tiếp receiveInboundMessage — risk mất message khi restart).
+   */
+  private get bullmqEnabled(): boolean {
+    return this.configService.get<string>('BULLMQ_ENABLED', 'true') === 'true' && !!this.webhookQueue;
+  }
 
   /**
    * Đăng ký msgId của tin VieChat vừa gửi qua Zalo để tránh lưu echo.
@@ -833,10 +852,10 @@ export class ZaloListenerService {
               if (!outboundCustomerName) outboundCustomerName = `Khách Zalo ${remoteCustomerUid}`;
             }
 
-            await this.inboxService.receiveInboundMessage({
+            const preparedPayload = {
               tenantId: channel.tenantId,
               channelId: channel.id,
-              platform: 'zalo',
+              platform: 'zalo' as const,
               remoteCustomerUid,
               // Tin isSelf (outbound): customerName/Avatar phản ánh CUSTOMER (recipient) — lookup từ DB theo remoteCustomerUid.
               // Nếu customer chưa có trong DB (first-time outbound), để trống để convTitle dùng fallback UI.
@@ -851,8 +870,52 @@ export class ZaloListenerService {
               groupId,
               groupTitle,
               groupAvatar,
-              direction: msg.isSelf ? 'outbound' : 'inbound',
-            });
+              direction: msg.isSelf ? ('outbound' as const) : ('inbound' as const),
+            };
+
+            // Phase 1.5 (Plan B): enqueue vào webhook-ingest queue. Worker
+            // (WebhookProcessor.handleZaloEvent) sẽ gọi inboxService.receiveInboundMessage
+            // với payload đã chuẩn bị sẵn. Restart-safe + retry/DLQ thống nhất với FB/IG.
+            if (this.bullmqEnabled && this.webhookQueue) {
+              try {
+                await this.webhookQueue.add(
+                  WEBHOOK_JOB.PROCESS_ZALO_EVENT,
+                  preparedPayload,
+                  {
+                    // F-Phase1.5-1: deterministic jobId để BullMQ dedup nếu cùng
+                    // event bị enqueue 2 lần (zca-js WS reconnect bắn lại event
+                    // cũ, server restart giữa enqueue, manual replay). msgId từ
+                    // zca-js không stable qua version → fallback cliMsgId → cuối
+                    // cùng dùng threadId+ts (last resort, rất hiếm — chỉ khi cả
+                    // 2 đều rỗng).
+                    jobId: `zalo-in-${channel.id}-${incomingMsgId || incomingCliMsgId || `${msg.threadId}-${Date.now()}`}`,
+                  },
+                );
+              } catch (queueErr: unknown) {
+                // F-Phase1.5-2: phân biệt 2 loại lỗi:
+                // - JobExistsError: dedup thành công (cùng message bị enqueue lần 2)
+                //   → skip, KHÔNG fallback (giữ semantics "at-least-once").
+                // - Lỗi khác (Redis down, network partition): fallback inline để
+                //   không mất message. Trade-off: mất durability ngắn hạn, chấp
+                //   nhận được cho short Redis outage.
+                const errMsg = queueErr instanceof Error ? queueErr.message : String(queueErr);
+                if (queueErr && typeof queueErr === 'object' && 'name' in queueErr && (queueErr as { name: string }).name === 'JobExistsError') {
+                  this.logger.debug?.(`[Zalo Listener] Duplicate job skipped (dedup): ${errMsg}`);
+                  return;
+                }
+                this.logger.error(
+                  `[Zalo Listener] Queue add failed, falling back to sync: ${errMsg}`,
+                );
+                await this.inboxService.receiveInboundMessage(preparedPayload);
+              }
+            } else {
+              // Fallback (BULLMQ_ENABLED=false): gọi trực tiếp như cũ — risk mất
+              // message khi server restart giữa chừng. Chỉ dùng để rollback nhanh.
+              this.logger.warn(
+                `[Zalo Listener] BULLMQ_ENABLED=false — gọi receiveInboundMessage sync cho ${preparedPayload.remoteCustomerUid}.`,
+              );
+              await this.inboxService.receiveInboundMessage(preparedPayload);
+            }
           } catch (e) {
             this.logger.error('Lỗi xử lý tin nhắn Zalo đến:', e);
           }

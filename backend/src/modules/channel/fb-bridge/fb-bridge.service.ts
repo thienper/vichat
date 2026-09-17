@@ -2,7 +2,8 @@ import { Injectable, Logger, Inject, forwardRef, Optional } from '@nestjs/common
 import { PrismaService } from '../../../infra/prisma.service';
 import { InboxService } from '../../inbox/inbox.service';
 import { CommentAutoReplyService } from '../comment-auto-reply/comment-auto-reply.service';
-import fetch from 'node-fetch';
+import { platformFetch, throwForFetchError } from '../../../infra/platform-fetch';
+import { PLATFORM_TIMEOUTS_MS } from '../../../infra/queue/queue.constants';
 
 @Injectable()
 export class FbBridgeService {
@@ -402,23 +403,28 @@ export class FbBridgeService {
 
   /**
    * Gửi tin nhắn phản hồi tới người dùng qua Facebook Send API
+   * Review F4: trả về { success, remoteId } thay vì boolean — remoteId dùng cho
+   * revokeMessage và dedup. FB Graph Send API trả `message_id` trong response.
    */
   async sendMessage(
     pageAccessToken: string,
     recipientPsid: string,
     text?: string,
     mediaUrl?: string,
-  ): Promise<boolean> {
+  ): Promise<{ success: boolean; remoteId?: string }> {
     try {
       const url = `https://graph.facebook.com/v20.0/me/messages?access_token=${pageAccessToken}`;
+      let lastRemoteId: string | undefined;
 
       // Facebook Send API không hỗ trợ text + attachment cùng 1 payload
       // → gửi ảnh trước, sau đó gửi text riêng
       if (mediaUrl) {
-        const imageRes = await fetch(url, {
+        const imageResult = await platformFetch<{ message_id?: string }>({
+          url,
+          platform: 'facebook',
+          endpoint: 'send-message-attachment',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+          body: {
             recipient: { id: recipientPsid },
             messaging_type: 'RESPONSE',
             message: {
@@ -430,53 +436,59 @@ export class FbBridgeService {
                 },
               },
             },
-          }),
+          },
+          timeoutMs: PLATFORM_TIMEOUTS_MS.FACEBOOK_GRAPH,
         });
-
-        const imageData: any = await imageRes.json();
-        if (imageData.error) {
-          this.logger.error(`Lỗi gửi ảnh FB Send API: ${JSON.stringify(imageData.error)}`);
+        if (!imageResult.ok) {
+          throwForFetchError(imageResult, 'FB send image attachment');
         }
+        if (imageResult.data?.message_id) lastRemoteId = imageResult.data.message_id;
 
         // Gửi text riêng nếu có nội dung văn bản kèm theo (ví dụ: thông tin sản phẩm)
         if (text && text.trim()) {
-          const textRes = await fetch(url, {
+          const textResult = await platformFetch<{ message_id?: string }>({
+            url,
+            platform: 'facebook',
+            endpoint: 'send-message-text',
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
+            body: {
               recipient: { id: recipientPsid },
               messaging_type: 'RESPONSE',
               message: { text },
-            }),
+            },
+            timeoutMs: PLATFORM_TIMEOUTS_MS.FACEBOOK_GRAPH,
           });
-
-          const textData: any = await textRes.json();
-          if (textData.error) {
-            this.logger.error(`Lỗi gửi text FB Send API: ${JSON.stringify(textData.error)}`);
+          if (!textResult.ok) {
+            throwForFetchError(textResult, 'FB send text');
           }
+          // Text message thường là message chính người dùng đọc → ưu tiên lưu ID này.
+          if (textResult.data?.message_id) lastRemoteId = textResult.data.message_id;
         }
       } else {
-        const res = await fetch(url, {
+        const res = await platformFetch<{ message_id?: string }>({
+          url,
+          platform: 'facebook',
+          endpoint: 'send-message',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+          body: {
             recipient: { id: recipientPsid },
             messaging_type: 'RESPONSE',
             message: { text: text || '' },
-          }),
+          },
+          timeoutMs: PLATFORM_TIMEOUTS_MS.FACEBOOK_GRAPH,
         });
-
-        const data: any = await res.json();
-        if (data.error) {
-          this.logger.error(`Lỗi gửi tin nhắn FB Send API: ${JSON.stringify(data.error)}`);
-          return false;
+        if (!res.ok) {
+          throwForFetchError(res, 'FB send message');
         }
+        if (res.data?.message_id) lastRemoteId = res.data.message_id;
       }
 
-      return true;
+      return { success: true, remoteId: lastRemoteId };
     } catch (e) {
-      this.logger.error(`Exception khi gửi tin nhắn FB: ${e}`);
-      return false;
+      // Phase 1: throw error để OutboundProcessor xử lý (retry/DLQ). Legacy
+      // fallback path trong InboxService.sendMessage vẫn catch và mark 'failed'.
+      this.logger.error(`Exception khi gửi tin nhắn FB: ${(e as Error).message}`);
+      throw e;
     }
   }
 

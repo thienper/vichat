@@ -191,13 +191,16 @@ export class AuthService {
 
   /**
    * Validate current session with backend (/user/me).
-   * If token is invalid or account is blocked/deactivated, clears session and returns null.
+   * - If backend responds with user: updates cache & returns profile.
+   * - If account is actually blocked: redirects to /login?error=blocked.
+   * - If session expired (401 without network error): redirects to /login?error=expired.
+   * - If server is restarting / network error: maintains current session with cached profile.
    */
   static async validateSession(): Promise<UserProfile | null> {
     if (!this.isAuthenticated()) {
-      this.clearSession();
       return null;
     }
+    const cachedUser = this.getUser();
 
     try {
       const profile = await ApiService.get<UserProfile>('/user/me');
@@ -205,12 +208,38 @@ export class AuthService {
         this.persistProfile(profile);
         return profile;
       }
-      this.clearSession();
-      return null;
-    } catch (err) {
-      console.warn('[AuthService] Session validation failed (account may be blocked or expired):', err);
-      this.clearSession();
-      return null;
+      return cachedUser;
+    } catch (err: any) {
+      const errMsg = String(err?.message || '').toLowerCase();
+      const isBlocked = errMsg.includes('khóa') || errMsg.includes('vô hiệu hóa') || errMsg.includes('tạm ngưng');
+      const isExpired = errMsg.includes('hết hạn') || errMsg.includes('không còn hiệu lực');
+      const isNetwork =
+        errMsg.includes('failed to fetch') ||
+        errMsg.includes('network') ||
+        errMsg.includes('kết nối') ||
+        errMsg.includes('502') ||
+        errMsg.includes('503') ||
+        errMsg.includes('504');
+
+      if (isBlocked) {
+        this.clearSession();
+        if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+          window.location.href = '/login?error=blocked';
+        }
+        return null;
+      }
+
+      if (isExpired && !isNetwork) {
+        this.clearSession();
+        if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+          window.location.href = '/login?error=expired';
+        }
+        return null;
+      }
+
+      // Network disconnected / server restarting -> Keep session intact with cached user
+      console.warn('[AuthService] Server tạm thời không phản hồi hoặc đang khởi động lại. Duy trì phiên làm việc tạm thời.');
+      return cachedUser;
     }
   }
 

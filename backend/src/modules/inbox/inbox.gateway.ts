@@ -243,6 +243,33 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   /**
+   * Phase 1 (Webhook Production Architecture): Phát sự kiện status update
+   * khi outbound message đổi trạng thái (pending → sent → delivered → read,
+   * hoặc → failed). Frontend subscribe để update icon trên message bubble
+   * (clock → check → double-check xám → double-check xanh).
+   *
+   * Nguồn emit:
+   * - 'sent' / 'failed': OutboundProcessor sau khi platform API ack (success path)
+   *   hoặc retry exhausted (failure path) — Phase 1.
+   * - 'delivered' / 'read': webhook handler trong channel/* modules khi nhận
+   *   delivery/read receipt từ platform (Zalo/FB/Telegram) → map remoteId →
+   *   messageId rồi gọi emit. Sẽ wire ở Phase 2.
+   *
+   * Room: tenant:{tenantId} (giống new_message — mọi staff cùng tenant đều cần).
+   */
+  emitMessageStatus(
+    tenantId: string,
+    data: {
+      messageId: string;
+      conversationId: string;
+      status: 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
+      error?: string;
+    },
+  ): void {
+    this.server.to(`tenant:${tenantId}`).emit('message_status', data);
+  }
+
+  /**
    * Phát sự kiện xóa tin nhắn
    */
   emitMessageDeleted(tenantId: string, data: Record<string, unknown>): void {

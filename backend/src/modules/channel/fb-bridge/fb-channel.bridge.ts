@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Channel } from '@prisma/client';
 import { FbBridgeService } from './fb-bridge.service';
-import { AvatarBackfillCapable, ChannelBridge, OAuthCapable, OutboundMessagePayload } from '../contracts/channel-bridge.interface';
+import { AvatarBackfillCapable, ChannelBridge, OAuthCapable, OutboundMessagePayload, SendMessageResult } from '../contracts/channel-bridge.interface';
 
 /**
  * Adapter Facebook cho ChannelBridge — bọc FbBridgeService hiện có.
@@ -41,8 +41,8 @@ export class FbChannelBridge implements ChannelBridge, OAuthCapable, AvatarBackf
     return Promise.resolve(true);
   }
 
-  sendMessage(channel: Channel, threadId: string, payload: OutboundMessagePayload): Promise<boolean> {
-    if (!channel.encryptedToken) return Promise.resolve(false);
+  sendMessage(channel: Channel, threadId: string, payload: OutboundMessagePayload): Promise<SendMessageResult> {
+    if (!channel.encryptedToken) return Promise.resolve({ success: false });
     const recipientPsid = threadId.replace(/^(group_|user_)/, '');
     return this.fbBridgeService.sendMessage(channel.encryptedToken, recipientPsid, payload.content, payload.mediaUrl);
   }
@@ -53,5 +53,13 @@ export class FbChannelBridge implements ChannelBridge, OAuthCapable, AvatarBackf
 
   handleOAuthCallback(code: string, stateStr: string): Promise<unknown> {
     return this.fbBridgeService.handleOAuthCallback(code, stateStr);
+  }
+
+  /**
+   * Phase 1 (Webhook Production Architecture): Inbound webhook handler.
+   * Exposed qua bridge để ChannelModule có thể register dispatcher cho WebhookProcessor.
+   */
+  handleIncomingWebhook(body: any): Promise<void> {
+    return this.fbBridgeService.handleIncomingWebhook(body);
   }
 }

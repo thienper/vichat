@@ -173,6 +173,9 @@ export class TelegramBridgeService {
   /**
    * Gửi tin nhắn / hình ảnh / file tới người dùng/kênh Telegram.
    * Tái sử dụng active listener client để tránh xung đột session (nguyên nhân gốc lỗi mất nhận tin nhắn).
+   * Review F4: trả về { success, remoteId } với remoteId = Message.id từ GramJS
+   * response (cast về string). Dùng cho revokeMessage nếu thêm TelegramChannelBridge
+   * .revokeMessage sau này.
    */
   async sendMessage(
     sessionString: string,
@@ -180,9 +183,9 @@ export class TelegramBridgeService {
     content?: string,
     mediaUrl?: string,
     channelId?: string,
-  ): Promise<boolean> {
+  ): Promise<{ success: boolean; remoteId?: string }> {
     try {
-      if (!sessionString) return false;
+      if (!sessionString) return { success: false };
 
       // Ưu tiên tái sử dụng active listener client (KHÔNG tạo client mới)
       let client: TelegramClient | null = null;
@@ -215,20 +218,28 @@ export class TelegramBridgeService {
 
       this.logger.log(`[TG-SEND] peerId="${peerId}" → cleanId="${cleanId}" isGroup=${isGroup}`);
 
+      let lastMessageId: string | undefined;
+
       if (mediaUrl) {
         // Gửi ảnh media
-        await client.sendFile(resolvedPeer, { file: mediaUrl, caption: content || '' }).catch((err) => {
+        const mediaMsg = await client.sendFile(resolvedPeer, { file: mediaUrl, caption: content || '' }).catch((err) => {
           this.logger.warn(`[TG-SEND] sendFile error: ${err?.message || err}`);
+          return null;
         });
+        if (mediaMsg && mediaMsg.id != null) lastMessageId = String(mediaMsg.id);
 
         // Nếu có văn bản đi kèm, luôn gửi thêm tin nhắn văn bản độc lập để đảm bảo Telegram luôn nhận đủ 100% nội dung sản phẩm
         if (content && content.trim()) {
-          await client.sendMessage(resolvedPeer, { message: content }).catch((err) => {
+          const textMsg = await client.sendMessage(resolvedPeer, { message: content }).catch((err) => {
             this.logger.warn(`[TG-SEND] sendMessage content error: ${err?.message || err}`);
+            return null;
           });
+          // Ưu tiên text message ID (user đọc cái này trước).
+          if (textMsg && textMsg.id != null) lastMessageId = String(textMsg.id);
         }
       } else if (content) {
-        await client.sendMessage(resolvedPeer, { message: content });
+        const textMsg = await client.sendMessage(resolvedPeer, { message: content });
+        if (textMsg && textMsg.id != null) lastMessageId = String(textMsg.id);
       }
 
       // CHỈ disconnect nếu là client tạm (không phải listener client)
@@ -236,10 +247,11 @@ export class TelegramBridgeService {
         await client.disconnect().catch(() => {});
       }
 
-      return true;
+      return { success: true, remoteId: lastMessageId };
     } catch (err) {
       this.logger.error(`Failed to send Telegram message to ${peerId}:`, err);
-      return false;
+      // Phase 1: throw error để OutboundProcessor xử lý (retry/DLQ).
+      throw err;
     }
   }
 

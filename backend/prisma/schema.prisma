@@ -55,9 +55,9 @@ model User {
   /// round-robin công bằng (ai lâu chưa nhận được ưu tiên trước).
   lastAutoAssignedAt         DateTime?
 
-  channelAccess StaffChannelAccess[]
-  assignedConversations Conversation[] @relation("AssignedUser")
-  assignedTasks Task[] @relation("TaskAssignee")
+  channelAccess         StaffChannelAccess[]
+  assignedConversations Conversation[]       @relation("AssignedUser")
+  assignedTasks         Task[]               @relation("TaskAssignee")
 
   @@unique([tenantId, username])
   @@unique([tenantId, email])
@@ -126,43 +126,43 @@ model RefreshToken {
 // ── Tenant & Billing ─────────────────
 
 model Tenant {
-  id           String          @id @default(uuid())
+  id           String    @id @default(uuid())
   name         String
-  slug         String          @unique
+  slug         String    @unique
   packageId    Int?
-  package      Package?        @relation("TenantPackage", fields: [packageId], references: [id])
+  package      Package?  @relation("TenantPackage", fields: [packageId], references: [id])
   paidUntil    DateTime?
   trialEndsAt  DateTime?
-  hasUsedTrial Boolean         @default(false)
-  isActive     Boolean         @default(true)
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  hasUsedTrial Boolean   @default(false)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   // ── Forced Package / Ép gói cước bởi Admin ──
-  forcedPackageId   Int?
-  forcedPackage     Package?        @relation("TenantForcedPackage", fields: [forcedPackageId], references: [id])
-  forcedType        String?         // 'free' | 'trial' | 'pro' | 'enterprise'
-  forcedUntil       DateTime?       // Thời điểm hết hạn ép gói (null = không ép)
-  forcedAt          DateTime?       // Thời điểm admin thực hiện ép gói
-  forcedReason      String?         // Ghi chú lý do ép gói (tùy chọn)
+  forcedPackageId Int?
+  forcedPackage   Package?  @relation("TenantForcedPackage", fields: [forcedPackageId], references: [id])
+  forcedType      String? // 'free' | 'trial' | 'pro' | 'enterprise'
+  forcedUntil     DateTime? // Thời điểm hết hạn ép gói (null = không ép)
+  forcedAt        DateTime? // Thời điểm admin thực hiện ép gói
+  forcedReason    String? // Ghi chú lý do ép gói (tùy chọn)
 
-  users        User[]
-  settings     TenantSetting[]
-  aiConfig     AiConfig?
-  aiPersonas   AiPersona[]
-  aiScenarios  AiScenario[]
-  aiAuditLogs         AiAuditLog[]
-  antiBanConfig       AntiBanConfig?
-  broadcastCampaigns  BroadcastCampaign[]
-  followUpRules       FollowUpRule[]
-  birthdayConfig      BirthdayConfig?
+  users              User[]
+  settings           TenantSetting[]
+  aiConfig           AiConfig?
+  aiPersonas         AiPersona[]
+  aiScenarios        AiScenario[]
+  aiAuditLogs        AiAuditLog[]
+  antiBanConfig      AntiBanConfig?
+  broadcastCampaigns BroadcastCampaign[]
+  followUpRules      FollowUpRule[]
+  birthdayConfig     BirthdayConfig?
 }
 
 model Package {
   id                  Int            @id @default(autoincrement())
   name                String // free, pro, enterprise
   slug                String?        @unique // stable URL-friendly identifier (free, pro, enterprise)
-  description         String?        // mô tả ngắn hiển thị trên thẻ gói
+  description         String? // mô tả ngắn hiển thị trên thẻ gói
   sortOrder           Int            @default(0) // thứ tự hiển thị (nhỏ = trước)
   isActive            Boolean        @default(true) // ẩn/hiện gói trên landing
   badge               String         @default("none") // none | recommended | bestseller | saver
@@ -195,19 +195,19 @@ model TenantSetting {
 model PaymentOrder {
   id         String    @id @default(uuid())
   tenantId   String
-  userId     String    // User thực hiện thanh toán
+  userId     String // User thực hiện thanh toán
   packageId  Int
   months     Int       @default(1)
   amount     Int // VND
   method     String    @default("sepay_vietqr")
   status     String    @default("pending") // pending, paid, expired, cancelled
   orderCode  String    @unique // Mã thanh toán unique (VCxxxxx) — match nội dung CK
-  txnRef     String?   // Mã giao dịch từ Sepay
-  sepayTxnId String?   // ID giao dịch trên Sepay
+  txnRef     String? // Mã giao dịch từ Sepay
+  sepayTxnId String? // ID giao dịch trên Sepay
   paidAt     DateTime?
-  expiresAt  DateTime  // Thời hạn đơn hàng (15 phút)
+  expiresAt  DateTime // Thời hạn đơn hàng (15 phút)
   type       String    @default("new") // new, renew, upgrade
-  metadata   Json?     // { bankName, accountNumber, qrUrl }
+  metadata   Json? // { bankName, accountNumber, qrUrl }
   createdAt  DateTime  @default(now())
 
   @@index([tenantId])
@@ -260,56 +260,56 @@ model Channel {
 // ── Inbox ────────────────────────────
 
 model Conversation {
-  id               String            @id @default(uuid())
-  tenantId         String
-  channelId        String
-  customerId       String?
-  platform         String
-  remoteId         String // ID hội thoại trên nền tảng gốc (UID hoặc GroupID)
-  title            String?
-  avatarUrl        String? // Avatar hội thoại — với chat nhóm là ảnh nhóm; chat riêng để null (dùng Customer.avatarUrl)
-  isGroup          Boolean           @default(false)
+  id                 String              @id @default(uuid())
+  tenantId           String
+  channelId          String
+  customerId         String?
+  platform           String
+  remoteId           String // ID hội thoại trên nền tảng gốc (UID hoặc GroupID)
+  title              String?
+  avatarUrl          String? // Avatar hội thoại — với chat nhóm là ảnh nhóm; chat riêng để null (dùng Customer.avatarUrl)
+  isGroup            Boolean             @default(false)
   /// Mảng nhãn dạng JSON cũ (đang được migrate sang bảng ConversationTag).
   /// Giữ tạm 30 ngày để đảm bảo backward compatibility, sau đó sẽ drop.
   /// @deprecated sử dụng ConversationTag relation + tagIds cache column.
-  tags             Json?
+  tags               Json?
   /// Cache array Tag.id để filter nhanh (GIN indexed). Auto-sync với ConversationTag.
-  tagIds           Int[]             @default([])
-  lastMessageAt    DateTime?
-  lastMessageText  String?
-  unreadCount      Int               @default(0)
-  isPinned         Boolean           @default(false)
-  isArchived       Boolean           @default(false)
-  isMuted          Boolean           @default(false) // Tắt nhận tin từ riêng cuộc hội thoại này
-  isDeleted        Boolean           @default(false) // Xóa mềm cuộc hội thoại
-  deletedAt        DateTime?
-  isResolved       Boolean           @default(false) // Đánh dấu đã xử lý / hoàn tất hỗ trợ
-  resolvedAt       DateTime?
-  resolvedBy       String?
-  aiEnabled        Boolean?          // Bật/tắt riêng AI cho cuộc hội thoại này (null = kế thừa Channel)
+  tagIds             Int[]               @default([])
+  lastMessageAt      DateTime?
+  lastMessageText    String?
+  unreadCount        Int                 @default(0)
+  isPinned           Boolean             @default(false)
+  isArchived         Boolean             @default(false)
+  isMuted            Boolean             @default(false) // Tắt nhận tin từ riêng cuộc hội thoại này
+  isDeleted          Boolean             @default(false) // Xóa mềm cuộc hội thoại
+  deletedAt          DateTime?
+  isResolved         Boolean             @default(false) // Đánh dấu đã xử lý / hoàn tất hỗ trợ
+  resolvedAt         DateTime?
+  resolvedBy         String?
+  aiEnabled          Boolean? // Bật/tắt riêng AI cho cuộc hội thoại này (null = kế thừa Channel)
   // P2 (Khóa hội thoại VIP): khi khóa, mọi quy trình TỰ ĐỘNG (auto-assignment,
   // auto-unassign khi nhân viên bị vô hiệu hóa, self-claim) phải bỏ qua hội
   // thoại này. Chỉ orgadmin/manager khóa/mở khóa được và vẫn thao tác tay bình
   // thường (gán/chuyển) dù đang khóa — cờ này chỉ chặn các quy trình tự động.
-  isLocked         Boolean           @default(false)
-  lockedBy         String?
-  lockedAt         DateTime?
+  isLocked           Boolean             @default(false)
+  lockedBy           String?
+  lockedAt           DateTime?
   // P2 (SLA tracking): đặt khi assignedUserId chuyển từ null → có giá trị (bắt
   // đầu 1 chu kỳ chờ phản hồi mới). firstRespondedAt set khi nhân viên gửi tin
   // outbound đầu tiên của chu kỳ đó. slaEscalatedAt chặn báo lặp lại mỗi lần cron chạy.
   firstResponseDueAt DateTime?
   firstRespondedAt   DateTime?
   slaEscalatedAt     DateTime?
-  assignedUserId   String?
-  customer         Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  assignedUser     User?             @relation("AssignedUser", fields: [assignedUserId], references: [id], onDelete: SetNull)
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-  messages         Message[]
-  conversationTags ConversationTag[]
-  scheduledMessages ScheduledMessage[]
-  assignmentHistory AssignmentHistory[]
-  orders            Order[]
+  assignedUserId     String?
+  customer           Customer?           @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  assignedUser       User?               @relation("AssignedUser", fields: [assignedUserId], references: [id], onDelete: SetNull)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  messages           Message[]
+  conversationTags   ConversationTag[]
+  scheduledMessages  ScheduledMessage[]
+  assignmentHistory  AssignmentHistory[]
+  orders             Order[]
 
   // Chặn duplicate Conversation cho cùng 1 thread (chat riêng hoặc nhóm) trên cùng
   // channel — trước đây receiveInboundMessage() dùng pattern findFirst() rồi mới
@@ -329,31 +329,47 @@ model Conversation {
 }
 
 model Message {
-  id               String       @id @default(uuid())
+  id               String        @id @default(uuid())
   tenantId         String
   conversationId   String
-  conversation     Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  conversation     Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   platform         String
   remoteId         String?
   direction        String // inbound, outbound
-  contentType      String       @default("text") // text, image, voice, video, file, sticker, call
+  contentType      String        @default("text") // text, image, voice, video, file, sticker, call
   content          String?
   mediaUrl         String?
-  isAiGenerated    Boolean      @default(false)
+  isAiGenerated    Boolean       @default(false)
   aiPersonaVersion String?
   senderName       String?
   senderAvatar     String?
-  isRevoked        Boolean      @default(false)
-  isPinned         Boolean      @default(false)
-  reactions        Json?        // [{emoji: "❤️", userId: "...", userName: "..."}, ...]
-  replyToId        String?      // ID tin nhắn đang trả lời
-  forwardedFromId  String?      // ID tin nhắn gốc được chuyển tiếp
-  metadata         Json?        // Metadata cấu trúc cho tin nhắn rich (file size/ext, location lat/lon, contact phone/avatar, sticker ID)
-  createdAt        DateTime     @default(now())
+  isRevoked        Boolean       @default(false)
+  isPinned         Boolean       @default(false)
+  reactions        Json? // [{emoji: "❤️", userId: "...", userName: "..."}, ...]
+  replyToId        String? // ID tin nhắn đang trả lời
+  forwardedFromId  String? // ID tin nhắn gốc được chuyển tiếp
+  metadata         Json? // Metadata cấu trúc cho tin nhắn rich (file size/ext, location lat/lon, contact phone/avatar, sticker ID)
+  // Phase 1 (Webhook Production Architecture): trạng thái gửi outbound qua outbox pattern.
+  // pending = đã ghi DB, đang chờ worker gửi qua platform API.
+  // sent    = platform API xác nhận thành công.
+  // failed  = retry hết attempts hoặc non-retryable error.
+  status           MessageStatus @default(pending)
+  error            String? // Lý do fail (chỉ khi status = failed)
+  createdAt        DateTime      @default(now())
 
   @@index([conversationId, createdAt])
   @@index([tenantId])
   @@index([tenantId, remoteId])
+  @@index([tenantId, status]) // cho cleanup & monitoring query
+  @@index([status, createdAt]) // cho DLQ/cleanup cron scan failed messages
+}
+
+/// Trạng thái gửi tin outbound. Inbound messages luôn ở 'sent' (đã có sẵn từ
+/// platform). Default 'pending' cho outbound — outbox pattern.
+enum MessageStatus {
+  pending
+  sent
+  failed
 }
 
 // ── Assignment History (P0 giao việc) ────────
@@ -386,12 +402,12 @@ model AssignmentHistory {
 // trước khi lưu Message. Nếu row trùng → skip (return false).
 // Cleanup: scheduled job xoá rows > 30 ngày (sẽ thêm ở cron module sau).
 model WebhookEvent {
-  id          String   @id @default(uuid())
-  tenantId    String
-  channelId   String?
-  platform    String // facebook | zalo | telegram
-  externalId  String // msgId từ platform (vd: Facebook mid, Telegram update_id, Zalo msgId)
-  receivedAt  DateTime @default(now())
+  id         String   @id @default(uuid())
+  tenantId   String
+  channelId  String?
+  platform   String // facebook | zalo | telegram
+  externalId String // msgId từ platform (vd: Facebook mid, Telegram update_id, Zalo msgId)
+  receivedAt DateTime @default(now())
 
   @@unique([platform, externalId])
   @@index([tenantId])
@@ -401,39 +417,39 @@ model WebhookEvent {
 // ── Customer & CRM ───────────────────
 
 model Customer {
-  id             String                @id @default(uuid())
-  tenantId       String
-  channelId      String?
-  platform       String?
-  remoteId       String? // UID trên nền tảng
-  name           String?
-  phone          String?
-  gender         String?
-  dateOfBirth    DateTime?
-  avatarUrl      String?
-  pipelineStage  String                @default("new") // new, contacted, interested, quoted, closed, lost
-  estimatedValue Int? // VND
-  assignedUserId String?
+  id                 String                @id @default(uuid())
+  tenantId           String
+  channelId          String?
+  platform           String?
+  remoteId           String? // UID trên nền tảng
+  name               String?
+  phone              String?
+  gender             String?
+  dateOfBirth        DateTime?
+  avatarUrl          String?
+  pipelineStage      String                @default("new") // new, contacted, interested, quoted, closed, lost
+  estimatedValue     Int? // VND
+  assignedUserId     String?
   /// Lúc customer được gán cho assignedUserId hiện tại — null khi chưa từng gán/đã bỏ gán.
-  assignedAt     DateTime?
+  assignedAt         DateTime?
   /// Lúc assignedUserId hiện tại MỞ trang chi tiết khách hàng này lần đầu sau khi
   /// được gán — dùng cho màn "Giao việc" (theo dõi đã xem/chưa xem). Reset về null
   /// mỗi khi gán lại cho người khác.
   assignmentViewedAt DateTime?
-  isFriend       Boolean               @default(false)
-  isDeleted      Boolean               @default(false) // Xóa mềm khách hàng
-  deletedAt      DateTime?
-  lastContactAt  DateTime?
-  createdAt      DateTime              @default(now())
-  updatedAt      DateTime              @updatedAt
+  isFriend           Boolean               @default(false)
+  isDeleted          Boolean               @default(false) // Xóa mềm khách hàng
+  deletedAt          DateTime?
+  lastContactAt      DateTime?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
   /// Denormalized cache cho fast ?tagId=&tagMode= filtering (GIN indexed).
-  tagIds         Int[]                 @default([])
-  tags           CustomerTag[]
-  notes          CustomerNote[]
-  groups         CustomerGroupMember[]
-  conversations  Conversation[]
-  tasks          Task[]
-  orders         Order[]
+  tagIds             Int[]                 @default([])
+  tags               CustomerTag[]
+  notes              CustomerNote[]
+  groups             CustomerGroupMember[]
+  conversations      Conversation[]
+  tasks              Task[]
+  orders             Order[]
 
   // Chặn duplicate Customer cho cùng 1 người trên cùng platform — cùng lý do với
   // Conversation ở trên (race condition trong receiveInboundMessage()).
@@ -729,33 +745,33 @@ model Product {
 
 // ── Retail Orders (Đơn hàng bán lẻ / Chốt đơn) ───────
 model Order {
-  id              String        @id @default(uuid())
+  id              String   @id @default(uuid())
   tenantId        String
-  orderCode       String        // Mã đơn: DH-XXXXXX
+  orderCode       String // Mã đơn: DH-XXXXXX
   channelId       String?
   conversationId  String?
   customerId      String?
   customerName    String
   customerPhone   String
   customerAddress String?
-  items           Json          // [{ productId, productCode, productName, price, quantity, imageUrl }]
-  totalAmount     Int           @default(0) // Tổng tiền hàng (VND)
-  shippingFee     Int           @default(0) // Phí vận chuyển (VND)
-  discountAmount  Int           @default(0) // Giảm giá (VND)
-  finalAmount     Int           @default(0) // Số tiền thực thu (VND)
-  paymentMethod   String        @default("COD") // COD, BANK_TRANSFER, CASH
-  paymentStatus   String        @default("UNPAID") // UNPAID, PAID
-  status          String        @default("PENDING") // PENDING, PROCESSING, SHIPPING, COMPLETED, CANCELLED
-  source          String        @default("AI") // AI | STAFF
+  items           Json // [{ productId, productCode, productName, price, quantity, imageUrl }]
+  totalAmount     Int      @default(0) // Tổng tiền hàng (VND)
+  shippingFee     Int      @default(0) // Phí vận chuyển (VND)
+  discountAmount  Int      @default(0) // Giảm giá (VND)
+  finalAmount     Int      @default(0) // Số tiền thực thu (VND)
+  paymentMethod   String   @default("COD") // COD, BANK_TRANSFER, CASH
+  paymentStatus   String   @default("UNPAID") // UNPAID, PAID
+  status          String   @default("PENDING") // PENDING, PROCESSING, SHIPPING, COMPLETED, CANCELLED
+  source          String   @default("AI") // AI | STAFF
   note            String?
-  createdById     String?       // userId nếu do nhân viên tạo
-  assignedStaffId String?       // Nhân viên tiếp nhận xử lý
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  createdById     String? // userId nếu do nhân viên tạo
+  assignedStaffId String? // Nhân viên tiếp nhận xử lý
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
-  conversation    Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
-  customer        Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  channel         Channel?      @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  customer     Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  channel      Channel?      @relation(fields: [channelId], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, orderCode])
   @@index([tenantId])
@@ -789,50 +805,50 @@ model ScheduledMessage {
 // ── AI Assistant Module ──────────────────────
 
 model AiConfig {
-  id                     String   @id @default(uuid())
-  tenantId               String   @unique
-  tenant                 Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  
+  id       String @id @default(uuid())
+  tenantId String @unique
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
   // Master switch
-  masterEnabled          Boolean  @default(false)
-  
+  masterEnabled Boolean @default(false)
+
   // Provider & Credentials
-  provider               String   @default("gemini") // gemini, openai, claude
-  encryptedApiKey        String?  // AES-256-GCM encrypted
-  model                  String   @default("gemini-2.0-flash")
-  
+  provider        String  @default("gemini") // gemini, openai, claude
+  encryptedApiKey String? // AES-256-GCM encrypted
+  model           String  @default("gemini-2.0-flash")
+
   // Behaviors & HITL
-  contextMessageCount    Int      @default(30)
-  autoReplyLevel         String   @default("L1") // L1: Suggest/Draft, L2: Auto-send
-  typingDelayMinSeconds  Int      @default(2)
-  typingDelayMaxSeconds  Int      @default(5)
-  handoverOnComplaint    Boolean  @default(true) // Tự chuyển người thật khi khách phàn nàn
-  
+  contextMessageCount   Int     @default(30)
+  autoReplyLevel        String  @default("L1") // L1: Suggest/Draft, L2: Auto-send
+  typingDelayMinSeconds Int     @default(2)
+  typingDelayMaxSeconds Int     @default(5)
+  handoverOnComplaint   Boolean @default(true) // Tự chuyển người thật khi khách phàn nàn
+
   // Product Catalog Grounding
-  productSearchEnabled   Boolean  @default(true)
-  maxProductResults      Int      @default(3)
-  prioritizeFeatured     Boolean  @default(true)
-  allowedCategories      String[] @default([]) // Empty = tất cả danh mục
-  
+  productSearchEnabled Boolean  @default(true)
+  maxProductResults    Int      @default(3)
+  prioritizeFeatured   Boolean  @default(true)
+  allowedCategories    String[] @default([]) // Empty = tất cả danh mục
+
   // Exclusions
   excludedPipelineStages String[] @default(["closed", "lost"])
   excludedTags           Int[]    @default([]) // Tag IDs
-  
+
   // Auto KB Curate
-  autoKbEnabled          Boolean  @default(false)
-  cronHour               String   @default("23:00")
-  costCapPerDay          Float    @default(0.5)
-  minMessagesPerConv     Int      @default(10)
-  lookbackHours          Int      @default(24)
+  autoKbEnabled      Boolean @default(false)
+  cronHour           String  @default("23:00")
+  costCapPerDay      Float   @default(0.5)
+  minMessagesPerConv Int     @default(10)
+  lookbackHours      Int     @default(24)
 
   // Anti-Spam & Debounce
-  messageDebounceSeconds Int      @default(5)
-  aiCooldownSeconds      Int      @default(30)
-  aiMaxPerHourPerChannel Int      @default(30)
-  aiMaxPerDayPerTenant   Int      @default(200)
+  messageDebounceSeconds Int @default(5)
+  aiCooldownSeconds      Int @default(30)
+  aiMaxPerHourPerChannel Int @default(30)
+  aiMaxPerDayPerTenant   Int @default(200)
 
-  createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([tenantId])
 }
@@ -842,7 +858,7 @@ model AiPersona {
   tenantId     String
   tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   scope        String   @default("shared") // "shared", "base", "channel"
-  channelId    String?  // Gắn riêng với 1 channel nếu scope="channel"
+  channelId    String? // Gắn riêng với 1 channel nếu scope="channel"
   name         String
   rolePrompt   String   @db.Text
   tonePrompt   String   @db.Text
@@ -859,19 +875,19 @@ model AiPersona {
 }
 
 model AiScenario {
-  id          String   @id @default(uuid())
-  tenantId    String
-  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  name        String
-  matchType   String   @default("keyword") // "keyword" | "semantic"
-  keywords    String[] @default([])
-  answer      String   @db.Text
-  channelId   String?  // null = all channels
-  priority    Int      @default(0)
-  isActive    Boolean  @default(true)
-  createdBy   String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String
+  matchType String   @default("keyword") // "keyword" | "semantic"
+  keywords  String[] @default([])
+  answer    String   @db.Text
+  channelId String? // null = all channels
+  priority  Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([tenantId, isActive, priority])
 }
@@ -885,12 +901,12 @@ model AiAuditLog {
   channelId         String?
   provider          String
   model             String
-  level             String   // L1, L2
+  level             String // L1, L2
   promptTokens      Int      @default(0)
   completionTokens  Int      @default(0)
   totalCostUsd      Float    @default(0)
   latencyMs         Int      @default(0)
-  toolCalls         Json?    // Chi tiết câu lệnh query SP và tham số
+  toolCalls         Json? // Chi tiết câu lệnh query SP và tham số
   matchedScenarioId String?
   generatedReply    String   @db.Text
   status            String   @default("sent") // "suggested", "sent", "rejected", "edited", "failed"
@@ -907,11 +923,11 @@ model AiAuditLog {
 model KnowledgeDocument {
   id         String          @id @default(uuid())
   tenantId   String
-  sourceType String          // "product" | "custom" | "faq" | "persona"
-  sourceId   String?         // Product.id hoặc null nếu custom
+  sourceType String // "product" | "custom" | "faq" | "persona"
+  sourceId   String? // Product.id hoặc null nếu custom
   title      String
   content    String          @db.Text
-  metadata   Json?           // { productCode, category, price, ... }
+  metadata   Json? // { productCode, category, price, ... }
   isActive   Boolean         @default(true)
   createdAt  DateTime        @default(now())
   updatedAt  DateTime        @updatedAt
@@ -923,15 +939,15 @@ model KnowledgeDocument {
 
 /// Chunk đã embedding — lưu vector pgvector native (1536 dimensions)
 model DocumentChunk {
-  id         String                                @id @default(uuid())
+  id         String                       @id @default(uuid())
   documentId String
-  document   KnowledgeDocument                     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  document   KnowledgeDocument            @relation(fields: [documentId], references: [id], onDelete: Cascade)
   tenantId   String
-  chunkIndex Int                                   @default(0)
-  content    String                                @db.Text
-  tokenCount Int                                   @default(0)
+  chunkIndex Int                          @default(0)
+  content    String                       @db.Text
+  tokenCount Int                          @default(0)
   embedding  Unsupported("vector(1536)")?
-  createdAt  DateTime                              @default(now())
+  createdAt  DateTime                     @default(now())
 
   @@index([tenantId])
   @@index([documentId])
@@ -939,60 +955,60 @@ model DocumentChunk {
 
 // ── Anti-Ban Configuration ──────────────────────
 model AntiBanConfig {
-  id                      String   @id @default(uuid())
-  tenantId                String   @unique
-  tenant                  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  enabled                 Boolean  @default(true)
-  workHoursEnabled        Boolean  @default(true)
-  workHoursFrom           String   @default("07:00 AM")
-  workHoursTo             String   @default("11:30 PM")
-  dailyCapOut             Int      @default(500)
-  minIntervalSec          Int      @default(3)
-  warmUpDays              Int      @default(40)
-  warmUpCapDays1to7       Int      @default(58)
-  warmUpCapDays8to40      Int      @default(500)
-  burstMaxMessages        Int      @default(40)
-  burstSec                Int      @default(240)
-  duplicateMaxCustomers   Int      @default(5)
-  duplicateSec            Int      @default(3600)
-  phoneLookupMaxPer10Min  Int      @default(5)
-  bannerBurstRed          Int      @default(8)
-  bannerCapPercentRed     Int      @default(80)
-  bannerCapPercentYellow  Int      @default(50)
-  createdAt               DateTime @default(now())
-  updatedAt               DateTime @updatedAt
+  id                     String   @id @default(uuid())
+  tenantId               String   @unique
+  tenant                 Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  enabled                Boolean  @default(true)
+  workHoursEnabled       Boolean  @default(true)
+  workHoursFrom          String   @default("07:00 AM")
+  workHoursTo            String   @default("11:30 PM")
+  dailyCapOut            Int      @default(500)
+  minIntervalSec         Int      @default(3)
+  warmUpDays             Int      @default(40)
+  warmUpCapDays1to7      Int      @default(58)
+  warmUpCapDays8to40     Int      @default(500)
+  burstMaxMessages       Int      @default(40)
+  burstSec               Int      @default(240)
+  duplicateMaxCustomers  Int      @default(5)
+  duplicateSec           Int      @default(3600)
+  phoneLookupMaxPer10Min Int      @default(5)
+  bannerBurstRed         Int      @default(8)
+  bannerCapPercentRed    Int      @default(80)
+  bannerCapPercentYellow Int      @default(50)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
 
   @@index([tenantId])
 }
 
 // ── Broadcast Campaign ──────────────────────
 model BroadcastCampaign {
-  id              String               @id @default(uuid())
+  id              String    @id @default(uuid())
   tenantId        String
-  tenant          Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   name            String
-  type            String               @default("text") // text, image, mixed
-  platform        String               @default("all") // zalo, facebook, telegram, all
-  channelId       String?              // specific channel ID, null = all
-  audienceType    String               @default("all") // all, tag, group, custom
-  audienceFilter  Json?                // { tagIds: [], groupIds: [], customerIds: [], gender: "all" }
-  messageContent  String?              @db.Text
+  type            String    @default("text") // text, image, mixed
+  platform        String    @default("all") // zalo, facebook, telegram, all
+  channelId       String? // specific channel ID, null = all
+  audienceType    String    @default("all") // all, tag, group, custom
+  audienceFilter  Json? // { tagIds: [], groupIds: [], customerIds: [], gender: "all" }
+  messageContent  String?   @db.Text
   mediaUrl        String?
   scheduledAt     DateTime?
-  isImmediate     Boolean              @default(false)
-  intervalSeconds Int                  @default(3)
-  status          String               @default("draft") // draft, scheduled, running, paused, completed, failed, cancelled
-  totalRecipients Int                  @default(0)
-  sentCount       Int                  @default(0)
-  failedCount     Int                  @default(0)
+  isImmediate     Boolean   @default(false)
+  intervalSeconds Int       @default(3)
+  status          String    @default("draft") // draft, scheduled, running, paused, completed, failed, cancelled
+  totalRecipients Int       @default(0)
+  sentCount       Int       @default(0)
+  failedCount     Int       @default(0)
   createdBy       String
   startedAt       DateTime?
   completedAt     DateTime?
   errorMessage    String?
-  createdAt       DateTime             @default(now())
-  updatedAt       DateTime             @updatedAt
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
-  recipients      BroadcastRecipient[]
+  recipients BroadcastRecipient[]
 
   @@index([tenantId, status])
   @@index([tenantId, createdAt])
@@ -1000,14 +1016,14 @@ model BroadcastCampaign {
 }
 
 model BroadcastRecipient {
-  id           String             @id @default(uuid())
+  id           String            @id @default(uuid())
   campaignId   String
-  campaign     BroadcastCampaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaign     BroadcastCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   customerId   String
-  status       String             @default("pending") // pending, sent, failed, skipped
+  status       String            @default("pending") // pending, sent, failed, skipped
   sentAt       DateTime?
   errorMessage String?
-  createdAt    DateTime           @default(now())
+  createdAt    DateTime          @default(now())
 
   @@unique([campaignId, customerId])
   @@index([campaignId, status])
@@ -1015,37 +1031,37 @@ model BroadcastRecipient {
 
 // ── Follow-up Automation ──────────────────────
 model FollowUpRule {
-  id              String        @id @default(uuid())
+  id              String   @id @default(uuid())
   tenantId        String
-  tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   name            String
-  condition       String        @default("no_reply") // no_reply, no_inbound, custom
-  delayHours      Int           @default(24)
-  maxTimes        Int           @default(1)
-  steps           Json?         // [{ stepNumber: 1, delayHours: 24, content: "...", mediaUrl: "..." }]
-  messageTemplate String?       @db.Text
-  channelIds      String[]      @default([]) // [] = all
-  excludeTagIds   Int[]         @default([]) // [] = none, các nhãn cần bỏ qua không gửi follow-up
-  isEnabled       Boolean       @default(true)
+  condition       String   @default("no_reply") // no_reply, no_inbound, custom
+  delayHours      Int      @default(24)
+  maxTimes        Int      @default(1)
+  steps           Json? // [{ stepNumber: 1, delayHours: 24, content: "...", mediaUrl: "..." }]
+  messageTemplate String?  @db.Text
+  channelIds      String[] @default([]) // [] = all
+  excludeTagIds   Int[]    @default([]) // [] = none, các nhãn cần bỏ qua không gửi follow-up
+  isEnabled       Boolean  @default(true)
   createdBy       String
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
-  logs            FollowUpLog[]
+  logs FollowUpLog[]
 
   @@index([tenantId, isEnabled])
 }
 
 model FollowUpLog {
-  id             String        @id @default(uuid())
+  id             String       @id @default(uuid())
   tenantId       String
   ruleId         String
-  rule           FollowUpRule  @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  rule           FollowUpRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
   conversationId String
   customerId     String?
-  stepNumber     Int           @default(1)
-  sentAt         DateTime      @default(now())
-  status         String        @default("sent") // sent, failed
+  stepNumber     Int          @default(1)
+  sentAt         DateTime     @default(now())
+  status         String       @default("sent") // sent, failed
   errorMessage   String?
 
   @@index([tenantId, ruleId, conversationId])
@@ -1075,7 +1091,7 @@ model BirthdayLog {
   tenantId     String
   customerId   String
   channelId    String
-  year         Int      // Năm gửi (ví dụ: 2026)
+  year         Int // Năm gửi (ví dụ: 2026)
   sentAt       DateTime @default(now())
   status       String   @default("sent") // sent, failed
   errorMessage String?
@@ -1092,11 +1108,11 @@ model CommentAutoReplyConfig {
   id           String   @id @default(uuid())
   tenantId     String
   channelId    String   @unique // 1 channel → 1 config
-  platform     String   // 'facebook' | 'instagram'
+  platform     String // 'facebook' | 'instagram'
   enabled      Boolean  @default(false)
   keywords     String[] @default([]) // Empty = tất cả comment
   publicReply  String   @default("") // Nội dung rep công khai dưới comment
-  privateReply String?  // (Tùy chọn) Gửi DM riêng cho người comment
+  privateReply String? // (Tùy chọn) Gửi DM riêng cho người comment
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -1106,26 +1122,26 @@ model CommentAutoReplyConfig {
 // ── SuperAdmin & Platform Management ──────────────────────
 
 model AdminBanner {
-  id               String    @id @default(uuid())
-  title            String
-  description      String?
-  type             String    @default("image_gif") // image_gif, running_text, rich_content, image_slider
-  imageUrl         String?
-  fallbackImageUrl String?
-  sliderImages     Json?     // [{ imageUrl: string, title?: string, description?: string, linkUrl?: string, ctaText?: string }]
-  sliderInterval   Int?      @default(4) // Số giây chuyển slide (mặc định 4s)
-  marqueeText      String?   @db.Text
-  marqueeSpeed     Int?      @default(25)
-  backgroundColor  String?   @default("#1E1B4B")
-  textColor        String?   @default("#FFFFFF")
-  ctaText          String?
-  ctaLink          String?
-  linkUrl          String?
-  position         String    @default("dashboard_inline") // top_header, popup_modal, dashboard_inline, login, landing
-  targetAudience   String    @default("all") // all, free_only, pro_only, enterprise_only, specific_tenants
-  targetTenantIds  String[]  @default([])
-  priority         Int       @default(0)
-  isActive         Boolean   @default(true)
+  id                     String    @id @default(uuid())
+  title                  String
+  description            String?
+  type                   String    @default("image_gif") // image_gif, running_text, rich_content, image_slider
+  imageUrl               String?
+  fallbackImageUrl       String?
+  sliderImages           Json? // [{ imageUrl: string, title?: string, description?: string, linkUrl?: string, ctaText?: string }]
+  sliderInterval         Int?      @default(4) // Số giây chuyển slide (mặc định 4s)
+  marqueeText            String?   @db.Text
+  marqueeSpeed           Int?      @default(25)
+  backgroundColor        String?   @default("#1E1B4B")
+  textColor              String?   @default("#FFFFFF")
+  ctaText                String?
+  ctaLink                String?
+  linkUrl                String?
+  position               String    @default("dashboard_inline") // top_header, popup_modal, dashboard_inline, login, landing
+  targetAudience         String    @default("all") // all, free_only, pro_only, enterprise_only, specific_tenants
+  targetTenantIds        String[]  @default([])
+  priority               Int       @default(0)
+  isActive               Boolean   @default(true)
   closeable              Boolean   @default(true)
   autoCloseSeconds       Int?      @default(0)
   appearanceDelaySeconds Int?      @default(1) // Số giây trễ trước khi popup hiển thị (ví dụ: 0, 5, 10s)
@@ -1139,9 +1155,8 @@ model AdminBanner {
   mobileLayout           String?   @default("responsive_card") // responsive_card, bottom_sheet
   startDate              DateTime?
 
-
   endDate          DateTime?
-  displayTimeRange String?   // "08:00-22:00"
+  displayTimeRange String? // "08:00-22:00"
   daysOfWeek       Int[]     @default([0, 1, 2, 3, 4, 5, 6])
   impressions      Int       @default(0)
   clicks           Int       @default(0)
@@ -1153,14 +1168,13 @@ model AdminBanner {
   @@index([startDate, endDate])
 }
 
-
 model EmailTemplate {
   id          String          @id @default(uuid())
   name        String
   subject     String
   htmlContent String          @db.Text
-  category    String          // welcome, promotion, event, warning, congrats, weekly_digest, monthly_digest, system
-  variables   Json?           // [{ key: "userName", description: "Tên người dùng" }]
+  category    String // welcome, promotion, event, warning, congrats, weekly_digest, monthly_digest, system
+  variables   Json? // [{ key: "userName", description: "Tên người dùng" }]
   isActive    Boolean         @default(true)
   createdBy   String
   createdAt   DateTime        @default(now())
@@ -1179,7 +1193,7 @@ model EmailCampaign {
   htmlContent       String           @db.Text
   type              String           @default("manual") // manual, auto_welcome, auto_warning, auto_congrats, weekly_digest, monthly_digest, re_engagement, trial_ending
   audienceType      String           @default("all") // all, by_package, by_status, specific_tenants, custom
-  audienceFilter    Json?            // { packageIds: [], statuses: [], tenantIds: [] }
+  audienceFilter    Json? // { packageIds: [], statuses: [], tenantIds: [] }
   targetAudience    String           @default("all") // all, new_users, long_time_free, pro_users, enterprise_users, just_subscribed, near_expiration, custom_tenants
   specificTenantIds String[]         @default([])
   recurrence        String           @default("none") // none, daily, weekly, monthly, yearly
@@ -1188,7 +1202,7 @@ model EmailCampaign {
   nextRunAt         DateTime?
   lastRunAt         DateTime?
   isRecurring       Boolean          @default(false)
-  recurringCron     String?          // e.g. "0 9 * * 1" for weekly Monday 9AM
+  recurringCron     String? // e.g. "0 9 * * 1" for weekly Monday 9AM
   status            String           @default("draft") // draft, scheduled, active, paused, sending, completed, failed, cancelled
   totalRecipients   Int              @default(0)
   sentCount         Int              @default(0)
@@ -1259,7 +1273,7 @@ model AiIndustryCategory {
   id        String               @id @default(uuid())
   name      String               @unique // Làm đẹp & Sức khỏe, Thời trang & May mặc, etc.
   slug      String               @unique
-  icon      String?              // Lucide icon name: Sparkles, Shirt, Smartphone, HeartPulse, Building, etc.
+  icon      String? // Lucide icon name: Sparkles, Shirt, Smartphone, HeartPulse, Building, etc.
   sortOrder Int                  @default(0)
   isActive  Boolean              @default(true)
   createdAt DateTime             @default(now())
@@ -1273,12 +1287,12 @@ model AiIndustryTemplate {
   id              String             @id @default(uuid())
   categoryId      String
   category        AiIndustryCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  title           String             // Spa, Massage & Thẩm mỹ viện
-  icon            String?            // Lucide icon name: Sparkles, Heart, Shirt, etc.
-  description     String             // Tối ưu tư vấn liệu trình chăm sóc da...
+  title           String // Spa, Massage & Thẩm mỹ viện
+  icon            String? // Lucide icon name: Sparkles, Heart, Shirt, etc.
+  description     String // Tối ưu tư vấn liệu trình chăm sóc da...
   systemPrompt    String             @db.Text // System prompt kịch bản chi tiết
-  sampleFAQs      Json?              // [{ question: "...", answer: "..." }]
-  sampleDialogues Json?              // [{ user: "...", assistant: "..." }]
+  sampleFAQs      Json? // [{ question: "...", answer: "..." }]
+  sampleDialogues Json? // [{ user: "...", assistant: "..." }]
   suggestedTone   String             @default("professional") // professional, enthusiastic, friendly, empathetic
   sortOrder       Int                @default(0)
   isActive        Boolean            @default(true)
@@ -1295,7 +1309,7 @@ model SystemNotification {
   content      String    @db.Text
   type         String    @default("info") // info, warning, critical, success
   targetType   String    @default("all") // all, specific_tenants, by_package
-  targetFilter Json?     // { tenantIds: [], packageIds: [] }
+  targetFilter Json? // { tenantIds: [], packageIds: [] }
   displayType  String    @default("bell") // bell, banner, popup
   linkUrl      String?
   isActive     Boolean   @default(true)
@@ -1305,7 +1319,7 @@ model SystemNotification {
   createdBy    String
   createdAt    DateTime  @default(now())
 
-  updatedAt    DateTime  @updatedAt
+  updatedAt DateTime @updatedAt
 
   @@index([isActive, type])
   @@index([scheduledAt])
@@ -1315,8 +1329,8 @@ model AdminAuditLog {
   id         String   @id @default(uuid())
   adminId    String
   adminEmail String?
-  action     String   // CREATE_TENANT, UPDATE_TENANT, IMPERSONATE, CHANGE_PACKAGE, SEND_CAMPAIGN, etc.
-  entityType String   // tenant, user, banner, campaign, package, system_config
+  action     String // CREATE_TENANT, UPDATE_TENANT, IMPERSONATE, CHANGE_PACKAGE, SEND_CAMPAIGN, etc.
+  entityType String // tenant, user, banner, campaign, package, system_config
   entityId   String?
   oldValue   Json?
   newValue   Json?
@@ -1332,13 +1346,13 @@ model AdminAuditLog {
 model SupportTicket {
   id          String        @id @default(uuid())
   tenantId    String
-  userId      String        // User requesting support
+  userId      String // User requesting support
   subject     String
   description String        @db.Text
   category    String        @default("general") // general, billing, bug, feature_request, security
   priority    String        @default("medium") // low, medium, high, critical
   status      String        @default("open") // open, in_progress, resolved, closed
-  assignedTo  String?       // SuperAdmin user ID
+  assignedTo  String? // SuperAdmin user ID
   resolvedAt  DateTime?
   closedAt    DateTime?
   createdAt   DateTime      @default(now())
@@ -1383,7 +1397,7 @@ model DemoBooking {
   phone         String
   email         String
   companyName   String?
-  businessScale String?   // small (< 5 nv), sme (5-20 nv), enterprise (> 20 nv)
+  businessScale String? // small (< 5 nv), sme (5-20 nv), enterprise (> 20 nv)
   notes         String?   @db.Text
   status        String    @default("pending") // pending, processing, completed, cancelled
   source        String?   @default("landing_banner")

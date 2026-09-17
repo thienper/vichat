@@ -11,9 +11,13 @@ import {
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { InjectQueue } from '@nestjs/bull';
+import type { Queue } from 'bull';
 import { Request, Response } from 'express';
 import { IgBridgeService } from './ig-bridge.service';
 import { Public } from '../../../shared/decorators/public.decorator';
+import { WEBHOOK_INGEST_QUEUE, WEBHOOK_JOB } from '../../../infra/queue/queue.constants';
 
 @Public()
 @Controller('channels/ig-bridge')
@@ -22,7 +26,21 @@ export class IgBridgeController {
 
   constructor(
     private readonly igBridgeService: IgBridgeService,
+    private readonly configService: ConfigService,
+    /**
+     * Phase 1: webhook-ingest queue. Có thể undefined nếu BULLMQ_ENABLED=false
+     * hoặc nếu QueueModule không wire queue → fallback về inline `.catch()` cũ.
+     */
+    @InjectQueue(WEBHOOK_INGEST_QUEUE) private readonly webhookQueue?: Queue,
   ) {}
+
+  /**
+   * Phase 1 kill switch: trả về true nếu cả config flag + queue đều sẵn sàng.
+   * Khi false → caller dùng legacy inline `.catch()` (backward compat).
+   */
+  private get bullmqEnabled(): boolean {
+    return this.configService.get<string>('BULLMQ_ENABLED', 'true') === 'true';
+  }
 
   /**
    * Trích xuất tenantId từ JWT token (giống FbBridgeController).
@@ -297,9 +315,27 @@ export class IgBridgeController {
     if (req.method === 'POST') {
       this.logger.log(`[IG Controller] 📩 Nhận Webhook POST: ${JSON.stringify(req.body)}`);
       res.status(HttpStatus.OK).send('EVENT_RECEIVED');
-      this.igBridgeService.handleIncomingWebhook(req.body).catch((err) => {
-        this.logger.error(`Lỗi xử lý IG webhook: ${err?.message || err}`);
-      });
+
+      // Phase 1 (Webhook Production Architecture): Enqueue job để worker xử lý.
+      // Fix F1: IG controller cũng phải enqueue y hệt FB — cùng Meta hub, cùng
+      // risk mất message khi server restart giữa xử lý.
+      // Fallback về inline `.catch()` nếu BULLMQ_ENABLED=false hoặc queue không wire.
+      if (this.bullmqEnabled && this.webhookQueue) {
+        this.webhookQueue.add(WEBHOOK_JOB.PROCESS_IG_EVENT, req.body).catch((err) => {
+          this.logger.error(
+            `[IG Controller] Không enqueue được webhook job: ${err?.message || err}. ` +
+            `Fallback về inline xử lý (có thể mất message nếu server restart).`,
+          );
+          this.igBridgeService.handleIncomingWebhook(req.body).catch((e) => {
+            this.logger.error(`Lỗi xử lý IG webhook (fallback): ${e?.message || e}`);
+          });
+        });
+      } else {
+        // Legacy path (BULLMQ_ENABLED=false hoặc queue chưa wire): inline .catch().
+        this.igBridgeService.handleIncomingWebhook(req.body).catch((err) => {
+          this.logger.error(`Lỗi xử lý IG webhook: ${err?.message || err}`);
+        });
+      }
       return;
     }
 

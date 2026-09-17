@@ -95,7 +95,17 @@ export interface MessageItem {
   forwardedFromId?: string | null;
   metadata?: Record<string, any> | null;
   createdAt: string;
-  status?: 'sending' | 'sent' | 'failed';
+  /**
+   * Phase 1.5: outbound message status với 5 trạng thái đầy đủ (clock → check →
+   * double-check xám → double-check xanh). Match MessageResponseDto backend.
+   * - 'sending': optimistic temp message trước khi API respond (FE-only).
+   * - 'pending': đã ghi DB, đang chờ worker gửi qua platform.
+   * - 'sent': platform API ack thành công.
+   * - 'delivered': người nhận đã nhận (Phase 2 — webhook receipt).
+   * - 'read': người nhận đã đọc (Phase 2 — webhook receipt).
+   * - 'failed': retry exhausted hoặc non-retryable error.
+   */
+  status?: 'sending' | 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
 }
 
 export class FrontendInboxService {

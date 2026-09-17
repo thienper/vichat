@@ -1050,6 +1050,39 @@ export default function InboxPage() {
       }
     };
 
+    /**
+     * Phase 1.5: subscribe `message_status` event từ InboxGateway. Khi outbound
+     * message đổi trạng thái (pending → sent → delivered → read, hoặc failed)
+     * → patch in-place trong cả cache và state. Pattern giống `handleMessageUpdated`.
+     *
+     * Bỏ qua nếu status không đổi (idempotent — backend có thể emit lặp khi
+     * worker retry, tránh re-render không cần thiết).
+     */
+    const handleMessageStatus = (data: {
+      messageId: string;
+      conversationId: string;
+      status: 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
+      error?: string;
+    }) => {
+      const cached = messagesCacheRef.current.get(data.conversationId);
+      if (cached) {
+        const updatedMsgs = cached.messages.map((m) =>
+          m.id === data.messageId && m.status !== data.status
+            ? { ...m, status: data.status, ...(data.error !== undefined ? { error: data.error } : {}) }
+            : m,
+        );
+        messagesCacheRef.current.set(data.conversationId, { messages: updatedMsgs, hasMore: cached.hasMore });
+      }
+
+      if (data.conversationId === selectedConvId) {
+        setMessages((prev) => prev.map((m) =>
+          m.id === data.messageId && m.status !== data.status
+            ? { ...m, status: data.status, ...(data.error !== undefined ? { error: data.error } : {}) }
+            : m,
+        ));
+      }
+    };
+
     const handleAiSuggestion = (data: any) => {
       if (data && data.conversationId === selectedConvId) {
         setAiSuggestion(data);
@@ -1074,6 +1107,7 @@ export default function InboxPage() {
     socket.on('scheduled_message_sent', handleScheduledMessageSent);
     socket.on('message_updated', handleMessageUpdated);
     socket.on('message_deleted', handleMessageDeleted);
+    socket.on('message_status', handleMessageStatus);
     socket.on('ai_suggestion', handleAiSuggestion);
     socket.on('conversation_typing', handleTyping);
 
@@ -1086,6 +1120,7 @@ export default function InboxPage() {
       socket.off('scheduled_message_sent', handleScheduledMessageSent);
       socket.off('message_updated', handleMessageUpdated);
       socket.off('message_deleted', handleMessageDeleted);
+      socket.off('message_status', handleMessageStatus);
       socket.off('ai_suggestion', handleAiSuggestion);
       socket.off('conversation_typing', handleTyping);
     };
@@ -2939,21 +2974,42 @@ export default function InboxPage() {
                         </div>
                       )}
 
-                      {/* Outbound Message Status Indicator */}
-                      {msg.direction === 'outbound' && msg.status === 'failed' && (
+                      {/* Outbound Message Status Indicator — Phase 1.5 */}
+                      {msg.direction === 'outbound' && msg.status && (
                         <div className="flex items-center gap-1 text-[10px] justify-end mt-0.5 px-1 select-none">
-                          <div className="flex items-center gap-1 bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
-                            <span className="text-red-600 font-bold flex items-center gap-0.5">
-                              <AlertCircle className="w-3 h-3 text-red-500" /> Gửi thất bại
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleSendMessage(undefined, msg.id)}
-                              className="text-[10px] text-red-700 underline font-bold hover:text-red-900 cursor-pointer ml-1"
-                            >
-                              Thử lại
-                            </button>
-                          </div>
+                          {/* sending / pending: spinner (chờ worker gửi) */}
+                          {(msg.status === 'sending' || msg.status === 'pending') && (
+                            <Loader2 className="w-3 h-3 text-slate-400 animate-spin" aria-label="Đang gửi" />
+                          )}
+                          {/* sent: 1 dấu check xám */}
+                          {msg.status === 'sent' && (
+                            <Check className="w-3.5 h-3.5 text-slate-400" aria-label="Đã gửi" />
+                          )}
+                          {/* delivered: 2 dấu check xám (đã tới platform, chưa đọc) */}
+                          {msg.status === 'delivered' && (
+                            <CheckCheck className="w-3.5 h-3.5 text-slate-400" aria-label="Đã nhận" />
+                          )}
+                          {/* read: 2 dấu check xanh (đã đọc) */}
+                          {msg.status === 'read' && (
+                            <CheckCheck className="w-3.5 h-3.5 text-sky-500" aria-label="Đã đọc" />
+                          )}
+                          {/* failed: badge đỏ + nút Thử lại */}
+                          {msg.status === 'failed' && (
+                            <>
+                              <div className="flex items-center gap-1 bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
+                                <span className="text-red-600 font-bold flex items-center gap-0.5">
+                                  <AlertCircle className="w-3 h-3 text-red-500" /> Gửi thất bại
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSendMessage(undefined, msg.id)}
+                                  className="text-[10px] text-red-700 underline font-bold hover:text-red-900 cursor-pointer ml-1"
+                                >
+                                  Thử lại
+                                </button>
+                              </div>
+                            </>
+                          )}
                         </div>
                       )}
                     </div>

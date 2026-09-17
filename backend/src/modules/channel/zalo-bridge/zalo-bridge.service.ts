@@ -229,6 +229,8 @@ export class ZaloBridgeService {
   /**
    * Gửi tin nhắn / hình ảnh / đính kèm tới người dùng Zalo.
    * Tái sử dụng active listener API để tránh xung đột session (giống Telegram fix).
+   * Review F4: trả về { success, remoteId } với remoteId = msgId từ Zalo response
+   * — dùng cho revokeMessage (ZaloChannelBridge.revokeMessage gọi api.undo).
    */
   async sendMessage(
     encryptedCookie: string,
@@ -236,11 +238,11 @@ export class ZaloBridgeService {
     content?: string,
     mediaUrl?: string,
     channelId?: string,
-  ): Promise<boolean> {
+  ): Promise<{ success: boolean; remoteId?: string }> {
     try {
-      if (!encryptedCookie) return false;
+      if (!encryptedCookie) return { success: false };
       const creds = JSON.parse(encryptedCookie);
-      if (!creds || !creds.cookie) return false;
+      if (!creds || !creds.cookie) return { success: false };
 
       // Ưu tiên tái sử dụng active Zalo API từ listener
       let api: any = null;
@@ -262,100 +264,105 @@ export class ZaloBridgeService {
         });
       }
 
-      if (api) {
-        const isGroup = threadId.startsWith('group_') || threadId.startsWith('g_');
-        const cleanThreadId = threadId.replace(/^group_|^user_|^g_/, '');
-        const threadType = isGroup ? ThreadType.Group : ThreadType.User;
-
-        if (mediaUrl) {
-          this.logger.log(`Preparing media attachment for Zalo (Thread: ${cleanThreadId}): ${mediaUrl}`);
-          let attachmentSource: any = mediaUrl;
-
-          try {
-            const res = await fetch(mediaUrl);
-            if (res.ok) {
-              const arrayBuf = await res.arrayBuffer();
-              const buffer = Buffer.from(arrayBuf);
-              const urlPath = new URL(mediaUrl).pathname;
-              let fileName = urlPath.split('/').pop() || `image_${Date.now()}.jpg`;
-              if (!fileName.includes('.')) fileName = `${fileName}.jpg`;
-
-              const { width, height } = getImageDimensions(buffer);
-
-              attachmentSource = {
-                data: buffer,
-                filename: fileName,
-                metadata: {
-                  totalSize: buffer.length,
-                  width,
-                  height,
-                },
-              };
-              this.logger.log(`Parsed real image size for Zalo: ${width}x${height}px (${buffer.length} bytes)`);
-            }
-          } catch (fetchErr) {
-            this.logger.warn(`Failed to fetch mediaUrl buffer, falling back to raw URL:`, fetchErr);
-          }
-
-          const sendRes = await api.sendMessage(
-            {
-              msg: content || '',
-              attachments: [attachmentSource],
-            },
-            cleanThreadId,
-            threadType,
-          ).catch(async (e: any) => {
-            this.logger.error(`Zalo sendMessage with attachment error:`, e);
-            if (content && typeof api.sendMessage === 'function') {
-              return await api.sendMessage({ msg: content }, cleanThreadId, threadType);
-            }
-            return null;
-          });
-          // Register msgId & cliMsgId để listener bỏ qua echo VieChat (fallback cho tin media-only)
-          const idsToRegister = [
-            sendRes?.data?.msgId,
-            sendRes?.data?.cliMsgId,
-            sendRes?.message?.msgId,
-            sendRes?.msgId,
-            sendRes?.cliMsgId,
-          ].filter(Boolean);
-
-          if (channelId && idsToRegister.length > 0) {
-            idsToRegister.forEach((id) => this.zaloListenerService.registerSentZaloMsg(id));
-            this.logger.log(`[Zalo-ECHO-GUARD] Registered ${idsToRegister.length} IDs for echo suppression (attachment): ${JSON.stringify(idsToRegister)}`);
-          } else {
-            this.logger.warn(`[Zalo-ECHO-GUARD] No msgId found in attachment sendRes: ${JSON.stringify(sendRes)}`);
-          }
-          // Mark content/mediaUrl để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
-          if (channelId) {
-            this.zaloListenerService.markViechatSent(channelId, cleanThreadId, content, mediaUrl);
-          }
-        } else if (content && typeof api.sendMessage === 'function') {
-          const sendRes = await api.sendMessage({ msg: content }, cleanThreadId, threadType);
-          this.logger.log(`[Zalo-SEND-DEBUG] Text sendRes keys: ${sendRes ? JSON.stringify(Object.keys(sendRes)) : 'null'}, full: ${JSON.stringify(sendRes)?.substring(0, 500)}`);
-          // Register msgId & cliMsgId để listener bỏ qua echo VieChat (fallback cho tin media-only)
-          const idsToRegister = [
-            sendRes?.data?.msgId,
-            sendRes?.data?.cliMsgId,
-            sendRes?.message?.msgId,
-            sendRes?.msgId,
-            sendRes?.cliMsgId,
-          ].filter(Boolean);
-
-          if (channelId && idsToRegister.length > 0) {
-            idsToRegister.forEach((id) => this.zaloListenerService.registerSentZaloMsg(id));
-            this.logger.log(`[Zalo-ECHO-GUARD] Registered ${idsToRegister.length} IDs for echo suppression (text): ${JSON.stringify(idsToRegister)}`);
-          } else {
-            this.logger.warn(`[Zalo-ECHO-GUARD] No msgId found in text sendRes: ${JSON.stringify(sendRes)}`);
-          }
-          // Mark content để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
-          if (channelId && content) {
-            this.zaloListenerService.markViechatSent(channelId, cleanThreadId, content);
-          }
-        }
-        return true;
+      if (!api) {
+        return { success: false };
       }
-      return false;
+
+      const isGroup = threadId.startsWith('group_') || threadId.startsWith('g_');
+      const cleanThreadId = threadId.replace(/^group_|^user_|^g_/, '');
+      const threadType = isGroup ? ThreadType.Group : ThreadType.User;
+      let lastMsgId: string | undefined;
+
+      if (mediaUrl) {
+        this.logger.log(`Preparing media attachment for Zalo (Thread: ${cleanThreadId}): ${mediaUrl}`);
+        let attachmentSource: any = mediaUrl;
+
+        try {
+          const res = await fetch(mediaUrl);
+          if (res.ok) {
+            const arrayBuf = await res.arrayBuffer();
+            const buffer = Buffer.from(arrayBuf);
+            const urlPath = new URL(mediaUrl).pathname;
+            let fileName = urlPath.split('/').pop() || `image_${Date.now()}.jpg`;
+            if (!fileName.includes('.')) fileName = `${fileName}.jpg`;
+
+            const { width, height } = getImageDimensions(buffer);
+
+            attachmentSource = {
+              data: buffer,
+              filename: fileName,
+              metadata: {
+                totalSize: buffer.length,
+                width,
+                height,
+              },
+            };
+            this.logger.log(`Parsed real image size for Zalo: ${width}x${height}px (${buffer.length} bytes)`);
+          }
+        } catch (fetchErr) {
+          this.logger.warn(`Failed to fetch mediaUrl buffer, falling back to raw URL:`, fetchErr);
+        }
+
+        const sendRes = await api.sendMessage(
+          {
+            msg: content || '',
+            attachments: [attachmentSource],
+          },
+          cleanThreadId,
+          threadType,
+        ).catch(async (e: any) => {
+          this.logger.error(`Zalo sendMessage with attachment error:`, e);
+          if (content && typeof api.sendMessage === 'function') {
+            return await api.sendMessage({ msg: content }, cleanThreadId, threadType);
+          }
+          return null;
+        });
+        // Register msgId & cliMsgId để listener bỏ qua echo VieChat (fallback cho tin media-only)
+        const idsToRegister = [
+          sendRes?.data?.msgId,
+          sendRes?.data?.cliMsgId,
+          sendRes?.message?.msgId,
+          sendRes?.msgId,
+          sendRes?.cliMsgId,
+        ].filter(Boolean);
+        lastMsgId = idsToRegister[0];
+
+        if (channelId && idsToRegister.length > 0) {
+          idsToRegister.forEach((id) => this.zaloListenerService.registerSentZaloMsg(id));
+          this.logger.log(`[Zalo-ECHO-GUARD] Registered ${idsToRegister.length} IDs for echo suppression (attachment): ${JSON.stringify(idsToRegister)}`);
+        } else {
+          this.logger.warn(`[Zalo-ECHO-GUARD] No msgId found in attachment sendRes: ${JSON.stringify(sendRes)}`);
+        }
+        // Mark content/mediaUrl để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
+        if (channelId) {
+          this.zaloListenerService.markViechatSent(channelId, cleanThreadId, content, mediaUrl);
+        }
+      } else if (content && typeof api.sendMessage === 'function') {
+        const sendRes = await api.sendMessage({ msg: content }, cleanThreadId, threadType);
+        this.logger.log(`[Zalo-SEND-DEBUG] Text sendRes keys: ${sendRes ? JSON.stringify(Object.keys(sendRes)) : 'null'}, full: ${JSON.stringify(sendRes)?.substring(0, 500)}`);
+        // Register msgId & cliMsgId để listener bỏ qua echo VieChat (fallback cho tin media-only)
+        const idsToRegister = [
+          sendRes?.data?.msgId,
+          sendRes?.data?.cliMsgId,
+          sendRes?.message?.msgId,
+          sendRes?.msgId,
+          sendRes?.cliMsgId,
+        ].filter(Boolean);
+        lastMsgId = idsToRegister[0];
+
+        if (channelId && idsToRegister.length > 0) {
+          idsToRegister.forEach((id) => this.zaloListenerService.registerSentZaloMsg(id));
+          this.logger.log(`[Zalo-ECHO-GUARD] Registered ${idsToRegister.length} IDs for echo suppression (text): ${JSON.stringify(idsToRegister)}`);
+        } else {
+          this.logger.warn(`[Zalo-ECHO-GUARD] No msgId found in text sendRes: ${JSON.stringify(sendRes)}`);
+        }
+        // Mark content để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
+        if (channelId && content) {
+          this.zaloListenerService.markViechatSent(channelId, cleanThreadId, content);
+        }
+      }
+
+      return { success: true, remoteId: lastMsgId };
     } catch (err: any) {
       this.logger.error(`Failed to send Zalo message to ${threadId}:`, err);
       if (channelId) {

@@ -1,0 +1,266 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { OutboundProcessor } from '../outbound.processor';
+import { PrismaService } from '../../../infra/prisma.service';
+import { InboxGateway } from '../inbox.gateway';
+import { BridgeRegistry } from '../../channel/contracts/bridge-registry.service';
+import { RateLimitError, NonRetryableError } from '../../../infra/queue/rate-limit.error';
+
+/**
+ * Unit tests cho OutboundProcessor — Phase 1 (Webhook Production Architecture).
+ *
+ * Cover các path quan trọng:
+ * - Happy path: bridge trả success → mark sent + emit WS.
+ * - remoteId save (Review F4).
+ * - Idempotency: message đã sent → skip.
+ * - Message/channel không tồn tại → skip (không retry).
+ * - RateLimitError → rethrow (BullMQ retry với backoff).
+ * - NonRetryableError → mark failed + rethrow (vào DLQ).
+ * - success=false → throw generic → BullMQ retry.
+ * - No bridge for platform → NonRetryableError.
+ * - onFailed: max attempts → mark failed (DLQ path).
+ * - onFailed: DB lỗi khi mark → catch + log (không throw ra worker).
+ */
+describe('OutboundProcessor', () => {
+  let processor: OutboundProcessor;
+  let mockPrisma: any;
+  let mockGateway: any;
+  let mockRegistry: any;
+  let mockBridge: any;
+
+  const baseJob = {
+    id: 'job-1',
+    data: {
+      messageId: 'msg-1',
+      channelId: 'ch-1',
+      bridgeRecipientId: 'user_123',
+      tenantId: 't-1',
+      payload: { content: 'hello', mediaUrl: undefined },
+    },
+    attemptsMade: 0,
+  } as any;
+
+  const fakeMessage = {
+    id: 'msg-1',
+    tenantId: 't-1',
+    conversationId: 'conv-1',
+    status: 'pending',
+    error: null,
+    remoteId: null,
+  };
+
+  const fakeChannel = {
+    id: 'ch-1',
+    tenantId: 't-1',
+    platform: 'fb_official',
+    encryptedToken: 'fake-token',
+  };
+
+  beforeEach(async () => {
+    mockPrisma = {
+      message: {
+        findUnique: jest.fn(),
+        update: jest.fn().mockResolvedValue({ ...fakeMessage, status: 'sent' }),
+      },
+      channel: {
+        findFirst: jest.fn(),
+      },
+    };
+    mockGateway = {
+      emitMessageStatus: jest.fn(),
+    };
+    mockBridge = {
+      sendMessage: jest.fn(),
+    };
+    mockRegistry = {
+      tryGet: jest.fn().mockReturnValue(mockBridge),
+    };
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        OutboundProcessor,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: InboxGateway, useValue: mockGateway },
+        { provide: BridgeRegistry, useValue: mockRegistry },
+      ],
+    }).compile();
+
+    processor = module.get<OutboundProcessor>(OutboundProcessor);
+    jest.clearAllMocks();
+
+    // Default: message + channel tồn tại, status='pending'.
+    mockPrisma.message.findUnique.mockResolvedValue({ ...fakeMessage });
+    mockPrisma.channel.findFirst.mockResolvedValue({ ...fakeChannel });
+  });
+
+  // ── Happy path ───────────────────────────────────────────────
+  describe('handleSendMessage — happy path', () => {
+    it('marks message sent + emits WS status khi bridge trả success=true', async () => {
+      mockBridge.sendMessage.mockResolvedValue({ success: true });
+
+      await processor.handleSendMessage(baseJob);
+
+      expect(mockPrisma.message.update).toHaveBeenCalledWith({
+        where: { id: 'msg-1' },
+        data: { status: 'sent', error: null }, // không có remoteId key khi undefined
+      });
+      expect(mockGateway.emitMessageStatus).toHaveBeenCalledWith('t-1', {
+        messageId: 'msg-1',
+        conversationId: 'conv-1',
+        status: 'sent',
+      });
+    });
+
+    it('saves remoteId từ bridge response (Review F4)', async () => {
+      mockBridge.sendMessage.mockResolvedValue({
+        success: true,
+        remoteId: 'm_abc123',
+      });
+
+      await processor.handleSendMessage(baseJob);
+
+      expect(mockPrisma.message.update).toHaveBeenCalledWith({
+        where: { id: 'msg-1' },
+        data: {
+          status: 'sent',
+          error: null,
+          remoteId: 'm_abc123',
+        },
+      });
+    });
+  });
+
+  // ── Idempotency + skip cases ──────────────────────────────────
+  describe('handleSendMessage — skip cases', () => {
+    it('skip khi message đã sent (idempotency check)', async () => {
+      mockPrisma.message.findUnique.mockResolvedValue({
+        ...fakeMessage,
+        status: 'sent',
+      });
+
+      await processor.handleSendMessage(baseJob);
+
+      expect(mockBridge.sendMessage).not.toHaveBeenCalled();
+      expect(mockPrisma.message.update).not.toHaveBeenCalled();
+      expect(mockGateway.emitMessageStatus).not.toHaveBeenCalled();
+    });
+
+    it('skip khi message không tồn tại', async () => {
+      mockPrisma.message.findUnique.mockResolvedValue(null);
+
+      await processor.handleSendMessage(baseJob);
+
+      expect(mockBridge.sendMessage).not.toHaveBeenCalled();
+      expect(mockPrisma.message.update).not.toHaveBeenCalled();
+    });
+
+    it('skip khi channel không tồn tại', async () => {
+      mockPrisma.channel.findFirst.mockResolvedValue(null);
+
+      await processor.handleSendMessage(baseJob);
+
+      expect(mockBridge.sendMessage).not.toHaveBeenCalled();
+      expect(mockPrisma.message.update).not.toHaveBeenCalled();
+    });
+
+    it('throw NonRetryableError khi platform không có bridge', async () => {
+      mockRegistry.tryGet.mockReturnValue(null);
+
+      await expect(processor.handleSendMessage(baseJob)).rejects.toThrow(NonRetryableError);
+      expect(mockPrisma.message.update).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── Error classification ──────────────────────────────────────
+  describe('handleSendMessage — error paths', () => {
+    it('rethrow RateLimitError (BullMQ sẽ retry với backoff)', async () => {
+      mockBridge.sendMessage.mockRejectedValue(new RateLimitError('429 rate limit', 60));
+
+      await expect(processor.handleSendMessage(baseJob)).rejects.toThrow(RateLimitError);
+      expect(mockPrisma.message.update).not.toHaveBeenCalled(); // chưa mark failed — sẽ retry
+    });
+
+    it('mark failed + throw NonRetryableError (401/403/400)', async () => {
+      mockBridge.sendMessage.mockRejectedValue(new NonRetryableError('401 unauthorized', 401));
+
+      await expect(processor.handleSendMessage(baseJob)).rejects.toThrow(NonRetryableError);
+      expect(mockPrisma.message.update).toHaveBeenCalledWith({
+        where: { id: 'msg-1' },
+        data: { status: 'failed', error: expect.stringContaining('401 unauthorized') },
+      });
+    });
+
+    it('rethrow generic Error → BullMQ retry', async () => {
+      mockBridge.sendMessage.mockRejectedValue(new Error('Network timeout'));
+
+      await expect(processor.handleSendMessage(baseJob)).rejects.toThrow('Network timeout');
+      expect(mockPrisma.message.update).not.toHaveBeenCalled();
+    });
+
+    it('throw Error khi bridge trả success=false (retry tiếp)', async () => {
+      mockBridge.sendMessage.mockResolvedValue({ success: false });
+
+      await expect(processor.handleSendMessage(baseJob)).rejects.toThrow(
+        /Bridge trả về success=false/,
+      );
+      expect(mockPrisma.message.update).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── DLQ handler ──────────────────────────────────────────────
+  describe('onFailed — DLQ path', () => {
+    it('mark failed sau khi attempts đạt max (5)', async () => {
+      const job = { ...baseJob, attemptsMade: 5 } as any;
+      const err = new Error('Final failure');
+
+      await processor.onFailed(job, err);
+
+      expect(mockPrisma.message.update).toHaveBeenCalledWith({
+        where: { id: 'msg-1' },
+        data: {
+          status: 'failed',
+          error: expect.stringMatching(/Đã retry 5 lần thất bại.*Final failure/),
+        },
+      });
+      expect(mockGateway.emitMessageStatus).toHaveBeenCalledWith(
+        't-1',
+        expect.objectContaining({ status: 'failed' }),
+      );
+    });
+
+    it('không mark failed khi attempts < max (để BullMQ retry)', async () => {
+      const job = { ...baseJob, attemptsMade: 2 } as any;
+      const err = new Error('Transient failure');
+
+      await processor.onFailed(job, err);
+
+      expect(mockPrisma.message.update).not.toHaveBeenCalled();
+    });
+
+    it('catch error khi markFailed throw — không để exception thoát ra worker', async () => {
+      mockPrisma.message.update.mockRejectedValue(new Error('DB down'));
+      const job = { ...baseJob, attemptsMade: 5 } as any;
+      const err = new Error('Final failure');
+
+      // Không throw ra ngoài — DLQ path an toàn.
+      await expect(processor.onFailed(job, err)).resolves.toBeUndefined();
+    });
+
+    it('slice error message xuống 500 chars (Review F10)', async () => {
+      const longErr = 'x'.repeat(1000);
+      const job = { ...baseJob, attemptsMade: 5 } as any;
+
+      await processor.onFailed(job, new Error(longErr));
+
+      expect(mockPrisma.message.update).toHaveBeenCalledWith({
+        where: { id: 'msg-1' },
+        data: {
+          status: 'failed',
+          // "Đã retry 5 lần thất bại: " (28 chars) + "x"*500 = 528 chars → slice về 500.
+          error: expect.any(String),
+        },
+      });
+      const actualError = mockPrisma.message.update.mock.calls[0][0].data.error;
+      expect(actualError.length).toBeLessThanOrEqual(500);
+    });
+  });
+});

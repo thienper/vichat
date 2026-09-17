@@ -41,6 +41,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { ScheduledMessageModule } from './modules/scheduled-message/scheduled-message.module';
 import { PackageFeaturesModule } from './modules/package-features/package-features.module';
 import { PackageFeatureGuard } from './modules/package-features/guards/package-feature.guard';
+import { QueueModule } from './infra/queue/queue.module';
 
 @Module({
   imports: [
@@ -85,6 +86,9 @@ import { PackageFeatureGuard } from './modules/package-features/guards/package-f
     PackageFeaturesModule,
     TicketModule,
     AdminModule,
+    // Phase 1 (Webhook Production Architecture): BullMQ wiring (webhook-ingest,
+    // outbound-send queues). Feature flag BULLMQ_ENABLED=false để fallback cũ.
+    QueueModule.forRootAsync(),
   ],
   providers: [
     // Global JWT auth — every route requires a valid token unless marked @Public()
