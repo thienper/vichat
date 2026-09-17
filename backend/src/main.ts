@@ -1,14 +1,4 @@
 import 'dotenv/config';
-import dns from 'node:dns';
-
-// Ưu tiên IPv4 trước để tránh timeout kết nối tới Apple Push Service (web.push.apple.com)
-// trên các VPS không có định tuyến IPv6 quốc tế
-try {
-  dns.setDefaultResultOrder('ipv4first');
-} catch {
-  // ignore
-}
-
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';

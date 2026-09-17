@@ -5,7 +5,6 @@ import {
   HttpCode,
   HttpStatus,
   Post,
-  Query,
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../../shared/decorators/current-user.decorator';
@@ -46,10 +45,8 @@ export class PushController {
   async subscribe(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: SubscribePushDto,
-  ): Promise<{ success: boolean; id: string; endpointToken: string }> {
-    const result = await this.pushService.subscribe(user.id, user.tenantId, dto);
-    const endpointToken = this.pushService.generateEndpointToken(dto.endpoint);
-    return { ...result, endpointToken };
+  ): Promise<{ success: boolean; id: string }> {
+    return this.pushService.subscribe(user.id, user.tenantId, dto);
   }
 
   /**
@@ -79,19 +76,6 @@ export class PushController {
   }
 
   /**
-   * Lấy endpoint token cho subscription hiện tại (để SW dùng fetch unread-summary)
-   */
-  @Post('endpoint-token')
-  @UseGuards(JwtAuthGuard)
-  @HttpCode(HttpStatus.OK)
-  getEndpointToken(
-    @Body() dto: PingPushDto,
-  ): { token: string } {
-    const token = this.pushService.generateEndpointToken(dto.endpoint);
-    return { token };
-  }
-
-  /**
    * Endpoint gửi thử nghiệm Web Push cho chính tài khoản đang đăng nhập
    */
   @Post('test')
@@ -100,71 +84,20 @@ export class PushController {
   async testPush(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: TestPushDto,
-  ): Promise<{ success: boolean; result: { total: number; sent: number; failed: number }; diagnostics?: Array<{ endpoint: string; httpCode: number }> }> {
-    // Lấy tất cả subscription endpoints của user
-    const endpoints = await this.pushService.getUserEndpoints(user.id);
-
-    if (endpoints.length === 0) {
-      return {
-        success: false,
-        result: { total: 0, sent: 0, failed: 0 },
-        diagnostics: [],
-      };
-    }
-
-    // Gửi payloadless push SONG SONG tới các endpoint, trả HTTP code THẬT (giống Zenbox SendPayloadlessDiag)
-    const diagResults = await Promise.all(
-      endpoints.map(async (endpoint) => {
-        const diag = await this.pushService.sendPayloadlessDiag(endpoint);
-        return {
-          endpoint: endpoint.slice(0, 60) + '...',
-          httpCode: diag.httpCode,
-          error: diag.error,
-        };
-      }),
-    );
-
-    let sent = 0;
-    let failed = 0;
-    for (const d of diagResults) {
-      if (d.httpCode >= 200 && d.httpCode < 300) {
-        sent++;
-      } else {
-        failed++;
-      }
-    }
+  ): Promise<{ success: boolean; result: { total: number; sent: number; failed: number } }> {
+    const summary = await this.pushService.sendToUser(user.id, {
+      title: dto.title || 'VieChat Notification Test',
+      body: dto.body || 'Thông báo đẩy Web Push đang hoạt động chuẩn xác trên thiết bị!',
+      url: dto.url || '/dashboard/inbox',
+    });
 
     return {
-      success: sent > 0,
-      result: { total: endpoints.length, sent, failed },
-      diagnostics: diagResults,
+      success: summary.sent > 0,
+      result: {
+        total: summary.total,
+        sent: summary.sent,
+        failed: summary.failed,
+      },
     };
-  }
-
-  // ──────────────────────────────────────────────────────────────────────
-  // PUBLIC ENDPOINT — SW fetch khi nhận payloadless push
-  // Xác thực qua push endpoint duy nhất (không cần JWT)
-  // ──────────────────────────────────────────────────────────────────────
-
-  /**
-   * SW gọi endpoint này sau khi nhận payloadless push để lấy nội dung
-   * thông báo (tên người gửi, nội dung tin, số chưa đọc).
-   * KHÔNG cần JWT — xác thực bằng push endpoint duy nhất của thiết bị.
-   */
-  @Get('unread-summary')
-  async getUnreadSummary(
-    @Query('endpoint') endpoint: string,
-    @Query('token') token?: string,
-  ): Promise<{ total: number; latest: { title: string; body: string; convId: string } | null }> {
-    if (!endpoint) {
-      return { total: 0, latest: null };
-    }
-
-    const sub = await this.pushService.findUserByEndpoint(endpoint);
-    if (!sub) {
-      return { total: 0, latest: null };
-    }
-
-    return this.pushService.getUnreadSummary(sub.userId, sub.tenantId);
   }
 }

@@ -137,8 +137,6 @@ describe('InboxService - receiveGroupMessages Logic', () => {
   const mockPushService = {
     sendToUser: jest.fn().mockResolvedValue({ total: 1, sent: 1, failed: 0, removed: 0 }),
     sendToTenant: jest.fn().mockResolvedValue({ total: 1, sent: 1, failed: 0, removed: 0 }),
-    sendPayloadlessToUser: jest.fn().mockResolvedValue({ total: 1, sent: 1, failed: 0, removed: 0 }),
-    sendPayloadlessToTenant: jest.fn().mockResolvedValue({ total: 1, sent: 1, failed: 0, removed: 0 }),
   };
   const mockOutboundQueue = {
     add: jest.fn().mockResolvedValue({ id: 'job-1' }),
