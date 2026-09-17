@@ -100,22 +100,40 @@ export class PushController {
   async testPush(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: TestPushDto,
-  ): Promise<{ success: boolean; result: { total: number; sent: number; failed: number } }> {
-    const summary = await this.pushService.sendToUser(user.id, {
-      title: dto.title || 'VieChat Notification Test',
-      body: dto.body || 'Hệ thống thông báo đẩy Web Push VAPID đang hoạt động chuẩn xác!',
-      url: dto.url || '/dashboard',
-      icon: '/images/logo-vichat-Photoroom.png',
-      badgeCount: 1,
-    });
+  ): Promise<{ success: boolean; result: { total: number; sent: number; failed: number }; diagnostics?: Array<{ endpoint: string; httpCode: number }> }> {
+    // Lấy tất cả subscription endpoints của user
+    const endpoints = await this.pushService.getUserEndpoints(user.id);
+
+    if (endpoints.length === 0) {
+      return {
+        success: false,
+        result: { total: 0, sent: 0, failed: 0 },
+        diagnostics: [],
+      };
+    }
+
+    // Gửi payloadless push tới từng endpoint, trả HTTP code THẬT (giống Zenbox SendPayloadlessDiag)
+    const diagnostics: Array<{ endpoint: string; httpCode: number }> = [];
+    let sent = 0;
+    let failed = 0;
+
+    for (const endpoint of endpoints) {
+      const httpCode = await this.pushService.sendPayloadlessDiag(endpoint);
+      diagnostics.push({
+        endpoint: endpoint.slice(0, 60) + '...',
+        httpCode,
+      });
+      if (httpCode >= 200 && httpCode < 300) {
+        sent++;
+      } else {
+        failed++;
+      }
+    }
 
     return {
-      success: summary.sent > 0 || summary.total === 0,
-      result: {
-        total: summary.total,
-        sent: summary.sent,
-        failed: summary.failed,
-      },
+      success: sent > 0,
+      result: { total: endpoints.length, sent, failed },
+      diagnostics,
     };
   }
 

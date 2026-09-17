@@ -19,6 +19,8 @@ describe('PushController', () => {
     unsubscribe: jest.fn(),
     ping: jest.fn(),
     sendToUser: jest.fn(),
+    getUserEndpoints: jest.fn(),
+    sendPayloadlessDiag: jest.fn(),
     generateEndpointToken: jest.fn().mockReturnValue('mock-endpoint-token-abc'),
     validateEndpointToken: jest.fn().mockReturnValue(true),
     findUserByEndpoint: jest.fn(),
@@ -96,13 +98,14 @@ describe('PushController', () => {
     );
   });
 
-  it('should send test push notification', async () => {
-    mockPushService.sendToUser.mockResolvedValue({
-      total: 1,
-      sent: 1,
-      failed: 0,
-      removed: 0,
-    });
+  it('should send test push via payloadless diagnostic', async () => {
+    mockPushService.getUserEndpoints.mockResolvedValue([
+      'https://web.push.apple.com/sub/ios-1',
+      'https://fcm.googleapis.com/fcm/send/android-1',
+    ]);
+    mockPushService.sendPayloadlessDiag
+      .mockResolvedValueOnce(201)
+      .mockResolvedValueOnce(201);
 
     const result = await controller.testPush(mockUser, {
       title: 'Custom Title',
@@ -110,13 +113,23 @@ describe('PushController', () => {
     });
 
     expect(result.success).toBe(true);
-    expect(result.result).toEqual({ total: 1, sent: 1, failed: 0 });
-    expect(mockPushService.sendToUser).toHaveBeenCalledWith(
-      'user-1',
-      expect.objectContaining({
-        title: 'Custom Title',
-        body: 'Custom Body',
-      }),
-    );
+    expect(result.result).toEqual({ total: 2, sent: 2, failed: 0 });
+    expect(result.diagnostics).toHaveLength(2);
+    expect(result.diagnostics![0].httpCode).toBe(201);
+    expect(mockPushService.getUserEndpoints).toHaveBeenCalledWith('user-1');
+    expect(mockPushService.sendPayloadlessDiag).toHaveBeenCalledTimes(2);
+  });
+
+  it('should return diagnostics with failed endpoints', async () => {
+    mockPushService.getUserEndpoints.mockResolvedValue([
+      'https://web.push.apple.com/sub/ios-1',
+    ]);
+    mockPushService.sendPayloadlessDiag.mockResolvedValue(403);
+
+    const result = await controller.testPush(mockUser, {});
+
+    expect(result.success).toBe(false);
+    expect(result.result).toEqual({ total: 1, sent: 0, failed: 1 });
+    expect(result.diagnostics![0].httpCode).toBe(403);
   });
 });
