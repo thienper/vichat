@@ -12,6 +12,7 @@ import { BusinessHoursModule } from '../business-hours/business-hours.module';
 import { SlaModule } from '../sla/sla.module';
 import { AiModule } from '../ai/ai.module';
 import { RateLimitModule } from '../rate-limit/rate-limit.module';
+import { PushModule } from '../push/push.module';
 import { R2Service } from '../../infra/r2.service';
 import { MediaSignService } from '../../infra/media-sign.service';
 
@@ -32,6 +33,7 @@ import { MediaSignService } from '../../infra/media-sign.service';
     BusinessHoursModule,
     forwardRef(() => SlaModule),
     forwardRef(() => AiModule),
+    forwardRef(() => PushModule),
     // OutboundProcessor cần RateLimitService cho anti-ban pacing
     // (handleSendBroadcast throw RateLimitError khi checkCanSend denied).
     // Direct import OK vì RateLimitModule không import InboxModule (no circular).

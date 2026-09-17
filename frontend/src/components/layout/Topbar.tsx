@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Bell, Settings, RefreshCw, ChevronDown,
-  LogOut, Menu, UserCircle,
+  LogOut, Menu, UserCircle, Smartphone,
 } from 'lucide-react';
 import {
   AuthService,
@@ -198,6 +198,14 @@ export default function Topbar({ title }: TopbarProps) {
             >
               <Bell className="h-4 w-4 text-muted-foreground" />
               <span>Cài đặt thông báo</span>
+            </DropdownMenuItem>
+
+            <DropdownMenuItem
+              onClick={() => router.push('/dashboard/install')}
+              className="cursor-pointer gap-2 text-xs py-2 text-primary font-medium focus:text-primary focus:bg-primary/10"
+            >
+              <Smartphone className="h-4 w-4 text-primary" />
+              <span>Tải ứng dụng</span>
             </DropdownMenuItem>
 
             <DropdownMenuItem

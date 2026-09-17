@@ -37,6 +37,9 @@ import {
   isDndActiveNow,
 } from '@/lib/sound';
 
+import { usePushNotification } from '@/hooks/usePushNotification';
+import { Send, Smartphone } from 'lucide-react';
+
 interface NotificationSettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -49,15 +52,20 @@ export default function NotificationSettingsModal({
   const [settings, setSettings] = useState<NotificationSoundSettings>(DEFAULT_SOUND_SETTINGS);
   const [isPlayingMessage, setIsPlayingMessage] = useState(false);
   const [isPlayingSystem, setIsPlayingSystem] = useState(false);
-  const [pushPermission, setPushPermission] = useState<NotificationPermission>('default');
+
+  const {
+    isSubscribed,
+    permission: pushPermission,
+    isLoading: isPushLoading,
+    subscribeUser,
+    unsubscribeUser,
+    sendTestPush,
+  } = usePushNotification();
 
   // Load settings when modal opens
   useEffect(() => {
     if (open) {
       setSettings(getNotificationSoundSettings());
-      if (typeof window !== 'undefined' && 'Notification' in window) {
-        setPushPermission(Notification.permission);
-      }
     }
   }, [open]);
 
@@ -88,25 +96,15 @@ export default function NotificationSettingsModal({
     setTimeout(() => setIsPlayingSystem(false), 800);
   };
 
-  // Request Web Desktop Push Permission
+  // Request Web Push Subscription (VAPID)
   const handleToggleDesktopPush = async (enabled: boolean) => {
     if (enabled) {
-      if (typeof window !== 'undefined' && 'Notification' in window) {
-        try {
-          const perm = await Notification.requestPermission();
-          setPushPermission(perm);
-          if (perm === 'granted') {
-            setSettings((prev) => ({ ...prev, desktopPushEnabled: true }));
-            toast.success('Đã cấp quyền thông báo đẩy trình duyệt');
-          } else {
-            setSettings((prev) => ({ ...prev, desktopPushEnabled: false }));
-            toast.error('Trình duyệt đã từ chối quyền thông báo đẩy');
-          }
-        } catch {
-          setSettings((prev) => ({ ...prev, desktopPushEnabled: false }));
-        }
+      const ok = await subscribeUser();
+      if (ok) {
+        setSettings((prev) => ({ ...prev, desktopPushEnabled: true }));
       }
     } else {
+      await unsubscribeUser();
       setSettings((prev) => ({ ...prev, desktopPushEnabled: false }));
     }
   };
@@ -359,30 +357,51 @@ export default function NotificationSettingsModal({
             )}
           </div>
 
-          {/* Section 4: Web Desktop Push Notification */}
-          <div className="flex items-center justify-between p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                <Laptop className="w-4 h-4" />
+          {/* Section 4: Web Desktop & Mobile Push Notification (VAPID) */}
+          <div className="space-y-3 p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                  <Laptop className="w-4 h-4" />
+                </div>
+                <div>
+                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                    Thông báo đẩy Web Push (VAPID)
+                    {isSubscribed && (
+                      <Badge variant="outline" className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200 text-[10px] px-1.5 py-0">
+                        Đang hoạt động
+                      </Badge>
+                    )}
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                    Nhận thông báo nổi, rung chuông kể cả khi bạn đã đóng hoặc chuyển tab
+                  </span>
+                </div>
               </div>
-              <div>
-                <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                  Thông báo đẩy trên màn hình máy tính
-                  {pushPermission === 'granted' && (
-                    <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] px-1.5 py-0">
-                      Đã cấp quyền
-                    </Badge>
-                  )}
-                </span>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                  Hiển thị banner thông báo nổi góc màn hình máy tính khi có tin nhắn mới
-                </span>
-              </div>
+              <Switch
+                checked={isSubscribed}
+                disabled={isPushLoading}
+                onCheckedChange={handleToggleDesktopPush}
+              />
             </div>
-            <Switch
-              checked={settings.desktopPushEnabled && pushPermission === 'granted'}
-              onCheckedChange={handleToggleDesktopPush}
-            />
+
+            {isSubscribed && (
+              <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+                <span className="text-[11px] text-slate-500">
+                  Kiểm tra xem thiết bị của bạn có nhận được thông báo không:
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => sendTestPush()}
+                  className="h-7 text-[11px] font-semibold gap-1 px-2.5 rounded-lg border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-blue-950/30 hover:text-blue-600"
+                >
+                  <Send className="w-3 h-3 text-blue-500" />
+                  <span>Gửi thử Push</span>
+                </Button>
+              </div>
+            )}
           </div>
         </div>
 

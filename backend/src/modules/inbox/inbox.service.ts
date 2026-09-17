@@ -25,6 +25,7 @@ import { BusinessHoursService } from '../business-hours/business-hours.service';
 import { SlaService } from '../sla/sla.service';
 import { AiEngineService } from '../ai/engine/ai-engine.service';
 import { AiRateLimiterService } from '../ai/engine/ai-rate-limiter.service';
+import { PushService } from '../push/push.service';
 import { OUTBOUND_SEND_QUEUE, OUTBOUND_JOB } from '../../infra/queue/queue.constants';
 
 // Giao việc: quá ngưỡng này trong khoảng thời gian ngắn → coi là "đá việc",
@@ -71,6 +72,8 @@ export class InboxService {
     private readonly aiEngineService: AiEngineService,
     @Inject(forwardRef(() => AiRateLimiterService))
     private readonly aiRateLimiter: AiRateLimiterService,
+    @Inject(forwardRef(() => PushService))
+    private readonly pushService: PushService,
   ) { }
 
   /**
@@ -1212,6 +1215,34 @@ export class InboxService {
     // Tự động kích hoạt Trợ lý AI (L1 Gợi ý / L2 Tự động trả lời) qua cơ chế Debounce gom tin nhắn
     if (direction === 'inbound' && !isGroup && content) {
       this.handleInboundAiDebounced(tenantId, channel, conversation, content);
+    }
+
+    // Gửi Web Push Notification khi có tin nhắn mới từ khách hàng
+    if (direction === 'inbound') {
+      const senderTitle = `💬 ${message.senderName || 'Khách hàng'} (${(conversation.platform || channel?.platform || '').toUpperCase()})`;
+      const snippet = message.content || (message.mediaUrl ? '[Đã gửi một hình ảnh/tệp tin]' : 'Bạn có tin nhắn mới');
+      const pushPayload = {
+        title: senderTitle,
+        body: snippet,
+        url: `/dashboard/inbox?conversationId=${conversation.id}`,
+        convId: conversation.id,
+        badgeCount: 1,
+      };
+
+      if (conversation.assignedUserId) {
+        this.pushService
+          .sendToUser(conversation.assignedUserId, pushPayload, {
+            skipIfRecentActive: true,
+            activeThresholdSeconds: 30,
+          })
+          .catch((err: Error) => this.logger.warn(`Push to assigned user failed: ${err.message}`));
+      } else {
+        this.pushService
+          .sendToTenant(tenantId, pushPayload, {
+            skipIfRecentActive: true,
+          })
+          .catch((err: Error) => this.logger.warn(`Push to tenant failed: ${err.message}`));
+      }
     }
 
     return { conversation, message };
