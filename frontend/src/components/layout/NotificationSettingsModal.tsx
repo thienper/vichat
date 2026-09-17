@@ -38,7 +38,7 @@ import {
 } from '@/lib/sound';
 
 import { usePushNotification } from '@/hooks/usePushNotification';
-import { Send, Smartphone } from 'lucide-react';
+import { Send, Smartphone, Loader2 } from 'lucide-react';
 
 interface NotificationSettingsModalProps {
   open: boolean;
@@ -60,6 +60,7 @@ export default function NotificationSettingsModal({
     subscribeUser,
     unsubscribeUser,
     sendTestPush,
+    isSendingTest,
   } = usePushNotification();
 
   // Load settings when modal opens
@@ -395,10 +396,15 @@ export default function NotificationSettingsModal({
                   variant="outline"
                   size="sm"
                   onClick={() => sendTestPush()}
+                  disabled={isSendingTest}
                   className="h-7 text-[11px] font-semibold gap-1 px-2.5 rounded-lg border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-blue-950/30 hover:text-blue-600"
                 >
-                  <Send className="w-3 h-3 text-blue-500" />
-                  <span>Gửi thử Push</span>
+                  {isSendingTest ? (
+                    <Loader2 className="w-3 h-3 text-blue-500 animate-spin" />
+                  ) : (
+                    <Send className="w-3 h-3 text-blue-500" />
+                  )}
+                  <span>{isSendingTest ? 'Đang gửi...' : 'Gửi thử Push'}</span>
                 </Button>
               </div>
             )}

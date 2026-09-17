@@ -22,6 +22,18 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return outputArray;
 }
 
+/**
+ * Gửi endpoint + token cho Service Worker để SW dùng khi fetch unread-summary
+ */
+function sendTokenToSW(endpoint: string, token: string): void {
+  if (!navigator.serviceWorker?.controller) return;
+  navigator.serviceWorker.controller.postMessage({
+    type: 'PUSH_TOKEN',
+    endpoint,
+    token,
+  });
+}
+
 export interface UsePushNotificationReturn {
   isSupported: boolean;
   isSubscribed: boolean;
@@ -35,6 +47,7 @@ export interface UsePushNotificationReturn {
   unsubscribeUser: () => Promise<boolean>;
   sendTestPush: (customTitle?: string, customBody?: string) => Promise<boolean>;
   refreshState: () => Promise<void>;
+  isSendingTest: boolean;
 }
 
 export function usePushNotification(): UsePushNotificationReturn {
@@ -46,16 +59,18 @@ export function usePushNotification(): UsePushNotificationReturn {
   const [isAndroid, setIsAndroid] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
   const [subscription, setSubscription] = useState<PushSubscription | null>(null);
+  const [isSendingTest, setIsSendingTest] = useState(false);
 
-  const swRegistrationRef = useRef<ServiceWorkerRegistration | null>(null);
   const pingIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const autoPromptedRef = useRef(false);
 
   // 1. Kiểm tra môi trường thiết bị & khả năng hỗ trợ PWA / Web Push
   const checkEnvironment = useCallback(() => {
     if (typeof window === 'undefined') return;
 
     const ua = window.navigator.userAgent.toLowerCase();
-    const iosDevice = /iphone|ipad|ipod/.test(ua);
+    const isIPad = /ipad/.test(ua) || (ua.includes('macintosh') && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1);
+    const iosDevice = /iphone|ipad|ipod/.test(ua) || isIPad;
     const androidDevice = /android/.test(ua);
 
     setIsIOS(iosDevice);
@@ -89,10 +104,6 @@ export function usePushNotification(): UsePushNotificationReturn {
 
     try {
       setIsLoading(true);
-      const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-      swRegistrationRef.current = reg;
-
-      // Đợi Service Worker sẵn sàng
       const readyReg = await navigator.serviceWorker.ready;
       const currentSub = await readyReg.pushManager.getSubscription();
 
@@ -101,6 +112,16 @@ export function usePushNotification(): UsePushNotificationReturn {
 
       if ('Notification' in window) {
         setPermission(Notification.permission);
+      }
+
+      // Nếu đã có subscription → gửi token cho SW (trường hợp reload page)
+      if (currentSub?.endpoint) {
+        try {
+          const { token } = await PushService.getEndpointToken(currentSub.endpoint);
+          sendTokenToSW(currentSub.endpoint, token);
+        } catch {
+          // Token lấy lỗi — SW sẽ hiện notification mặc định
+        }
       }
     } catch (err) {
       console.warn('[PushHook] Error checking push subscription:', err);
@@ -124,7 +145,7 @@ export function usePushNotification(): UsePushNotificationReturn {
       return;
     }
 
-    const doPing = async () => {
+    const doPing = async (): Promise<void> => {
       if (document.visibilityState === 'visible' && subscription?.endpoint) {
         try {
           await PushService.ping(subscription.endpoint);
@@ -134,17 +155,16 @@ export function usePushNotification(): UsePushNotificationReturn {
       }
     };
 
-    // Ping ngay khi tab được focus / chuyển active
-    const handleVisibilityChange = () => {
+    const handleVisibilityChange = (): void => {
       if (document.visibilityState === 'visible') {
         doPing();
       }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    doPing(); // Ping ngay lần đầu
+    doPing();
 
-    pingIntervalRef.current = setInterval(doPing, 30000); // 30s interval
+    pingIntervalRef.current = setInterval(doPing, 30000);
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -155,26 +175,169 @@ export function usePushNotification(): UsePushNotificationReturn {
     };
   }, [isSubscribed, subscription]);
 
-  // 4. Hàm đăng ký nhận thông báo đẩy (Subscribe)
+  // 4. AUTO-REQUEST: Tự xin quyền thông báo khi mở app PWA lần đầu (standalone mode)
+  //    iOS BẮT BUỘC cài PWA + cử chỉ người dùng → dùng click event.
+  //    Android/Desktop: hỏi quyền ngay khi standalone.
+  useEffect(() => {
+    if (autoPromptedRef.current) return;
+    if (!isSupported || isSubscribed || isLoading) return;
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+
+    const currentPerm = Notification.permission;
+    if (currentPerm === 'granted' || currentPerm === 'denied') return;
+
+    // Chỉ tự động hỏi khi đang ở standalone mode (đã cài PWA)
+    const standaloneMode =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    if (!standaloneMode) return;
+
+    // Kiểm tra đã hỏi lần trước chưa
+    try {
+      if (localStorage.getItem('vichat_push_asked') === '1') return;
+    } catch { /* localStorage blocked */ }
+
+    const ua = window.navigator.userAgent.toLowerCase();
+    const isIOSDevice = /iphone|ipad|ipod/.test(ua) ||
+      (ua.includes('macintosh') && navigator.maxTouchPoints > 1);
+
+    if (isIOSDevice) {
+      // iOS BẮT BUỘC có cử chỉ người dùng → lắng nghe click đầu tiên
+      let asked = false;
+      const onFirstClick = (): void => {
+        if (asked) return;
+        asked = true;
+        autoPromptedRef.current = true;
+        document.removeEventListener('click', onFirstClick, true);
+        try { localStorage.setItem('vichat_push_asked', '1'); } catch { /* ignore */ }
+
+        // Dùng cả callback pattern (Safari cũ) và Promise pattern
+        try {
+          const p = Notification.requestPermission(function (res: NotificationPermission) {
+            if (res === 'granted') {
+              setPermission('granted');
+              // Trigger subscribe sau khi được cấp quyền
+              refreshState();
+            }
+          });
+          if (p && typeof p.then === 'function') {
+            p.then(function (res: NotificationPermission) {
+              if (res === 'granted') {
+                setPermission('granted');
+                refreshState();
+              }
+            });
+          }
+        } catch { /* ignore */ }
+      };
+      document.addEventListener('click', onFirstClick, true);
+
+      return () => {
+        document.removeEventListener('click', onFirstClick, true);
+      };
+    } else {
+      // Android/Desktop: hỏi quyền ngay (không cần cử chỉ)
+      autoPromptedRef.current = true;
+      try { localStorage.setItem('vichat_push_asked', '1'); } catch { /* ignore */ }
+      Notification.requestPermission().then((res) => {
+        setPermission(res);
+        if (res === 'granted') {
+          refreshState();
+        }
+      }).catch(() => { /* ignore */ });
+    }
+  }, [isSupported, isSubscribed, isLoading, refreshState]);
+
+  // 5. Tự động subscribe khi đã có quyền nhưng chưa subscribe
+  useEffect(() => {
+    if (!isSupported || isSubscribed || isLoading) return;
+    if (permission !== 'granted') return;
+
+    const standaloneMode =
+      typeof window !== 'undefined' &&
+      (window.matchMedia('(display-mode: standalone)').matches ||
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true);
+    if (!standaloneMode) return;
+
+    // Auto subscribe khi đã có quyền
+    const doAutoSubscribe = async (): Promise<void> => {
+      try {
+        const config = await PushService.getConfig();
+        if (!config.isConfigured || !config.publicKey) return;
+
+        const readyReg = await navigator.serviceWorker.ready;
+        const existingSub = await readyReg.pushManager.getSubscription();
+        if (existingSub) {
+          setSubscription(existingSub);
+          setIsSubscribed(true);
+          return;
+        }
+
+        const convertedKey = urlBase64ToUint8Array(config.publicKey);
+        const newSub = await readyReg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: convertedKey as unknown as BufferSource,
+        });
+
+        const subJson = newSub.toJSON();
+        if (!subJson.endpoint || !subJson.keys?.p256dh || !subJson.keys?.auth) return;
+
+        const result = await PushService.subscribe({
+          endpoint: subJson.endpoint,
+          keys: { p256dh: subJson.keys.p256dh, auth: subJson.keys.auth },
+          userAgent: window.navigator.userAgent,
+        });
+
+        // Gửi endpoint token cho SW
+        sendTokenToSW(subJson.endpoint, result.endpointToken);
+
+        setSubscription(newSub);
+        setIsSubscribed(true);
+      } catch (err) {
+        console.warn('[PushHook] Auto-subscribe failed:', err);
+      }
+    };
+
+    doAutoSubscribe();
+  }, [isSupported, isSubscribed, isLoading, permission]);
+
+  // 6. Hàm đăng ký nhận thông báo đẩy (Subscribe) — manual
   const subscribeUser = useCallback(async (): Promise<boolean> => {
+    // iOS/iPadOS: Apple bắt buộc phải chạy dưới dạng Standalone Web App
+    if (isIOS && !isStandalone) {
+      toast(
+        'Trên iPhone/iPad (iOS 16.4+), Apple yêu cầu bạn mở bằng Safari và chọn "Thêm vào Màn hình chính", sau đó mở app từ Màn hình chính để bật thông báo.',
+        { icon: '📱', duration: 7000 },
+      );
+      return false;
+    }
+
     if (!isSupported) {
       toast.error('Trình duyệt hoặc thiết bị của bạn không hỗ trợ Web Push Notification.');
       return false;
     }
 
-    // Đối với iOS: cảnh báo nếu chưa cài ra màn hình chính
-    if (isIOS && !isStandalone) {
-      toast(
-        'Trên iPhone/iPad (iOS 16.4+), bạn cần thêm ứng dụng vào Màn hình chính trước khi bật thông báo đẩy.',
-        { icon: '📱', duration: 6000 },
-      );
-    }
-
     try {
       setIsLoading(true);
 
-      // Xin quyền thông báo từ trình duyệt
-      const perm = await Notification.requestPermission();
+      // Xin quyền — dùng cả callback pattern (Safari cũ) và Promise
+      let perm: NotificationPermission = Notification.permission;
+      if (perm !== 'granted') {
+        perm = await new Promise<NotificationPermission>((resolve) => {
+          let handled = false;
+          const after = (res: NotificationPermission): void => {
+            if (handled) return;
+            handled = true;
+            resolve(res);
+          };
+          try {
+            const p = Notification.requestPermission(after);
+            if (p && typeof p.then === 'function') p.then(after);
+          } catch {
+            resolve('denied');
+          }
+        });
+      }
       setPermission(perm);
 
       if (perm !== 'granted') {
@@ -191,7 +354,7 @@ export function usePushNotification(): UsePushNotificationReturn {
         return false;
       }
 
-      // Đăng ký với PushManager của trình duyệt
+      // Đăng ký với PushManager
       const readyReg = await navigator.serviceWorker.ready;
       const convertedKey = urlBase64ToUint8Array(config.publicKey);
 
@@ -205,15 +368,15 @@ export function usePushNotification(): UsePushNotificationReturn {
         throw new Error('Không lấy được thông tin khóa mã hóa từ trình duyệt.');
       }
 
-      // Gửi subscription lên backend lưu trữ
-      await PushService.subscribe({
+      // Gửi subscription lên backend
+      const result = await PushService.subscribe({
         endpoint: subJson.endpoint,
-        keys: {
-          p256dh: subJson.keys.p256dh,
-          auth: subJson.keys.auth,
-        },
+        keys: { p256dh: subJson.keys.p256dh, auth: subJson.keys.auth },
         userAgent: window.navigator.userAgent,
       });
+
+      // Gửi endpoint token cho SW để dùng fetch unread-summary
+      sendTokenToSW(subJson.endpoint, result.endpointToken);
 
       setSubscription(newSub);
       setIsSubscribed(true);
@@ -228,7 +391,7 @@ export function usePushNotification(): UsePushNotificationReturn {
     }
   }, [isSupported, isIOS, isStandalone]);
 
-  // 5. Hàm hủy đăng ký nhận thông báo (Unsubscribe)
+  // 7. Hàm hủy đăng ký nhận thông báo (Unsubscribe)
   const unsubscribeUser = useCallback(async (): Promise<boolean> => {
     try {
       setIsLoading(true);
@@ -254,12 +417,13 @@ export function usePushNotification(): UsePushNotificationReturn {
     }
   }, []);
 
-  // 6. Gửi thông báo đẩy thử nghiệm
+  // 8. Gửi thông báo đẩy thử nghiệm — với loading state
   const sendTestPush = useCallback(
     async (customTitle?: string, customBody?: string): Promise<boolean> => {
       try {
+        setIsSendingTest(true);
         const res = await PushService.testPush({
-          title: customTitle || '🔔 VieChat Notification Test',
+          title: customTitle || 'VieChat Notification Test',
           body: customBody || 'Thông báo đẩy Web Push VAPID đang hoạt động chuẩn xác trên thiết bị!',
           url: '/dashboard/inbox',
         });
@@ -274,6 +438,8 @@ export function usePushNotification(): UsePushNotificationReturn {
       } catch (err) {
         toast.error(`Lỗi gửi test push: ${(err as Error).message}`);
         return false;
+      } finally {
+        setIsSendingTest(false);
       }
     },
     [],
@@ -292,5 +458,6 @@ export function usePushNotification(): UsePushNotificationReturn {
     unsubscribeUser,
     sendTestPush,
     refreshState,
+    isSendingTest,
   };
 }

@@ -1,8 +1,12 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as webpush from 'web-push';
+import * as crypto from 'crypto';
 import { PrismaService } from '../../infra/prisma.service';
 import { PushNotificationPayload, SubscribePushDto } from './push.dto';
+
+/** TTL 15 ngày — push service giữ message tối đa 15 ngày nếu thiết bị offline */
+const PAYLOADLESS_TTL = 1296000;
 
 export interface PushSendSummary {
   total: number;
@@ -16,6 +20,8 @@ export class PushService implements OnModuleInit {
   private readonly logger = new Logger(PushService.name);
   private vapidConfigured = false;
   private publicKey = '';
+  private privateKey = '';
+  private vapidSubject = '';
 
   constructor(
     private readonly prisma: PrismaService,
@@ -31,6 +37,8 @@ export class PushService implements OnModuleInit {
       try {
         webpush.setVapidDetails(subject, publicKey, privateKey);
         this.publicKey = publicKey;
+        this.privateKey = privateKey;
+        this.vapidSubject = subject;
         this.vapidConfigured = true;
         this.logger.log('Web Push VAPID initialized successfully.');
       } catch (err) {
@@ -264,5 +272,219 @@ export class PushService implements OnModuleInit {
 
     const userIds = subscriptions.map((s) => s.userId);
     return this.sendToUsers(userIds, payload, options);
+  }
+
+  // ══════════════════════════════════════════════════════════════════════
+  // PAYLOADLESS PUSH — Tương thích iOS (giống cơ chế Zenbox)
+  // Gửi push KHÔNG body (Content-Length: 0, TTL 15 ngày) → đáng tin hơn
+  // trên Apple Push Service vì không cần mã hóa AES-128-GCM payload.
+  // ══════════════════════════════════════════════════════════════════════
+
+  /**
+   * Gửi 1 push KHÔNG payload tới endpoint (chỉ đánh thức Service Worker).
+   * SW sẽ tự fetch /push/unread-summary để lấy nội dung hiện notification.
+   * Trả về: 0 = OK, 1 = endpoint chết (404/410 → nên xoá sub), 2 = lỗi khác.
+   */
+  async sendPayloadlessToEndpoint(endpoint: string): Promise<number> {
+    if (!this.vapidConfigured) return 2;
+    try {
+      const pushSubConfig: webpush.PushSubscription = {
+        endpoint,
+        keys: { p256dh: '', auth: '' },
+      };
+      // Gửi null payload → web-push library sẽ gửi request không body
+      await webpush.sendNotification(pushSubConfig, null as unknown as string, {
+        TTL: PAYLOADLESS_TTL,
+        urgency: 'high',
+      });
+      return 0;
+    } catch (err: unknown) {
+      const statusCode = (err as { statusCode?: number })?.statusCode;
+      if (statusCode === 404 || statusCode === 410) return 1;
+      this.logger.warn(`Payloadless push failed [${endpoint.slice(0, 40)}...]: ${statusCode || (err as Error).message}`);
+      return 2;
+    }
+  }
+
+  /**
+   * Gửi payloadless push tới TẤT CẢ thiết bị đã đăng ký của user.
+   * Dùng cho production notifications (tin nhắn thật từ khách hàng).
+   */
+  async sendPayloadlessToUser(userId: string): Promise<PushSendSummary> {
+    if (!this.vapidConfigured) {
+      return { total: 0, sent: 0, failed: 0, removed: 0 };
+    }
+
+    const subscriptions = await this.prisma.pushSubscription.findMany({
+      where: { userId },
+    });
+
+    if (!subscriptions.length) {
+      return { total: 0, sent: 0, failed: 0, removed: 0 };
+    }
+
+    const summary: PushSendSummary = {
+      total: subscriptions.length,
+      sent: 0,
+      failed: 0,
+      removed: 0,
+    };
+
+    const deadIds: string[] = [];
+
+    // Gửi SONG SONG tới tất cả thiết bị
+    await Promise.all(
+      subscriptions.map(async (sub) => {
+        const result = await this.sendPayloadlessToEndpoint(sub.endpoint);
+        if (result === 0) {
+          summary.sent++;
+        } else if (result === 1) {
+          deadIds.push(sub.id);
+          summary.removed++;
+        } else {
+          summary.failed++;
+        }
+      }),
+    );
+
+    // Dọn endpoint chết
+    if (deadIds.length > 0) {
+      await this.prisma.pushSubscription.deleteMany({
+        where: { id: { in: deadIds } },
+      });
+      this.logger.log(`Deleted ${deadIds.length} dead push subscriptions`);
+    }
+
+    return summary;
+  }
+
+  /**
+   * Gửi payloadless push tới toàn bộ nhân viên trong tenant.
+   */
+  async sendPayloadlessToTenant(
+    tenantId: string,
+    options?: { excludeUserId?: string },
+  ): Promise<PushSendSummary> {
+    if (!this.vapidConfigured) {
+      return { total: 0, sent: 0, failed: 0, removed: 0 };
+    }
+
+    const whereClause: { tenantId: string; userId?: { not: string } } = { tenantId };
+    if (options?.excludeUserId) {
+      whereClause.userId = { not: options.excludeUserId };
+    }
+
+    const subscriptions = await this.prisma.pushSubscription.findMany({
+      where: whereClause,
+      select: { userId: true },
+      distinct: ['userId'],
+    });
+
+    const totalSummary: PushSendSummary = { total: 0, sent: 0, failed: 0, removed: 0 };
+    const results = await Promise.all(
+      subscriptions.map((s) => this.sendPayloadlessToUser(s.userId)),
+    );
+    for (const r of results) {
+      totalSummary.total += r.total;
+      totalSummary.sent += r.sent;
+      totalSummary.failed += r.failed;
+      totalSummary.removed += r.removed;
+    }
+    return totalSummary;
+  }
+
+  // ══════════════════════════════════════════════════════════════════════
+  // UNREAD SUMMARY — Endpoint cho SW fetch khi nhận payloadless push.
+  // Xác thực qua hash(endpoint) thay vì JWT (SW không có JWT token).
+  // ══════════════════════════════════════════════════════════════════════
+
+  /**
+   * Tìm user bằng push endpoint (dùng để xác thực SW fetch requests).
+   * Trả về userId + tenantId nếu endpoint hợp lệ, null nếu không tìm thấy.
+   */
+  async findUserByEndpoint(endpoint: string): Promise<{ userId: string; tenantId: string } | null> {
+    const sub = await this.prisma.pushSubscription.findUnique({
+      where: { endpoint },
+      select: { userId: true, tenantId: true },
+    });
+    return sub;
+  }
+
+  /**
+   * Lấy tóm tắt tin chưa đọc cho user — SW gọi sau khi nhận payloadless push.
+   * Trả về: { total, latest: { title, body, convId } }
+   */
+  async getUnreadSummary(
+    userId: string,
+    tenantId: string,
+  ): Promise<{ total: number; latest: { title: string; body: string; convId: string } | null }> {
+    const conversations = await this.prisma.conversation.findMany({
+      where: {
+        tenantId,
+        unreadCount: { gt: 0 },
+        isDeleted: false,
+      },
+      orderBy: { lastMessageAt: 'desc' },
+      take: 5,
+      select: {
+        id: true,
+        title: true,
+        platform: true,
+        lastMessageText: true,
+        unreadCount: true,
+        customer: {
+          select: { name: true },
+        },
+      },
+    });
+
+    const total = conversations.reduce((sum, c) => sum + c.unreadCount, 0);
+
+    if (conversations.length === 0) {
+      return { total: 0, latest: null };
+    }
+
+    const newest = conversations[0];
+    const platform = (newest.platform || '').toUpperCase();
+    const displayName = newest.title || newest.customer?.name || 'Khách hàng';
+    const title = platform
+      ? `${displayName} (${platform})`
+      : displayName;
+    const body = newest.lastMessageText || 'Đã gửi một tin nhắn';
+
+    return {
+      total,
+      latest: {
+        title,
+        body: conversations.length > 1
+          ? `${body}\n+${conversations.length - 1} hội thoại khác chưa đọc`
+          : body,
+        convId: newest.id,
+      },
+    };
+  }
+
+  /**
+   * Tạo token xác thực cho SW dựa trên endpoint (hash SHA-256 truncated).
+   * SW gửi kèm token này khi fetch /push/unread-summary.
+   */
+  generateEndpointToken(endpoint: string): string {
+    const secret = this.privateKey || 'vichat-push-secret';
+    return crypto
+      .createHmac('sha256', secret)
+      .update(endpoint)
+      .digest('hex')
+      .slice(0, 32);
+  }
+
+  /**
+   * Xác thực token từ SW request.
+   */
+  validateEndpointToken(endpoint: string, token: string): boolean {
+    const expected = this.generateEndpointToken(endpoint);
+    return crypto.timingSafeEqual(
+      Buffer.from(expected, 'hex'),
+      Buffer.from(token, 'hex'),
+    );
   }
 }

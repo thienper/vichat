@@ -1,241 +1,190 @@
-/**
- * ViChat Progressive Web App — Service Worker
- * Network-First Strategy + Web Push Notification Handler (VAPID)
- */
-
-const CACHE_NAME = 'vichat-pwa-v1';
-const OFFLINE_URL = '/offline.html';
-
-// Static assets to pre-cache for offline fallback
-const PRECACHE_ASSETS = [
-  '/',
-  '/manifest.json',
-  '/icons/icon-192x192.png',
-  '/icons/icon-512x512.png',
-  '/images/logo-vichat-Photoroom.png',
-];
+/* ViChat PWA Service Worker — NETWORK-ONLY.
+   CRM cần dữ liệu LIVE nên KHÔNG cache trang/asset (tránh hiện dữ liệu hoặc JS/CSS cũ sau khi deploy).
+   Chỉ làm 3 việc:
+   (1) đủ điều kiện để "cài lên màn hình chính" (có fetch handler),
+   (2) khi mất mạng lúc mở trang → hiện trang offline gọn thay vì lỗi trắng của trình duyệt,
+   (3) Web Push — hiện thông báo tin nhắn mới kể cả khi app ĐÓNG. */
+'use strict';
 
 // ──────────────────────────────────────────────
-// 1. Service Worker Lifecycle (Install & Activate)
+// 1. Service Worker Lifecycle
 // ──────────────────────────────────────────────
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(PRECACHE_ASSETS).catch((err) => {
-        console.warn('[SW] Pre-caching warning:', err);
-      });
-    }),
-  );
-  self.skipWaiting();
-});
+self.addEventListener('install', function () { self.skipWaiting(); });
 
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((cacheName) => {
-          if (cacheName !== CACHE_NAME) {
-            return caches.delete(cacheName);
-          }
-        }),
-      );
-    }).then(() => self.clients.claim()),
-  );
+self.addEventListener('activate', function (e) {
+  // Khi SW mới kích hoạt: DỌN SẠCH mọi cache cũ (bản SW trước từng cache trang/asset).
+  // SW này network-only nên không cần giữ cache nào.
+  e.waitUntil((async function () {
+    try {
+      var keys = await caches.keys();
+      await Promise.all(keys.map(function (k) { return caches.delete(k); }));
+    } catch (_) { }
+    try { await self.clients.claim(); } catch (_) { }
+  })());
 });
 
 // ──────────────────────────────────────────────
-// 2. Fetch Strategy: Network-First (Live CRM)
+// 2. Fetch Strategy: Network-Only (Live CRM)
 // ──────────────────────────────────────────────
 
-self.addEventListener('fetch', (event) => {
-  const { request } = event;
+var OFFLINE_HTML =
+  '<!doctype html><html lang="vi"><head><meta charset="utf-8">' +
+  '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+  '<title>Mất kết nối — ViChat</title></head>' +
+  '<body style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;background:#0f172a;color:#f8fafc;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:20px">' +
+  '<div style="background:#1e293b;padding:32px;border-radius:16px;border:1px solid #334155;max-width:400px;box-shadow:0 10px 25px rgba(0,0,0,0.5)">' +
+  '<h2 style="font-size:20px;margin:0 0 8px;color:#60a5fa">Mất kết nối mạng</h2>' +
+  '<p style="font-size:14px;color:#94a3b8;line-height:1.5;margin:0 0 24px">Kiểm tra internet rồi thử lại nhé.</p>' +
+  '<button onclick="location.reload()" style="background:#2563eb;color:#fff;border:0;padding:10px 20px;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer">Thử lại</button>' +
+  '</div></body></html>';
 
-  // Bỏ qua các request không phải GET hoặc là socket.io / SSE / API mutate
-  if (request.method !== 'GET') return;
-  if (request.url.includes('/socket.io/') || request.url.includes('/api/')) {
-    return;
-  }
-
-  // Đối với request điều hướng trang (HTML navigation)
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          // Lưu bản sao cache nhẹ
-          if (response.status === 200) {
-            const responseClone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, responseClone);
-            });
-          }
-          return response;
-        })
-        .catch(async () => {
-          const cachedResponse = await caches.match(request);
-          if (cachedResponse) return cachedResponse;
-
-          // Fallback offline UI
-          return new Response(
-            `<!DOCTYPE html>
-            <html lang="vi">
-              <head>
-                <meta charset="utf-8" />
-                <meta name="viewport" content="width=device-width, initial-scale=1" />
-                <title>Mất kết nối — ViChat</title>
-                <style>
-                  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; text-align: center; padding: 20px; }
-                  .box { background: #1e293b; padding: 32px; border-radius: 16px; border: 1px solid #334155; max-width: 400px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
-                  h1 { font-size: 20px; margin-bottom: 8px; color: #60a5fa; }
-                  p { font-size: 14px; color: #94a3b8; line-height: 1.5; margin-bottom: 24px; }
-                  button { background: #2563eb; color: #fff; border: none; padding: 10px 20px; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; }
-                  button:hover { background: #1d4ed8; }
-                </style>
-              </head>
-              <body>
-                <div class="box">
-                  <div style="font-size: 40px; margin-bottom: 12px;">📡</div>
-                  <h1>Đang Ngoại Tuyến</h1>
-                  <p>Thiết bị của bạn hiện không có kết nối Internet. Vui lòng kiểm tra lại đường truyền mạng.</p>
-                  <button onclick="window.location.reload()">Thử kết nối lại</button>
-                </div>
-              </body>
-            </html>`,
-            {
-              headers: { 'Content-Type': 'text/html; charset=utf-8' },
-            },
-          );
-        }),
-    );
-    return;
-  }
-
-  // Đối với static assets (images, scripts, styles)
-  event.respondWith(
-    fetch(request)
-      .then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
-          const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(request, responseToCache);
-          });
-        }
-        return networkResponse;
+self.addEventListener('fetch', function (e) {
+  var req = e.request;
+  if (req.method !== 'GET') return;
+  if (req.mode === 'navigate') {
+    e.respondWith(
+      fetch(req).catch(function () {
+        return new Response(OFFLINE_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       })
-      .catch(() => caches.match(request)),
-  );
+    );
+  }
+  // Mọi request khác: KHÔNG can thiệp → luôn lấy từ server (không cache → không lỗi bản cũ).
 });
 
 // ──────────────────────────────────────────────
 // 3. Web Push Notification Handler (VAPID)
+//    Hỗ trợ CẢ payloadless (iOS) và payload (test push).
 // ──────────────────────────────────────────────
 
-self.addEventListener('push', (event) => {
-  let data = {
-    title: 'ViChat — Tin nhắn mới',
-    body: 'Bạn có thông báo mới từ khách hàng',
-    url: '/dashboard/inbox',
-    icon: '/icons/icon-192x192.png',
-    badge: '/icons/icon-192x192.png',
-    tag: 'vichat-inbox-message',
-  };
+// Lưu endpoint token cho SW dùng fetch unread-summary (được set bởi frontend qua postMessage)
+var _pushEndpoint = '';
+var _pushToken = '';
 
-  if (event.data) {
-    try {
-      const json = event.data.json();
-      data = { ...data, ...json };
-    } catch {
-      data.body = event.data.text();
+self.addEventListener('push', function (e) {
+  e.waitUntil((async function () {
+    var title, body, url = '/dashboard/inbox', convId = '';
+
+    // CÓ PAYLOAD → test push hoặc backend gửi nội dung trực tiếp
+    if (e.data) {
+      try {
+        var json = e.data.json();
+        title = json.title || 'ViChat — Tin nhắn mới';
+        body = json.body || 'Bạn có thông báo mới';
+        url = json.url || '/dashboard/inbox';
+        convId = json.convId || '';
+      } catch (_) {
+        title = 'ViChat — Tin nhắn mới';
+        body = e.data.text() || 'Bạn có thông báo mới';
+      }
+    } else {
+      // PAYLOADLESS PUSH → fetch unread-summary từ server để hiện nội dung thật
+      title = 'ViChat — Tin nhắn mới';
+      body = 'Bạn có tin nhắn mới từ khách hàng';
+
+      // Lấy endpoint + token từ subscription hiện tại
+      var endpoint = _pushEndpoint;
+      var token = _pushToken;
+
+      if (!endpoint) {
+        try {
+          var reg = self.registration;
+          var sub = await reg.pushManager.getSubscription();
+          if (sub) endpoint = sub.endpoint;
+        } catch (_) { }
+      }
+
+      if (endpoint && token) {
+        try {
+          var apiUrl = self.location.origin + '/api/push/unread-summary'
+            + '?endpoint=' + encodeURIComponent(endpoint)
+            + '&token=' + encodeURIComponent(token);
+          var r = await fetch(apiUrl, { cache: 'no-store' });
+          if (r && r.ok) {
+            var j = await r.json();
+            if (j.latest && j.latest.title) {
+              title = j.latest.title;
+              body = j.latest.body || 'Đã gửi một tin nhắn';
+              convId = j.latest.convId || '';
+              if (convId) url = '/dashboard/inbox?conversationId=' + convId;
+            } else if (j.total && j.total > 0) {
+              body = 'Bạn có ' + j.total + ' tin chưa đọc';
+            }
+          }
+        } catch (_) {
+          // Fetch lỗi (mất mạng?) → hiện notification mặc định
+        }
+      }
     }
-  }
 
-  const notificationOptions = {
-    body: data.body,
-    icon: data.icon || '/icons/icon-192x192.png',
-    badge: data.badge || '/icons/icon-192x192.png',
-    vibrate: [200, 100, 200, 100, 200],
-    tag: data.tag || (data.convId ? `conv-${data.convId}` : 'vichat-msg'),
-    renotify: true,
-    requireInteraction: false,
-    data: {
-      url: data.url || '/dashboard/inbox',
-      convId: data.convId,
-      timestamp: Date.now(),
-    },
-    actions: [
-      {
-        action: 'open_chat',
-        title: 'Xem tin nhắn',
-      },
-      {
-        action: 'close',
-        title: 'Bỏ qua',
-      },
-    ],
-  };
+    // Cập nhật huy hiệu số trên icon app (nếu thiết bị hỗ trợ)
+    try {
+      if (self.navigator && self.navigator.setAppBadge) {
+        self.navigator.setAppBadge(1);
+      }
+    } catch (_) { }
 
-  event.waitUntil(
-    Promise.all([
-      self.registration.showNotification(data.title, notificationOptions),
-      // Cập nhật app badge count trên icon ứng dụng (nếu thiết bị hỗ trợ)
-      typeof navigator.setAppBadge === 'function'
-        ? navigator.setAppBadge(data.badgeCount || 1).catch(() => {})
-        : Promise.resolve(),
-    ]),
-  );
+    // Hiện notification — renotify:true → mỗi tin MỚI đều KÊU + RUNG + bung banner
+    // Dùng cùng tag nên chỉ 1 thông báo, KHÔNG chồng đống.
+    try {
+      await self.registration.showNotification(title, {
+        body: body,
+        tag: 'vichat-inbox',
+        renotify: true,
+        vibrate: [200, 100, 200],
+        icon: '/icons/icon-192x192.png',
+        badge: '/icons/icon-192x192.png',
+        data: { url: url, convId: convId }
+      });
+    } catch (_) { }
+  })());
 });
 
 // ──────────────────────────────────────────────
-// 4. Notification Click & Action Handler
+// 4. Notification Click Handler
 // ──────────────────────────────────────────────
 
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  var data = e.notification.data || {};
+  var url = data.url || '/dashboard/inbox';
 
-  if (event.action === 'close') {
-    return;
-  }
-
-  const targetUrl = event.notification.data?.url || '/dashboard/inbox';
-
-  event.waitUntil(
-    clients
-      .matchAll({ type: 'window', includeUncontrolled: true })
-      .then((clientList) => {
-        // Kiểm tra xem đã có tab/app nào đang mở không
-        for (const client of clientList) {
-          if (client.url.includes('/dashboard') && 'focus' in client) {
-            client.focus();
-            if ('navigate' in client && targetUrl) {
-              return client.navigate(targetUrl);
-            }
-            return client;
-          }
+  e.waitUntil((async function () {
+    try {
+      var all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (var i = 0; i < all.length; i++) {
+        var c = all[i];
+        if (c.url && c.url.indexOf(self.location.origin) === 0) {
+          try { await c.focus(); } catch (_) { }
+          // App ĐANG MỞ → điều hướng tới đúng hội thoại
+          try { c.postMessage({ type: 'vichat-open-conv', url: url, convId: data.convId }); } catch (_) { }
+          return;
         }
-        // Nếu app chưa mở: Mở cửa sổ mới
-        if (clients.openWindow) {
-          return clients.openWindow(targetUrl);
-        }
-      })
-      .then(() => {
-        // Xóa hoặc giảm badge count khi user đã click đọc
-        if (typeof navigator.clearAppBadge === 'function') {
-          return navigator.clearAppBadge().catch(() => {});
-        }
-      }),
-  );
+      }
+    } catch (_) { }
+    // App ĐÓNG → mở cửa sổ mới
+    if (self.clients.openWindow) {
+      try { await self.clients.openWindow(url); } catch (_) { }
+    }
+  })());
 });
 
 // ──────────────────────────────────────────────
 // 5. Message listener from frontend client
 // ──────────────────────────────────────────────
 
-self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'CLEAR_BADGE') {
-    if (typeof navigator.clearAppBadge === 'function') {
-      navigator.clearAppBadge().catch(() => {});
-    }
-  } else if (event.data && event.data.type === 'SKIP_WAITING') {
+self.addEventListener('message', function (event) {
+  if (!event.data) return;
+
+  if (event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
+  } else if (event.data.type === 'CLEAR_BADGE') {
+    if (self.navigator && typeof self.navigator.clearAppBadge === 'function') {
+      self.navigator.clearAppBadge().catch(function () { });
+    }
+  } else if (event.data.type === 'PUSH_TOKEN') {
+    // Frontend gửi endpoint + token cho SW dùng khi fetch unread-summary
+    _pushEndpoint = event.data.endpoint || '';
+    _pushToken = event.data.token || '';
   }
 });

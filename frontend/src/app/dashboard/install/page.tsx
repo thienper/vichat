@@ -17,6 +17,7 @@ import {
   Bell,
   Send,
   Sparkles,
+  Loader2,
 } from 'lucide-react';
 import { usePushNotification } from '@/hooks/usePushNotification';
 import toast from 'react-hot-toast';
@@ -36,6 +37,7 @@ export default function InstallAppPage() {
     unsubscribeUser,
     sendTestPush,
     isLoading: pushLoading,
+    isSendingTest,
   } = usePushNotification();
 
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -182,6 +184,11 @@ export default function InstallAppPage() {
                   <p className="text-xs text-muted-foreground mt-0.5">
                     Nhận chuông và rung báo khi có tin nhắn mới từ khách
                   </p>
+                  {isIOS && !isStandalone && (
+                    <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 font-medium">
+                      ⚠️ Trên iPhone/iPad: Cần thêm vào MH chính qua Safari và mở app từ icon màn hình để bật thông báo.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -191,10 +198,15 @@ export default function InstallAppPage() {
                     variant="outline"
                     size="sm"
                     onClick={() => sendTestPush('Khách hàng Zalo', 'Chào shop, mình muốn đặt hàng!')}
+                    disabled={isSendingTest}
                     className="text-xs gap-1.5 h-9 rounded-xl"
                   >
-                    <Send className="w-3.5 h-3.5 text-primary" />
-                    Gửi thử
+                    {isSendingTest ? (
+                      <Loader2 className="w-3.5 h-3.5 text-primary animate-spin" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5 text-primary" />
+                    )}
+                    {isSendingTest ? 'Đang gửi...' : 'Gửi thử'}
                   </Button>
                 )}
                 <Switch

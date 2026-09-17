@@ -1217,28 +1217,16 @@ export class InboxService {
       this.handleInboundAiDebounced(tenantId, channel, conversation, content);
     }
 
-    // Gửi Web Push Notification khi có tin nhắn mới từ khách hàng
+    // Gửi Web Push Notification (PAYLOADLESS) khi có tin nhắn mới từ khách hàng
+    // Payloadless push tương thích iOS — SW tự fetch /push/unread-summary để lấy nội dung
     if (direction === 'inbound') {
-      const platform = (conversation.platform || channel?.platform || '').toUpperCase();
-      const senderTitle = platform
-        ? `${message.senderName || 'Khách hàng'} (${platform})`
-        : (message.senderName || 'Khách hàng');
-      const snippet = message.content || (message.mediaUrl ? '[Đã gửi một hình ảnh/tệp tin]' : 'Bạn có tin nhắn mới');
-      const pushPayload = {
-        title: senderTitle,
-        body: snippet,
-        url: `/dashboard/inbox?conversationId=${conversation.id}`,
-        convId: conversation.id,
-        badgeCount: 1,
-      };
-
       if (conversation.assignedUserId) {
         this.pushService
-          .sendToUser(conversation.assignedUserId, pushPayload)
+          .sendPayloadlessToUser(conversation.assignedUserId)
           .catch((err: Error) => this.logger.warn(`Push to assigned user failed: ${err.message}`));
       } else {
         this.pushService
-          .sendToTenant(tenantId, pushPayload)
+          .sendPayloadlessToTenant(tenantId)
           .catch((err: Error) => this.logger.warn(`Push to tenant failed: ${err.message}`));
       }
     }
