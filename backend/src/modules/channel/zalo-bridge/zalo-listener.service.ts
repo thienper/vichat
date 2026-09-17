@@ -7,6 +7,7 @@ import { PrismaService } from '../../../infra/prisma.service';
 import { R2Service } from '../../../infra/r2.service';
 import { MediaSignService } from '../../../infra/media-sign.service';
 import { InboxService } from '../../inbox/inbox.service';
+import { InboxGateway } from '../../inbox/inbox.gateway';
 import { WEBHOOK_INGEST_QUEUE, WEBHOOK_JOB } from '../../../infra/queue/queue.constants';
 
 /**
@@ -47,6 +48,13 @@ export class ZaloListenerService {
     private readonly configService: ConfigService,
     @Inject(forwardRef(() => InboxService))
     private readonly inboxService: InboxService,
+    /**
+     * Phase 2 (Webhook Production Architecture): emit message_status event khi nhận
+     * delivered/read receipt từ zca-js. forwardRef tránh circular dep giữa
+     * ChannelModule ↔ InboxModule (InboxModule import ChannelModule qua forwardRef).
+     */
+    @Inject(forwardRef(() => InboxGateway))
+    private readonly inboxGateway: InboxGateway,
     /**
      * Phase 1.5 (Plan B): webhook-ingest queue. Listener enqueue thay vì gọi
      * trực tiếp inboxService.receiveInboundMessage — restart-safe + retry/DLQ.
@@ -294,6 +302,91 @@ export class ZaloListenerService {
       this.logger.log(`[Zalo-GROUP-BACKFILL] Hoàn tất: ${updated} cập nhật, ${failed} thất bại / ${conversations.length} tổng`);
     } catch (err: any) {
       this.logger.warn(`[Zalo-GROUP-BACKFILL] Lỗi tổng: ${err?.message || err}`);
+    }
+  }
+
+  /**
+   * Phase 2 (Webhook Production Architecture): xử lý `delivered_messages` event
+   * từ zca-js. Public để test trực tiếp (mocks listener registration phức tạp).
+   *
+   * Idempotent: skip nếu status đã là 'delivered' hoặc 'read' (tránh re-write timestamp
+   * + emit duplicate event khi zca-js WS reconnect/resync).
+   *
+   * Map ngược `data.msgId` → DB Message via `inboxService.findOutboundMessageByRemoteId`.
+   * Bỏ qua `seenUids` trong payload (chỉ 'delivered' — 'read' được emit từ `seen_messages`).
+   */
+  async handleZaloDeliveredReceipts(channel: any, messages: any[]): Promise<void> {
+    if (!Array.isArray(messages)) return;
+    for (const m of messages) {
+      try {
+        const msgId = String(m?.data?.msgId || '');
+        if (!msgId) continue;
+        const msg = await this.inboxService.findOutboundMessageByRemoteId(
+          channel.tenantId,
+          'zalo',
+          msgId,
+        );
+        if (!msg) continue;
+        if (msg.status === 'delivered' || msg.status === 'read') continue;
+        await this.prisma.message.update({
+          where: { id: msg.id },
+          data: { status: 'delivered', deliveredAt: new Date() },
+        });
+        this.inboxGateway.emitMessageStatus(channel.tenantId, {
+          messageId: msg.id,
+          conversationId: msg.conversationId,
+          status: 'delivered',
+        });
+      } catch (receiptErr) {
+        this.logger.warn(
+          `[Zalo Listener] delivered_messages receipt error: ${receiptErr instanceof Error ? receiptErr.message : receiptErr}`,
+        );
+      }
+    }
+  }
+
+  /**
+   * Phase 2 (Webhook Production Architecture): xử lý `seen_messages` event
+   * từ zca-js. Public để test trực tiếp.
+   *
+   * Idempotent: skip nếu status đã là 'read'.
+   * Set deliveredAt = now() nếu trước đó chỉ ở 'sent' (chưa có delivered event riêng)
+   * để timestamp không null khi UI render.
+   */
+  async handleZaloSeenReceipts(channel: any, messages: any[]): Promise<void> {
+    if (!Array.isArray(messages)) return;
+    for (const m of messages) {
+      try {
+        const msgId = String(m?.data?.msgId || '');
+        if (!msgId) continue;
+        const msg = await this.inboxService.findOutboundMessageByRemoteId(
+          channel.tenantId,
+          'zalo',
+          msgId,
+        );
+        if (!msg) continue;
+        if (msg.status === 'read') continue;
+        const now = new Date();
+        await this.prisma.message.update({
+          where: { id: msg.id },
+          data: {
+            status: 'read',
+            readAt: now,
+            // Nếu trước đó status='sent' (chưa delivered event) thì deliveredAt=null.
+            // Set deliveredAt=readAt để query "đã delivered" không bỏ sót.
+            deliveredAt: now,
+          },
+        });
+        this.inboxGateway.emitMessageStatus(channel.tenantId, {
+          messageId: msg.id,
+          conversationId: msg.conversationId,
+          status: 'read',
+        });
+      } catch (receiptErr) {
+        this.logger.warn(
+          `[Zalo Listener] seen_messages receipt error: ${receiptErr instanceof Error ? receiptErr.message : receiptErr}`,
+        );
+      }
     }
   }
 
@@ -919,6 +1012,21 @@ export class ZaloListenerService {
           } catch (e) {
             this.logger.error('Lỗi xử lý tin nhắn Zalo đến:', e);
           }
+        });
+
+        // ─────────────────── Phase 2: Delivery + Read receipts ───────────────────
+        // zca-js phát 2 event riêng:
+        //   - 'delivered_messages': người nhận đã nhận (server ack)
+        //   - 'seen_messages':      người nhận đã mở/đọc
+        // Tách 2 listener (KHÔNG gộp) vì semantic khác nhau — frontend render icon
+        // tương ứng. Ignore `seenUids` bên trong `delivered_messages` để tránh
+        // double-emit 'read' (seen chỉ từ `seen_messages` event).
+        api.listener.on('delivered_messages', async (messages: any[]) => {
+          await this.handleZaloDeliveredReceipts(channel, messages);
+        });
+
+        api.listener.on('seen_messages', async (messages: any[]) => {
+          await this.handleZaloSeenReceipts(channel, messages);
         });
 
         api.listener.start({ retryOnClose: true });
