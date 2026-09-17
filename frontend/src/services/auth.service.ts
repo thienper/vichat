@@ -124,6 +124,9 @@ export class AuthService {
     const data = await ApiService.post<AuthResponse>('/auth/refresh', {});
     if (data.accessToken) {
       localStorage.setItem('accessToken', data.accessToken);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('vichat:auth-updated'));
+      }
     }
     if (data.user) {
       this.persistProfile(data.user);
@@ -138,6 +141,7 @@ export class AuthService {
     if (typeof window !== 'undefined') {
       localStorage.setItem('accessToken', accessToken);
       this.persistProfile(user);
+      window.dispatchEvent(new CustomEvent('vichat:auth-updated'));
     }
   }
 
@@ -154,6 +158,7 @@ export class AuthService {
     if (typeof window !== 'undefined') {
       localStorage.removeItem('accessToken');
       localStorage.removeItem('user');
+      window.dispatchEvent(new CustomEvent('vichat:auth-updated'));
       window.location.href = '/login';
     }
   }
@@ -186,6 +191,7 @@ export class AuthService {
     if (typeof window !== 'undefined') {
       localStorage.removeItem('accessToken');
       localStorage.removeItem('user');
+      window.dispatchEvent(new CustomEvent('vichat:auth-updated'));
     }
   }
 

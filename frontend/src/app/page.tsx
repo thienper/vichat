@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { AuthService } from '@/services/auth.service';
+import { useAuthStatus } from '@/hooks/useAuthStatus';
 import { PaymentService, PackageInfo } from '@/services/payment.service';
 import LandingHeader from '@/components/landing/LandingHeader';
 import LandingFooter from '@/components/landing/LandingFooter';
@@ -102,7 +103,7 @@ const FAQS = [
 
 export default function ViChatLandingPage() {
   const [mounted, setMounted] = useState(false);
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const isLoggedIn = useAuthStatus();
   const [faqOpen, setFaqOpen] = useState<number | null>(0);
 
   // ROI Sliders & Preset Profiles
@@ -133,7 +134,6 @@ export default function ViChatLandingPage() {
 
   useEffect(() => {
     setMounted(true);
-    setIsLoggedIn(AuthService.isAuthenticated());
 
     PaymentService.getPackages()
       .then((pkgs) => {

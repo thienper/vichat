@@ -18,6 +18,7 @@ import {
 import { Button } from '@/components/ui/button';
 import ThemeToggle from '@/components/theme/ThemeToggle';
 import { AuthService } from '@/services/auth.service';
+import { useAuthStatus } from '@/hooks/useAuthStatus';
 import MagneticWrapper from '@/components/animations/MagneticWrapper';
 
 interface LandingHeaderProps {
@@ -28,15 +29,9 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
   const pathname = usePathname();
   const isHome = isLandingPage !== undefined ? isLandingPage : pathname === '/';
 
-  const [mounted, setMounted] = useState(false);
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const isLoggedIn = useAuthStatus();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [featuresDropdownOpen, setFeaturesDropdownOpen] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-    setIsLoggedIn(AuthService.isAuthenticated());
-  }, []);
 
   // Helper for anchor link routing
   const getHref = (hash: string) => (isHome ? hash : `/${hash}`);
