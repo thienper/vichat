@@ -18,6 +18,7 @@ import {
   Check,
 } from 'lucide-react';
 import { ApiService } from '@/services/api.service';
+import { useLenis } from '@/components/providers/SmoothScrollProvider';
 import toast from 'react-hot-toast';
 
 interface DemoBookingModalProps {
@@ -61,6 +62,21 @@ export default function DemoBookingModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [submittedData, setSubmittedData] = useState<{ fullName: string; phone: string } | null>(null);
+
+  const { lenis } = useLenis();
+
+  // Lock background scroll and stop Lenis smooth scroll while modal is open
+  useEffect(() => {
+    if (!isOpen) return;
+    lenis?.stop();
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    return () => {
+      lenis?.start();
+      document.body.style.overflow = originalOverflow;
+    };
+  }, [isOpen, lenis]);
 
   // Sync with prop if provided
   useEffect(() => {
@@ -210,13 +226,15 @@ export default function DemoBookingModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="demo-modal-title"
+      data-lenis-prevent="true"
       onClick={(e) => {
         if (e.target === e.currentTarget) handleClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-md animate-in fade-in duration-200 overscroll-contain"
     >
       <div
-        className="relative max-w-lg w-full rounded-3xl bg-white dark:bg-slate-900 border border-purple-100 dark:border-slate-800 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200"
+        data-lenis-prevent="true"
+        className="relative max-w-lg w-full max-h-[90vh] rounded-3xl bg-white dark:bg-slate-900 border border-purple-100 dark:border-slate-800 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col overscroll-contain"
         style={{
           boxShadow: '0 25px 60px -15px rgba(124, 58, 237, 0.25)',
         }}
@@ -232,9 +250,9 @@ export default function DemoBookingModal({
         </button>
 
         {!isSuccess ? (
-          <div>
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
             {/* Header with gradient badge */}
-            <div className="p-6 pb-4 border-b border-slate-100 dark:border-slate-800 relative bg-gradient-to-br from-purple-50/60 via-indigo-50/30 to-transparent dark:from-purple-950/20 dark:via-transparent dark:to-transparent">
+            <div className="p-6 pb-4 border-b border-slate-100 dark:border-slate-800 relative bg-gradient-to-br from-purple-50/60 via-indigo-50/30 to-transparent dark:from-purple-950/20 dark:via-transparent dark:to-transparent shrink-0">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 text-[11px] font-bold mb-2">
                 <Sparkles className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
                 <span>TRẢI NGHIỆM MIỄN PHÍ 1-1</span>
@@ -248,7 +266,11 @@ export default function DemoBookingModal({
             </div>
 
             {/* Form */}
-            <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+            <form
+              onSubmit={handleSubmit}
+              data-lenis-prevent="true"
+              className="p-6 space-y-4 overflow-y-auto flex-1 min-h-0 overscroll-contain"
+            >
               {/* Row 1: Full name & Phone */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
@@ -411,7 +433,10 @@ export default function DemoBookingModal({
           </div>
         ) : (
           /* Success Screen */
-          <div className="p-8 text-center space-y-4">
+          <div
+            data-lenis-prevent="true"
+            className="p-8 text-center space-y-4 overflow-y-auto flex-1 min-h-0 overscroll-contain"
+          >
             <div className="w-16 h-16 mx-auto rounded-3xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shadow-lg shadow-emerald-500/20 animate-in zoom-in-50 duration-300">
               <CheckCircle2 className="w-9 h-9" />
             </div>

@@ -69,8 +69,8 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
                 type="button"
                 onClick={() => setFeaturesDropdownOpen(!featuresDropdownOpen)}
                 className={`flex items-center gap-1.5 py-1.5 px-3 rounded-full text-[13px] font-semibold transition-all cursor-pointer ${featuresDropdownOpen
-                    ? 'text-primary bg-primary/10'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                  ? 'text-primary bg-primary/10'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
                   }`}
               >
                 <Sparkles className="w-3.5 h-3.5 text-primary" />

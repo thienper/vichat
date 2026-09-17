@@ -15,6 +15,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { BannerService, ClientBanner, BannerSlideItem } from '@/services/banner.service';
+import { useLenis } from '@/components/providers/SmoothScrollProvider';
 
 /**
  * Preload a single image URL into browser cache.
@@ -95,6 +96,21 @@ export default function PopupModalBanner() {
   const [copied, setCopied] = useState(false);
   const [slideIdx, setSlideIdx] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+
+  const { lenis } = useLenis();
+
+  // Stop Lenis and lock body scroll when popup is open
+  useEffect(() => {
+    if (!isOpen || !banner) return;
+    lenis?.stop();
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    return () => {
+      lenis?.start();
+      document.body.style.overflow = originalOverflow;
+    };
+  }, [isOpen, banner, lenis]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -301,19 +317,21 @@ export default function PopupModalBanner() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="popup-banner-title"
+      data-lenis-prevent="true"
       onClick={(e) => {
         if (e.target === e.currentTarget) handleClose();
       }}
-      className={`fixed inset-0 z-50 flex justify-center bg-slate-950/50 backdrop-blur-[4px] animate-in fade-in duration-200 ${
+      className={`fixed inset-0 z-50 flex justify-center bg-slate-950/50 backdrop-blur-[4px] animate-in fade-in duration-200 overscroll-contain ${
         isBottomSheet
           ? 'items-end sm:items-center p-0 sm:p-4'
           : 'items-center p-4'
       }`}
     >
       <div
+        data-lenis-prevent="true"
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
-        className={`relative w-full ${maxWClass} bg-white dark:bg-slate-900 border-0 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 ${
+        className={`relative w-full ${maxWClass} bg-white dark:bg-slate-900 border-0 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 overscroll-contain ${
           isBottomSheet
             ? 'rounded-t-3xl rounded-b-none sm:rounded-3xl max-h-[90vh] overflow-y-auto'
             : 'rounded-3xl max-h-[92vh] overflow-y-auto'
