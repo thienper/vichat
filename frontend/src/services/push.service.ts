@@ -21,6 +21,10 @@ export interface PushTestResponse {
     sent: number;
     failed: number;
   };
+  diagnostics?: Array<{
+    endpoint: string;
+    httpCode: number;
+  }>;
 }
 
 export class PushService {

@@ -112,18 +112,21 @@ export class PushController {
       };
     }
 
-    // Gửi payloadless push tới từng endpoint, trả HTTP code THẬT (giống Zenbox SendPayloadlessDiag)
-    const diagnostics: Array<{ endpoint: string; httpCode: number }> = [];
+    // Gửi payloadless push SONG SONG tới các endpoint, trả HTTP code THẬT (giống Zenbox SendPayloadlessDiag)
+    const diagResults = await Promise.all(
+      endpoints.map(async (endpoint) => {
+        const httpCode = await this.pushService.sendPayloadlessDiag(endpoint);
+        return {
+          endpoint: endpoint.slice(0, 60) + '...',
+          httpCode,
+        };
+      }),
+    );
+
     let sent = 0;
     let failed = 0;
-
-    for (const endpoint of endpoints) {
-      const httpCode = await this.pushService.sendPayloadlessDiag(endpoint);
-      diagnostics.push({
-        endpoint: endpoint.slice(0, 60) + '...',
-        httpCode,
-      });
-      if (httpCode >= 200 && httpCode < 300) {
+    for (const d of diagResults) {
+      if (d.httpCode >= 200 && d.httpCode < 300) {
         sent++;
       } else {
         failed++;
@@ -133,35 +136,26 @@ export class PushController {
     return {
       success: sent > 0,
       result: { total: endpoints.length, sent, failed },
-      diagnostics,
+      diagnostics: diagResults,
     };
   }
 
   // ──────────────────────────────────────────────────────────────────────
   // PUBLIC ENDPOINT — SW fetch khi nhận payloadless push
-  // Xác thực qua endpoint + HMAC token (không cần JWT)
+  // Xác thực qua push endpoint duy nhất (không cần JWT)
   // ──────────────────────────────────────────────────────────────────────
 
   /**
    * SW gọi endpoint này sau khi nhận payloadless push để lấy nội dung
    * thông báo (tên người gửi, nội dung tin, số chưa đọc).
-   * KHÔNG cần JWT — xác thực bằng push endpoint + HMAC token.
+   * KHÔNG cần JWT — xác thực bằng push endpoint duy nhất của thiết bị.
    */
   @Get('unread-summary')
   async getUnreadSummary(
     @Query('endpoint') endpoint: string,
-    @Query('token') token: string,
+    @Query('token') token?: string,
   ): Promise<{ total: number; latest: { title: string; body: string; convId: string } | null }> {
-    if (!endpoint || !token) {
-      return { total: 0, latest: null };
-    }
-
-    try {
-      const isValid = this.pushService.validateEndpointToken(endpoint, token);
-      if (!isValid) {
-        return { total: 0, latest: null };
-      }
-    } catch {
+    if (!endpoint) {
       return { total: 0, latest: null };
     }
 
