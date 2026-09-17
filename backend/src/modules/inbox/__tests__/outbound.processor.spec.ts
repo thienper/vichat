@@ -69,6 +69,7 @@ describe('OutboundProcessor', () => {
     };
     mockGateway = {
       emitMessageStatus: jest.fn(),
+      emitScheduledMessageSent: jest.fn(),
     };
     mockBridge = {
       sendMessage: jest.fn(),
@@ -468,6 +469,147 @@ describe('OutboundProcessor', () => {
       expect(mockPrisma.broadcastRecipient.update).toHaveBeenCalledWith({
         where: { id: 'rec-1' },
         data: { status: 'failed', errorMessage: expect.stringContaining('success=false') },
+      });
+    });
+  });
+
+  // ── handleSendScheduled (Phase 2B) ────────────────────────────
+  describe('handleSendScheduled — Phase 2B outbox pattern', () => {
+    const scheduledJob = {
+      id: 'job-sched-1',
+      data: {
+        scheduledMessageId: 'sm-1',
+        tenantId: 't-1',
+        conversationId: 'conv-1',
+        scheduledAtEpochMs: Date.now() - 60000, // 1 phút trước (đã đến hạn)
+      },
+      attemptsMade: 0,
+    } as any;
+
+    const fakeScheduled = {
+      id: 'sm-1',
+      tenantId: 't-1',
+      conversationId: 'conv-1',
+      channelId: 'ch-1',
+      text: 'Hello 9am',
+      mediaUrl: null,
+      repeatType: 'ONCE',
+      scheduledAt: new Date(Date.now() - 60000),
+      status: 'PENDING',
+    };
+    const fakeConv = {
+      id: 'conv-1',
+      tenantId: 't-1',
+      channelId: 'ch-1',
+      isDeleted: false,
+    };
+
+    beforeEach(() => {
+      mockPrisma.scheduledMessage = {
+        findUnique: jest.fn().mockResolvedValue(fakeScheduled),
+        update: jest.fn().mockResolvedValue({ ...fakeScheduled, status: 'SENT' }),
+      };
+      mockPrisma.conversation = {
+        findUnique: jest.fn().mockResolvedValue(fakeConv),
+      };
+      mockPrisma.channel = {
+        findFirst: jest.fn().mockResolvedValue({ ...fakeChannel }),
+        findUnique: jest.fn(),
+      };
+    });
+
+    it('happy path ONCE: sendMessage OK → status=SENT', async () => {
+      mockBridge.sendMessage.mockResolvedValue({ success: true, remoteId: 'tg-msg-1' });
+
+      await processor.handleSendScheduled(scheduledJob);
+
+      expect(mockBridge.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'ch-1' }),
+        'conv-1',
+        { content: 'Hello 9am', mediaUrl: undefined },
+      );
+      expect(mockPrisma.scheduledMessage.update).toHaveBeenCalledWith({
+        where: { id: 'sm-1' },
+        data: { lastSentAt: expect.any(Date), status: 'SENT' },
+      });
+      expect(mockGateway.emitScheduledMessageSent).toHaveBeenCalledWith('t-1', {
+        conversationId: 'conv-1',
+        scheduledMessageId: 'sm-1',
+      });
+    });
+
+    it('happy path DAILY: sendMessage OK → nextDate = +1 day', async () => {
+      const dailyScheduled = { ...fakeScheduled, repeatType: 'DAILY' };
+      mockPrisma.scheduledMessage.findUnique.mockResolvedValue(dailyScheduled);
+      mockBridge.sendMessage.mockResolvedValue({ success: true });
+
+      const before = Date.now();
+      await processor.handleSendScheduled(scheduledJob);
+
+      const updateCall = mockPrisma.scheduledMessage.update.mock.calls[0][0];
+      const nextAt = updateCall.data.scheduledAt.getTime();
+      expect(updateCall.data.status).toBe('PENDING'); // vẫn pending vì lặp lại
+      expect(nextAt).toBeGreaterThan(before + 23 * 3600 * 1000); // ~+24h
+      expect(nextAt).toBeLessThan(before + 25 * 3600 * 1000);
+    });
+
+    it('idempotent: skip nếu status != "PENDING"', async () => {
+      mockPrisma.scheduledMessage.findUnique.mockResolvedValue({
+        ...fakeScheduled,
+        status: 'SENT',
+      });
+
+      await processor.handleSendScheduled(scheduledJob);
+
+      expect(mockBridge.sendMessage).not.toHaveBeenCalled();
+      expect(mockPrisma.scheduledMessage.update).not.toHaveBeenCalled();
+    });
+
+    it('scheduledMessage không tồn tại → skip', async () => {
+      mockPrisma.scheduledMessage.findUnique.mockResolvedValue(null);
+
+      await processor.handleSendScheduled(scheduledJob);
+
+      expect(mockBridge.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it('conversation deleted → mark FAILED + throw NonRetryableError', async () => {
+      mockPrisma.conversation.findUnique.mockResolvedValue({ ...fakeConv, isDeleted: true });
+
+      await expect(processor.handleSendScheduled(scheduledJob)).rejects.toThrow(NonRetryableError);
+      expect(mockPrisma.scheduledMessage.update).toHaveBeenCalledWith({
+        where: { id: 'sm-1' },
+        data: { status: 'FAILED', failureReason: expect.stringContaining('xóa') },
+      });
+    });
+
+    it('conversation wrong tenant → mark FAILED + throw NonRetryableError', async () => {
+      mockPrisma.conversation.findUnique.mockResolvedValue({ ...fakeConv, tenantId: 'other-tenant' });
+
+      await expect(processor.handleSendScheduled(scheduledJob)).rejects.toThrow(NonRetryableError);
+    });
+
+    it('bridge RateLimitError → moveToDelayed', async () => {
+      const moveToDelayedMock = jest.fn().mockResolvedValue(undefined);
+      const job = { ...scheduledJob, moveToDelayed: moveToDelayedMock };
+      mockBridge.sendMessage.mockRejectedValue(new RateLimitError('429', 60));
+
+      await processor.handleSendScheduled(job);
+
+      expect(moveToDelayedMock).toHaveBeenCalledTimes(1);
+      const [targetTs] = moveToDelayedMock.mock.calls[0];
+      expect(targetTs).toBeGreaterThanOrEqual(Date.now() + 59000);
+      expect(targetTs).toBeLessThanOrEqual(Date.now() + 70000);
+      expect(mockPrisma.scheduledMessage.update).not.toHaveBeenCalled(); // chưa mark, sẽ retry
+    });
+
+    it('bridge NonRetryableError → mark FAILED + throw để DLQ', async () => {
+      mockBridge.sendMessage.mockRejectedValue(new NonRetryableError('401 unauthorized', 401));
+
+      await expect(processor.handleSendScheduled(scheduledJob)).rejects.toThrow(NonRetryableError);
+      expect(mockPrisma.scheduledMessage.update).toHaveBeenCalledWith({
+        where: { id: 'sm-1' },
+        data: { status: 'FAILED', failureReason: expect.stringContaining('401 unauthorized') },
       });
     });
   });

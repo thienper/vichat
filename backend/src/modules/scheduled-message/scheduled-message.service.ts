@@ -6,12 +6,15 @@ import {
   Inject,
   forwardRef,
 } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bull';
+import type { Queue } from 'bull';
 import { PrismaService } from '../../infra/prisma.service';
 import { CreateScheduledMessageDto, RepeatType } from './dto/create-scheduled-message.dto';
 import { UpdateScheduledMessageDto } from './dto/update-scheduled-message.dto';
 import { ScheduledMessageResponseDto } from './dto/scheduled-message-response.dto';
 import { InboxService } from '../inbox/inbox.service';
 import { InboxGateway } from '../inbox/inbox.gateway';
+import { OUTBOUND_SEND_QUEUE, OUTBOUND_JOB } from '../../infra/queue/queue.constants';
 
 @Injectable()
 export class ScheduledMessageService {
@@ -23,6 +26,8 @@ export class ScheduledMessageService {
     private readonly inboxService: InboxService,
     @Inject(forwardRef(() => InboxGateway))
     private readonly inboxGateway: InboxGateway,
+    @InjectQueue(OUTBOUND_SEND_QUEUE)
+    private readonly outboundQueue: Queue,
   ) {}
 
   /**
@@ -183,7 +188,20 @@ export class ScheduledMessageService {
   }
 
   /**
-   * Quét và thực hiện gửi các tin nhắn hẹn giờ đã đến hạn (Do CronJob gọi)
+   * Quét và enqueue các tin nhắn hẹn giờ đến hạn (Do CronJob gọi).
+   * Phase 2B outbox pattern: chỉ enqueue, KHÔNG gửi sync. Worker xử lý async.
+   *
+   * Idempotency: jobId = `scheduled-${msg.id}-${msg.scheduledAt.getTime()}` ổn định
+   * per run. Nếu cron tick lặp lại trước khi worker xử lý xong (vd worker chậm,
+   * Redis reconnect), cùng msg với cùng scheduledAt → cùng jobId → BullMQ bỏ qua
+   * (JobExistsError silent). Sau khi worker xử lý → DB update scheduledAt (next run
+   * cho REPEAT). Nếu crash giữa enqueue và DB update: cron tick sau thấy cùng
+   * scheduledAt — re-enqueue — JobExistsError skip (worker vẫn xử lý job cũ).
+   *
+   * Quan trọng KHÔNG gọi inboxService.sendMessage ở đây nữa (OutboundProcessor
+   * cũng không gọi lại inboxService cho SEND_MESSAGE — handler trực tiếp dùng
+   * BridgeRegistry để tránh double-enqueue). Tương tự broadcast, scheduled sẽ
+   * sử dụng lại bridge.sendMessage trong worker (Phase 2B+ - reuse handleSendBroadcast).
    */
   async processDueMessages(): Promise<number> {
     const now = new Date();
@@ -201,60 +219,50 @@ export class ScheduledMessageService {
       return 0;
     }
 
-    this.logger.log(`Tìm thấy ${dueMessages.length} tin nhắn hẹn giờ đến hạn gửi.`);
-    let processedCount = 0;
+    this.logger.log(`Tìm thấy ${dueMessages.length} tin nhắn hẹn giờ đến hạn, đang enqueue...`);
 
-    for (const msg of dueMessages) {
-      try {
-        // Thực hiện gửi tin nhắn thông qua InboxService
-        await this.inboxService.sendMessage(msg.tenantId, {
-          conversationId: msg.conversationId,
-          content: msg.text || undefined,
-          mediaUrl: msg.mediaUrl || undefined,
-        });
+    // Chuẩn bị jobs: 1 job per scheduled message với stable jobId.
+    const jobs: { name: string; data: any; opts: any }[] = dueMessages.map((msg) => ({
+      name: OUTBOUND_JOB.SEND_SCHEDULED,
+      data: {
+        // Phân biệt scheduled qua `scheduledMessageId` + `scheduledAtEpochMs` để
+        // worker tính next run cho REPEAT chính xác.
+        scheduledMessageId: msg.id,
+        tenantId: msg.tenantId,
+        conversationId: msg.conversationId,
+        scheduledAtEpochMs: msg.scheduledAt.getTime(),
+      },
+      opts: {
+        // Stable jobId per run: scheduled-{msgId}-{scheduledAtEpochMs}.
+        // Repeat: mỗi scheduledAt value (next run) tạo jobId riêng → BullMQ idempotent.
+        jobId: `scheduled-${msg.id}-${msg.scheduledAt.getTime()}`,
+        attempts: 5,
+        backoff: { type: 'exponential' as const, delay: 2000 },
+      },
+    }));
 
-        // Cập nhật trạng thái sau khi gửi thành công
-        const nextDate = this.calculateNextRunTime(msg.scheduledAt, msg.repeatType);
-        if (nextDate && msg.repeatType !== RepeatType.ONCE) {
-          await this.prisma.scheduledMessage.update({
-            where: { id: msg.id },
-            data: {
-              lastSentAt: now,
-              scheduledAt: nextDate,
-              status: 'PENDING',
-            },
-          });
-        } else {
-          await this.prisma.scheduledMessage.update({
-            where: { id: msg.id },
-            data: {
-              lastSentAt: now,
-              status: 'SENT',
-            },
-          });
-        }
+    try {
+      // addBulk xử lý JobExistsError internally — skip duplicate jobId silent.
+      const enqueued = await this.outboundQueue.addBulk(jobs);
+      this.logger.log(
+        `Đã enqueue ${enqueued.length}/${jobs.length} tin hẹn giờ (một số jobId đã tồn tại - skip).`,
+      );
 
-        // Bắn WebSocket event để frontend cập nhật banner tin nhắn hẹn giờ
+      // Emit WS cho FE biết scheduled đã được trigger (visual update ở FE inbox).
+      // Worker sau khi sendMessage OK sẽ gọi emitScheduledMessageSent - nhưng
+      // ở đây vẫn emit sớm để FE refresh trạng thái.
+      for (const msg of dueMessages) {
         this.inboxGateway.emitScheduledMessageSent(msg.tenantId, {
           conversationId: msg.conversationId,
           scheduledMessageId: msg.id,
         });
-
-        processedCount++;
-        this.logger.log(`Đã gửi thành công tin nhắn hẹn giờ [ID: ${msg.id}]`);
-      } catch (error: any) {
-        this.logger.error(`Lỗi khi gửi tin nhắn hẹn giờ [ID: ${msg.id}]: ${error?.message}`, error?.stack);
-        await this.prisma.scheduledMessage.update({
-          where: { id: msg.id },
-          data: {
-            status: 'FAILED',
-            failureReason: error?.message || 'Gửi thất bại',
-          },
-        });
       }
-    }
 
-    return processedCount;
+      return enqueued.length;
+    } catch (err: any) {
+      this.logger.error(`Lỗi enqueue scheduled messages: ${err?.message}`);
+      throw err;
+    }
   }
 
   /**

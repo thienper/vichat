@@ -304,6 +304,180 @@ export class OutboundProcessor {
   }
 
   /**
+   * Worker xử lý scheduled message đến hạn. Phase 2B outbox pattern.
+   *
+   * Khác với handleSendBroadcast:
+   * - Không anti-ban pacing (scheduled thường ít concurrent).
+   * - Sau khi send OK: update scheduledMessage.lastSentAt + tạo next run (REPEAT)
+   *   hoặc status='SENT' (ONCE) + failureReason nếu fail.
+   * - jobId stable per run → BullMQ idempotent khi cron tick re-enqueue.
+   *
+   * Flow:
+   * 1. Load scheduledMessage (skip nếu status != 'PENDING' → idempotent).
+   * 2. Load conversation.
+   * 3. Resolve channelId từ conversation.
+   * 4. bridge.sendMessage.
+   * 5. On success: update scheduledMessage (next run for REPEAT, status='SENT' for ONCE).
+   * 6. Emit WS event cho FE.
+   */
+  @Process(OUTBOUND_JOB.SEND_SCHEDULED)
+  async handleSendScheduled(job: Job): Promise<void> {
+    const { scheduledMessageId, tenantId, conversationId, scheduledAtEpochMs } = job.data as {
+      scheduledMessageId: string;
+      tenantId: string;
+      conversationId: string;
+      scheduledAtEpochMs: number;
+    };
+
+    const scheduledMessage = await this.prisma.scheduledMessage.findUnique({
+      where: { id: scheduledMessageId },
+    });
+    if (!scheduledMessage) {
+      this.logger.warn(`[outbound-scheduled] Job ${job.id}: scheduledMessage ${scheduledMessageId} không tồn tại.`);
+      return;
+    }
+    if (scheduledMessage.status !== 'PENDING') {
+      // Idempotent: scheduledMessage đã được handle bởi job khác (vd retry overlap,
+      // user đã cancel) → skip.
+      this.logger.debug(
+        `[outbound-scheduled] Job ${job.id}: scheduledMessage ${scheduledMessageId} status='${scheduledMessage.status}'. Bỏ qua.`,
+      );
+      return;
+    }
+
+    const conversation = await this.prisma.conversation.findUnique({
+      where: { id: conversationId },
+    });
+    if (!conversation || conversation.tenantId !== tenantId) {
+      await this.markScheduledFailed(scheduledMessageId, 'Không tìm thấy cuộc hội thoại');
+      throw new NonRetryableError(`Conversation ${conversationId} không tồn tại.`);
+    }
+    if (conversation.isDeleted) {
+      await this.markScheduledFailed(scheduledMessageId, 'Cuộc hội thoại đã bị xóa');
+      throw new NonRetryableError(`Conversation ${conversationId} đã bị xóa.`);
+    }
+
+    const channel = await this.prisma.channel.findFirst({
+      where: { id: conversation.channelId, tenantId },
+    });
+    if (!channel) {
+      await this.markScheduledFailed(scheduledMessageId, `Channel ${conversation.channelId} không tồn tại`);
+      throw new NonRetryableError(`Channel không tồn tại.`);
+    }
+
+    const bridge = this.bridgeRegistry.tryGet(channel.platform);
+    if (!bridge) {
+      await this.markScheduledFailed(scheduledMessageId, `Không có bridge cho platform=${channel.platform}`);
+      throw new NonRetryableError(`No bridge for platform=${channel.platform}`);
+    }
+
+    try {
+      const result = await bridge.sendMessage(channel, conversationId, {
+        content: scheduledMessage.text || undefined,
+        mediaUrl: scheduledMessage.mediaUrl || undefined,
+      });
+
+      if (result.success) {
+        // Update scheduledMessage + tính next run cho REPEAT.
+        await this.advanceScheduledMessage(
+          scheduledMessageId,
+          scheduledMessage,
+          new Date(scheduledAtEpochMs),
+        );
+        this.inboxGateway.emitScheduledMessageSent(tenantId, {
+          conversationId,
+          scheduledMessageId,
+        });
+        this.logger.log(
+          `[outbound-scheduled] Job ${job.id} ✓ scheduledMessage=${scheduledMessageId} remoteId=${result.remoteId ?? '(none)'}`,
+        );
+      } else {
+        throw new Error(`Bridge trả success=false khi gửi scheduled message tới conversation ${conversationId}`);
+      }
+    } catch (err) {
+      if (err instanceof RateLimitError) {
+        const delay = (err.retryAfterSeconds ?? 60) * 1000;
+        this.logger.warn(
+          `[outbound-scheduled] Job ${job.id} rate-limited: ${err.message}. Move delayed ${delay}ms.`,
+        );
+        try {
+          await (job as any).moveToDelayed(Date.now() + delay, (job as any).token);
+          return;
+        } catch (moveErr) {
+          this.logger.error(
+            `[outbound-scheduled] moveToDelayed failed for job ${job.id}: ${(moveErr as Error).message}. Fallback throw.`,
+          );
+          throw err;
+        }
+      }
+      if (err instanceof NonRetryableError) {
+        await this.markScheduledFailed(scheduledMessageId, err.message);
+        throw err;
+      }
+      // Generic Error → mark failed + throw retry.
+      await this.markScheduledFailed(scheduledMessageId, err.message ?? 'Unknown error');
+      throw err;
+    }
+  }
+
+  /**
+   * Tính next run cho REPEAT message. Sync với logic cũ trong scheduled-message.service.ts.
+   * Phase 2B: chuyển từ service sang worker vì chỉ worker mới biết next run khi xử lý xong.
+   */
+  private async advanceScheduledMessage(
+    scheduledMessageId: string,
+    scheduledMessage: { id: string; scheduledAt: Date; repeatType: string },
+    sentAt: Date,
+  ): Promise<void> {
+    const nextDate = this.calculateNextRunTime(
+      new Date(scheduledMessage.scheduledAt),
+      scheduledMessage.repeatType,
+    );
+    if (nextDate && scheduledMessage.repeatType !== 'ONCE') {
+      await this.prisma.scheduledMessage.update({
+        where: { id: scheduledMessageId },
+        data: {
+          lastSentAt: sentAt,
+          scheduledAt: nextDate,
+          status: 'PENDING',
+        },
+      });
+    } else {
+      await this.prisma.scheduledMessage.update({
+        where: { id: scheduledMessageId },
+        data: {
+          lastSentAt: sentAt,
+          status: 'SENT',
+        },
+      });
+    }
+  }
+
+  private calculateNextRunTime(currentScheduledAt: Date, repeatType: string): Date | null {
+    const next = new Date(currentScheduledAt);
+    if (repeatType === 'DAILY') {
+      next.setDate(next.getDate() + 1);
+      return next;
+    }
+    if (repeatType === 'WEEKLY') {
+      next.setDate(next.getDate() + 7);
+      return next;
+    }
+    if (repeatType === 'MONTHLY') {
+      next.setMonth(next.getMonth() + 1);
+      return next;
+    }
+    return null;
+  }
+
+  private async markScheduledFailed(scheduledMessageId: string, errorMessage: string): Promise<void> {
+    await this.prisma.scheduledMessage.update({
+      where: { id: scheduledMessageId },
+      data: { status: 'FAILED', failureReason: errorMessage.slice(0, 500) },
+    });
+  }
+
+  /**
    * Mark message as failed (không retry được nữa). Gọi từ DLQ hoặc NonRetryableError path.
    */
   private async markFailed(messageId: string, errorMessage: string): Promise<void> {

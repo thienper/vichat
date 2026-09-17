@@ -27,6 +27,7 @@ export const OUTBOUND_JOB = {
   SEND_MESSAGE: 'send-message',
   SEND_BROADCAST: 'send-broadcast',
   SEND_AI_REPLY: 'send-ai-reply',
+  SEND_SCHEDULED: 'send-scheduled',
 } as const;
 
 /**
