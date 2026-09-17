@@ -1,6 +1,7 @@
 import { Injectable, Logger, Inject, forwardRef, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../infra/prisma.service';
 import { InboxService } from '../../inbox/inbox.service';
+import { InboxGateway } from '../../inbox/inbox.gateway';
 import { CommentAutoReplyService } from '../comment-auto-reply/comment-auto-reply.service';
 import { platformFetch, throwForFetchError } from '../../../infra/platform-fetch';
 import { PLATFORM_TIMEOUTS_MS } from '../../../infra/queue/queue.constants';
@@ -13,6 +14,13 @@ export class FbBridgeService {
     private readonly prisma: PrismaService,
     @Inject(forwardRef(() => InboxService))
     private readonly inboxService: InboxService,
+    /**
+     * Phase 2 (Webhook Production Architecture): emit message_status 'delivered'
+     * khi nhận delivery receipt từ Facebook webhook (entry.messaging[].delivery.mids).
+     * forwardRef tránh circular dep ChannelModule ↔ InboxModule.
+     */
+    @Inject(forwardRef(() => InboxGateway))
+    private readonly inboxGateway: InboxGateway,
     @Optional()
     private readonly commentAutoReplyService?: CommentAutoReplyService,
   ) { }
@@ -374,8 +382,10 @@ export class FbBridgeService {
 
       // Tự động subscribe Webhook cho Page
       try {
+        // Phase 2: thêm `message_deliveries` để nhận delivery receipt → emit 'delivered' status.
+        // `message_reads` chưa wire (read receipt dùng watermark phức tạp + IG không hỗ trợ → defer).
         await fetch(
-          `https://graph.facebook.com/v20.0/${pageId}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,message_echoes,feed&access_token=${pageAccessToken}`,
+          `https://graph.facebook.com/v20.0/${pageId}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,message_echoes,message_deliveries,feed&access_token=${pageAccessToken}`,
           { method: 'POST' },
         );
       } catch (err) {
@@ -543,6 +553,19 @@ export class FbBridgeService {
       for (const channel of channels) {
         for (const messagingItem of messagingList) {
           try {
+            // Phase 2: delivery receipt từ Facebook (entry.messaging[].delivery.mids[]).
+            // Nếu có → emit 'delivered' cho từng mid, skip processOneFbMessage cho
+            // item này (delivery không có `message` field nên sẽ skip anyway, nhưng
+            // check rõ ràng hơn).
+            if (messagingItem.delivery?.mids?.length) {
+              await this.handleFbDeliveryReceipts(channel, messagingItem.delivery.mids);
+              continue;
+            }
+            // Phase 2 (deferred): read watermark. FB gửi { read: { watermark } }
+            // nghĩa là tất cả message có mid <= watermark đã đọc. Cần query batch
+            // theo createdAt thay vì mid (FB message_id là string không so sánh
+            // được với watermark timestamp). Phức tạp + IG không hỗ trợ → defer
+            // Phase 3. Hiện tại KHÔNG wire read cho FB/IG.
             await this.processOneFbMessage(channel, messagingItem, pageId);
           } catch (err: any) {
             this.logger.error(
@@ -553,6 +576,42 @@ export class FbBridgeService {
       }
     }
     this.logger.log(`FB Webhook xử lý xong trong ${Date.now() - startMs}ms`);
+  }
+
+  /**
+   * Phase 2 (Webhook Production Architecture): xử lý delivery receipt từ FB.
+   * Map `mid` (FB message_id) → DB Message row → update status='delivered' +
+   * deliveredAt timestamp → emit WS `message_status`.
+   *
+   * Idempotent: skip nếu status đã là 'delivered'/'read'.
+   * Cùng pattern với Zalo delivery handler — Phase 2A unifies 4 platforms.
+   */
+  async handleFbDeliveryReceipts(channel: any, mids: string[]): Promise<void> {
+    if (!Array.isArray(mids) || mids.length === 0) return;
+    for (const mid of mids) {
+      try {
+        const msg = await this.inboxService.findOutboundMessageByRemoteId(
+          channel.tenantId,
+          'facebook',
+          String(mid),
+        );
+        if (!msg) continue;
+        if (msg.status === 'delivered' || msg.status === 'read') continue;
+        await this.prisma.message.update({
+          where: { id: msg.id },
+          data: { status: 'delivered', deliveredAt: new Date() },
+        });
+        this.inboxGateway.emitMessageStatus(channel.tenantId, {
+          messageId: msg.id,
+          conversationId: msg.conversationId,
+          status: 'delivered',
+        });
+      } catch (err) {
+        this.logger.warn(
+          `[FB] delivery receipt error (mid=${mid}, channelId=${channel.id}): ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
   }
 
   /**

@@ -1,6 +1,7 @@
 import { Injectable, Logger, Inject, forwardRef, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../infra/prisma.service';
 import { InboxService } from '../../inbox/inbox.service';
+import { InboxGateway } from '../../inbox/inbox.gateway';
 import { CommentAutoReplyService } from '../comment-auto-reply/comment-auto-reply.service';
 import { platformFetch, throwForFetchError } from '../../../infra/platform-fetch';
 import { PLATFORM_TIMEOUTS_MS } from '../../../infra/queue/queue.constants';
@@ -13,6 +14,12 @@ export class IgBridgeService {
     private readonly prisma: PrismaService,
     @Inject(forwardRef(() => InboxService))
     private readonly inboxService: InboxService,
+    /**
+     * Phase 2 (Webhook Production Architecture): emit message_status 'delivered'
+     * cho IG qua cùng Meta webhook delivery receipt (entry.messaging[].delivery.mids).
+     */
+    @Inject(forwardRef(() => InboxGateway))
+    private readonly inboxGateway: InboxGateway,
     @Optional()
     private readonly commentAutoReplyService?: CommentAutoReplyService,
   ) { }
@@ -394,7 +401,9 @@ export class IgBridgeService {
       // Subscribe webhook cho Page (messages field bao gồm cả IG messages khi IG account được liên kết)
       try {
         await fetch(
-          `https://graph.facebook.com/v20.0/${page.id}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,message_echoes&access_token=${pageAccessToken}`,
+          // Phase 2: thêm `message_deliveries` để nhận delivery receipt (cùng
+          // webhook field với FB vì IG Messaging dùng chung Meta platform).
+          `https://graph.facebook.com/v20.0/${page.id}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,message_echoes,message_deliveries&access_token=${pageAccessToken}`,
           { method: 'POST' },
         );
       } catch (err) {
@@ -574,6 +583,12 @@ export class IgBridgeService {
       for (const channel of channels) {
         for (const messagingItem of messagingList) {
           try {
+            // Phase 2: delivery receipt (cùng cấu trúc FB). IG chính thức không
+            // có read receipt qua Send API, chỉ wire delivery.
+            if (messagingItem.delivery?.mids?.length) {
+              await this.handleIgDeliveryReceipts(channel, messagingItem.delivery.mids);
+              continue;
+            }
             await this.processOneIgMessage(channel, messagingItem, igUserId);
           } catch (err: unknown) {
             const errMsg = err instanceof Error ? err.message : String(err);
@@ -585,6 +600,38 @@ export class IgBridgeService {
       }
     }
     this.logger.log(`IG Webhook xử lý xong trong ${Date.now() - startMs}ms`);
+  }
+
+  /**
+   * Phase 2: xử lý delivery receipt cho IG. Cùng pattern với FB delivery handler —
+   * map mid → messageId → update + emit.
+   */
+  async handleIgDeliveryReceipts(channel: any, mids: string[]): Promise<void> {
+    if (!Array.isArray(mids) || mids.length === 0) return;
+    for (const mid of mids) {
+      try {
+        const msg = await this.inboxService.findOutboundMessageByRemoteId(
+          channel.tenantId,
+          'instagram',
+          String(mid),
+        );
+        if (!msg) continue;
+        if (msg.status === 'delivered' || msg.status === 'read') continue;
+        await this.prisma.message.update({
+          where: { id: msg.id },
+          data: { status: 'delivered', deliveredAt: new Date() },
+        });
+        this.inboxGateway.emitMessageStatus(channel.tenantId, {
+          messageId: msg.id,
+          conversationId: msg.conversationId,
+          status: 'delivered',
+        });
+      } catch (err) {
+        this.logger.warn(
+          `[IG] delivery receipt error (mid=${mid}, channelId=${channel.id}): ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
   }
 
   /**
