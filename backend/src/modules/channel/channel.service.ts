@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../infra/prisma.service';
+import { ActorScope } from '../staff/staff-scope';
 import { BridgeRegistry } from './contracts/bridge-registry.service';
 import {
   isFriendsListCapable,
@@ -224,8 +225,14 @@ export class ChannelService {
   async toggleReceive(
     tenantId: string,
     channelId: string,
+    actor: ActorScope,
     dto?: ToggleReceiveDto,
   ): Promise<ChannelResponseDto> {
+    // BR-04: thao tác cấu hình kênh (nhận tin, AI, xóa kênh) là manager-level.
+    // Trước đây chỉ FE gate qua permissions → BE bypass nếu gọi trực tiếp.
+    if (actor.role !== 'orgadmin' && actor.role !== 'manager') {
+      throw new ForbiddenException('Chỉ Chủ doanh nghiệp / Quản lý mới cấu hình kênh');
+    }
     const channel = await this.prisma.channel.findFirst({
       where: { id: channelId, tenantId },
     });
@@ -265,8 +272,13 @@ export class ChannelService {
   async toggleReceiveGroup(
     tenantId: string,
     channelId: string,
+    actor: ActorScope,
     dto?: ToggleReceiveGroupDto,
   ): Promise<ChannelResponseDto> {
+    // BR-04: cấu hình kênh là manager-level (xem toggleReceive).
+    if (actor.role !== 'orgadmin' && actor.role !== 'manager') {
+      throw new ForbiddenException('Chỉ Chủ doanh nghiệp / Quản lý mới cấu hình kênh');
+    }
     const channel = await this.prisma.channel.findFirst({
       where: { id: channelId, tenantId },
     });
@@ -343,8 +355,16 @@ export class ChannelService {
   async deleteChannel(
     tenantId: string,
     channelId: string,
+    actor: ActorScope,
     mode: 'disconnect' | 'clear_data' | 'purge_all' = 'disconnect',
   ): Promise<{ success: boolean; message: string }> {
+    // BR-04: xóa / ngắt kênh (đặc biệt `clear_data` / `purge_all` xóa hẳn data) là thao tác
+    // phá hủy — chỉ OrgAdmin/Manager. Staff lỡ tay xóa có thể mất toàn bộ lịch sử chat với khách.
+    if (actor.role !== 'orgadmin' && actor.role !== 'manager') {
+      throw new ForbiddenException(
+        'Chỉ Chủ doanh nghiệp / Quản lý mới ngắt / xóa được kênh chat',
+      );
+    }
     const channel = await this.prisma.channel.findFirst({
       where: {
         id: channelId,
@@ -497,8 +517,15 @@ export class ChannelService {
   async toggleAi(
     tenantId: string,
     channelId: string,
+    actor: ActorScope,
     dto?: ToggleAiDto,
   ): Promise<ChannelResponseDto> {
+    // BR-04: bật/tắt AI cũng là cấu hình kênh → manager-level (xem toggleReceive).
+    if (actor.role !== 'orgadmin' && actor.role !== 'manager') {
+      throw new ForbiddenException(
+        'Chỉ Chủ doanh nghiệp / Quản lý mới bật/tắt AI cho kênh',
+      );
+    }
     const channel = await this.prisma.channel.findFirst({
       where: { id: channelId, tenantId },
     });

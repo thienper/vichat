@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ChannelService } from '../channel.service';
 import { PrismaService } from '../../../infra/prisma.service';
 import { BridgeRegistry } from '../contracts/bridge-registry.service';
-import { NotFoundException } from '@nestjs/common';
+import { NotFoundException, ForbiddenException } from '@nestjs/common';
 
 describe('ChannelService', () => {
   let service: ChannelService;
@@ -103,6 +103,11 @@ describe('ChannelService', () => {
     expect(service).toBeDefined();
   });
 
+  // BR-04 (security batch): các thao tác cấu hình/xóa kênh chỉ dành cho OrgAdmin/Manager.
+  const orgadmin = { id: 'admin-1', tenantId: 'tenant-1', role: 'orgadmin' as const };
+  const manager = { id: 'manager-1', tenantId: 'tenant-1', role: 'manager' as const };
+  const staffActor = { id: 'staff-1', tenantId: 'tenant-1', role: 'staff' as const };
+
   describe('getChannels', () => {
     it('should return channels list with receiveGroupMessages field', async () => {
       mockPrismaService.channel.findMany.mockResolvedValue([mockChannel]);
@@ -127,7 +132,7 @@ describe('ChannelService', () => {
         receiveGroupMessages: false,
       });
 
-      const result = await service.toggleReceiveGroup('tenant-1', 'channel-123', {
+      const result = await service.toggleReceiveGroup('tenant-1', 'channel-123', orgadmin, {
         receiveGroupMessages: false,
       });
 
@@ -145,7 +150,7 @@ describe('ChannelService', () => {
         receiveGroupMessages: false,
       });
 
-      const result = await service.toggleReceiveGroup('tenant-1', 'channel-123');
+      const result = await service.toggleReceiveGroup('tenant-1', 'channel-123', manager);
 
       expect(result.receiveGroupMessages).toBe(false);
       expect(mockPrismaService.channel.update).toHaveBeenCalledWith({
@@ -158,8 +163,15 @@ describe('ChannelService', () => {
       mockPrismaService.channel.findFirst.mockResolvedValue(null);
 
       await expect(
-        service.toggleReceiveGroup('tenant-1', 'invalid-channel'),
+        service.toggleReceiveGroup('tenant-1', 'invalid-channel', orgadmin),
       ).rejects.toThrow(NotFoundException);
+    });
+
+    it('should throw ForbiddenException when staff tries to toggle', async () => {
+      await expect(
+        service.toggleReceiveGroup('tenant-1', 'channel-123', staffActor, { receiveGroupMessages: false }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockPrismaService.channel.findFirst).not.toHaveBeenCalled();
     });
   });
 
@@ -172,7 +184,7 @@ describe('ChannelService', () => {
         encryptedCookie: null,
       });
 
-      const result = await service.deleteChannel('tenant-1', 'channel-123', 'disconnect');
+      const result = await service.deleteChannel('tenant-1', 'channel-123', orgadmin, 'disconnect');
 
       expect(mockBridge.disconnect).toHaveBeenCalledWith('channel-123');
       expect(mockPrismaService.channel.update).toHaveBeenCalledWith({
@@ -196,7 +208,7 @@ describe('ChannelService', () => {
         { id: 'conv-1', customerId: 'cust-1' },
       ]);
 
-      const result = await service.deleteChannel('tenant-1', 'channel-123', 'clear_data');
+      const result = await service.deleteChannel('tenant-1', 'channel-123', orgadmin, 'clear_data');
 
       // Bridge disconnect should NOT be called for clear_data (bot remains alive)
       expect(mockBridge.disconnect).not.toHaveBeenCalled();
@@ -220,7 +232,7 @@ describe('ChannelService', () => {
         { id: 'conv-1', customerId: 'cust-1' },
       ]);
 
-      const result = await service.deleteChannel('tenant-1', 'channel-123', 'purge_all');
+      const result = await service.deleteChannel('tenant-1', 'channel-123', orgadmin, 'purge_all');
 
       expect(mockBridge.disconnect).toHaveBeenCalledWith('channel-123');
       expect(mockPrismaService.staffChannelAccess.deleteMany).toHaveBeenCalledWith({
@@ -241,8 +253,15 @@ describe('ChannelService', () => {
       mockPrismaService.channel.findFirst.mockResolvedValue(null);
 
       await expect(
-        service.deleteChannel('tenant-1', 'unknown-channel', 'disconnect'),
+        service.deleteChannel('tenant-1', 'unknown-channel', orgadmin, 'disconnect'),
       ).rejects.toThrow(NotFoundException);
+    });
+
+    it('should throw ForbiddenException when staff tries to delete', async () => {
+      await expect(
+        service.deleteChannel('tenant-1', 'channel-123', staffActor, 'disconnect'),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockPrismaService.channel.findFirst).not.toHaveBeenCalled();
     });
   });
 

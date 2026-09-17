@@ -12,6 +12,7 @@ import {
   HttpCode,
   HttpStatus,
   Inject,
+  ForbiddenException,
   forwardRef,
 } from '@nestjs/common';
 import { Request } from 'express';
@@ -153,7 +154,9 @@ export class ChannelController {
     @Body() dto: ToggleReceiveDto,
   ): Promise<ChannelResponseDto> {
     const tenantId = await this.getTenantId(req);
-    return this.channelService.toggleReceive(tenantId, channelId, dto);
+    const actor = this.getActor(req);
+    if (!actor) throw new ForbiddenException('Yêu cầu đăng nhập');
+    return this.channelService.toggleReceive(tenantId, channelId, actor, dto);
   }
 
   /**
@@ -168,7 +171,9 @@ export class ChannelController {
     @Body() dto: ToggleReceiveGroupDto,
   ): Promise<ChannelResponseDto> {
     const tenantId = await this.getTenantId(req);
-    return this.channelService.toggleReceiveGroup(tenantId, channelId, dto);
+    const actor = this.getActor(req);
+    if (!actor) throw new ForbiddenException('Yêu cầu đăng nhập');
+    return this.channelService.toggleReceiveGroup(tenantId, channelId, actor, dto);
   }
 
   /**
@@ -212,7 +217,9 @@ export class ChannelController {
     @Query('mode') mode?: 'disconnect' | 'clear_data' | 'purge_all',
   ): Promise<{ success: boolean; message: string }> {
     const tenantId = await this.getTenantId(req);
-    return this.channelService.deleteChannel(tenantId, channelId, mode || 'disconnect');
+    const actor = this.getActor(req);
+    if (!actor) throw new ForbiddenException('Yêu cầu đăng nhập');
+    return this.channelService.deleteChannel(tenantId, channelId, actor, mode || 'disconnect');
   }
 
   /**
@@ -227,6 +234,8 @@ export class ChannelController {
     @Body() dto: ToggleAiDto,
   ): Promise<ChannelResponseDto> {
     const tenantId = await this.getTenantId(req);
-    return this.channelService.toggleAi(tenantId, channelId, dto);
+    const actor = this.getActor(req);
+    if (!actor) throw new ForbiddenException('Yêu cầu đăng nhập');
+    return this.channelService.toggleAi(tenantId, channelId, actor, dto);
   }
 }

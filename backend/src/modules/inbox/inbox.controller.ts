@@ -198,7 +198,8 @@ export class InboxController {
     @Body('tags') tags: string[],
   ): Promise<ConversationResponseDto> {
     const tenantId = await this.getTenantId(req);
-    const actor = this.getActor(req) ?? undefined;
+    const actor = this.getActor(req);
+    if (!actor) throw new ForbiddenException('Yêu cầu đăng nhập');
     return this.inboxService.updateTags(tenantId, conversationId, tags || [], actor);
   }
 
@@ -626,7 +627,9 @@ export class InboxController {
     @Param('id') messageId: string,
   ): Promise<{ id: string; isRevoked: boolean }> {
     const tenantId = await this.getTenantId(req);
-    return this.inboxService.revokeMessage(tenantId, messageId);
+    const actor = this.getActor(req);
+    if (!actor) throw new ForbiddenException('Yêu cầu đăng nhập');
+    return this.inboxService.revokeMessage(tenantId, messageId, actor);
   }
 
   /**
@@ -639,7 +642,9 @@ export class InboxController {
     @Param('id') messageId: string,
   ): Promise<{ success: boolean }> {
     const tenantId = await this.getTenantId(req);
-    return this.inboxService.deleteMessage(tenantId, messageId);
+    const actor = this.getActor(req);
+    if (!actor) throw new ForbiddenException('Yêu cầu đăng nhập');
+    return this.inboxService.deleteMessage(tenantId, messageId, actor);
   }
 
   /**

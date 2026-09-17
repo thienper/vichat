@@ -125,12 +125,22 @@ describe('BusinessHoursService (P2 — Ca làm việc/Giờ hành chính)', () =
       );
     });
 
-    it('Staff/Manager không có quyền cập nhật', async () => {
-      const actor = { id: 'staff-1', tenantId: 'tenant-1', role: 'manager' as const };
+    it('Staff không có quyền cập nhật', async () => {
+      const actor = { id: 'staff-1', tenantId: 'tenant-1', role: 'staff' as const };
       await expect(service.updateConfig('tenant-1', actor, { enabled: true })).rejects.toThrow(
         ForbiddenException,
       );
       expect(mockPrismaService.tenantSetting.upsert).not.toHaveBeenCalled();
+    });
+
+    it('Manager cập nhật được (đã nới quyền cho single-person shop)', async () => {
+      mockPrismaService.tenantSetting.findUnique.mockResolvedValue(null);
+      mockPrismaService.tenantSetting.upsert.mockResolvedValue({});
+
+      const actor = { id: 'manager-1', tenantId: 'tenant-1', role: 'manager' as const };
+      await service.updateConfig('tenant-1', actor, { enabled: true });
+
+      expect(mockPrismaService.tenantSetting.upsert).toHaveBeenCalled();
     });
   });
 });

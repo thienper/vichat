@@ -345,7 +345,7 @@ export class InboxService {
     tenantId: string,
     conversationId: string,
     tags: string[],
-    actor?: ActorScope,
+    actor: ActorScope,
   ): Promise<ConversationResponseDto> {
     const conversation = await this.prisma.conversation.findFirst({
       where: { id: conversationId, tenantId },
@@ -399,18 +399,13 @@ export class InboxService {
     }
 
     // Gọi TagAssignService — xử lý toàn bộ: ConversationTag + CustomerTag cascade + tagIds cache.
-    // Dùng actor thật từ controller (không phải fake actor). Nếu thiếu actor thì
-    // fallback về 'admin' để giữ backward-compat với caller chưa truyền.
-    const tagActor = actor ?? {
-      id: 'admin',
-      tenantId,
-      role: 'admin' as ActorScope['role'],
-    };
+    // Truyền actor thật từ controller; nếu thiếu sẽ fail-fast ở runtime (TypeScript compile
+    // cũng đã enforce nhờ signature `actor: ActorScope` bắt buộc).
     await this.tagAssignService.assignToConversation(
       tenantId,
       conversationId,
       { tagIds },
-      tagActor,
+      actor,
     );
 
     // Vẫn sync Conversation.tags (JSON column cũ) để backward-compat 30 ngày
@@ -1551,9 +1546,12 @@ export class InboxService {
   }
 
   /**
-   * Staff/Manager tự nhận 1 conversation chưa được ai gán.
-   * BR-04: Staff + Manager được tự pick; chỉ OrgAdmin không tự claim (đã có quyền
-   *        assignConversation để gán thủ công). Chỉ claim được khi assignedUserId IS NULL.
+   * Nhân viên thuộc tenant tự nhận 1 conversation chưa được ai gán.
+   * BR-04: Staff + Manager + OrgAdmin đều có quyền tự pick khi hội thoại chưa
+   *        có người giữ — phục vụ trường hợp doanh nghiệp chỉ có 1 admin/manager
+   *        và không có staff để chuyển tay. OrgAdmin vẫn có thêm quyền
+   *        assignConversation để gán thủ công cho người khác khi cần.
+   *        Chỉ claim được khi assignedUserId IS NULL.
    */
   async selfClaimConversation(
     tenantId: string,
@@ -1561,12 +1559,6 @@ export class InboxService {
     actor: ActorScope,
     accessibleChannelIds?: AccessibleChannelIds,
   ): Promise<{ id: string; assignedUserId: string | null }> {
-    if (actor.role === 'orgadmin') {
-      throw new ForbiddenException(
-        'Chủ doanh nghiệp không cần tự nhận — hãy dùng chức năng "Phân công"',
-      );
-    }
-
     // Check channel access trước khi thực hiện atomic update — fail sớm với 403
     // rõ ràng thay vì để updateMany trả count=0 rồi mới phân biệt.
     if (accessibleChannelIds !== undefined && accessibleChannelIds !== null) {
@@ -1834,7 +1826,19 @@ export class InboxService {
   /**
    * Thu hồi tin nhắn — cập nhật DB + gọi platform bridge nếu có remoteId
    */
-  async revokeMessage(tenantId: string, messageId: string): Promise<{ id: string; isRevoked: boolean }> {
+  async revokeMessage(
+    tenantId: string,
+    messageId: string,
+    actor: ActorScope,
+  ): Promise<{ id: string; isRevoked: boolean }> {
+    // BR-04: thu hồi/xóa tin nhắn là hành động nhạy cảm (xóa dấu vết giao tiếp với khách)
+    // — chỉ OrgAdmin/Manager được phép. Trước đây ai cũng thu hồi được → có thể che giấu
+    // nội dung đã gửi cho khách hàng, gây mất kiểm soát audit.
+    if (actor.role !== 'orgadmin' && actor.role !== 'manager') {
+      throw new ForbiddenException(
+        'Chỉ Chủ doanh nghiệp / Quản lý mới thu hồi được tin nhắn',
+      );
+    }
     const msg = await this.prisma.message.findFirst({
       where: { id: messageId, tenantId },
       select: {
@@ -1903,7 +1907,18 @@ export class InboxService {
   /**
    * Xóa tin nhắn (hard delete từ DB)
    */
-  async deleteMessage(tenantId: string, messageId: string): Promise<{ success: boolean }> {
+  async deleteMessage(
+    tenantId: string,
+    messageId: string,
+    actor: ActorScope,
+): Promise<{ success: boolean }> {
+    // BR-04: xóa cứng tin nhắn = xóa dấu vết giao tiếp với khách → chỉ OrgAdmin/Manager.
+    // Xem revokeMessage để biết lý do.
+    if (actor.role !== 'orgadmin' && actor.role !== 'manager') {
+      throw new ForbiddenException(
+        'Chỉ Chủ doanh nghiệp / Quản lý mới xóa được tin nhắn',
+      );
+    }
     const msg = await this.prisma.message.findFirst({
       where: { id: messageId, tenantId },
       select: { id: true, conversationId: true },
