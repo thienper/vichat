@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { PrismaService } from '../../../infra/prisma.service';
 import { QrSessionStatus, InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-session.dto';
 import { ZaloListenerService } from './zalo-listener.service';
+import { RateLimitError, NonRetryableError } from '../../../infra/queue/rate-limit.error';
 
 interface ZaloSession {
   sessionId: string;
@@ -82,6 +83,37 @@ export class ZaloBridgeService {
     @Inject(forwardRef(() => ZaloListenerService))
     private readonly zaloListenerService: ZaloListenerService,
   ) {}
+
+  /**
+   * Phân loại lỗi Zalo trả về từ zca-js → RateLimitError | NonRetryableError | null.
+   * Trả về null cho unknown error → caller giữ fallback behavior hiện tại.
+   *
+   * Reference zca-js error codes (đã xác minh qua thực tế):
+   * - error_code = -201: gửi quá nhiều tin / quota — rate limit.
+   * - error_code = -801: spam detection — rate limit.
+   * - error_code = -100: chưa đăng nhập / session invalid.
+   * - error_code = -118: user not found / bị block — không retry với target đó.
+   *
+   * Một số lỗi có thể ném ở dạng string (vd: "ZaloServerError: ...") nên cũng
+   * match bằng regex cho chắc.
+   */
+  private classifyZaloError(err: any): RateLimitError | NonRetryableError | null {
+    if (!err) return null;
+    const code = Number(err?.error_code ?? err?.data?.error_code ?? err?.code ?? 0);
+    const msg = String(err?.message ?? err?.data?.message ?? err ?? '');
+
+    if (code === -201 || code === -801 || /quota|spam|đang gửi quá nhanh|quá nhiều|too many/i.test(msg)) {
+      // Zalo rate limit — không có Retry-After header chuẩn, default 60s.
+      return new RateLimitError(`Zalo rate limit (code=${code}): ${msg}`, 60);
+    }
+    if (code === -100 || /not logged in|session expired|invalid cookie|unauthorized|chưa đăng nhập/i.test(msg)) {
+      return new NonRetryableError(`Zalo auth expired (code=${code}): ${msg}`, 401);
+    }
+    if (code === -118 || /user not found|blocked|friended|not_friend|not found/i.test(msg)) {
+      return new NonRetryableError(`Zalo user error (code=${code}): ${msg}`, 400);
+    }
+    return null;
+  }
 
   /**
    * Lấy active Zalo API instance cho channelId (dùng cho revoke/undo)
@@ -303,6 +335,10 @@ export class ZaloBridgeService {
           this.logger.warn(`Failed to fetch mediaUrl buffer, falling back to raw URL:`, fetchErr);
         }
 
+        // Phase 2 fix: classify error trước khi fallback.
+        // - RateLimitError → rethrow → outer catch propagate → OutboundProcessor delays.
+        // - NonRetryableError → rethrow → fail ngay → DLQ (vd cookie expired, user blocked).
+        // - Unknown → giữ fallback text-only (không break UX).
         const sendRes = await api.sendMessage(
           {
             msg: content || '',
@@ -312,8 +348,14 @@ export class ZaloBridgeService {
           threadType,
         ).catch(async (e: any) => {
           this.logger.error(`Zalo sendMessage with attachment error:`, e);
+          const classified = this.classifyZaloError(e);
+          if (classified) {
+            // Bubble classified error lên outer catch để propagate nguyên xi.
+            throw classified;
+          }
+          // Unknown → fallback text-only (giữ UX cũ).
           if (content && typeof api.sendMessage === 'function') {
-            return await api.sendMessage({ msg: content }, cleanThreadId, threadType);
+            return await api.sendMessage({ msg: content }, cleanThreadId, threadType).catch(() => null);
           }
           return null;
         });
@@ -364,6 +406,26 @@ export class ZaloBridgeService {
 
       return { success: true, remoteId: lastMsgId };
     } catch (err: any) {
+      // Phase 2 fix: classified errors (RateLimitError / NonRetryableError) đã được
+      // bubble từ inner .catch. Propagate nguyên xi để OutboundProcessor phân loại
+      // retry policy. Chỉ wrap thành BadRequestException cho error chưa classify
+      // (thường là bug / unexpected) — backward compatible với Phase 1 UX (UI show
+      // lỗi disconnected cho user thao tác thủ công).
+      if (err instanceof RateLimitError) {
+        this.logger.warn(`[Zalo] Propagating rate-limit to OutboundProcessor: ${err.message}`);
+        throw err;
+      }
+      if (err instanceof NonRetryableError) {
+        // Auth/session expired → mark channel disconnected để user re-link.
+        this.logger.warn(`[Zalo] Propagating non-retryable to OutboundProcessor: ${err.message}`);
+        if (channelId) {
+          await this.prisma.channel.update({
+            where: { id: channelId },
+            data: { isConnected: false },
+          }).catch(() => {});
+        }
+        throw err;
+      }
       this.logger.error(`Failed to send Zalo message to ${threadId}:`, err);
       if (channelId) {
         await this.prisma.channel.update({

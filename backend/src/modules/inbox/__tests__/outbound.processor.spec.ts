@@ -172,11 +172,48 @@ describe('OutboundProcessor', () => {
 
   // ── Error classification ──────────────────────────────────────
   describe('handleSendMessage — error paths', () => {
-    it('rethrow RateLimitError (BullMQ sẽ retry với backoff)', async () => {
-      mockBridge.sendMessage.mockRejectedValue(new RateLimitError('429 rate limit', 60));
+    it('RateLimitError: move job to delayed queue với delay = retryAfterSeconds * 1000 (Phase 2)', async () => {
+      const moveToDelayedMock = jest.fn().mockResolvedValue(undefined);
+      const job = { ...baseJob, attemptsMade: 0, moveToDelayed: moveToDelayedMock, token: 'tok-1' };
+      const now = Date.now();
+      mockBridge.sendMessage.mockRejectedValue(new RateLimitError('429 rate limit', 30));
 
-      await expect(processor.handleSendMessage(baseJob)).rejects.toThrow(RateLimitError);
-      expect(mockPrisma.message.update).not.toHaveBeenCalled(); // chưa mark failed — sẽ retry
+      await processor.handleSendMessage(job);
+
+      // moveToDelayed called với delay = 30s = 30000ms (timestamp ≈ now + 30000).
+      expect(moveToDelayedMock).toHaveBeenCalledTimes(1);
+      const [targetTs] = moveToDelayedMock.mock.calls[0];
+      expect(targetTs).toBeGreaterThanOrEqual(now + 29000);
+      expect(targetTs).toBeLessThanOrEqual(now + 60000);
+
+      // KHÔNG rethrow, KHÔNG markFailed — job đã được move sang delayed queue.
+      expect(mockPrisma.message.update).not.toHaveBeenCalled();
+      expect(mockGateway.emitMessageStatus).not.toHaveBeenCalled();
+    });
+
+    it('RateLimitError: default delay = 60s khi retryAfterSeconds undefined', async () => {
+      const moveToDelayedMock = jest.fn().mockResolvedValue(undefined);
+      const job = { ...baseJob, moveToDelayed: moveToDelayedMock };
+      // Construct RateLimitError without retryAfterSeconds → defaults to 60.
+      mockBridge.sendMessage.mockRejectedValue(new RateLimitError('generic 429'));
+
+      await processor.handleSendMessage(job);
+
+      expect(moveToDelayedMock).toHaveBeenCalledTimes(1);
+      const [targetTs] = moveToDelayedMock.mock.calls[0];
+      const delay = targetTs - Date.now();
+      expect(delay).toBeGreaterThanOrEqual(59000);
+      expect(delay).toBeLessThanOrEqual(70000); // 1s tolerance for execution
+    });
+
+    it('RateLimitError: fallback to throw err khi moveToDelayed throw (degraded path)', async () => {
+      const moveToDelayedMock = jest.fn().mockRejectedValue(new Error('Redis down'));
+      const job = { ...baseJob, moveToDelayed: moveToDelayedMock };
+      const rateLimitErr = new RateLimitError('429 rate limit', 60);
+      mockBridge.sendMessage.mockRejectedValue(rateLimitErr);
+
+      // Fallback path: throw rateLimitErr để BullMQ dùng default backoff (degraded).
+      await expect(processor.handleSendMessage(job)).rejects.toBe(rateLimitErr);
     });
 
     it('mark failed + throw NonRetryableError (401/403/400)', async () => {

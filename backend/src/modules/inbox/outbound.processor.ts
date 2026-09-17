@@ -23,7 +23,11 @@ import { BridgeRegistry } from '../channel/contracts/bridge-registry.service';
  * 3. Update Message.status='sent' hoặc 'failed' + emit WebSocket status event.
  *
  * Retry: BullMQ auto-retry 5 lần với exponential backoff (DEFAULT_JOB_OPTIONS).
- * - RateLimitError: move vào delayed (Retry-After), không tính attempt.
+ * - RateLimitError (Phase 2 fix): move job vào delayed queue với delay =
+ *   `retryAfterSeconds * 1000` (từ platform's Retry-After header). KHÔNG tính
+ *   là failed attempt — job sẽ retry khi delay hết mà không tốn attempt slot.
+ *   Trước Phase 2: throw err → BullMQ dùng default 2s backoff → có thể spam
+ *   platform khi Retry-After=60s.
  * - NonRetryableError: fail ngay → DLQ.
  * - Generic Error: retry cho tới khi hết attempts → DLQ.
  */
@@ -89,12 +93,32 @@ export class OutboundProcessor {
     } catch (err) {
       // Phân loại error để quyết định retry strategy.
       if (err instanceof RateLimitError) {
-        // 429: BullMQ sẽ retry với exponential backoff (đã config).
-        // Throw để BullMQ tự quản lý delay — không cần moveToDelayed manual.
+        // Phase 2 fix: respect Retry-After từ platform. Move job vào delayed
+        // queue với delay = retryAfterSeconds * 1000 — BullMQ sẽ pick up lại
+        // khi delay hết mà KHÔNG tính attempt (giữ nguyên attemptsMade).
+        // Trước đây throw err → BullMQ dùng default backoff 2s → spam platform
+        // khi Retry-After=60s.
+        const delay = (err.retryAfterSeconds ?? 60) * 1000;
         this.logger.warn(
-          `[outbound-send] Job ${job.id} bị 429 từ platform. Sẽ retry sau backoff (Retry-After=${err.retryAfterSeconds}s).`,
+          `[outbound-send] Job ${job.id} bị rate-limit từ platform (Retry-After=${err.retryAfterSeconds}s). ` +
+          `Move to delayed queue (${delay}ms). Attempt ${job.attemptsMade + 1} không tính.`,
         );
-        throw err;
+        try {
+          // `moveToDelayed` + `token` are runtime fields on BullMQ Job (>= 3.x) but
+          // @types/bull declarations don't expose them — cast `as any` for the
+          // two specific operations.
+          await (job as any).moveToDelayed(Date.now() + delay, (job as any).token);
+          // Return — job đã được move, không throw (throw sẽ tính failed attempt).
+          return;
+        } catch (moveErr) {
+          // Fallback nếu moveToDelayed fail (vd worker token stale): throw err
+          // để BullMQ dùng default backoff. Vẫn retry được nhưng chậm hơn platform
+          // cho phép — acceptable degraded path.
+          this.logger.error(
+            `[outbound-send] moveToDelayed failed for job ${job.id}, fallback to default backoff: ${(moveErr as Error).message}`,
+          );
+          throw err;
+        }
       }
       if (err instanceof NonRetryableError) {
         // Lỗi không nên retry (401/403/400). Mark failed ngay rồi throw → DLQ.
