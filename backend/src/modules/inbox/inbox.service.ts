@@ -259,6 +259,9 @@ export class InboxService {
         resolvedAt: c.resolvedAt,
         resolvedBy: c.resolvedBy,
         aiEnabled: c.aiEnabled,
+        firstResponseDueAt: c.firstResponseDueAt,
+        firstRespondedAt: c.firstRespondedAt,
+        slaEscalatedAt: c.slaEscalatedAt,
         createdAt: c.createdAt || new Date(),
         updatedAt: c.updatedAt || new Date(),
         customer: cust
