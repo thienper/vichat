@@ -43,16 +43,20 @@ function AuthFormInner() {
     const errorParam = searchParams.get('error');
     if (errorParam === 'blocked') {
       AuthService.clearSession();
-      setErrorMsg('Tài khoản của bạn đã bị khóa bởi Quản trị viên hệ thống. Vui lòng liên hệ để được hỗ trợ.');
+      setErrorMsg('Tài khoản của bạn đã bị vô hiệu hóa bởi Quản trị viên hệ thống. Vui lòng liên hệ để được hỗ trợ.');
       return;
     }
 
-    if (AuthService.isAuthenticated()) {
+    if (errorParam === 'expired') {
+      AuthService.clearSession();
+      setInfoMsg('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+      return;
+    }
+
+    if (AuthService.isAuthenticated() && !errorParam) {
       AuthService.validateSession().then((profile) => {
         if (profile) {
           router.replace('/dashboard');
-        } else {
-          AuthService.clearSession();
         }
       });
     }

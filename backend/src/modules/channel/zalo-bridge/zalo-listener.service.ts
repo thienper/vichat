@@ -1,9 +1,14 @@
-import { Injectable, Logger, Inject, forwardRef } from '@nestjs/common';
+import { Injectable, Logger, Inject, forwardRef, Optional } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bull';
+import type { Queue } from 'bull';
+import { ConfigService } from '@nestjs/config';
 import { Zalo, ThreadType } from 'zca-js';
 import { PrismaService } from '../../../infra/prisma.service';
 import { R2Service } from '../../../infra/r2.service';
 import { MediaSignService } from '../../../infra/media-sign.service';
 import { InboxService } from '../../inbox/inbox.service';
+import { InboxGateway } from '../../inbox/inbox.gateway';
+import { WEBHOOK_INGEST_QUEUE, WEBHOOK_JOB } from '../../../infra/queue/queue.constants';
 
 /**
  * Engine của Zalo listener: WebSocket connection (zca-js), echo-detection, parse
@@ -40,9 +45,31 @@ export class ZaloListenerService {
     private readonly prisma: PrismaService,
     private readonly r2Service: R2Service,
     private readonly mediaSign: MediaSignService,
+    private readonly configService: ConfigService,
     @Inject(forwardRef(() => InboxService))
     private readonly inboxService: InboxService,
+    /**
+     * Emit message_status event khi nhận
+     * delivered/read receipt từ zca-js. forwardRef tránh circular dep giữa
+     * ChannelModule ↔ InboxModule (InboxModule import ChannelModule qua forwardRef).
+     */
+    @Inject(forwardRef(() => InboxGateway))
+    private readonly inboxGateway: InboxGateway,
+    /**
+     * Webhook-ingest queue. Listener enqueue thay vì gọi
+     * trực tiếp inboxService.receiveInboundMessage — restart-safe + retry/DLQ.
+     * Optional để tương thích BULLMQ_ENABLED=false (caller fallback inline).
+     */
+    @Optional() @InjectQueue(WEBHOOK_INGEST_QUEUE) private readonly webhookQueue?: Queue,
   ) { }
+
+  /**
+   * Check cờ BULLMQ_ENABLED. Khi false → caller dùng
+   * legacy inline path (trực tiếp receiveInboundMessage — risk mất message khi restart).
+   */
+  private get bullmqEnabled(): boolean {
+    return this.configService.get<string>('BULLMQ_ENABLED', 'true') === 'true' && !!this.webhookQueue;
+  }
 
   /**
    * Đăng ký msgId của tin VieChat vừa gửi qua Zalo để tránh lưu echo.
@@ -275,6 +302,91 @@ export class ZaloListenerService {
       this.logger.log(`[Zalo-GROUP-BACKFILL] Hoàn tất: ${updated} cập nhật, ${failed} thất bại / ${conversations.length} tổng`);
     } catch (err: any) {
       this.logger.warn(`[Zalo-GROUP-BACKFILL] Lỗi tổng: ${err?.message || err}`);
+    }
+  }
+
+  /**
+   * Xử lý `delivered_messages` event
+   * từ zca-js. Public để test trực tiếp (mocks listener registration phức tạp).
+   *
+   * Idempotent: skip nếu status đã là 'delivered' hoặc 'read' (tránh re-write timestamp
+   * + emit duplicate event khi zca-js WS reconnect/resync).
+   *
+   * Map ngược `data.msgId` → DB Message via `inboxService.findOutboundMessageByRemoteId`.
+   * Bỏ qua `seenUids` trong payload (chỉ 'delivered' — 'read' được emit từ `seen_messages`).
+   */
+  async handleZaloDeliveredReceipts(channel: any, messages: any[]): Promise<void> {
+    if (!Array.isArray(messages)) return;
+    for (const m of messages) {
+      try {
+        const msgId = String(m?.data?.msgId || '');
+        if (!msgId) continue;
+        const msg = await this.inboxService.findOutboundMessageByRemoteId(
+          channel.tenantId,
+          'zalo',
+          msgId,
+        );
+        if (!msg) continue;
+        if (msg.status === 'delivered' || msg.status === 'read') continue;
+        await this.prisma.message.update({
+          where: { id: msg.id },
+          data: { status: 'delivered', deliveredAt: new Date() },
+        });
+        this.inboxGateway.emitMessageStatus(channel.tenantId, {
+          messageId: msg.id,
+          conversationId: msg.conversationId,
+          status: 'delivered',
+        });
+      } catch (receiptErr) {
+        this.logger.warn(
+          `[Zalo Listener] delivered_messages receipt error: ${receiptErr instanceof Error ? receiptErr.message : receiptErr}`,
+        );
+      }
+    }
+  }
+
+  /**
+   * Xử lý `seen_messages` event
+   * từ zca-js. Public để test trực tiếp.
+   *
+   * Idempotent: skip nếu status đã là 'read'.
+   * Set deliveredAt = now() nếu trước đó chỉ ở 'sent' (chưa có delivered event riêng)
+   * để timestamp không null khi UI render.
+   */
+  async handleZaloSeenReceipts(channel: any, messages: any[]): Promise<void> {
+    if (!Array.isArray(messages)) return;
+    for (const m of messages) {
+      try {
+        const msgId = String(m?.data?.msgId || '');
+        if (!msgId) continue;
+        const msg = await this.inboxService.findOutboundMessageByRemoteId(
+          channel.tenantId,
+          'zalo',
+          msgId,
+        );
+        if (!msg) continue;
+        if (msg.status === 'read') continue;
+        const now = new Date();
+        await this.prisma.message.update({
+          where: { id: msg.id },
+          data: {
+            status: 'read',
+            readAt: now,
+            // Nếu trước đó status='sent' (chưa delivered event) thì deliveredAt=null.
+            // Set deliveredAt=readAt để query "đã delivered" không bỏ sót.
+            deliveredAt: now,
+          },
+        });
+        this.inboxGateway.emitMessageStatus(channel.tenantId, {
+          messageId: msg.id,
+          conversationId: msg.conversationId,
+          status: 'read',
+        });
+      } catch (receiptErr) {
+        this.logger.warn(
+          `[Zalo Listener] seen_messages receipt error: ${receiptErr instanceof Error ? receiptErr.message : receiptErr}`,
+        );
+      }
     }
   }
 
@@ -536,7 +648,7 @@ export class ZaloListenerService {
                       const arrayBuf = await imgRes.arrayBuffer();
                       const fileBuffer = Buffer.from(arrayBuf);
                       if (fileBuffer.length > 50) {
-                        // P1 fix: Date.now() chỉ là fallback khi ID thật sự missing.
+                        // Date.now() chỉ là fallback khi ID thật sự missing.
                         // Cùng sticker gửi lại → cùng key → R2 dedup.
                         const r2Key = `zalo/stickers/${cateId || 'unknown'}_${stickerId || Date.now()}.png`;
                         const unsignedUrl = await this.r2Service.uploadFile(
@@ -612,7 +724,7 @@ export class ZaloListenerService {
                     const arrayBuf = await imgRes.arrayBuffer();
                     const fileBuffer = Buffer.from(arrayBuf);
                     if (fileBuffer.length > 50) {
-                      // P1 fix: key ổn định theo contactRemoteId — không cần Date.now() lặp lại
+                      // Key ổn định theo contactRemoteId — không cần Date.now() lặp lại
                       const r2Key = `zalo/contacts/qr_${contactRemoteId || Date.now()}.png`;
                       const unsignedUrl = await this.r2Service.uploadFile(
                         r2Key,
@@ -647,7 +759,7 @@ export class ZaloListenerService {
                       const arrayBuf = await imgRes.arrayBuffer();
                       const fileBuffer = Buffer.from(arrayBuf);
                       if (fileBuffer.length > 50) {
-                        // P1 fix: key ổn định theo contactRemoteId (không Date.now())
+                        // Key ổn định theo contactRemoteId (không Date.now())
                         const r2Key = `zalo/contacts/qr_api_${contactRemoteId}.png`;
                         const unsignedUrl = await this.r2Service.uploadFile(r2Key, fileBuffer, mime.includes('image') ? mime : 'image/jpeg');
                         qrCodeUrl = this.mediaSign.signUrl(unsignedUrl, 7 * 24 * 3600);
@@ -833,10 +945,10 @@ export class ZaloListenerService {
               if (!outboundCustomerName) outboundCustomerName = `Khách Zalo ${remoteCustomerUid}`;
             }
 
-            await this.inboxService.receiveInboundMessage({
+            const preparedPayload = {
               tenantId: channel.tenantId,
               channelId: channel.id,
-              platform: 'zalo',
+              platform: 'zalo' as const,
               remoteCustomerUid,
               // Tin isSelf (outbound): customerName/Avatar phản ánh CUSTOMER (recipient) — lookup từ DB theo remoteCustomerUid.
               // Nếu customer chưa có trong DB (first-time outbound), để trống để convTitle dùng fallback UI.
@@ -851,11 +963,70 @@ export class ZaloListenerService {
               groupId,
               groupTitle,
               groupAvatar,
-              direction: msg.isSelf ? 'outbound' : 'inbound',
-            });
+              direction: msg.isSelf ? ('outbound' as const) : ('inbound' as const),
+            };
+
+            // Enqueue vào webhook-ingest queue. Worker
+            // (WebhookProcessor.handleZaloEvent) sẽ gọi inboxService.receiveInboundMessage
+            // với payload đã chuẩn bị sẵn. Restart-safe + retry/DLQ thống nhất với FB/IG.
+            if (this.bullmqEnabled && this.webhookQueue) {
+              try {
+                await this.webhookQueue.add(
+                  WEBHOOK_JOB.PROCESS_ZALO_EVENT,
+                  preparedPayload,
+                  {
+                    // Deterministic jobId để BullMQ dedup nếu cùng
+                    // event bị enqueue 2 lần (zca-js WS reconnect bắn lại event
+                    // cũ, server restart giữa enqueue, manual replay). msgId từ
+                    // zca-js không stable qua version → fallback cliMsgId → cuối
+                    // cùng dùng threadId+ts (last resort, rất hiếm — chỉ khi cả
+                    // 2 đều rỗng).
+                    jobId: `zalo-in-${channel.id}-${incomingMsgId || incomingCliMsgId || `${msg.threadId}-${Date.now()}`}`,
+                  },
+                );
+              } catch (queueErr: unknown) {
+                // Phân biệt 2 loại lỗi:
+                // - JobExistsError: dedup thành công (cùng message bị enqueue lần 2)
+                //   → skip, KHÔNG fallback (giữ semantics "at-least-once").
+                // - Lỗi khác (Redis down, network partition): fallback inline để
+                //   không mất message. Trade-off: mất durability ngắn hạn, chấp
+                //   nhận được cho short Redis outage.
+                const errMsg = queueErr instanceof Error ? queueErr.message : String(queueErr);
+                if (queueErr && typeof queueErr === 'object' && 'name' in queueErr && (queueErr as { name: string }).name === 'JobExistsError') {
+                  this.logger.debug?.(`[Zalo Listener] Duplicate job skipped (dedup): ${errMsg}`);
+                  return;
+                }
+                this.logger.error(
+                  `[Zalo Listener] Queue add failed, falling back to sync: ${errMsg}`,
+                );
+                await this.inboxService.receiveInboundMessage(preparedPayload);
+              }
+            } else {
+              // Fallback (BULLMQ_ENABLED=false): gọi trực tiếp như cũ — risk mất
+              // message khi server restart giữa chừng. Chỉ dùng để rollback nhanh.
+              this.logger.warn(
+                `[Zalo Listener] BULLMQ_ENABLED=false — gọi receiveInboundMessage sync cho ${preparedPayload.remoteCustomerUid}.`,
+              );
+              await this.inboxService.receiveInboundMessage(preparedPayload);
+            }
           } catch (e) {
             this.logger.error('Lỗi xử lý tin nhắn Zalo đến:', e);
           }
+        });
+
+        // ─────────────────── Delivery + Read receipts ───────────────────
+        // zca-js phát 2 event riêng:
+        //   - 'delivered_messages': người nhận đã nhận (server ack)
+        //   - 'seen_messages':      người nhận đã mở/đọc
+        // Tách 2 listener (KHÔNG gộp) vì semantic khác nhau — frontend render icon
+        // tương ứng. Ignore `seenUids` bên trong `delivered_messages` để tránh
+        // double-emit 'read' (seen chỉ từ `seen_messages` event).
+        api.listener.on('delivered_messages', async (messages: any[]) => {
+          await this.handleZaloDeliveredReceipts(channel, messages);
+        });
+
+        api.listener.on('seen_messages', async (messages: any[]) => {
+          await this.handleZaloSeenReceipts(channel, messages);
         });
 
         api.listener.start({ retryOnClose: true });

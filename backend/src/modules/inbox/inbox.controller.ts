@@ -251,9 +251,8 @@ export class InboxController {
    * POST /api/v1/inbox/upload
    * Upload hình ảnh/file lên Cloudflare R2
    *
-   * P1 Fix: Giới hạn upload 25MB + whitelist MIME types. Trước đây FileInterceptor
-   * mặc định nhận bất kỳ file nào → DoS / cost explosion (R2 bandwidth + backend
-   * RAM).
+   * Giới hạn upload 25MB + whitelist MIME types. Trước đây FileInterceptor mặc
+   * định nhận bất kỳ file nào → DoS / cost explosion (R2 bandwidth + backend RAM).
    *
    * URL trả về đã được ký HMAC (MediaSignService.signUrl) — frontend có thể
    * dùng trực tiếp làm `<img src>` không cần xử lý thêm.
@@ -307,8 +306,8 @@ export class InboxController {
    * HMAC (xem `MediaSignService`). Mọi URL do backend tạo qua `MediaSignService.signUrl()`
    * đều có chữ ký — caller không có URL hợp lệ → 401.
    *
-   * P2 fix: Cache-Control giảm từ 1 năm → 1 giờ + thêm ETag để browser revalidate
-   * khi file thay đổi (vd Telegram avatar overwrite cùng key).
+   * Cache-Control giảm từ 1 năm → 1 giờ + thêm ETag để browser revalidate khi
+   * file thay đổi (vd Telegram avatar overwrite cùng key).
    */
   @Public()
   @Get('media/*')
@@ -520,7 +519,7 @@ export class InboxController {
 
   /**
    * POST /api/v1/inbox/conversations/:id/lock
-   * P2 (Khóa hội thoại VIP) — chỉ orgadmin/manager.
+   * Khóa hội thoại VIP — chỉ orgadmin/manager.
    */
   @Post('conversations/:id/lock')
   @HttpCode(HttpStatus.OK)
@@ -659,8 +658,8 @@ export class InboxController {
   ): Promise<{ id: string; reactions: unknown[] }> {
     const tenantId = await this.getTenantId(req);
     const user = (req as any).user;
-    // P1 Fix: Yêu cầu đã xác thực user. Không fallback 'unknown' vì sẽ làm
-    // audit trail reaction lệch (multiple users cùng id 'unknown' trộn lẫn).
+    // Yêu cầu đã xác thực user. Không fallback 'unknown' vì sẽ làm audit trail
+    // reaction lệch (multiple users cùng id 'unknown' trộn lẫn).
     if (!user?.id) {
       throw new UnauthorizedException('Yêu cầu đăng nhập để react');
     }

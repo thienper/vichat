@@ -5,6 +5,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MailerService } from '../../infra/mailer.service';
 import { R2Service } from '../../infra/r2.service';
 import { InboxModule } from '../inbox/inbox.module';
+import { AuthModule } from '../auth/auth.module';
 
 // Services
 import { AdminAuditLogService } from './audit-log/admin-audit-log.service';
@@ -49,9 +50,13 @@ import { AdminDemoBookingController } from './demo-booking/admin-demo-booking.co
 import { DemoBookingClientController } from './demo-booking/demo-booking-client.controller';
 import { AdminBlogController } from './blog/admin-blog.controller';
 
+// Bull Board UI mount cho orgadmin debug queue realtime.
+import { QueueAdminController } from './queue-admin.controller';
+
 @Module({
   imports: [
     forwardRef(() => InboxModule),
+    AuthModule, // Cung cấp JwtService cho QueueAdminController.authMiddleware
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -79,6 +84,7 @@ import { AdminBlogController } from './blog/admin-blog.controller';
     AiTemplateClientController,
     AdminDemoBookingController,
     DemoBookingClientController,
+    QueueAdminController, // Bull Board mount
     AdminBlogController,
   ],
   providers: [

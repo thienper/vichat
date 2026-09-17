@@ -9,6 +9,7 @@ import {
   GroupMetadataBackfillCapable,
   OutboundMessagePayload,
   QrLoginCapable,
+  SendMessageResult,
   TypingCapable,
   UndoCapable,
 } from '../contracts/channel-bridge.interface';
@@ -55,8 +56,8 @@ export class ZaloChannelBridge
     return this.zaloBridgeService.validateSession(channel.encryptedCookie, channel.id);
   }
 
-  sendMessage(channel: Channel, threadId: string, payload: OutboundMessagePayload): Promise<boolean> {
-    if (!channel.encryptedCookie) return Promise.resolve(false);
+  sendMessage(channel: Channel, threadId: string, payload: OutboundMessagePayload): Promise<SendMessageResult> {
+    if (!channel.encryptedCookie) return Promise.resolve({ success: false });
     return this.zaloBridgeService.sendMessage(
       channel.encryptedCookie,
       threadId,

@@ -7,6 +7,7 @@ import {
   ChannelBridge,
   OutboundMessagePayload,
   QrLoginCapable,
+  SendMessageResult,
 } from '../contracts/channel-bridge.interface';
 import { InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-session.dto';
 
@@ -45,8 +46,8 @@ export class TelegramChannelBridge implements ChannelBridge, QrLoginCapable, Ava
     return this.telegramBridgeService.validateSession(channel.encryptedToken, channel.id);
   }
 
-  sendMessage(channel: Channel, threadId: string, payload: OutboundMessagePayload): Promise<boolean> {
-    if (!channel.encryptedToken) return Promise.resolve(false);
+  sendMessage(channel: Channel, threadId: string, payload: OutboundMessagePayload): Promise<SendMessageResult> {
+    if (!channel.encryptedToken) return Promise.resolve({ success: false });
     return this.telegramBridgeService.sendMessage(
       channel.encryptedToken,
       threadId,

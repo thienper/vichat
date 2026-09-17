@@ -16,6 +16,7 @@ import { MediaSignService } from '../../infra/media-sign.service';
 import { InboxModule } from '../inbox/inbox.module';
 import { StaffModule } from '../staff/staff.module';
 import { CommentAutoReplyModule } from './comment-auto-reply/comment-auto-reply.module';
+import { WebhookProcessor } from './channel.processor';
 
 /**
  * Danh sách platform được kích hoạt trên hệ thống — nguồn duy nhất quyết định
@@ -49,6 +50,7 @@ const ENABLED_CHANNEL_PLATFORMS = (
   providers: [
     ChannelService,
     ChannelBootstrapService,
+    WebhookProcessor,
     MediaSignService,
     {
       provide: BridgeRegistry,
@@ -63,8 +65,11 @@ const ENABLED_CHANNEL_PLATFORMS = (
         { token: IgChannelBridge, optional: true },
       ],
     },
+    // WEBHOOK_DISPATCHERS_INIT factory đã bỏ — WebhookProcessor
+    // tự inject FbChannelBridge/IgChannelBridge qua DI (Optional) và register
+    // dispatchers trong constructor (sync, chạy trước Bull worker start).
   ],
-  exports: [ChannelService, BridgeRegistry, MediaSignService],
+  exports: [ChannelService, BridgeRegistry, MediaSignService, WebhookProcessor],
 })
 export class ChannelModule {}
 

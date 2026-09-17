@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { PrismaService } from '../../../infra/prisma.service';
 import { QrSessionStatus, InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-session.dto';
 import { ZaloListenerService } from './zalo-listener.service';
+import { RateLimitError, NonRetryableError } from '../../../infra/queue/rate-limit.error';
 
 interface ZaloSession {
   sessionId: string;
@@ -82,6 +83,37 @@ export class ZaloBridgeService {
     @Inject(forwardRef(() => ZaloListenerService))
     private readonly zaloListenerService: ZaloListenerService,
   ) {}
+
+  /**
+   * Phân loại lỗi Zalo trả về từ zca-js → RateLimitError | NonRetryableError | null.
+   * Trả về null cho unknown error → caller giữ fallback behavior hiện tại.
+   *
+   * Reference zca-js error codes (đã xác minh qua thực tế):
+   * - error_code = -201: gửi quá nhiều tin / quota — rate limit.
+   * - error_code = -801: spam detection — rate limit.
+   * - error_code = -100: chưa đăng nhập / session invalid.
+   * - error_code = -118: user not found / bị block — không retry với target đó.
+   *
+   * Một số lỗi có thể ném ở dạng string (vd: "ZaloServerError: ...") nên cũng
+   * match bằng regex cho chắc.
+   */
+  private classifyZaloError(err: any): RateLimitError | NonRetryableError | null {
+    if (!err) return null;
+    const code = Number(err?.error_code ?? err?.data?.error_code ?? err?.code ?? 0);
+    const msg = String(err?.message ?? err?.data?.message ?? err ?? '');
+
+    if (code === -201 || code === -801 || /quota|spam|đang gửi quá nhanh|quá nhiều|too many/i.test(msg)) {
+      // Zalo rate limit — không có Retry-After header chuẩn, default 60s.
+      return new RateLimitError(`Zalo rate limit (code=${code}): ${msg}`, 60);
+    }
+    if (code === -100 || /not logged in|session expired|invalid cookie|unauthorized|chưa đăng nhập/i.test(msg)) {
+      return new NonRetryableError(`Zalo auth expired (code=${code}): ${msg}`, 401);
+    }
+    if (code === -118 || /user not found|blocked|friended|not_friend|not found/i.test(msg)) {
+      return new NonRetryableError(`Zalo user error (code=${code}): ${msg}`, 400);
+    }
+    return null;
+  }
 
   /**
    * Lấy active Zalo API instance cho channelId (dùng cho revoke/undo)
@@ -229,6 +261,8 @@ export class ZaloBridgeService {
   /**
    * Gửi tin nhắn / hình ảnh / đính kèm tới người dùng Zalo.
    * Tái sử dụng active listener API để tránh xung đột session (giống Telegram fix).
+   * Trả về { success, remoteId } với remoteId = msgId từ Zalo response
+   * — dùng cho revokeMessage (ZaloChannelBridge.revokeMessage gọi api.undo).
    */
   async sendMessage(
     encryptedCookie: string,
@@ -236,11 +270,11 @@ export class ZaloBridgeService {
     content?: string,
     mediaUrl?: string,
     channelId?: string,
-  ): Promise<boolean> {
+  ): Promise<{ success: boolean; remoteId?: string }> {
     try {
-      if (!encryptedCookie) return false;
+      if (!encryptedCookie) return { success: false };
       const creds = JSON.parse(encryptedCookie);
-      if (!creds || !creds.cookie) return false;
+      if (!creds || !creds.cookie) return { success: false };
 
       // Ưu tiên tái sử dụng active Zalo API từ listener
       let api: any = null;
@@ -262,101 +296,136 @@ export class ZaloBridgeService {
         });
       }
 
-      if (api) {
-        const isGroup = threadId.startsWith('group_') || threadId.startsWith('g_');
-        const cleanThreadId = threadId.replace(/^group_|^user_|^g_/, '');
-        const threadType = isGroup ? ThreadType.Group : ThreadType.User;
-
-        if (mediaUrl) {
-          this.logger.log(`Preparing media attachment for Zalo (Thread: ${cleanThreadId}): ${mediaUrl}`);
-          let attachmentSource: any = mediaUrl;
-
-          try {
-            const res = await fetch(mediaUrl);
-            if (res.ok) {
-              const arrayBuf = await res.arrayBuffer();
-              const buffer = Buffer.from(arrayBuf);
-              const urlPath = new URL(mediaUrl).pathname;
-              let fileName = urlPath.split('/').pop() || `image_${Date.now()}.jpg`;
-              if (!fileName.includes('.')) fileName = `${fileName}.jpg`;
-
-              const { width, height } = getImageDimensions(buffer);
-
-              attachmentSource = {
-                data: buffer,
-                filename: fileName,
-                metadata: {
-                  totalSize: buffer.length,
-                  width,
-                  height,
-                },
-              };
-              this.logger.log(`Parsed real image size for Zalo: ${width}x${height}px (${buffer.length} bytes)`);
-            }
-          } catch (fetchErr) {
-            this.logger.warn(`Failed to fetch mediaUrl buffer, falling back to raw URL:`, fetchErr);
-          }
-
-          const sendRes = await api.sendMessage(
-            {
-              msg: content || '',
-              attachments: [attachmentSource],
-            },
-            cleanThreadId,
-            threadType,
-          ).catch(async (e: any) => {
-            this.logger.error(`Zalo sendMessage with attachment error:`, e);
-            if (content && typeof api.sendMessage === 'function') {
-              return await api.sendMessage({ msg: content }, cleanThreadId, threadType);
-            }
-            return null;
-          });
-          // Register msgId & cliMsgId để listener bỏ qua echo VieChat (fallback cho tin media-only)
-          const idsToRegister = [
-            sendRes?.data?.msgId,
-            sendRes?.data?.cliMsgId,
-            sendRes?.message?.msgId,
-            sendRes?.msgId,
-            sendRes?.cliMsgId,
-          ].filter(Boolean);
-
-          if (channelId && idsToRegister.length > 0) {
-            idsToRegister.forEach((id) => this.zaloListenerService.registerSentZaloMsg(id));
-            this.logger.log(`[Zalo-ECHO-GUARD] Registered ${idsToRegister.length} IDs for echo suppression (attachment): ${JSON.stringify(idsToRegister)}`);
-          } else {
-            this.logger.warn(`[Zalo-ECHO-GUARD] No msgId found in attachment sendRes: ${JSON.stringify(sendRes)}`);
-          }
-          // Mark content/mediaUrl để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
-          if (channelId) {
-            this.zaloListenerService.markViechatSent(channelId, cleanThreadId, content, mediaUrl);
-          }
-        } else if (content && typeof api.sendMessage === 'function') {
-          const sendRes = await api.sendMessage({ msg: content }, cleanThreadId, threadType);
-          this.logger.log(`[Zalo-SEND-DEBUG] Text sendRes keys: ${sendRes ? JSON.stringify(Object.keys(sendRes)) : 'null'}, full: ${JSON.stringify(sendRes)?.substring(0, 500)}`);
-          // Register msgId & cliMsgId để listener bỏ qua echo VieChat (fallback cho tin media-only)
-          const idsToRegister = [
-            sendRes?.data?.msgId,
-            sendRes?.data?.cliMsgId,
-            sendRes?.message?.msgId,
-            sendRes?.msgId,
-            sendRes?.cliMsgId,
-          ].filter(Boolean);
-
-          if (channelId && idsToRegister.length > 0) {
-            idsToRegister.forEach((id) => this.zaloListenerService.registerSentZaloMsg(id));
-            this.logger.log(`[Zalo-ECHO-GUARD] Registered ${idsToRegister.length} IDs for echo suppression (text): ${JSON.stringify(idsToRegister)}`);
-          } else {
-            this.logger.warn(`[Zalo-ECHO-GUARD] No msgId found in text sendRes: ${JSON.stringify(sendRes)}`);
-          }
-          // Mark content để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
-          if (channelId && content) {
-            this.zaloListenerService.markViechatSent(channelId, cleanThreadId, content);
-          }
-        }
-        return true;
+      if (!api) {
+        return { success: false };
       }
-      return false;
+
+      const isGroup = threadId.startsWith('group_') || threadId.startsWith('g_');
+      const cleanThreadId = threadId.replace(/^group_|^user_|^g_/, '');
+      const threadType = isGroup ? ThreadType.Group : ThreadType.User;
+      let lastMsgId: string | undefined;
+
+      if (mediaUrl) {
+        this.logger.log(`Preparing media attachment for Zalo (Thread: ${cleanThreadId}): ${mediaUrl}`);
+        let attachmentSource: any = mediaUrl;
+
+        try {
+          const res = await fetch(mediaUrl);
+          if (res.ok) {
+            const arrayBuf = await res.arrayBuffer();
+            const buffer = Buffer.from(arrayBuf);
+            const urlPath = new URL(mediaUrl).pathname;
+            let fileName = urlPath.split('/').pop() || `image_${Date.now()}.jpg`;
+            if (!fileName.includes('.')) fileName = `${fileName}.jpg`;
+
+            const { width, height } = getImageDimensions(buffer);
+
+            attachmentSource = {
+              data: buffer,
+              filename: fileName,
+              metadata: {
+                totalSize: buffer.length,
+                width,
+                height,
+              },
+            };
+            this.logger.log(`Parsed real image size for Zalo: ${width}x${height}px (${buffer.length} bytes)`);
+          }
+        } catch (fetchErr) {
+          this.logger.warn(`Failed to fetch mediaUrl buffer, falling back to raw URL:`, fetchErr);
+        }
+
+        // Classify error trước khi fallback.
+        // - RateLimitError → rethrow → outer catch propagate → OutboundProcessor delays.
+        // - NonRetryableError → rethrow → fail ngay → DLQ (vd cookie expired, user blocked).
+        // - Unknown → giữ fallback text-only (không break UX).
+        const sendRes = await api.sendMessage(
+          {
+            msg: content || '',
+            attachments: [attachmentSource],
+          },
+          cleanThreadId,
+          threadType,
+        ).catch(async (e: any) => {
+          this.logger.error(`Zalo sendMessage with attachment error:`, e);
+          const classified = this.classifyZaloError(e);
+          if (classified) {
+            // Bubble classified error lên outer catch để propagate nguyên xi.
+            throw classified;
+          }
+          // Unknown → fallback text-only (giữ UX cũ).
+          if (content && typeof api.sendMessage === 'function') {
+            return await api.sendMessage({ msg: content }, cleanThreadId, threadType).catch(() => null);
+          }
+          return null;
+        });
+        // Register msgId & cliMsgId để listener bỏ qua echo VieChat (fallback cho tin media-only)
+        const idsToRegister = [
+          sendRes?.data?.msgId,
+          sendRes?.data?.cliMsgId,
+          sendRes?.message?.msgId,
+          sendRes?.msgId,
+          sendRes?.cliMsgId,
+        ].filter(Boolean);
+        lastMsgId = idsToRegister[0];
+
+        if (channelId && idsToRegister.length > 0) {
+          idsToRegister.forEach((id) => this.zaloListenerService.registerSentZaloMsg(id));
+          this.logger.log(`[Zalo-ECHO-GUARD] Registered ${idsToRegister.length} IDs for echo suppression (attachment): ${JSON.stringify(idsToRegister)}`);
+        } else {
+          this.logger.warn(`[Zalo-ECHO-GUARD] No msgId found in attachment sendRes: ${JSON.stringify(sendRes)}`);
+        }
+        // Mark content/mediaUrl để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
+        if (channelId) {
+          this.zaloListenerService.markViechatSent(channelId, cleanThreadId, content, mediaUrl);
+        }
+      } else if (content && typeof api.sendMessage === 'function') {
+        const sendRes = await api.sendMessage({ msg: content }, cleanThreadId, threadType);
+        this.logger.log(`[Zalo-SEND-DEBUG] Text sendRes keys: ${sendRes ? JSON.stringify(Object.keys(sendRes)) : 'null'}, full: ${JSON.stringify(sendRes)?.substring(0, 500)}`);
+        // Register msgId & cliMsgId để listener bỏ qua echo VieChat (fallback cho tin media-only)
+        const idsToRegister = [
+          sendRes?.data?.msgId,
+          sendRes?.data?.cliMsgId,
+          sendRes?.message?.msgId,
+          sendRes?.msgId,
+          sendRes?.cliMsgId,
+        ].filter(Boolean);
+        lastMsgId = idsToRegister[0];
+
+        if (channelId && idsToRegister.length > 0) {
+          idsToRegister.forEach((id) => this.zaloListenerService.registerSentZaloMsg(id));
+          this.logger.log(`[Zalo-ECHO-GUARD] Registered ${idsToRegister.length} IDs for echo suppression (text): ${JSON.stringify(idsToRegister)}`);
+        } else {
+          this.logger.warn(`[Zalo-ECHO-GUARD] No msgId found in text sendRes: ${JSON.stringify(sendRes)}`);
+        }
+        // Mark content để listener bỏ qua echo VieChat (chính — đáng tin cậy hơn msgId)
+        if (channelId && content) {
+          this.zaloListenerService.markViechatSent(channelId, cleanThreadId, content);
+        }
+      }
+
+      return { success: true, remoteId: lastMsgId };
     } catch (err: any) {
+      // Classified errors (RateLimitError / NonRetryableError) đã được
+      // bubble từ inner .catch. Propagate nguyên xi để OutboundProcessor phân loại
+      // retry policy. Chỉ wrap thành BadRequestException cho error chưa classify
+      // (thường là bug / unexpected) — backward compatible với UX cũ (UI show
+      // lỗi disconnected cho user thao tác thủ công).
+      if (err instanceof RateLimitError) {
+        this.logger.warn(`[Zalo] Propagating rate-limit to OutboundProcessor: ${err.message}`);
+        throw err;
+      }
+      if (err instanceof NonRetryableError) {
+        // Auth/session expired → mark channel disconnected để user re-link.
+        this.logger.warn(`[Zalo] Propagating non-retryable to OutboundProcessor: ${err.message}`);
+        if (channelId) {
+          await this.prisma.channel.update({
+            where: { id: channelId },
+            data: { isConnected: false },
+          }).catch(() => {});
+        }
+        throw err;
+      }
       this.logger.error(`Failed to send Zalo message to ${threadId}:`, err);
       if (channelId) {
         await this.prisma.channel.update({

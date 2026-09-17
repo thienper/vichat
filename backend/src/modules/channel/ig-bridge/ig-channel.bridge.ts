@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Channel } from '@prisma/client';
 import { IgBridgeService } from './ig-bridge.service';
-import { AvatarBackfillCapable, ChannelBridge, OAuthCapable, OutboundMessagePayload } from '../contracts/channel-bridge.interface';
+import { AvatarBackfillCapable, ChannelBridge, OAuthCapable, OutboundMessagePayload, SendMessageResult } from '../contracts/channel-bridge.interface';
 
 /**
  * Adapter Instagram cho ChannelBridge — bọc IgBridgeService.
@@ -47,8 +47,8 @@ export class IgChannelBridge implements ChannelBridge, OAuthCapable, AvatarBackf
     }
   }
 
-  sendMessage(channel: Channel, threadId: string, payload: OutboundMessagePayload): Promise<boolean> {
-    if (!channel.encryptedToken) return Promise.resolve(false);
+  sendMessage(channel: Channel, threadId: string, payload: OutboundMessagePayload): Promise<SendMessageResult> {
+    if (!channel.encryptedToken) return Promise.resolve({ success: false });
     const recipientIgsid = threadId.replace(/^(group_|user_)/, '');
     return this.igBridgeService.sendMessage(channel.encryptedToken, recipientIgsid, payload.content, payload.mediaUrl);
   }
@@ -59,5 +59,12 @@ export class IgChannelBridge implements ChannelBridge, OAuthCapable, AvatarBackf
 
   handleOAuthCallback(code: string, stateStr: string): Promise<unknown> {
     return this.igBridgeService.handleOAuthCallback(code, stateStr);
+  }
+
+  /**
+   * Inbound webhook handler.
+   */
+  handleIncomingWebhook(body: any): Promise<void> {
+    return this.igBridgeService.handleIncomingWebhook(body);
   }
 }
