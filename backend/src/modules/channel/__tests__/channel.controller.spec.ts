@@ -42,7 +42,7 @@ describe('ChannelController', () => {
 
   const mockRequest = {
     headers: {},
-    user: { tenantId: 'tenant-1' },
+    user: { id: 'admin-1', tenantId: 'tenant-1', role: 'orgadmin' },
   } as unknown as Request;
 
   beforeEach(async () => {
@@ -77,6 +77,7 @@ describe('ChannelController', () => {
       expect(mockChannelService.toggleReceiveGroup).toHaveBeenCalledWith(
         'tenant-1',
         'channel-123',
+        { id: 'admin-1', tenantId: 'tenant-1', role: 'orgadmin' },
         { receiveGroupMessages: false },
       );
     });

@@ -177,7 +177,9 @@ export default function InboxPage() {
   const paramRemoteId = searchParams?.get('remoteId') || null;
 
   // Current user — dùng để ẩn/hiện nút "Nhận xử lý" theo role.
-  // OrgAdmin dùng modal "Phân công" nên không cần nút này.
+  // Mọi role trong tenant (staff/manager/orgadmin) đều được tự pick hội thoại
+  // chưa có người giữ — phục vụ doanh nghiệp chỉ có 1 admin/manager.
+  // OrgAdmin/Manager vẫn có thêm modal "Phân công" để chuyển cho người khác.
   const currentUser = useMemo(() => {
     if (typeof window === 'undefined') return null;
     try {
@@ -197,6 +199,8 @@ export default function InboxPage() {
     if (conv.assignee?.id === currentUser?.id) return true;
     return false;
   };
+  // BR-04: thu hồi / xóa tin nhắn chỉ OrgAdmin/Manager (BE đã chặn).
+  const canDeleteMessage = currentRole === 'orgadmin' || currentRole === 'manager';
 
   // Accounts / Channels State
   const [channels, setChannels] = useState<ChannelItem[]>([]);
@@ -2624,6 +2628,7 @@ export default function InboxPage() {
                         direction={msg.direction}
                         isPinned={msg.isPinned}
                         isRevoked={msg.isRevoked}
+                        canDeleteMessage={canDeleteMessage}
                         onReply={() => {
                           setReplyToMessage(msg);
                           messageInputRef.current?.focus();

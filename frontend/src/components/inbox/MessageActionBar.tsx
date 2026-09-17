@@ -8,6 +8,11 @@ interface MessageActionBarProps {
   direction: 'inbound' | 'outbound';
   isPinned?: boolean;
   isRevoked?: boolean;
+  /**
+   * BR-04: thu hồi / xóa tin nhắn là thao tác nhạy cảm (xóa dấu vết giao tiếp với khách).
+   * BE chỉ cho phép OrgAdmin/Manager; FE ẩn luôn nút cho Staff để tránh bấm phải 403.
+   */
+  canDeleteMessage?: boolean;
   onReply: () => void;
   onForward: () => void;
   onPin: () => void;
@@ -22,6 +27,7 @@ export const MessageActionBar: React.FC<MessageActionBarProps> = ({
   direction,
   isPinned,
   isRevoked,
+  canDeleteMessage = false,
   onReply,
   onForward,
   onPin,
@@ -112,7 +118,7 @@ export const MessageActionBar: React.FC<MessageActionBarProps> = ({
               {isPinned ? <PinOff className="w-3.5 h-3.5 text-amber-500" /> : <Pin className="w-3.5 h-3.5 text-amber-500" />}
               {isPinned ? 'Bỏ ghim' : 'Ghim tin nhắn'}
             </button>
-            {isOutbound && (
+            {isOutbound && canDeleteMessage && (
               <button
                 onClick={() => { onRevoke(); setShowMoreMenu(false); }}
                 className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition cursor-pointer"
@@ -121,13 +127,15 @@ export const MessageActionBar: React.FC<MessageActionBarProps> = ({
                 Thu hồi
               </button>
             )}
-            <button
-              onClick={() => { onDelete(); setShowMoreMenu(false); }}
-              className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              Xóa tin nhắn
-            </button>
+            {canDeleteMessage && (
+              <button
+                onClick={() => { onDelete(); setShowMoreMenu(false); }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Xóa tin nhắn
+              </button>
+            )}
           </div>
         )}
       </div>

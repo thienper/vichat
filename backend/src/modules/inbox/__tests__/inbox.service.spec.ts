@@ -1099,6 +1099,9 @@ describe('InboxService - receiveGroupMessages Logic', () => {
   });
 
   describe('Message Actions', () => {
+    const orgadmin: ActorScope = { id: 'admin-1', tenantId: 'tenant-1', role: 'orgadmin' };
+    const staffActor: ActorScope = { id: 'staff-1', tenantId: 'tenant-1', role: 'staff' };
+
     it('togglePinMessage should toggle pin state and emit event', async () => {
       mockPrismaService.message.findFirst.mockResolvedValue({ id: 'msg-1', isPinned: false, conversationId: 'conv-1' });
       mockPrismaService.message.count.mockResolvedValue(1);
@@ -1132,7 +1135,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       });
       mockPrismaService.message.update.mockResolvedValue({ id: 'msg-1', isRevoked: true });
 
-      const res = await service.revokeMessage('tenant-1', 'msg-1');
+      const res = await service.revokeMessage('tenant-1', 'msg-1', orgadmin);
       expect(res).toEqual({ id: 'msg-1', isRevoked: true });
       expect(mockInboxGateway.emitMessageUpdated).toHaveBeenCalledWith('tenant-1', {
         id: 'msg-1',
@@ -1145,7 +1148,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       mockPrismaService.message.findFirst.mockResolvedValue({ id: 'msg-1', conversationId: 'conv-1' });
       mockPrismaService.message.delete.mockResolvedValue({ id: 'msg-1' });
 
-      const res = await service.deleteMessage('tenant-1', 'msg-1');
+      const res = await service.deleteMessage('tenant-1', 'msg-1', orgadmin);
       expect(res).toEqual({ success: true });
       expect(mockInboxGateway.emitMessageDeleted).toHaveBeenCalledWith('tenant-1', {
         id: 'msg-1',

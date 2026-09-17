@@ -807,9 +807,8 @@ export class StaffService {
   async softDelete(actor: ActorContext, id: string): Promise<StaffResponseDto> {
     const target = await this.findScopedOrThrow(actor.tenantId, id);
     const targetRole = target.role.name as ActorContext['role'];
-    if (actor.role !== 'orgadmin') {
-      throw new ForbiddenException('Chỉ Chủ doanh nghiệp được xóa mềm nhân viên');
-    }
+    // OrgAdmin: tất cả. Manager: chỉ Staff. Tránh "kẻ cấp dưới xóa đồng nghiệp cùng cấp / cấp trên".
+    this.assertCanManageTarget(actor, targetRole, target.id);
     if (targetRole === 'orgadmin') {
       throw new UnprocessableEntityException(
         'Không thể xóa Chủ doanh nghiệp',
@@ -885,11 +884,9 @@ export class StaffService {
 
   async restore(actor: ActorContext, id: string): Promise<StaffResponseDto> {
     const target = await this.findScopedOrThrow(actor.tenantId, id);
-    if (actor.role !== 'orgadmin') {
-      throw new ForbiddenException(
-        'Chỉ Chủ doanh nghiệp được khôi phục nhân viên',
-      );
-    }
+    const targetRole = target.role.name as ActorContext['role'];
+    // OrgAdmin: tất cả. Manager: chỉ Staff (giữ thống nhất với softDelete/hardDelete).
+    this.assertCanManageTarget(actor, targetRole, target.id);
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const u = await tx.user.update({
@@ -915,9 +912,8 @@ export class StaffService {
   async hardDelete(actor: ActorContext, id: string): Promise<{ success: true }> {
     const target = await this.findScopedOrThrow(actor.tenantId, id);
     const targetRole = target.role.name as ActorContext['role'];
-    if (actor.role !== 'orgadmin') {
-      throw new ForbiddenException('Chỉ Chủ doanh nghiệp được xóa cứng nhân viên');
-    }
+    // OrgAdmin: tất cả. Manager: chỉ Staff (giữ thống nhất với softDelete).
+    this.assertCanManageTarget(actor, targetRole, target.id);
     if (targetRole === 'orgadmin') {
       throw new UnprocessableEntityException('Không thể xóa Chủ doanh nghiệp');
     }

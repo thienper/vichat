@@ -79,8 +79,8 @@ export class BusinessHoursService {
     actor: ActorScope,
     patch: Partial<BusinessHoursConfig>,
   ): Promise<BusinessHoursConfig> {
-    if (actor.role !== 'orgadmin') {
-      throw new ForbiddenException('Chỉ Chủ doanh nghiệp mới cấu hình giờ hành chính');
+    if (actor.role !== 'orgadmin' && actor.role !== 'manager') {
+      throw new ForbiddenException('Chỉ Chủ doanh nghiệp / Quản lý mới cấu hình giờ hành chính');
     }
     const current = await this.getConfig(tenantId);
     const next: BusinessHoursConfig = {

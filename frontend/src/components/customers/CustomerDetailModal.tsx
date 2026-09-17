@@ -114,6 +114,30 @@ export function CustomerDetailModal({
   const [addingNote, setAddingNote] = useState(false);
   const [updatingDetail, setUpdatingDetail] = useState(false);
 
+  // BR-04: xóa ghi chú khách hàng — chỉ chủ note (createdBy === currentUserId) hoặc
+  // OrgAdmin/Manager. BE đã chặn 403 nếu vi phạm; FE ẩn nút để khỏi bấm nhầm.
+  const currentUserId = (() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const raw = localStorage.getItem('user');
+      return raw ? (JSON.parse(raw)?.id ?? '') : '';
+    } catch {
+      return '';
+    }
+  })();
+  const currentUserRole = (() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const raw = localStorage.getItem('user');
+      return raw ? ((JSON.parse(raw)?.role ?? '') as string).toLowerCase() : '';
+    } catch {
+      return '';
+    }
+  })();
+  const canDeleteAnyNote = currentUserRole === 'orgadmin' || currentUserRole === 'manager';
+  const canDeleteNote = (note: CustomerNoteItem) =>
+    canDeleteAnyNote || note.createdBy === currentUserId;
+
   // P2: Gộp khách hàng trùng SĐT
   const [duplicateCandidates, setDuplicateCandidates] = useState<Array<{
     id: string;
@@ -459,7 +483,7 @@ export function CustomerDetailModal({
                         <span>Bởi: {note.createdBy || 'Nhân viên'}</span>
                       </div>
                     </div>
-                    {customer.id && (
+                    {customer.id && canDeleteNote(note) && (
                       <Button
                         type="button"
                         variant="ghost"

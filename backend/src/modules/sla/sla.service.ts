@@ -50,8 +50,8 @@ export class SlaService {
     actor: ActorScope,
     patch: Partial<SlaConfig>,
   ): Promise<SlaConfig> {
-    if (actor.role !== 'orgadmin') {
-      throw new ForbiddenException('Chỉ Chủ doanh nghiệp mới cấu hình SLA');
+    if (actor.role !== 'orgadmin' && actor.role !== 'manager') {
+      throw new ForbiddenException('Chỉ Chủ doanh nghiệp / Quản lý mới cấu hình SLA');
     }
     const current = await this.getConfig(tenantId);
     const next = { ...current, ...patch };

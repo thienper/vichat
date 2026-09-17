@@ -59,6 +59,8 @@ describe('CustomerService', () => {
     customerNote: {
       create: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn(),
+      delete: jest.fn(),
       deleteMany: jest.fn(),
       updateMany: jest.fn(),
     },
@@ -147,6 +149,9 @@ describe('CustomerService', () => {
   });
 
   describe('addNote & deleteNote', () => {
+    const staffActor = { id: 'staff-1', tenantId: 'tenant-1', role: 'staff' as const };
+    const managerActor = { id: 'manager-1', tenantId: 'tenant-1', role: 'manager' as const };
+
     it('should add a new note for customer', async () => {
       mockPrismaService.customer.findFirst.mockResolvedValue(mockCustomer);
       mockPrismaService.customerNote.create.mockResolvedValue({
@@ -161,12 +166,32 @@ describe('CustomerService', () => {
       expect(note.content).toBe('Khách yêu cầu gửi báo giá mới');
     });
 
-    it('should delete a note', async () => {
-      mockPrismaService.customerNote.deleteMany.mockResolvedValue({ count: 1 });
+    it('should delete a note (owner)', async () => {
+      mockPrismaService.customerNote.findFirst.mockResolvedValue({ id: 'note-1', createdBy: 'staff-1' });
+      mockPrismaService.customerNote.delete.mockResolvedValue({ id: 'note-1' });
 
-      const res = await service.deleteNote('tenant-1', 'cust-1', 'note-1');
+      const res = await service.deleteNote('tenant-1', 'cust-1', 'note-1', staffActor);
 
       expect(res.success).toBe(true);
+      expect(mockPrismaService.customerNote.delete).toHaveBeenCalledWith({ where: { id: 'note-1' } });
+    });
+
+    it('manager có thể xóa note của người khác', async () => {
+      mockPrismaService.customerNote.findFirst.mockResolvedValue({ id: 'note-1', createdBy: 'staff-99' });
+      mockPrismaService.customerNote.delete.mockResolvedValue({ id: 'note-1' });
+
+      const res = await service.deleteNote('tenant-1', 'cust-1', 'note-1', managerActor);
+
+      expect(res.success).toBe(true);
+    });
+
+    it('staff không thể xóa note của người khác', async () => {
+      mockPrismaService.customerNote.findFirst.mockResolvedValue({ id: 'note-1', createdBy: 'staff-99' });
+
+      await expect(
+        service.deleteNote('tenant-1', 'cust-1', 'note-1', staffActor),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockPrismaService.customerNote.delete).not.toHaveBeenCalled();
     });
   });
 

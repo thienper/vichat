@@ -138,9 +138,10 @@ export class CustomerController {
   ) {
     const { tenantId, userId } = await this.getAuthInfo(req);
     const user = (req as any).user as { role?: string } | undefined;
-    const actor = user?.role
-      ? { id: userId, tenantId, role: user.role as 'orgadmin' | 'manager' | 'staff' }
-      : undefined;
+    if (!user?.role) {
+      throw new ForbiddenException('Yêu cầu đăng nhập');
+    }
+    const actor = { id: userId, tenantId, role: user.role as 'orgadmin' | 'manager' | 'staff' };
     return this.customerService.updateCustomer(tenantId, customerId, dto, actor);
   }
 
@@ -170,7 +171,13 @@ export class CustomerController {
     @Param('noteId') noteId: string,
   ) {
     const { tenantId } = await this.getAuthInfo(req);
-    return this.customerService.deleteNote(tenantId, customerId, noteId);
+    const user = (req as any).user as { role?: string } | undefined;
+    if (!user?.role) {
+      throw new ForbiddenException('Yêu cầu đăng nhập');
+    }
+    const { userId } = await this.getAuthInfo(req);
+    const actor = { id: userId, tenantId, role: user.role as 'orgadmin' | 'manager' | 'staff' };
+    return this.customerService.deleteNote(tenantId, customerId, noteId, actor);
   }
 
   /**

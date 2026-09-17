@@ -151,10 +151,10 @@ export class StaffController {
 
   /**
    * POST /api/v1/staff/:id/soft-delete
-   * Đặt isActive = false. OrgAdmin only.
+   * Đặt isActive = false. OrgAdmin/Manager (Manager chỉ được xóa Staff — check trong service).
    */
   @Post(':id/soft-delete')
-  @Roles('orgadmin')
+  @Roles('orgadmin', 'manager')
   @HttpCode(HttpStatus.OK)
   async softDelete(@CurrentUser() user: any, @Param('id') id: string) {
     return this.staffService.softDelete(
@@ -165,10 +165,10 @@ export class StaffController {
 
   /**
    * POST /api/v1/staff/:id/restore
-   * OrgAdmin only.
+   * OrgAdmin/Manager (Manager chỉ được khôi phục Staff — check trong service).
    */
   @Post(':id/restore')
-  @Roles('orgadmin')
+  @Roles('orgadmin', 'manager')
   @HttpCode(HttpStatus.OK)
   async restore(@CurrentUser() user: any, @Param('id') id: string) {
     return this.staffService.restore(
@@ -179,10 +179,10 @@ export class StaffController {
 
   /**
    * DELETE /api/v1/staff/:id
-   * Xóa cứng — chỉ áp dụng sau khi soft-delete. OrgAdmin only.
+   * Xóa cứng — chỉ áp dụng sau khi soft-delete. OrgAdmin/Manager (Manager chỉ Staff — check trong service).
    */
   @Delete(':id')
-  @Roles('orgadmin')
+  @Roles('orgadmin', 'manager')
   @HttpCode(HttpStatus.OK)
   async hardDelete(@CurrentUser() user: any, @Param('id') id: string) {
     return this.staffService.hardDelete(

@@ -704,10 +704,12 @@ function StaffRow({
   const RoleIcon = roleMeta.icon;
 
   const isOrgAdmin = myRole === 'orgadmin';
-  const canEdit = !isMe && (isOrgAdmin || (myRole === 'manager' && member.role === 'staff'));
+  const isManager = myRole === 'manager';
+  // OrgAdmin: thao tác mọi role (trừ chính mình). Manager: chỉ Staff (giữ BR-04).
+  const canEdit = !isMe && (isOrgAdmin || (isManager && member.role === 'staff'));
   const canToggle = !isMe && canEdit;
-  const canSoft = isOrgAdmin && !isMe && member.role !== 'orgadmin';
-  const canHard = isOrgAdmin && !isMe && member.role !== 'orgadmin' && !member.isActive;
+  const canSoft = !isMe && member.role !== 'orgadmin' && canEdit;
+  const canHard = !isMe && member.role !== 'orgadmin' && !member.isActive && canEdit;
   const canReset = !isMe && canEdit;
   const isPendingInvite = !member.activatedAt && !member.isActive;
 

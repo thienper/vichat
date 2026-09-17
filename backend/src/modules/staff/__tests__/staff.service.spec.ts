@@ -3,6 +3,7 @@ import { StaffService } from '../staff.service';
 import { PrismaService } from '../../../infra/prisma.service';
 import { MailerService } from '../../../infra/mailer.service';
 import { ConfigService } from '@nestjs/config';
+import { ForbiddenException } from '@nestjs/common';
 import { InboxGateway } from '../../inbox/inbox.gateway';
 import { PackageFeaturesService } from '../../package-features/package-features.service';
 
@@ -240,6 +241,28 @@ describe('StaffService - Auto-unassign khi deactivate/soft-delete (P0 giao việ
         id: 'conv-9',
         assignedUserId: null,
       });
+    });
+
+    it('Manager có thể xóa mềm Staff (đã nới quyền cho single-person shop)', async () => {
+      const managerActor = { id: 'manager-1', tenantId: 'tenant-1', role: 'manager' as const };
+      mockPrismaService.user.findFirst.mockResolvedValue(targetActiveUser);
+      mockPrismaService.user.update.mockResolvedValue({ ...targetActiveUser, isActive: false });
+
+      await service.softDelete(managerActor, 'staff-1');
+
+      expect(mockPrismaService.user.update).toHaveBeenCalled();
+    });
+
+    it('Manager KHÔNG được xóa mềm Manager khác (BR-04)', async () => {
+      const managerActor = { id: 'manager-1', tenantId: 'tenant-1', role: 'manager' as const };
+      mockPrismaService.user.findFirst.mockResolvedValue({
+        ...targetActiveUser,
+        id: 'manager-2',
+        role: { name: 'manager' },
+      });
+
+      await expect(service.softDelete(managerActor, 'manager-2')).rejects.toThrow(ForbiddenException);
+      expect(mockPrismaService.user.update).not.toHaveBeenCalled();
     });
   });
 });

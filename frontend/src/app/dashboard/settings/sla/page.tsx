@@ -35,7 +35,7 @@ export default function SlaSettingsPage() {
       return '';
     }
   })();
-  const canEdit = currentRole === 'orgadmin';
+  const canEdit = currentRole === 'orgadmin' || currentRole === 'manager';
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);

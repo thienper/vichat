@@ -373,7 +373,7 @@ export class CustomerService {
     tenantId: string,
     customerId: string,
     dto: UpdateCustomerDto,
-    actor?: ActorScope,
+    actor: ActorScope,
   ) {
     const cust = await this.prisma.customer.findFirst({
       where: { id: customerId, tenantId },
@@ -443,16 +443,13 @@ export class CustomerService {
       tagIds = Array.from(new Set(tagIds));
 
       // Gọi TagAssignService — sync CustomerTag + tagIds cache + cascade ConversationTag.
-      const tagActor = actor ?? {
-        id: 'admin',
-        tenantId,
-        role: 'admin' as ActorScope['role'],
-      };
+      // Truyền actor thật từ controller; nếu thiếu sẽ fail-fast ở runtime (TypeScript compile
+      // cũng đã enforce nhờ signature `actor: ActorScope` bắt buộc).
       await this.tagAssignService.assignToCustomer(
         tenantId,
         customerId,
         { tagIds },
-        tagActor,
+        actor,
       );
 
       // Backward-compat: vẫn update Conversation.tags (JSON) cho data cũ
@@ -513,19 +510,30 @@ export class CustomerService {
   /**
    * Xóa ghi chú của khách hàng
    */
-  async deleteNote(tenantId: string, customerId: string, noteId: string) {
-    const result = await this.prisma.customerNote.deleteMany({
-      where: {
-        id: noteId,
-        customerId,
-        tenantId,
-      },
+  async deleteNote(
+    tenantId: string,
+    customerId: string,
+    noteId: string,
+    actor: ActorScope,
+  ) {
+    const note = await this.prisma.customerNote.findFirst({
+      where: { id: noteId, customerId, tenantId },
+      select: { id: true, createdBy: true },
     });
 
-    if (result.count === 0) {
+    if (!note) {
       throw new NotFoundException('Không tìm thấy ghi chú để xóa');
     }
 
+    // BR-04: chỉ chủ note (createdBy === actor.id) hoặc OrgAdmin/Manager mới được xóa.
+    // Trước đây ai cũng xóa được note của người khác → rò rỉ nội dung nội bộ.
+    const isOwner = note.createdBy === actor.id;
+    const isManagerOrAbove = actor.role === 'orgadmin' || actor.role === 'manager';
+    if (!isOwner && !isManagerOrAbove) {
+      throw new ForbiddenException('Bạn chỉ có thể xóa ghi chú do chính mình tạo');
+    }
+
+    await this.prisma.customerNote.delete({ where: { id: noteId } });
     return { success: true, message: 'Đã xóa ghi chú thành công' };
   }
 
