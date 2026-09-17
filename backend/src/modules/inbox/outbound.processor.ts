@@ -279,11 +279,16 @@ export class OutboundProcessor {
         await this.markRecipientFailed(recipientId, campaignId, err.message);
         throw err;
       }
-      // Generic Error → mark failed tạm (ghi nhận), throw để retry.
-      // Khi exhausted attempts, onFailed sẽ chạy (Phase 1 hook). Ở đây update
-      // recipient.status='failed' luôn để dashboard phản ánh đúng — job retry sẽ
-      // tự skip vì idempotency check ở L173.
-      await this.markRecipientFailed(recipientId, campaignId, err.message ?? 'Unknown error');
+      // Generic Error → KHÔNG mark failed ở đây (review F-Phase2-2).
+      // Marking status='failed' trước retry sẽ phá idempotency check ở L173
+      // (recipient.status !== 'enqueued' → return skip), retry trở thành no-op.
+      // Chỉ set 'failed' khi: (a) NonRetryableError path trên; (b) @OnQueueFailed
+      // hook khi exhausted attempts. Transient errors (timeout, 5xx, network blip)
+      // được BullMQ exponential backoff xử lý tự nhiên.
+      this.logger.warn(
+        `[outbound-broadcast] Job ${job.id} transient error: ${err.message}. ` +
+        `Throw để BullMQ retry (attempt ${job.attemptsMade + 1}/${DEFAULT_JOB_OPTIONS.attempts}).`,
+      );
       throw err;
     }
   }
@@ -414,8 +419,14 @@ export class OutboundProcessor {
         await this.markScheduledFailed(scheduledMessageId, err.message);
         throw err;
       }
-      // Generic Error → mark failed + throw retry.
-      await this.markScheduledFailed(scheduledMessageId, err.message ?? 'Unknown error');
+      // Generic Error → KHÔNG mark failed (review F-Phase2-2). Marking trước retry
+      // phá idempotency check ở L323 (scheduledMessage.status !== 'PENDING' → skip).
+      // Chỉ set 'FAILED' khi NonRetryableError (trên) hoặc @OnQueueFailed hook khi
+      // exhausted attempts. Transient errors để BullMQ exponential backoff xử lý.
+      this.logger.warn(
+        `[outbound-scheduled] Job ${job.id} transient error: ${err.message}. ` +
+        `Throw để BullMQ retry (attempt ${job.attemptsMade + 1}/${DEFAULT_JOB_OPTIONS.attempts}).`,
+      );
       throw err;
     }
   }

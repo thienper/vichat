@@ -462,14 +462,18 @@ describe('OutboundProcessor', () => {
       });
     });
 
-    it('Bridge success=false → mark failed + throw generic (retry)', async () => {
+    it('Bridge success=false → throw generic để BullMQ retry (KHÔNG mark failed sớm — F-Phase2-2)', async () => {
+      // F-2: success=false được throw như generic Error. Trước đây processor mark
+      // status='failed' ngay trong catch → retry lần sau bị idempotency check skip
+      // (recipient.status !== 'enqueued' → return). Fix: chỉ mark failed khi
+      // NonRetryableError HOẶC @OnQueueFailed hook (attempts exhausted).
       mockBridge.sendMessage.mockResolvedValue({ success: false });
 
       await expect(processor.handleSendBroadcast(broadcastJob)).rejects.toThrow(/success=false/);
-      expect(mockPrisma.broadcastRecipient.update).toHaveBeenCalledWith({
-        where: { id: 'rec-1' },
-        data: { status: 'failed', errorMessage: expect.stringContaining('success=false') },
-      });
+      // Generic path: KHÔNG update status='failed' — để BullMQ retry xử lý.
+      const updateCalls = mockPrisma.broadcastRecipient.update.mock.calls;
+      const failedCall = updateCalls.find((c) => c[0]?.data?.status === 'failed');
+      expect(failedCall).toBeUndefined();
     });
   });
 
