@@ -826,6 +826,38 @@ export class InboxService {
   }
 
   /**
+   * Phase 2 (Webhook Production Architecture): map `remoteId` (platform message ID)
+   * → DB Message row. Dùng bởi 4 receipt handlers (FB/IG/Zalo/Telegram) khi nhận
+   * delivery/read event từ platform → tìm message tương ứng trong DB để update status.
+   *
+   * Index `@@index([tenantId, remoteId])` đã có sẵn trên Message model → O(1) lookup.
+   *
+   * CHỈ tìm message direction='outbound' vì receipt chỉ apply cho tin admin gửi đi.
+   * (Tin inbound đã có status='sent' sẵn — không cần receipt từ platform.)
+   *
+   * Edge case: nếu cùng remoteId có nhiều row (vd: retry send tạo message mới), lấy
+   * row MỚI NHẤT theo `createdAt` — receiver chỉ care về tin cuối cùng được gửi.
+   */
+  async findOutboundMessageByRemoteId(
+    tenantId: string,
+    platform: string,
+    remoteId: string,
+  ): Promise<{ id: string; conversationId: string; status: string } | null> {
+    if (!remoteId) return null;
+    const msg = await this.prisma.message.findFirst({
+      where: {
+        tenantId,
+        platform,
+        remoteId,
+        direction: 'outbound',
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, conversationId: true, status: true },
+    });
+    return msg ? { id: msg.id, conversationId: msg.conversationId, status: msg.status } : null;
+  }
+
+  /**
    * Tiếp nhận tin nhắn đến (inbound) từ webhook hoặc listener Zalo/Telegram
    */
   async receiveInboundMessage(params: {

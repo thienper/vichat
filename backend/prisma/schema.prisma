@@ -353,8 +353,14 @@ model Message {
   // pending = đã ghi DB, đang chờ worker gửi qua platform API.
   // sent    = platform API xác nhận thành công.
   // failed  = retry hết attempts hoặc non-retryable error.
+  // Phase 2: thêm 'delivered' + 'read' cho receipt từ platform (FB/IG/Zalo/Telegram).
+  // delivered = platform xác nhận tin nhắn đã tới người nhận (qua delivery event).
+  // read      = người nhận đã đọc (qua read event / UpdateReadHistoryOutbox).
   status           MessageStatus @default(pending)
   error            String? // Lý do fail (chỉ khi status = failed)
+  // Phase 2: timestamp để audit + query "đã delivered/read lúc nào".
+  deliveredAt      DateTime? // Lần đầu platform xác nhận delivered
+  readAt           DateTime? // Lần đầu platform xác nhận read
   createdAt        DateTime      @default(now())
 
   @@index([conversationId, createdAt])
@@ -362,13 +368,19 @@ model Message {
   @@index([tenantId, remoteId])
   @@index([tenantId, status]) // cho cleanup & monitoring query
   @@index([status, createdAt]) // cho DLQ/cleanup cron scan failed messages
+  @@index([tenantId, deliveredAt]) // cho query "tin đã delivered" + monitoring
+  @@index([tenantId, readAt]) // cho query "tin đã đọc" + monitoring
 }
 
 /// Trạng thái gửi tin outbound. Inbound messages luôn ở 'sent' (đã có sẵn từ
 /// platform). Default 'pending' cho outbound — outbox pattern.
+///
+/// Phase 2 bổ sung 'delivered' + 'read' cho receipt pipeline (4 platforms).
 enum MessageStatus {
   pending
   sent
+  delivered
+  read
   failed
 }
 
