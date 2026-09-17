@@ -111,7 +111,7 @@ export default function InstallAppPage() {
             <CardContent className="p-6 sm:p-8">
               <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6 text-center sm:text-left">
                 {/* Logo */}
-                <div className="w-24 h-24 rounded-3xl bg-gradient-to-br from-blue-600 to-indigo-600 p-2 shadow-lg shadow-blue-500/20 flex items-center justify-center shrink-0 border border-white/20">
+                <div className="w-20 h-20 sm:w-24 sm:h-24 flex items-center justify-center shrink-0">
                   <img
                     src="/images/logo-vichat-Photoroom.png"
                     alt="VieChat"
@@ -315,11 +315,11 @@ export default function InstallAppPage() {
                     Hướng dẫn cài đặt trên Máy tính (Chrome / Edge):
                   </span>
                   <div className="p-4 rounded-xl bg-muted/40 border border-border/60 flex items-start gap-3">
-                    <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary font-bold flex items-center justify-center text-xs shrink-0 mt-0.5">
-                      💡
+                    <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0 mt-0.5">
+                      <Download className="w-4 h-4" />
                     </div>
                     <p className="text-xs text-foreground leading-relaxed">
-                      Trên thanh địa chỉ URL của Chrome hoặc Edge, nhấn vào biểu tượng <strong>Cài đặt (Mũi tên tải xuống ⬇️)</strong> để cài VieChat thành phần mềm độc lập trên máy tính.
+                      Trên thanh địa chỉ URL của Chrome hoặc Edge, nhấn vào biểu tượng <strong>Cài đặt (Mũi tên tải xuống)</strong> để cài VieChat thành ứng dụng độc lập trên máy tính.
                     </p>
                   </div>
                 </div>
