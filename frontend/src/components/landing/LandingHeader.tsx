@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -32,6 +32,42 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
   const isLoggedIn = useAuthStatus();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [featuresDropdownOpen, setFeaturesDropdownOpen] = useState(false);
+
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
+  const hamburgerBtnRef = useRef<HTMLButtonElement>(null);
+
+  // Close mobile menu when clicking outside or pressing Escape
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+
+    const handleClickOutside = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node;
+      if (
+        mobileMenuRef.current &&
+        !mobileMenuRef.current.contains(target) &&
+        hamburgerBtnRef.current &&
+        !hamburgerBtnRef.current.contains(target)
+      ) {
+        setMobileMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside, { passive: true });
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mobileMenuOpen]);
 
   // Helper for anchor link routing
   const getHref = (hash: string) => (isHome ? hash : `/${hash}`);
@@ -225,6 +261,7 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
 
             {/* Mobile/Tablet Hamburger Button (Visible <= 940px) */}
             <button
+              ref={hamburgerBtnRef}
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               className="min-[941px]:hidden w-9 h-9 rounded-full border border-border bg-card/80 flex items-center justify-center text-foreground hover:bg-muted transition cursor-pointer"
@@ -238,7 +275,18 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
 
       {/* Mobile/Tablet Navigation Dropdown / Drawer (Visible <= 940px) */}
       {mobileMenuOpen && (
-        <div className="fixed inset-x-4 top-[calc(var(--banner-top-offset,0px)+76px)] z-50 min-[941px]:hidden bg-card/95 backdrop-blur-2xl border border-border rounded-3xl p-5 shadow-2xl space-y-4 animate-in fade-in slide-in-from-top-4 duration-200">
+        <>
+          {/* Backdrop overlay: tapping anywhere outside immediately closes drawer */}
+          <div
+            onClick={() => setMobileMenuOpen(false)}
+            className="fixed inset-0 z-40 min-[941px]:hidden bg-slate-950/40 backdrop-blur-[2px] animate-in fade-in duration-200"
+            aria-hidden="true"
+          />
+
+          <div
+            ref={mobileMenuRef}
+            className="fixed inset-x-4 top-[calc(var(--banner-top-offset,0px)+76px)] z-50 min-[941px]:hidden bg-card/95 backdrop-blur-2xl border border-border rounded-3xl p-5 shadow-2xl space-y-4 animate-in fade-in slide-in-from-top-4 duration-200"
+          >
           <nav className="flex flex-col gap-2.5 text-sm font-semibold text-foreground">
             <button
               type="button"
@@ -327,7 +375,8 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
             )}
           </div>
         </div>
-      )}
-    </>
-  );
+      </>
+    )}
+  </>
+);
 }
