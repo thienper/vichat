@@ -34,8 +34,8 @@ export class PushService {
   /**
    * Đăng ký thiết bị push subscription lên backend
    */
-  static async subscribe(payload: PushSubscriptionPayload): Promise<{ success: boolean; id: string }> {
-    return ApiService.post<{ success: boolean; id: string }>('/push/subscribe', payload);
+  static async subscribe(payload: PushSubscriptionPayload): Promise<{ success: boolean; id: string; endpointToken: string }> {
+    return ApiService.post<{ success: boolean; id: string; endpointToken: string }>('/push/subscribe', payload);
   }
 
   /**
@@ -50,6 +50,13 @@ export class PushService {
    */
   static async ping(endpoint: string): Promise<{ success: boolean }> {
     return ApiService.post<{ success: boolean }>('/push/ping', { endpoint });
+  }
+
+  /**
+   * Lấy endpoint token cho SW dùng fetch /push/unread-summary
+   */
+  static async getEndpointToken(endpoint: string): Promise<{ token: string }> {
+    return ApiService.post<{ token: string }>('/push/endpoint-token', { endpoint });
   }
 
   /**

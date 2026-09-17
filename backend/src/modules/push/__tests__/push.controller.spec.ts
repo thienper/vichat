@@ -19,6 +19,10 @@ describe('PushController', () => {
     unsubscribe: jest.fn(),
     ping: jest.fn(),
     sendToUser: jest.fn(),
+    generateEndpointToken: jest.fn().mockReturnValue('mock-endpoint-token-abc'),
+    validateEndpointToken: jest.fn().mockReturnValue(true),
+    findUserByEndpoint: jest.fn(),
+    getUnreadSummary: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -56,7 +60,7 @@ describe('PushController', () => {
     };
 
     const result = await controller.subscribe(mockUser, dto);
-    expect(result).toEqual({ success: true, id: 'sub-1' });
+    expect(result).toEqual({ success: true, id: 'sub-1', endpointToken: 'mock-endpoint-token-abc' });
     expect(mockPushService.subscribe).toHaveBeenCalledWith(
       'user-1',
       'tenant-1',
