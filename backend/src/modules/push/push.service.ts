@@ -2,8 +2,16 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as webpush from 'web-push';
 import * as crypto from 'crypto';
+import dns from 'node:dns';
 import { PrismaService } from '../../infra/prisma.service';
 import { PushNotificationPayload, SubscribePushDto } from './push.dto';
+
+// Ưu tiên IPv4 để tránh timeout kết nối Apple APNs
+try {
+  dns.setDefaultResultOrder('ipv4first');
+} catch {
+  // ignore
+}
 
 /** TTL 15 ngày — push service giữ message tối đa 15 ngày nếu thiết bị offline */
 const PAYLOADLESS_TTL = 1296000;
@@ -369,6 +377,7 @@ export class PushService implements OnModuleInit {
           'Content-Length': '0',
         },
         body: null,
+        signal: AbortSignal.timeout(8000),
       });
 
       const code = response.status;
@@ -377,7 +386,8 @@ export class PushService implements OnModuleInit {
       this.logger.warn(`Payloadless push [${uri.host}] → HTTP ${code}`);
       return 2;
     } catch (err: unknown) {
-      this.logger.warn(`Payloadless push failed [${endpoint.slice(0, 40)}...]: ${(err as Error).message}`);
+      const errMsg = (err as any)?.cause?.message || (err as Error).message;
+      this.logger.warn(`Payloadless push failed [${endpoint.slice(0, 40)}...]: ${errMsg}`);
       return 2;
     }
   }
@@ -385,10 +395,10 @@ export class PushService implements OnModuleInit {
   /**
    * CHẨN ĐOÁN: Gửi payloadless push và trả HTTP status code THẬT từ push service.
    * Giống Zenbox SendPayloadlessDiag — dùng để debug iOS push.
-   * Trả về: HTTP code (201 = OK), 0 = lỗi mạng/exception.
+   * Trả về: { httpCode, error }
    */
-  async sendPayloadlessDiag(endpoint: string): Promise<number> {
-    if (!this.vapidConfigured) return 0;
+  async sendPayloadlessDiag(endpoint: string): Promise<{ httpCode: number; error?: string }> {
+    if (!this.vapidConfigured) return { httpCode: 0, error: 'VAPID chưa được cấu hình' };
     try {
       const uri = new URL(endpoint);
       const audience = `${uri.protocol}//${uri.host}`;
@@ -417,16 +427,20 @@ export class PushService implements OnModuleInit {
           'Content-Length': '0',
         },
         body: null,
+        signal: AbortSignal.timeout(8000),
       });
 
       const code = response.status;
       if (code < 200 || code >= 300) {
-        this.logger.warn(`Payloadless DIAG [${uri.host}] → HTTP ${code}`);
+        const text = await response.text().catch(() => '');
+        this.logger.warn(`Payloadless DIAG [${uri.host}] → HTTP ${code} ${text}`);
+        return { httpCode: code, error: text ? text.slice(0, 100) : `HTTP ${code}` };
       }
-      return code;
+      return { httpCode: code };
     } catch (err: unknown) {
-      this.logger.warn(`Payloadless DIAG failed: ${(err as Error).message}`);
-      return 0;
+      const errMsg = (err as any)?.cause?.message || (err as Error).message;
+      this.logger.warn(`Payloadless DIAG failed [${endpoint.slice(0, 30)}...]: ${errMsg}`);
+      return { httpCode: 0, error: errMsg };
     }
   }
 

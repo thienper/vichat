@@ -431,9 +431,9 @@ export function usePushNotification(): UsePushNotificationReturn {
         if (res.success) {
           // Hiện chi tiết HTTP codes theo từng nền tảng để debug rõ ràng
           const diagInfo = res.diagnostics?.map(
-            (d: { endpoint: string; httpCode: number }) => {
+            (d: { endpoint: string; httpCode: number; error?: string }) => {
               const platform = d.endpoint.includes('apple') ? 'iOS' : d.endpoint.includes('fcm') ? 'Android' : 'Thiết bị';
-              return `${platform}: HTTP ${d.httpCode}`;
+              return `${platform}: HTTP ${d.httpCode}${d.error && d.httpCode !== 201 ? ` (${d.error})` : ''}`;
             }
           ).join(' | ') || '';
           toast.success(
@@ -443,7 +443,10 @@ export function usePushNotification(): UsePushNotificationReturn {
         } else {
           // Hiện chi tiết lỗi để debug iOS
           const diagInfo = res.diagnostics?.map(
-            (d: { endpoint: string; httpCode: number }) => `${d.endpoint.includes('apple') ? 'iOS' : d.endpoint.includes('fcm') ? 'Android' : 'Other'}: HTTP ${d.httpCode}`
+            (d: { endpoint: string; httpCode: number; error?: string }) => {
+              const platform = d.endpoint.includes('apple') ? 'iOS' : d.endpoint.includes('fcm') ? 'Android' : 'Other';
+              return `${platform}: HTTP ${d.httpCode}${d.error ? ` (${d.error})` : ''}`;
+            }
           ).join('\n') || '';
           toast.error(
             `Push thất bại (${res.result.failed}/${res.result.total}).${diagInfo ? `\n${diagInfo}` : ''}\nKiểm tra: đã cấp quyền + cài PWA?`,
