@@ -344,12 +344,26 @@ export class PushService implements OnModuleInit {
     try {
       const uri = new URL(endpoint);
       const audience = `${uri.protocol}//${uri.host}`;
-      const jwt = this.buildVapidJwt(audience);
+      
+      let authHeader: string;
+      try {
+        const vapidHeaders = webpush.getVapidHeaders(
+          audience,
+          this.vapidSubject || 'mailto:admin@vichat.click',
+          this.publicKey,
+          this.privateKey,
+          'aes128gcm',
+        );
+        authHeader = vapidHeaders.Authorization;
+      } catch {
+        const jwt = this.buildVapidJwt(audience);
+        authHeader = `vapid t=${jwt}, k=${this.publicKey}`;
+      }
 
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: {
-          'Authorization': `vapid t=${jwt}, k=${this.publicKey}`,
+          'Authorization': authHeader,
           'TTL': String(PAYLOADLESS_TTL),
           'Urgency': 'high',
           'Content-Length': '0',
@@ -378,12 +392,26 @@ export class PushService implements OnModuleInit {
     try {
       const uri = new URL(endpoint);
       const audience = `${uri.protocol}//${uri.host}`;
-      const jwt = this.buildVapidJwt(audience);
+
+      let authHeader: string;
+      try {
+        const vapidHeaders = webpush.getVapidHeaders(
+          audience,
+          this.vapidSubject || 'mailto:admin@vichat.click',
+          this.publicKey,
+          this.privateKey,
+          'aes128gcm',
+        );
+        authHeader = vapidHeaders.Authorization;
+      } catch {
+        const jwt = this.buildVapidJwt(audience);
+        authHeader = `vapid t=${jwt}, k=${this.publicKey}`;
+      }
 
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: {
-          'Authorization': `vapid t=${jwt}, k=${this.publicKey}`,
+          'Authorization': authHeader,
           'TTL': String(PAYLOADLESS_TTL),
           'Urgency': 'high',
           'Content-Length': '0',

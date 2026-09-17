@@ -175,133 +175,7 @@ export function usePushNotification(): UsePushNotificationReturn {
     };
   }, [isSubscribed, subscription]);
 
-  // 4. AUTO-REQUEST: Tự xin quyền thông báo khi mở app PWA lần đầu (standalone mode)
-  //    iOS BẮT BUỘC cài PWA + cử chỉ người dùng → dùng click event.
-  //    Android/Desktop: hỏi quyền ngay khi standalone.
-  useEffect(() => {
-    if (autoPromptedRef.current) return;
-    if (!isSupported || isSubscribed || isLoading) return;
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-
-    const currentPerm = Notification.permission;
-    if (currentPerm === 'granted' || currentPerm === 'denied') return;
-
-    // Chỉ tự động hỏi khi đang ở standalone mode (đã cài PWA)
-    const standaloneMode =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    if (!standaloneMode) return;
-
-    // Kiểm tra đã hỏi lần trước chưa
-    try {
-      if (localStorage.getItem('vichat_push_asked') === '1') return;
-    } catch { /* localStorage blocked */ }
-
-    const ua = window.navigator.userAgent.toLowerCase();
-    const isIOSDevice = /iphone|ipad|ipod/.test(ua) ||
-      (ua.includes('macintosh') && navigator.maxTouchPoints > 1);
-
-    if (isIOSDevice) {
-      // iOS BẮT BUỘC có cử chỉ người dùng → lắng nghe click đầu tiên
-      let asked = false;
-      const onFirstClick = (): void => {
-        if (asked) return;
-        asked = true;
-        autoPromptedRef.current = true;
-        document.removeEventListener('click', onFirstClick, true);
-        try { localStorage.setItem('vichat_push_asked', '1'); } catch { /* ignore */ }
-
-        // Dùng cả callback pattern (Safari cũ) và Promise pattern
-        try {
-          const p = Notification.requestPermission(function (res: NotificationPermission) {
-            if (res === 'granted') {
-              setPermission('granted');
-              // Trigger subscribe sau khi được cấp quyền
-              refreshState();
-            }
-          });
-          if (p && typeof p.then === 'function') {
-            p.then(function (res: NotificationPermission) {
-              if (res === 'granted') {
-                setPermission('granted');
-                refreshState();
-              }
-            });
-          }
-        } catch { /* ignore */ }
-      };
-      document.addEventListener('click', onFirstClick, true);
-
-      return () => {
-        document.removeEventListener('click', onFirstClick, true);
-      };
-    } else {
-      // Android/Desktop: hỏi quyền ngay (không cần cử chỉ)
-      autoPromptedRef.current = true;
-      try { localStorage.setItem('vichat_push_asked', '1'); } catch { /* ignore */ }
-      Notification.requestPermission().then((res) => {
-        setPermission(res);
-        if (res === 'granted') {
-          refreshState();
-        }
-      }).catch(() => { /* ignore */ });
-    }
-  }, [isSupported, isSubscribed, isLoading, refreshState]);
-
-  // 5. Tự động subscribe khi đã có quyền nhưng chưa subscribe
-  useEffect(() => {
-    if (!isSupported || isSubscribed || isLoading) return;
-    if (permission !== 'granted') return;
-
-    const standaloneMode =
-      typeof window !== 'undefined' &&
-      (window.matchMedia('(display-mode: standalone)').matches ||
-        (window.navigator as unknown as { standalone?: boolean }).standalone === true);
-    if (!standaloneMode) return;
-
-    // Auto subscribe khi đã có quyền
-    const doAutoSubscribe = async (): Promise<void> => {
-      try {
-        const config = await PushService.getConfig();
-        if (!config.isConfigured || !config.publicKey) return;
-
-        const readyReg = await navigator.serviceWorker.ready;
-        const existingSub = await readyReg.pushManager.getSubscription();
-        if (existingSub) {
-          setSubscription(existingSub);
-          setIsSubscribed(true);
-          return;
-        }
-
-        const convertedKey = urlBase64ToUint8Array(config.publicKey);
-        const newSub = await readyReg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: convertedKey as unknown as BufferSource,
-        });
-
-        const subJson = newSub.toJSON();
-        if (!subJson.endpoint || !subJson.keys?.p256dh || !subJson.keys?.auth) return;
-
-        const result = await PushService.subscribe({
-          endpoint: subJson.endpoint,
-          keys: { p256dh: subJson.keys.p256dh, auth: subJson.keys.auth },
-          userAgent: window.navigator.userAgent,
-        });
-
-        // Gửi endpoint token cho SW
-        sendTokenToSW(subJson.endpoint, result.endpointToken);
-
-        setSubscription(newSub);
-        setIsSubscribed(true);
-      } catch (err) {
-        console.warn('[PushHook] Auto-subscribe failed:', err);
-      }
-    };
-
-    doAutoSubscribe();
-  }, [isSupported, isSubscribed, isLoading, permission]);
-
-  // 6. Hàm đăng ký nhận thông báo đẩy (Subscribe) — manual
+  // 4. Hàm đăng ký nhận thông báo đẩy (Subscribe) — manual & auto
   const subscribeUser = useCallback(async (): Promise<boolean> => {
     // iOS/iPadOS: Apple bắt buộc phải chạy dưới dạng Standalone Web App
     if (isIOS && !isStandalone) {
@@ -354,21 +228,24 @@ export function usePushNotification(): UsePushNotificationReturn {
         return false;
       }
 
-      // Đăng ký với PushManager
+      // Đăng ký với PushManager (hoặc lấy lại subscription hiện có)
       const readyReg = await navigator.serviceWorker.ready;
-      const convertedKey = urlBase64ToUint8Array(config.publicKey);
+      let activeSub = await readyReg.pushManager.getSubscription();
 
-      const newSub = await readyReg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: convertedKey as unknown as BufferSource,
-      });
+      if (!activeSub) {
+        const convertedKey = urlBase64ToUint8Array(config.publicKey);
+        activeSub = await readyReg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: convertedKey as unknown as BufferSource,
+        });
+      }
 
-      const subJson = newSub.toJSON();
+      const subJson = activeSub.toJSON();
       if (!subJson.endpoint || !subJson.keys?.p256dh || !subJson.keys?.auth) {
         throw new Error('Không lấy được thông tin khóa mã hóa từ trình duyệt.');
       }
 
-      // Gửi subscription lên backend
+      // Gửi subscription lên backend (Prisma upsert đảm bảo DB luôn có bản ghi)
       const result = await PushService.subscribe({
         endpoint: subJson.endpoint,
         keys: { p256dh: subJson.keys.p256dh, auth: subJson.keys.auth },
@@ -378,7 +255,7 @@ export function usePushNotification(): UsePushNotificationReturn {
       // Gửi endpoint token cho SW để dùng fetch unread-summary
       sendTokenToSW(subJson.endpoint, result.endpointToken);
 
-      setSubscription(newSub);
+      setSubscription(activeSub);
       setIsSubscribed(true);
       toast.success('Đã kích hoạt thông báo đẩy Web Push thành công!');
       return true;
@@ -390,6 +267,129 @@ export function usePushNotification(): UsePushNotificationReturn {
       setIsLoading(false);
     }
   }, [isSupported, isIOS, isStandalone]);
+
+  // 5. AUTO-REQUEST: Tự xin quyền thông báo khi mở app PWA lần đầu (standalone mode)
+  //    iOS BẮT BUỘC cài PWA + cử chỉ người dùng → dùng click / touchend event.
+  //    Android/Desktop: hỏi quyền ngay khi standalone.
+  useEffect(() => {
+    if (autoPromptedRef.current) return;
+    if (!isSupported || isSubscribed || isLoading) return;
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+
+    const currentPerm = Notification.permission;
+    if (currentPerm === 'granted' || currentPerm === 'denied') return;
+
+    // Chỉ tự động hỏi khi đang ở standalone mode (đã cài PWA)
+    const standaloneMode =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    if (!standaloneMode) return;
+
+    // Kiểm tra đã hỏi lần trước chưa
+    try {
+      if (localStorage.getItem('vichat_push_asked') === '1') return;
+    } catch { /* localStorage blocked */ }
+
+    const ua = window.navigator.userAgent.toLowerCase();
+    const isIOSDevice = /iphone|ipad|ipod/.test(ua) ||
+      (ua.includes('macintosh') && navigator.maxTouchPoints > 1);
+
+    if (isIOSDevice) {
+      // iOS BẮT BUỘC có cử chỉ người dùng → lắng nghe cả click lẫn touchend đầu tiên
+      let asked = false;
+      const onFirstInteraction = (): void => {
+        if (asked) return;
+        asked = true;
+        autoPromptedRef.current = true;
+        document.removeEventListener('click', onFirstInteraction, true);
+        document.removeEventListener('touchend', onFirstInteraction, true);
+        try { localStorage.setItem('vichat_push_asked', '1'); } catch { /* ignore */ }
+
+        // Dùng cả callback pattern (Safari cũ) và Promise pattern
+        try {
+          const afterPerm = (res: NotificationPermission): void => {
+            if (res === 'granted') {
+              setPermission('granted');
+              // Kích hoạt subscribe ngay khi được cấp quyền (giống Zenbox)
+              subscribeUser();
+            }
+          };
+          const p = Notification.requestPermission(afterPerm);
+          if (p && typeof p.then === 'function') {
+            p.then(afterPerm);
+          }
+        } catch { /* ignore */ }
+      };
+      document.addEventListener('click', onFirstInteraction, true);
+      document.addEventListener('touchend', onFirstInteraction, true);
+
+      return () => {
+        document.removeEventListener('click', onFirstInteraction, true);
+        document.removeEventListener('touchend', onFirstInteraction, true);
+      };
+    } else {
+      // Android/Desktop: hỏi quyền ngay (không cần cử chỉ)
+      autoPromptedRef.current = true;
+      try { localStorage.setItem('vichat_push_asked', '1'); } catch { /* ignore */ }
+      Notification.requestPermission().then((res) => {
+        setPermission(res);
+        if (res === 'granted') {
+          subscribeUser();
+        }
+      }).catch(() => { /* ignore */ });
+    }
+  }, [isSupported, isSubscribed, isLoading, subscribeUser]);
+
+  // 6. Tự động đảm bảo subscription đã đồng bộ lên backend khi đã có quyền
+  useEffect(() => {
+    if (!isSupported || isSubscribed || isLoading) return;
+    if (permission !== 'granted') return;
+
+    const standaloneMode =
+      typeof window !== 'undefined' &&
+      (window.matchMedia('(display-mode: standalone)').matches ||
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true);
+    if (!standaloneMode) return;
+
+    // Auto subscribe khi đã có quyền: luôn sync với backend
+    const doAutoSubscribe = async (): Promise<void> => {
+      try {
+        const config = await PushService.getConfig();
+        if (!config.isConfigured || !config.publicKey) return;
+
+        const readyReg = await navigator.serviceWorker.ready;
+        let activeSub = await readyReg.pushManager.getSubscription();
+
+        if (!activeSub) {
+          const convertedKey = urlBase64ToUint8Array(config.publicKey);
+          activeSub = await readyReg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: convertedKey as unknown as BufferSource,
+          });
+        }
+
+        const subJson = activeSub.toJSON();
+        if (!subJson.endpoint || !subJson.keys?.p256dh || !subJson.keys?.auth) return;
+
+        // Luôn gửi lên backend (Prisma upsert) để đảm bảo DB có bản ghi
+        const result = await PushService.subscribe({
+          endpoint: subJson.endpoint,
+          keys: { p256dh: subJson.keys.p256dh, auth: subJson.keys.auth },
+          userAgent: window.navigator.userAgent,
+        });
+
+        // Gửi endpoint token cho SW
+        sendTokenToSW(subJson.endpoint, result.endpointToken);
+
+        setSubscription(activeSub);
+        setIsSubscribed(true);
+      } catch (err) {
+        console.warn('[PushHook] Auto-subscribe failed:', err);
+      }
+    };
+
+    doAutoSubscribe();
+  }, [isSupported, isSubscribed, isLoading, permission]);
 
   // 7. Hàm hủy đăng ký nhận thông báo (Unsubscribe)
   const unsubscribeUser = useCallback(async (): Promise<boolean> => {
@@ -429,10 +429,13 @@ export function usePushNotification(): UsePushNotificationReturn {
         });
 
         if (res.success) {
-          // Hiện chi tiết HTTP codes để debug
+          // Hiện chi tiết HTTP codes theo từng nền tảng để debug rõ ràng
           const diagInfo = res.diagnostics?.map(
-            (d: { endpoint: string; httpCode: number }) => `HTTP ${d.httpCode}`
-          ).join(', ') || '';
+            (d: { endpoint: string; httpCode: number }) => {
+              const platform = d.endpoint.includes('apple') ? 'iOS' : d.endpoint.includes('fcm') ? 'Android' : 'Thiết bị';
+              return `${platform}: HTTP ${d.httpCode}`;
+            }
+          ).join(' | ') || '';
           toast.success(
             `Đã gửi thông báo test! (${res.result.sent}/${res.result.total} thiết bị)${diagInfo ? ` [${diagInfo}]` : ''}`
           );

@@ -82,9 +82,8 @@ self.addEventListener('push', function (e) {
       title = 'ViChat — Tin nhắn mới';
       body = 'Bạn có tin nhắn mới từ khách hàng';
 
-      // Lấy endpoint + token từ subscription hiện tại
+      // Lấy endpoint từ subscription hiện tại
       var endpoint = _pushEndpoint;
-      var token = _pushToken;
 
       if (!endpoint) {
         try {
@@ -94,11 +93,11 @@ self.addEventListener('push', function (e) {
         } catch (_) { }
       }
 
-      if (endpoint && token) {
+      if (endpoint) {
         try {
-          var apiUrl = self.location.origin + '/api/push/unread-summary'
+          var apiUrl = self.location.origin + '/api/v1/push/unread-summary'
             + '?endpoint=' + encodeURIComponent(endpoint)
-            + '&token=' + encodeURIComponent(token);
+            + (_pushToken ? '&token=' + encodeURIComponent(_pushToken) : '');
           var r = await fetch(apiUrl, { cache: 'no-store' });
           if (r && r.ok) {
             var j = await r.json();
@@ -112,7 +111,7 @@ self.addEventListener('push', function (e) {
             }
           }
         } catch (_) {
-          // Fetch lỗi (mất mạng?) → hiện notification mặc định
+          // Fetch lỗi (mất mạng / offline) → vẫn giữ title & body mặc định
         }
       }
     }
@@ -132,11 +131,19 @@ self.addEventListener('push', function (e) {
         tag: 'vichat-inbox',
         renotify: true,
         vibrate: [200, 100, 200],
-        icon: '/icons/icon-192x192.png',
-        badge: '/icons/icon-192x192.png',
+        icon: '/apple-touch-icon.png',
+        badge: '/apple-touch-icon.png',
         data: { url: url, convId: convId }
       });
-    } catch (_) { }
+    } catch (err) {
+      // Fallback cho iOS Safari hoặc trình duyệt khắt khe về NotificationOptions
+      try {
+        await self.registration.showNotification(title, {
+          body: body,
+          icon: '/apple-touch-icon.png',
+        });
+      } catch (_) { }
+    }
   })());
 });
 
