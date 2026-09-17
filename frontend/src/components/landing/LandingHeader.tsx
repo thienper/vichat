@@ -193,18 +193,21 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <ThemeToggle />
 
+            {/* Desktop Auth Buttons (Hidden on Mobile, placed inside 3-bar hamburger drawer) */}
             {isLoggedIn ? (
-              <MagneticWrapper strength={0.3}>
-                <Button asChild size="sm" className="inline-flex rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-4 h-9 shadow-xs cursor-pointer">
-                  <Link href="/dashboard" className="flex items-center gap-1.5">
-                    <LayoutDashboard className="w-4 h-4" />
-                    <span>Dashboard</span>
-                  </Link>
-                </Button>
-              </MagneticWrapper>
+              <div className="hidden md:block">
+                <MagneticWrapper strength={0.3}>
+                  <Button asChild size="sm" className="inline-flex rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-4 h-9 shadow-xs cursor-pointer">
+                    <Link href="/dashboard" className="flex items-center gap-1.5">
+                      <LayoutDashboard className="w-4 h-4" />
+                      <span>Dashboard</span>
+                    </Link>
+                  </Button>
+                </MagneticWrapper>
+              </div>
             ) : (
-              <div className="flex items-center gap-1.5">
-                <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex rounded-full text-foreground/80 hover:text-foreground text-[12.5px] font-semibold px-3 h-9 cursor-pointer">
+              <div className="hidden md:flex items-center gap-1.5">
+                <Button asChild variant="ghost" size="sm" className="rounded-full text-foreground/80 hover:text-foreground text-[12.5px] font-semibold px-3 h-9 cursor-pointer">
                   <Link href="/login">
                     <span>Đăng nhập</span>
                   </Link>
