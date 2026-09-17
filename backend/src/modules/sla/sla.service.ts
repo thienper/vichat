@@ -76,12 +76,13 @@ export class SlaService {
    * Quét mọi hội thoại đã quá hạn phản hồi đầu tiên mà chưa ai trả lời, báo 1
    * lần cho quản lý (slaEscalatedAt chặn báo lặp lại mỗi lần cron chạy).
    */
-  @Cron('*/5 * * * *')
+  @Cron('*/1 * * * *')
   async checkFirstResponseBreaches(): Promise<void> {
+    const now = new Date();
     const overdue = await this.prisma.conversation.findMany({
       where: {
         isDeleted: false,
-        firstResponseDueAt: { lt: new Date() },
+        firstResponseDueAt: { lt: now },
         firstRespondedAt: null,
         slaEscalatedAt: null,
       },
@@ -94,7 +95,7 @@ export class SlaService {
     const ids = overdue.map((c) => c.id);
     await this.prisma.conversation.updateMany({
       where: { id: { in: ids } },
-      data: { slaEscalatedAt: new Date() },
+      data: { slaEscalatedAt: now },
     });
 
     for (const conv of overdue) {
@@ -102,6 +103,10 @@ export class SlaService {
         conversationId: conv.id,
         reason: 'sla_first_response_breached',
         assignedUserId: conv.assignedUserId,
+      });
+      this.inboxGateway.emitConversationUpdated(conv.tenantId, {
+        id: conv.id,
+        slaEscalatedAt: now.toISOString(),
       });
     }
 

@@ -7,9 +7,11 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
+import { MediaSignService } from '../../infra/media-sign.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { getEffectivePermissions } from '../staff/permissions.constant';
+import { revokeAllOtherTokens } from '../../shared/utils/refresh-token.util';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 
@@ -28,6 +30,20 @@ interface UserSessionRecord {
   ip: string | null;
 }
 
+export interface UserSessionListItem {
+  id: string;
+  createdAt: Date;
+  lastSeenAt: Date;
+  expiresAt: Date;
+  revokedAt: Date | null;
+  userAgent: string | null;
+  ip: string | null;
+  isCurrent: boolean;
+  status: 'active' | 'expired' | 'revoked';
+  canRevoke: boolean;
+  canDelete: boolean;
+}
+
 /**
  * Quản lý user, staff, phân quyền
  */
@@ -38,6 +54,7 @@ export class UserService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly r2Service: R2Service,
+    private readonly mediaSign: MediaSignService,
   ) {}
 
   /** Return the current user's profile (no secrets). */
@@ -53,7 +70,7 @@ export class UserService {
       email: user.email,
       displayName: user.displayName || user.username,
       phone: user.phone,
-      avatarUrl: user.avatarUrl,
+      avatarUrl: user.avatarUrl ? this.mediaSign.signUrl(user.avatarUrl) : null,
       hasManagedAvatar: Boolean(user.avatarKey),
       role: user.role.name.toUpperCase(),
       tenant: { id: user.tenantId, name: user.tenant?.name },
@@ -158,10 +175,19 @@ export class UserService {
     return this.requireProfile(userId);
   }
 
-  async listSessions(userId: string, currentSessionId?: string) {
+  /**
+   * List the user's ACTIVE refresh-token sessions. Inactive sessions (revoked
+   * or expired) are intentionally hidden — the security screen follows the
+   * Google/GitHub pattern (only "where you are signed in"), and the cleanup
+   * cron (`user.cron.ts`) prunes expired rows out of the DB on a daily basis.
+   */
+  async listSessions(
+    userId: string,
+    currentSessionId?: string,
+  ): Promise<UserSessionListItem[]> {
     const now = new Date();
-    const sessions = (await this.prisma.refreshToken.findMany({
-      where: { userId },
+    const activeRecords = (await this.prisma.refreshToken.findMany({
+      where: { userId, revokedAt: null, expiresAt: { gt: now } },
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
@@ -174,16 +200,18 @@ export class UserService {
       },
     })) as UserSessionRecord[];
 
-    const groupedSessions = new Map<string, UserSessionRecord[]>();
-    for (const session of sessions) {
-      const records = groupedSessions.get(session.sessionId) ?? [];
-      records.push(session);
-      groupedSessions.set(session.sessionId, records);
+    // Group by sessionId. With the rotation fix in auth.service.ts, one device
+    // collapses to a single sessionId, so this Map typically has 1 entry per
+    // device (with N records being the rotation chain).
+    const grouped = new Map<string, UserSessionRecord[]>();
+    for (const record of activeRecords) {
+      const bucket = grouped.get(record.sessionId) ?? [];
+      bucket.push(record);
+      grouped.set(record.sessionId, bucket);
     }
 
-    return Array.from(groupedSessions.entries()).map(([sessionId, records]) => {
+    return Array.from(grouped.entries()).map(([sessionId, records]) => {
       const latest = records[0];
-      const isActive = records.some((session) => !session.revokedAt && session.expiresAt > now);
       return {
         id: sessionId,
         createdAt: records[records.length - 1].createdAt,
@@ -193,9 +221,9 @@ export class UserService {
         userAgent: latest.userAgent,
         ip: latest.ip,
         isCurrent: sessionId === currentSessionId,
-        status: isActive ? 'active' : latest.revokedAt ? 'revoked' : 'expired',
-        canRevoke: isActive,
-        canDelete: !isActive,
+        status: 'active',
+        canRevoke: sessionId !== currentSessionId,
+        canDelete: false,
       };
     });
   }
@@ -224,42 +252,30 @@ export class UserService {
     });
   }
 
-  async deleteExpiredSession(userId: string, sessionId: string): Promise<void> {
-    const records = await this.prisma.refreshToken.findMany({
-      where: { userId, sessionId },
-      select: { id: true, revokedAt: true, expiresAt: true },
-    });
-
-    if (records.length === 0) {
-      throw new NotFoundException('Phiên đăng nhập không tồn tại');
+  /**
+   * Sign the user out of every active session EXCEPT the one they're currently
+   * authenticated with. Returns the number of refresh-token rows revoked.
+   */
+  async revokeAllOtherSessions(
+    userId: string,
+    currentSessionId: string,
+  ): Promise<{ revokedCount: number }> {
+    if (!currentSessionId) {
+      // Should never happen — JwtStrategy.validate() always populates sid —
+      // but refuse rather than accidentally nuke the current session.
+      throw new BadRequestException('Không xác định được phiên hiện tại.');
     }
-
-    const now = new Date();
-    const isActive = records.some((r) => !r.revokedAt && r.expiresAt > now);
-    if (isActive) {
-      throw new BadRequestException(
-        'Chỉ có thể xoá phiên đã đăng xuất hoặc hết hạn. Vui lòng đăng xuất phiên trước khi xoá.',
+    const revokedCount = await revokeAllOtherTokens(
+      this.prisma,
+      userId,
+      currentSessionId,
+    );
+    if (revokedCount > 0) {
+      this.logger.log(
+        `User ${userId} revoked ${revokedCount} other refresh-token sessions (kept sid=${currentSessionId}).`,
       );
     }
-
-    await this.prisma.refreshToken.deleteMany({
-      where: { userId, sessionId },
-    });
-  }
-
-  async deleteAllExpiredSessions(userId: string): Promise<{ deletedCount: number }> {
-    const now = new Date();
-    const result = await this.prisma.refreshToken.deleteMany({
-      where: {
-        userId,
-        OR: [
-          { revokedAt: { not: null } },
-          { expiresAt: { lte: now } },
-        ],
-      },
-    });
-
-    return { deletedCount: result.count };
+    return { revokedCount };
   }
 
   private async requireProfile(userId: string) {

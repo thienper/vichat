@@ -7,7 +7,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { AuthService, REFRESH_TOKEN_TTL_MS } from './auth.service';
+import { AuthService } from './auth.service';
+import { REFRESH_TOKEN_TTL_MS } from '../../shared/utils/refresh-token.util';
 import { LoginDto } from './dto/login.dto';
 import { RegisterOtpDto } from './dto/register-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';

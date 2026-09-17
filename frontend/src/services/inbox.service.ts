@@ -58,6 +58,12 @@ export interface ConversationItem {
   assignedUserId?: string | null; // BR-04: nhân viên đang phụ trách
   /** Thông tin đầy đủ người phụ trách — UI dùng để hiện "đang giữ bởi X" + nút chuyển. */
   assignee?: AssigneeInfo | null;
+  /** SLA: Thời hạn phản hồi đầu tiên */
+  firstResponseDueAt?: string | null;
+  /** SLA: Thời điểm nhân viên gửi tin phản hồi đầu tiên */
+  firstRespondedAt?: string | null;
+  /** SLA: Thời điểm hệ thống phát hiện vi phạm và báo động */
+  slaEscalatedAt?: string | null;
   customer?: CustomerItem | null;
   createdAt: string;
   updatedAt: string;

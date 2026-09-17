@@ -49,6 +49,12 @@ export class ConversationResponseDto {
   resolvedAt?: Date | string | null;
   resolvedBy?: string | null;
   customer?: CustomerDto | null;
+  /** SLA: Thời hạn phản hồi đầu tiên */
+  firstResponseDueAt?: Date | string | null;
+  /** SLA: Thời điểm nhân viên gửi tin phản hồi đầu tiên */
+  firstRespondedAt?: Date | string | null;
+  /** SLA: Thời điểm hệ thống phát hiện vi phạm và báo động */
+  slaEscalatedAt?: Date | string | null;
   createdAt: Date | string;
   updatedAt: Date | string;
 }

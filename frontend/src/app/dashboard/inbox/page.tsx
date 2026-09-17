@@ -43,6 +43,7 @@ import { ChannelService, ChannelItem } from '@/services/channel.service';
 import PlatformLogo from '@/components/common/PlatformLogo';
 import { QuickReplyService, QuickReply } from '@/services/quick-reply.service';
 import { ProductService, Product } from '@/services/product.service';
+import { SlaService, SlaConfig } from '@/services/sla.service';
 import { ScheduledMessageService, ScheduledMessageItem } from '@/services/scheduled-message.service';
 import { ScheduledMessageModal } from '@/components/inbox/ScheduledMessageModal';
 import { ScheduledMessagesBanner } from '@/components/inbox/ScheduledMessagesBanner';
@@ -169,6 +170,65 @@ function processQuickReplyVariables(
   return result;
 }
 
+interface SlaDisplayState {
+  level: 'breached' | 'warning' | 'safe' | null;
+  label: string;
+  badgeClass: string;
+  sidebarBorderClass: string;
+  titleClass?: string;
+  tooltip: string;
+}
+
+function getSlaState(conv?: ConversationItem | null, totalConfigMinutes: number = 15): SlaDisplayState {
+  if (!conv || !conv.firstResponseDueAt || conv.firstRespondedAt) {
+    return { level: null, label: '', badgeClass: '', sidebarBorderClass: '', tooltip: '' };
+  }
+
+  const now = Date.now();
+  const dueTime = new Date(conv.firstResponseDueAt).getTime();
+  const diffMs = dueTime - now;
+  const totalDurationMs = Math.max(1, totalConfigMinutes) * 60 * 1000;
+
+  // 1. 🔴 Báo động đỏ — Quá hạn (> 100% thời gian SLA)
+  if (conv.slaEscalatedAt || diffMs <= 0) {
+    const overdueMins = Math.max(1, Math.floor(Math.abs(diffMs) / 60000));
+    const formatted = overdueMins < 60 ? `${overdueMins}p` : `${Math.floor(overdueMins / 60)}h${overdueMins % 60}p`;
+    return {
+      level: 'breached',
+      label: `Quá hạn ${formatted}`,
+      badgeClass: 'bg-rose-500 text-white animate-pulse shadow-2xs font-bold',
+      sidebarBorderClass: 'border-l-rose-500 bg-rose-50/50 dark:bg-rose-950/30 hover:bg-rose-100/60 dark:hover:bg-rose-900/40',
+      titleClass: 'text-rose-700 dark:text-rose-300 font-bold',
+      tooltip: `Đã quá hạn SLA ${formatted}! Cần phản hồi khách ngay.`,
+    };
+  }
+
+  const remainingMins = Math.max(1, Math.ceil(diffMs / 60000));
+  const formatted = remainingMins < 60 ? `${remainingMins}p` : `${Math.floor(remainingMins / 60)}h${remainingMins % 60}p`;
+
+  // 2. 🟡 Khung cảnh báo vàng — Đã trôi qua >= 50% thời gian SLA (còn <= 50% thời hạn đã cài đặt)
+  if (diffMs <= totalDurationMs * 0.5) {
+    return {
+      level: 'warning',
+      label: `Còn ${formatted}`,
+      badgeClass: 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-700 font-bold shadow-2xs',
+      sidebarBorderClass: 'border-l-amber-500 bg-amber-50/40 dark:bg-amber-950/20 hover:bg-amber-100/50 dark:hover:bg-amber-900/30',
+      titleClass: 'text-amber-800 dark:text-amber-200 font-semibold',
+      tooltip: `Sắp hết hạn SLA! Còn ${formatted} (đã qua 50% thời gian) để phản hồi khách.`,
+    };
+  }
+
+  // 3. 🟢 Khung an toàn — Xanh lá (còn > 50% thời hạn SLA đã cài đặt)
+  return {
+    level: 'safe',
+    label: `Còn ${formatted}`,
+    badgeClass: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-semibold shadow-2xs',
+    sidebarBorderClass: 'border-l-emerald-500/80 hover:bg-emerald-50/30 dark:hover:bg-emerald-950/20',
+    titleClass: 'text-slate-800 dark:text-slate-100',
+    tooltip: `Đang trong khung an toàn SLA. Còn ${formatted}.`,
+  };
+}
+
 export default function InboxPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -201,6 +261,23 @@ export default function InboxPage() {
   };
   // BR-04: thu hồi / xóa tin nhắn chỉ OrgAdmin/Manager (BE đã chặn).
   const canDeleteMessage = currentRole === 'orgadmin' || currentRole === 'manager';
+
+  // SLA Config State — tải cấu hình SLA của tenant để tính chính xác mốc 50% cảnh báo vàng
+  const [slaConfig, setSlaConfig] = useState<SlaConfig | null>(null);
+  const slaMinutes = slaConfig?.firstResponseMinutes || 15;
+
+  useEffect(() => {
+    SlaService.getConfig()
+      .then(setSlaConfig)
+      .catch(() => undefined);
+  }, []);
+
+  // Timer tick định kỳ 30 giây để đếm ngược số phút SLA realtime
+  const [, setSlaTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setSlaTick((t) => t + 1), 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Accounts / Channels State
   const [channels, setChannels] = useState<ChannelItem[]>([]);
@@ -828,6 +905,8 @@ export default function InboxPage() {
               ...conv,
               lastMessageText: msg.content || (msg.mediaUrl ? '[Hình ảnh/File]' : ''),
               lastMessageAt: msg.createdAt,
+              // Gửi tin outbound đầu tiên → xóa ngay cảnh báo SLA trên UI
+              firstRespondedAt: msg.direction === 'outbound' ? (conv.firstRespondedAt || msg.createdAt || new Date().toISOString()) : conv.firstRespondedAt,
               // Nếu user đang xem conversation này → không tăng unreadCount
               unreadCount: msg.direction === 'inbound' && conv.id !== selectedConvId
                 ? (conv.unreadCount || 0) + 1
@@ -853,7 +932,16 @@ export default function InboxPage() {
       });
     };
 
-    const handleConversationUpdated = (data: { id: string; lastMessageAt?: string; lastMessageText?: string; unreadCount?: number; isLocked?: boolean }) => {
+    const handleConversationUpdated = (data: {
+      id: string;
+      lastMessageAt?: string;
+      lastMessageText?: string;
+      unreadCount?: number;
+      isLocked?: boolean;
+      firstResponseDueAt?: string | null;
+      firstRespondedAt?: string | null;
+      slaEscalatedAt?: string | null;
+    }) => {
       // Patch in-memory lập tức
       setConversations((prev) =>
         prev.map((conv) => {
@@ -866,6 +954,9 @@ export default function InboxPage() {
               ...(data.unreadCount !== undefined && { unreadCount: data.id === selectedConvId ? 0 : data.unreadCount }),
               // P2 (Khóa hội thoại VIP): người khác khóa/mở khóa cũng phải thấy realtime.
               ...(data.isLocked !== undefined && { isLocked: data.isLocked }),
+              ...(data.firstResponseDueAt !== undefined && { firstResponseDueAt: data.firstResponseDueAt }),
+              ...(data.firstRespondedAt !== undefined && { firstRespondedAt: data.firstRespondedAt }),
+              ...(data.slaEscalatedAt !== undefined && { slaEscalatedAt: data.slaEscalatedAt }),
             };
           }
           return conv;
@@ -1879,6 +1970,7 @@ export default function InboxPage() {
                 const avatarLetter = title.charAt(0).toUpperCase();
                 const isSelected = selectedConvId === conv.id;
                 const isMenuOpen = actionMenuConvId === conv.id;
+                const sla = getSlaState(conv, slaMinutes);
 
                 return (
                   <div
@@ -1890,7 +1982,9 @@ export default function InboxPage() {
                       'flex items-start gap-3 px-3.5 py-2.5 cursor-pointer transition-all group relative border-l-[4px] select-none',
                       isSelected
                         ? 'bg-primary-100 dark:bg-primary-950/80 border-l-primary-600 shadow-2xs'
-                        : 'border-l-transparent hover:bg-slate-100/90 dark:hover:bg-slate-800/60'
+                        : sla.level
+                          ? sla.sidebarBorderClass
+                          : 'border-l-transparent hover:bg-slate-100/90 dark:hover:bg-slate-800/60'
                     )}
                   >
                     {/* Avatar (Group vs Private with Connected Channel Badge) */}
@@ -1902,7 +1996,11 @@ export default function InboxPage() {
                           'w-9 h-9 rounded-full object-cover shrink-0 shadow-2xs transition',
                           isSelected
                             ? 'ring-2 ring-primary-500 ring-offset-1 dark:ring-offset-slate-900'
-                            : 'border border-slate-200 dark:border-slate-700'
+                            : sla.level === 'breached'
+                              ? 'ring-2 ring-rose-400 ring-offset-1 dark:ring-offset-slate-900 border border-rose-300'
+                              : sla.level === 'warning'
+                                ? 'ring-2 ring-amber-400 ring-offset-1 dark:ring-offset-slate-900 border border-amber-300'
+                                : 'border border-slate-200 dark:border-slate-700'
                         )}
                         fallbackLetter={conv.isGroup ? 'N' : avatarLetter}
                         fallbackBg={conv.isGroup ? 'bg-violet-600' : pf.color}
@@ -1936,15 +2034,33 @@ export default function InboxPage() {
                             'text-xs truncate',
                             isSelected
                               ? 'font-bold text-slate-950 dark:text-white'
-                              : conv.unreadCount > 0
-                                ? 'font-bold text-slate-900 dark:text-slate-100'
-                                : 'font-semibold text-slate-700 dark:text-slate-200'
+                              : sla.level === 'breached'
+                                ? 'font-bold text-rose-700 dark:text-rose-300'
+                                : conv.unreadCount > 0
+                                  ? 'font-bold text-slate-900 dark:text-slate-100'
+                                  : 'font-semibold text-slate-700 dark:text-slate-200'
                           )}>
                             {title}
                           </span>
                           {conv.isGroup && (
                             <span className="px-1 py-0.2 rounded bg-violet-100 text-violet-700 text-[9px] font-bold shrink-0">
                               Nhóm
+                            </span>
+                          )}
+                          {sla.level && (
+                            <span
+                              className={cn(
+                                'px-1.5 py-0.2 rounded text-[9px] shrink-0 flex items-center gap-0.5',
+                                sla.badgeClass
+                              )}
+                              title={sla.tooltip}
+                            >
+                              {sla.level === 'breached' ? (
+                                <AlertTriangle className="w-2.5 h-2.5" />
+                              ) : (
+                                <Clock className="w-2.5 h-2.5" />
+                              )}
+                              {sla.label}
                             </span>
                           )}
                           {!conv.assignee && activeTab !== 'unassigned' && (
@@ -1977,7 +2093,9 @@ export default function InboxPage() {
                             'text-[10px]',
                             isSelected
                               ? 'text-primary-700 dark:text-primary-300 font-bold'
-                              : 'text-slate-400 font-medium'
+                              : sla.level === 'breached'
+                                ? 'text-rose-600 dark:text-rose-400 font-bold'
+                                : 'text-slate-400 font-medium'
                           )}>
                             {conv.lastMessageAt ? new Date(conv.lastMessageAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
                           </span>
@@ -2294,6 +2412,26 @@ export default function InboxPage() {
                         <Users className="w-3 h-3" /> Nhóm
                       </span>
                     )}
+                    {(() => {
+                      const sla = getSlaState(selectedConvData, slaMinutes);
+                      if (!sla.level) return null;
+                      return (
+                        <span
+                          className={cn(
+                            'px-2 py-0.5 rounded-full text-[10px] flex items-center gap-1 shadow-2xs',
+                            sla.badgeClass
+                          )}
+                          title={sla.tooltip}
+                        >
+                          {sla.level === 'breached' ? (
+                            <AlertTriangle className="w-3 h-3 text-white" />
+                          ) : (
+                            <Clock className="w-3 h-3" />
+                          )}
+                          {sla.label}
+                        </span>
+                      );
+                    })()}
                     {selectedConvData.isResolved && (
                       <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold flex items-center gap-1">
                         <Check className="w-3 h-3" /> Đã xử lý

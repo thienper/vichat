@@ -20,6 +20,7 @@ describe('SlaService (P2 — SLA tracking + escalate)', () => {
 
   const mockInboxGateway = {
     emitUnassignedAlert: jest.fn(),
+    emitConversationUpdated: jest.fn(),
   };
 
   beforeEach(async () => {
