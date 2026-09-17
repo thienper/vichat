@@ -11,6 +11,7 @@ import { NotificationModule } from '../notification/notification.module';
 import { BusinessHoursModule } from '../business-hours/business-hours.module';
 import { SlaModule } from '../sla/sla.module';
 import { AiModule } from '../ai/ai.module';
+import { RateLimitModule } from '../rate-limit/rate-limit.module';
 import { R2Service } from '../../infra/r2.service';
 import { MediaSignService } from '../../infra/media-sign.service';
 
@@ -31,6 +32,12 @@ import { MediaSignService } from '../../infra/media-sign.service';
     BusinessHoursModule,
     forwardRef(() => SlaModule),
     forwardRef(() => AiModule),
+    // Phase 2B: OutboundProcessor cần RateLimitService cho anti-ban pacing
+    // (handleSendBroadcast throw RateLimitError khi checkCanSend denied). Module
+    // không import trước đây → Nest runtime không resolve được RateLimitService
+    // ở index [3] constructor → app crash on boot. Direct import OK vì
+    // RateLimitModule không import InboxModule (no circular dep).
+    RateLimitModule,
   ],
   controllers: [InboxController],
   providers: [
