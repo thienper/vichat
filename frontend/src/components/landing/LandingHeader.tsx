@@ -57,8 +57,8 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
             </span>
           </Link>
 
-          {/* Desktop Navigation Links (>= 941px) */}
-          <nav className="hidden min-[941px]:flex items-center gap-6 lg:gap-7 text-[13px] font-semibold text-muted-foreground">
+          {/* Navigation Links: Visible down to 750px (>= 751px) */}
+          <nav className="hidden min-[751px]:flex items-center gap-5 lg:gap-7 text-[13px] font-semibold text-muted-foreground">
             {/* Dropdown: Tính năng & AI */}
             <div
               className="relative"
