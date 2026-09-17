@@ -11,6 +11,7 @@ import {
   LogOut,
   ChevronDown,
   ShieldCheck,
+  Settings,
 } from 'lucide-react';
 import { AdminApiService } from '@/services/admin-api.service';
 import toast from 'react-hot-toast';
@@ -30,6 +31,7 @@ export default function AdminTopbar({
     displayName: string;
     email: string;
     role: string;
+    avatarUrl?: string;
   } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -44,11 +46,19 @@ export default function AdminTopbar({
       document.documentElement.classList.remove('dark');
     }
 
-    // Load current admin user
-    const user = AdminApiService.getCurrentUser();
-    if (user) {
-      setCurrentUser(user);
-    }
+    // Load current admin user and listen for updates
+    const loadUser = () => {
+      const user = AdminApiService.getCurrentUser();
+      if (user) {
+        setCurrentUser(user);
+      }
+    };
+    loadUser();
+
+    window.addEventListener('vichat_admin_user_updated', loadUser);
+    return () => {
+      window.removeEventListener('vichat_admin_user_updated', loadUser);
+    };
   }, []);
 
 
@@ -124,8 +134,12 @@ export default function AdminTopbar({
             onClick={() => setMenuOpen(!menuOpen)}
             className="flex items-center gap-2.5 pl-2 pr-3 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/70 border border-slate-200 dark:border-slate-800 transition-colors"
           >
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-violet-600 to-indigo-600 flex items-center justify-center text-white text-xs font-bold shadow-sm">
-              {currentUser?.displayName ? currentUser.displayName.charAt(0).toUpperCase() : 'A'}
+            <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-violet-600 to-indigo-600 flex items-center justify-center text-white text-xs font-bold shadow-sm overflow-hidden shrink-0">
+              {currentUser?.avatarUrl ? (
+                <img src={currentUser.avatarUrl} alt="" className="w-full h-full object-cover" />
+              ) : (
+                currentUser?.displayName ? currentUser.displayName.charAt(0).toUpperCase() : 'A'
+              )}
             </div>
             <div className="text-left hidden sm:block">
               <div className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate max-w-[130px]">
@@ -155,11 +169,22 @@ export default function AdminTopbar({
                 <button
                   onClick={() => {
                     setMenuOpen(false);
+                    router.push('/admin/profile');
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                >
+                  <User className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+                  Thông tin cá nhân
+                </button>
+
+                <button
+                  onClick={() => {
+                    setMenuOpen(false);
                     router.push('/admin/system');
                   }}
                   className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
                 >
-                  <User className="w-4 h-4 text-slate-400" />
+                  <Settings className="w-4 h-4 text-slate-400" />
                   Cấu hình SuperAdmin
                 </button>
 
