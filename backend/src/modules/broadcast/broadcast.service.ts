@@ -288,6 +288,32 @@ export class BroadcastService {
    * cuối hàm.
    */
   async executeCampaign(campaignId: string): Promise<void> {
+    // F-8: chống re-entry race. Trước đây code đọc findUnique → check status →
+    // update. Nếu 2 request đến đồng thời (vd cron + manual click), cả 2 cùng
+    // thấy status='pending' → cùng update sang 'running' → cùng enqueue recipients
+    // → duplicate Bull jobs (jobId dedup chỉ chặn được nếu cùng lúc enqueue 2
+    // job cùng jobId, nhưng race window vẫn có thể tạo state không nhất quán).
+    //
+    // Fix: atomic claim qua updateMany WHERE status IN ('pending', 'paused',
+    // 'failed'). Nếu count=0 → campaign đã chạy (status='running') hoặc terminal
+    // (cancelled/completed) → return sớm, không enqueue. Cùng 1 round-trip DB.
+    const claimed = await this.prisma.broadcastCampaign.updateMany({
+      where: {
+        id: campaignId,
+        status: { in: ['pending', 'paused', 'failed'] },
+      },
+      data: {
+        status: 'running',
+        startedAt: new Date(),
+      },
+    });
+    if (claimed.count === 0) {
+      this.logger.debug(
+        `executeCampaign(${campaignId}): không claim được (status hiện tại không phải pending/paused/failed — có thể đã chạy hoặc bị huỷ). Bỏ qua.`,
+      );
+      return;
+    }
+
     const campaign = await this.prisma.broadcastCampaign.findUnique({
       where: { id: campaignId },
       include: {
@@ -298,14 +324,10 @@ export class BroadcastService {
       },
     });
 
-    if (!campaign || campaign.status === 'cancelled' || campaign.status === 'completed') {
+    if (!campaign) {
+      this.logger.warn(`executeCampaign(${campaignId}): campaign biến mất sau claim. Bỏ qua.`);
       return;
     }
-
-    await this.prisma.broadcastCampaign.update({
-      where: { id: campaignId },
-      data: { status: 'running', startedAt: campaign.startedAt || new Date() },
-    });
 
     const recipientCount = campaign.recipients.length;
     this.logger.log(

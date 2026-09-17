@@ -38,6 +38,8 @@ describe('OutboundProcessor', () => {
       tenantId: 't-1',
       payload: { content: 'hello', mediaUrl: undefined },
     },
+    // F-5: onFailed dispatch theo job.name — baseJob mặc định là SEND_MESSAGE.
+    name: 'send-message',
     attemptsMade: 0,
   } as any;
 

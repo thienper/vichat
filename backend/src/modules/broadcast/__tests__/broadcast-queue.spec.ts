@@ -68,6 +68,10 @@ describe('BroadcastService — Phase 2B outbox pattern', () => {
       broadcastCampaign: {
         findUnique: jest.fn(),
         update: jest.fn().mockResolvedValue(campaign),
+        // F-8: executeCampaign giờ dùng updateMany atomic claim thay vì findUnique+update.
+        // Default mock trả count=1 (claim thành công) cho happy path. Test cancelled/empty
+        // sẽ override để trả count=0.
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       broadcastRecipient: {
         findUnique: jest.fn(),
@@ -227,15 +231,15 @@ describe('BroadcastService — Phase 2B outbox pattern', () => {
   });
 
   it('Campaign cancelled → return ngay không enqueue', async () => {
-    prisma.broadcastCampaign.findUnique.mockResolvedValue({
-      ...campaign,
-      status: 'cancelled',
-      recipients,
-    });
+    // F-8: atomic claim. Khi campaign.status='cancelled' không thuộc IN list,
+    // updateMany WHERE không match → count=0 → return ngay, không cần load
+    // recipients.
+    prisma.broadcastCampaign.updateMany.mockResolvedValueOnce({ count: 0 });
 
     await service.executeCampaign('camp-1');
 
     expect(outboundQueue.addBulk).not.toHaveBeenCalled();
+    expect(prisma.broadcastCampaign.findUnique).not.toHaveBeenCalled();
   });
 
   it('Empty recipient list → return không enqueue', async () => {

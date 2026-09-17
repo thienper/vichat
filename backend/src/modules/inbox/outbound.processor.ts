@@ -96,32 +96,14 @@ export class OutboundProcessor {
     } catch (err) {
       // Phân loại error để quyết định retry strategy.
       if (err instanceof RateLimitError) {
-        // Phase 2 fix: respect Retry-After từ platform. Move job vào delayed
-        // queue với delay = retryAfterSeconds * 1000 — BullMQ sẽ pick up lại
-        // khi delay hết mà KHÔNG tính attempt (giữ nguyên attemptsMade).
-        // Trước đây throw err → BullMQ dùng default backoff 2s → spam platform
-        // khi Retry-After=60s.
-        const delay = (err.retryAfterSeconds ?? 60) * 1000;
-        this.logger.warn(
-          `[outbound-send] Job ${job.id} bị rate-limit từ platform (Retry-After=${err.retryAfterSeconds}s). ` +
-          `Move to delayed queue (${delay}ms). Attempt ${job.attemptsMade + 1} không tính.`,
-        );
-        try {
-          // `moveToDelayed` + `token` are runtime fields on BullMQ Job (>= 3.x) but
-          // @types/bull declarations don't expose them — cast `as any` for the
-          // two specific operations.
-          await (job as any).moveToDelayed(Date.now() + delay, (job as any).token);
-          // Return — job đã được move, không throw (throw sẽ tính failed attempt).
-          return;
-        } catch (moveErr) {
-          // Fallback nếu moveToDelayed fail (vd worker token stale): throw err
-          // để BullMQ dùng default backoff. Vẫn retry được nhưng chậm hơn platform
-          // cho phép — acceptable degraded path.
-          this.logger.error(
-            `[outbound-send] moveToDelayed failed for job ${job.id}, fallback to default backoff: ${(moveErr as Error).message}`,
-          );
-          throw err;
-        }
+        // F-4: extract helper. Phase 2 fix: respect Retry-After từ platform. Move job
+        // vào delayed queue với delay = retryAfterSeconds * 1000 — BullMQ sẽ pick
+        // up lại khi delay hết mà KHÔNG tính attempt (giữ nguyên attemptsMade).
+        const moved = await this.tryMoveToDelayed(job, err, 'outbound-send');
+        if (moved) return;
+        // moveToDelayed fail (worker token stale) → fallback throw để BullMQ
+        // dùng default backoff. Acceptable degraded path.
+        throw err;
       }
       if (err instanceof NonRetryableError) {
         // Lỗi không nên retry (401/403/400). Mark failed ngay rồi throw → DLQ.
@@ -216,10 +198,11 @@ export class OutboundProcessor {
     // 2. Anti-ban pacing — check NGAY worker để giãn cách theo rateLimitService.
     const antiBan = await this.rateLimitService.checkCanSend(tenantId, channelId || undefined);
     if (!antiBan.allowed) {
-      // RateLimitError sẽ trigger moveToDelayed của `handleRateLimit` (Phase 2A6).
-      // Worker không spam platform — đợi anti-ban window xong rồi retry.
-      // AntiBanCheckResult chỉ có allowed/reason — default 60s cho anti-ban.
-      throw new RateLimitError(`Broadcast anti-ban: ${antiBan.reason}`, 60);
+      // F-3: dùng antiBan.retryAfterSeconds do RateLimitService trả về (set khi
+      // deny vì lý do minInterval). Fallback 60s cho các deny reason khác
+      // (work hours, daily cap) — không có waitSeconds cụ thể.
+      const retryAfter = antiBan.retryAfterSeconds ?? 60;
+      throw new RateLimitError(`Broadcast anti-ban: ${antiBan.reason}`, retryAfter);
     }
 
     const channel = await this.prisma.channel.findFirst({
@@ -260,20 +243,10 @@ export class OutboundProcessor {
     } catch (err) {
       // Phân loại error giống handleSendMessage (Phase 2A6).
       if (err instanceof RateLimitError) {
-        // Move job to delayed (Retry-After) — không tốn attempt slot.
-        const delay = (err.retryAfterSeconds ?? 60) * 1000;
-        this.logger.warn(
-          `[outbound-broadcast] Job ${job.id} rate-limited: ${err.message}. Move delayed ${delay}ms.`,
-        );
-        try {
-          await (job as any).moveToDelayed(Date.now() + delay, (job as any).token);
-          return;
-        } catch (moveErr) {
-          this.logger.error(
-            `[outbound-broadcast] moveToDelayed failed for job ${job.id}: ${(moveErr as Error).message}. Fallback throw.`,
-          );
-          throw err;
-        }
+        // F-4: extract helper. Move job to delayed (Retry-After) — không tốn attempt slot.
+        const moved = await this.tryMoveToDelayed(job, err, 'outbound-broadcast');
+        if (moved) return;
+        throw err;
       }
       if (err instanceof NonRetryableError) {
         await this.markRecipientFailed(recipientId, campaignId, err.message);
@@ -401,19 +374,10 @@ export class OutboundProcessor {
       }
     } catch (err) {
       if (err instanceof RateLimitError) {
-        const delay = (err.retryAfterSeconds ?? 60) * 1000;
-        this.logger.warn(
-          `[outbound-scheduled] Job ${job.id} rate-limited: ${err.message}. Move delayed ${delay}ms.`,
-        );
-        try {
-          await (job as any).moveToDelayed(Date.now() + delay, (job as any).token);
-          return;
-        } catch (moveErr) {
-          this.logger.error(
-            `[outbound-scheduled] moveToDelayed failed for job ${job.id}: ${(moveErr as Error).message}. Fallback throw.`,
-          );
-          throw err;
-        }
+        // F-4: extract helper. Move job to delayed (Retry-After) — không tốn attempt slot.
+        const moved = await this.tryMoveToDelayed(job, err, 'outbound-scheduled');
+        if (moved) return;
+        throw err;
       }
       if (err instanceof NonRetryableError) {
         await this.markScheduledFailed(scheduledMessageId, err.message);
@@ -507,19 +471,56 @@ export class OutboundProcessor {
   }
 
   /**
+   * F-4: helper chung để move job vào delayed queue khi RateLimitError, tôn trọng
+   * Retry-After header / FLOOD_WAIT / anti-ban pacing. Dùng bởi 3 handler:
+   * handleSendMessage, handleSendBroadcast, handleSendScheduled.
+   *
+   * @returns `true` nếu moveToDelayed thành công (caller nên `return` để skip throw).
+   *          `false` nếu fail (vd worker token stale) — caller nên `throw err` để
+   *          BullMQ dùng default exponential backoff làm fallback.
+   *
+   * Lưu ý: `moveToDelayed` + `token` là runtime fields trên BullMQ Job (>= 3.x)
+   * nhưng @types/bull declarations không expose — cast `as any` cho 2 field này.
+   */
+  private async tryMoveToDelayed(job: Job, err: RateLimitError, logTag: string): Promise<boolean> {
+    const delay = (err.retryAfterSeconds ?? 60) * 1000;
+    this.logger.warn(
+      `[${logTag}] Job ${job.id} rate-limited: ${err.message}. Move delayed ${delay}ms (Retry-After).`,
+    );
+    try {
+      await (job as any).moveToDelayed(Date.now() + delay, (job as any).token);
+      return true;
+    } catch (moveErr) {
+      this.logger.error(
+        `[${logTag}] moveToDelayed failed for job ${job.id}: ${(moveErr as Error).message}. Fallback throw.`,
+      );
+      return false;
+    }
+  }
+
+  /**
    * Hook khi job fail hoàn toàn (sau hết attempts). Move vào DLQ — alert ops
    * qua NotificationService (chưa wire ở Phase 1, sẽ làm Phase 2).
    *
+   * F-5: dispatch theo job.name thay vì assume messageId. Trước đây hook chỉ
+   * đọc `messageId` từ job.data → nếu job là SEND_BROADCAST/SEND_SCHEDULED thì
+   * destructure ra undefined → markFailed(undefined) sẽ crash tiếp.
+   *
    * Fix F8: wrap markFailed trong try/catch — nếu DB cũng lỗi lúc này thì
-   * log noise nhưng không để exception thoát ra ngoài Bull worker (có thể
-   * gây terminate worker pool tuỳ version).
+   * log noise nhưng không để exception thoát ra ngoài Bull worker.
    * Fix F10: apply .slice(0, 500) cho error message (đồng bộ với markFailed).
    */
   @OnQueueFailed()
   async onFailed(job: Job, err: Error): Promise<void> {
-    if (job.attemptsMade >= (DEFAULT_JOB_OPTIONS.attempts ?? 5)) {
+    if (job.attemptsMade < (DEFAULT_JOB_OPTIONS.attempts ?? 5)) {
+      // Chưa hết attempts — không phải DLQ, để BullMQ tiếp tục retry.
+      return;
+    }
+
+    const errorMessage = `Đã retry ${job.attemptsMade} lần thất bại: ${err.message}`.slice(0, 500);
+
+    if (job.name === OUTBOUND_JOB.SEND_MESSAGE) {
       const { messageId } = job.data as { messageId: string };
-      const errorMessage = `Đã retry ${job.attemptsMade} lần thất bại: ${err.message}`.slice(0, 500);
       try {
         await this.markFailed(messageId, errorMessage);
       } catch (markErr) {
@@ -527,9 +528,33 @@ export class OutboundProcessor {
           `[outbound-send] Failed to mark DLQ message as failed (msgId=${messageId}): ${(markErr as Error).message}`,
         );
       }
+    } else if (job.name === OUTBOUND_JOB.SEND_BROADCAST) {
+      const { recipientId, campaignId } = job.data as { recipientId: string; campaignId: string };
+      try {
+        await this.markRecipientFailed(recipientId, campaignId, errorMessage);
+      } catch (markErr) {
+        this.logger.error(
+          `[outbound-broadcast] Failed to mark DLQ recipient as failed (recipientId=${recipientId}): ${(markErr as Error).message}`,
+        );
+      }
+    } else if (job.name === OUTBOUND_JOB.SEND_SCHEDULED) {
+      const { scheduledMessageId } = job.data as { scheduledMessageId: string };
+      try {
+        await this.markScheduledFailed(scheduledMessageId, errorMessage);
+      } catch (markErr) {
+        this.logger.error(
+          `[outbound-scheduled] Failed to mark DLQ scheduled message as failed (scheduledMessageId=${scheduledMessageId}): ${(markErr as Error).message}`,
+        );
+      }
+    } else {
       this.logger.error(
-        `[outbound-send] Job ${job.id} → DLQ sau ${job.attemptsMade} attempts: ${err.message}`,
+        `[outbound-?] Job ${job.id} → DLQ sau ${job.attemptsMade} attempts nhưng job.name='${job.name}' không được dispatch: ${err.message}`,
       );
+      return;
     }
+
+    this.logger.error(
+      `[${job.name}] Job ${job.id} → DLQ sau ${job.attemptsMade} attempts: ${err.message}`,
+    );
   }
 }
