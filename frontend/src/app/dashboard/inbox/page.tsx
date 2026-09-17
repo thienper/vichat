@@ -2405,87 +2405,87 @@ export default function InboxPage() {
                   title="Nhấn để xem thông tin chi tiết hội thoại"
                 >
                   <div className="relative shrink-0">
-                  <SafeAvatarImg
-                    src={selectedConvData.avatarUrl}
-                    alt={selectedConvData.title || ''}
-                    className="w-9 h-9 rounded-full object-cover shrink-0 border border-slate-200"
-                    fallbackLetter={selectedConvData.isGroup ? 'N' : (selectedConvData.customer?.name || selectedConvData.title || 'K').charAt(0).toUpperCase()}
-                    fallbackBg={selectedConvData.isGroup ? 'bg-violet-600' : 'bg-primary-500'}
-                  />
-                  {/* Connected Channel Avatar Overlay Badge */}
-                  {(() => {
-                    const ch = selectedConvChannel || channels.find((c) => c.id === selectedConvData.channelId);
-                    const chAvatar = ch?.avatarUrl || (ch as any)?.avatar;
-                    return ch ? (
-                      <div
-                        className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full border border-white dark:border-slate-900 bg-slate-800 overflow-hidden flex items-center justify-center shadow-xs"
-                        title={`Tài khoản kết nối: ${ch.name}`}
-                      >
-                        <SafeAvatarImg
-                          src={chAvatar}
-                          alt={ch.name}
-                          className="w-full h-full object-cover"
-                          fallbackLetter={ch.platform.charAt(0).toUpperCase()}
-                          fallbackBg="bg-slate-800"
-                        />
-                      </div>
-                    ) : null;
-                  })()}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-extrabold text-sm text-slate-800 dark:text-slate-100 truncate">
-                      {selectedConvData.customer?.name || selectedConvData.title || (selectedConvData.isGroup ? 'Nhóm Chat' : 'Khách hàng')}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                    <span className="px-2 py-0.5 rounded-full bg-primary-50 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400 text-[10px] font-bold uppercase tracking-wider">
-                      {selectedConvData.platform}
-                    </span>
-                    {selectedConvData.isGroup && (
-                      <span className="px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-[10px] font-bold flex items-center gap-1">
-                        <Users className="w-3 h-3" /> Nhóm
-                      </span>
-                    )}
+                    <SafeAvatarImg
+                      src={selectedConvData.avatarUrl}
+                      alt={selectedConvData.title || ''}
+                      className="w-9 h-9 rounded-full object-cover shrink-0 border border-slate-200"
+                      fallbackLetter={selectedConvData.isGroup ? 'N' : (selectedConvData.customer?.name || selectedConvData.title || 'K').charAt(0).toUpperCase()}
+                      fallbackBg={selectedConvData.isGroup ? 'bg-violet-600' : 'bg-primary-500'}
+                    />
+                    {/* Connected Channel Avatar Overlay Badge */}
                     {(() => {
-                      const sla = getSlaState(selectedConvData, slaMinutes);
-                      if (!sla.level) return null;
-                      return (
-                        <span
-                          className={cn(
-                            'px-2 py-0.5 rounded-full text-[10px] flex items-center gap-1 shadow-2xs',
-                            sla.badgeClass
-                          )}
-                          title={sla.tooltip}
+                      const ch = selectedConvChannel || channels.find((c) => c.id === selectedConvData.channelId);
+                      const chAvatar = ch?.avatarUrl || (ch as any)?.avatar;
+                      return ch ? (
+                        <div
+                          className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full border border-white dark:border-slate-900 bg-slate-800 overflow-hidden flex items-center justify-center shadow-xs"
+                          title={`Tài khoản kết nối: ${ch.name}`}
                         >
-                          {sla.level === 'breached' ? (
-                            <AlertTriangle className="w-3 h-3 text-white" />
-                          ) : (
-                            <Clock className="w-3 h-3" />
-                          )}
-                          {sla.label}
-                        </span>
-                      );
+                          <SafeAvatarImg
+                            src={chAvatar}
+                            alt={ch.name}
+                            className="w-full h-full object-cover"
+                            fallbackLetter={ch.platform.charAt(0).toUpperCase()}
+                            fallbackBg="bg-slate-800"
+                          />
+                        </div>
+                      ) : null;
                     })()}
-                    {selectedConvData.isResolved && (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold flex items-center gap-1">
-                        <Check className="w-3 h-3" /> Đã xử lý
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-extrabold text-sm text-slate-800 dark:text-slate-100 truncate">
+                        {selectedConvData.customer?.name || selectedConvData.title || (selectedConvData.isGroup ? 'Nhóm Chat' : 'Khách hàng')}
                       </span>
-                    )}
-                    {selectedConvData.isLocked && (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 text-[10px] font-bold flex items-center gap-1" title="Hội thoại đang Khóa VIP">
-                        <Lock className="w-3 h-3" /> Khóa VIP
+                    </div>
+                    <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                      <span className="px-2 py-0.5 rounded-full bg-primary-50 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400 text-[10px] font-bold uppercase tracking-wider">
+                        {selectedConvData.platform}
                       </span>
-                    )}
-                    {selectedConvData.isMuted && (
-                      <span className="px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-400 text-[10px] font-bold flex items-center gap-1" title="Đang tắt nhận tin">
-                        <VolumeX className="w-3 h-3" /> Tắt chuông
-                      </span>
-                    )}
+                      {selectedConvData.isGroup && (
+                        <span className="px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-[10px] font-bold flex items-center gap-1">
+                          <Users className="w-3 h-3" /> Nhóm
+                        </span>
+                      )}
+                      {(() => {
+                        const sla = getSlaState(selectedConvData, slaMinutes);
+                        if (!sla.level) return null;
+                        return (
+                          <span
+                            className={cn(
+                              'px-2 py-0.5 rounded-full text-[10px] flex items-center gap-1 shadow-2xs',
+                              sla.badgeClass
+                            )}
+                            title={sla.tooltip}
+                          >
+                            {sla.level === 'breached' ? (
+                              <AlertTriangle className="w-3 h-3 text-white" />
+                            ) : (
+                              <Clock className="w-3 h-3" />
+                            )}
+                            {sla.label}
+                          </span>
+                        );
+                      })()}
+                      {selectedConvData.isResolved && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold flex items-center gap-1">
+                          <Check className="w-3 h-3" /> Đã xử lý
+                        </span>
+                      )}
+                      {selectedConvData.isLocked && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 text-[10px] font-bold flex items-center gap-1" title="Hội thoại đang Khóa VIP">
+                          <Lock className="w-3 h-3" /> Khóa VIP
+                        </span>
+                      )}
+                      {selectedConvData.isMuted && (
+                        <span className="px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-400 text-[10px] font-bold flex items-center gap-1" title="Đang tắt nhận tin">
+                          <VolumeX className="w-3 h-3" /> Tắt chuông
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
             ) : (
               <div className="text-sm font-semibold text-slate-500">Chọn cuộc hội thoại để bắt đầu chat</div>
             )}
@@ -2519,11 +2519,10 @@ export default function InboxPage() {
                 {/* Nút Hoàn tất hỗ trợ (Resolved) / Mở lại (Re-open) */}
                 <button
                   onClick={() => handleToggleResolve(selectedConvData.id, !selectedConvData.isResolved)}
-                  className={`h-8 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer shadow-2xs ${
-                    selectedConvData.isResolved
+                  className={`h-8 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer shadow-2xs ${selectedConvData.isResolved
                       ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-300'
                       : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
-                  }`}
+                    }`}
                   title={
                     selectedConvData.isResolved
                       ? 'Cuộc hội thoại đã HOÀN TẤT HỖ TRỢ (Follow-up tự động sẽ bỏ qua). Bấm để MỞ LẠI'
@@ -2570,11 +2569,10 @@ export default function InboxPage() {
                             <Bot className={`w-4 h-4 ${isConvAiActive ? 'text-purple-600 dark:text-purple-400' : 'text-slate-400'}`} />
                             <span className="font-medium">Trợ lý AI tự động</span>
                           </div>
-                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                            isConvAiActive
+                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${isConvAiActive
                               ? 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300'
                               : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                          }`}>
+                            }`}>
                             {isConvAiActive ? 'BẬT' : 'TẮT'}
                           </span>
                         </DropdownMenuItem>
@@ -2593,11 +2591,10 @@ export default function InboxPage() {
                               )}
                               <span className="font-medium">Khóa hội thoại VIP</span>
                             </div>
-                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                              selectedConvData.isLocked
+                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${selectedConvData.isLocked
                                 ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
                                 : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                            }`}>
+                              }`}>
                               {selectedConvData.isLocked ? 'ĐANG KHÓA' : 'MỞ'}
                             </span>
                           </DropdownMenuItem>
@@ -2616,11 +2613,10 @@ export default function InboxPage() {
                             )}
                             <span className="font-medium">Nhận thông báo</span>
                           </div>
-                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                            selectedConvData.isMuted
+                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${selectedConvData.isMuted
                               ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'
                               : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
-                          }`}>
+                            }`}>
                             {selectedConvData.isMuted ? 'TẮT' : 'BẬT'}
                           </span>
                         </DropdownMenuItem>
@@ -2974,26 +2970,33 @@ export default function InboxPage() {
                         </div>
                       )}
 
-                      {/* Outbound Message Status Indicator — Phase 1.5 */}
+                      {/* Outbound Message Status Indicator — Phase 1.5 + UX fix:
+                          - Success indicator (sending/sent/delivered/read) chỉ hiện trên
+                            tin nhắn OUTBOUND MỚI NHẤT (Messenger/Telegram pattern) — tin
+                            cũ hơn mặc định đã được xử lý xong, không cần nhắc lại.
+                          - Failed badge + nút "Thử lại" LUÔN hiện trên MỌI tin failed
+                            (kể cả không phải mới nhất) — nếu giữa chừng có 1 tin fail
+                            user vẫn phải retry được, không bị mất nút. */}
                       {msg.direction === 'outbound' && msg.status && (
                         <div className="flex items-center gap-1 text-[10px] justify-end mt-0.5 px-1 select-none">
-                          {/* sending / pending: spinner (chờ worker gửi) */}
-                          {(msg.status === 'sending' || msg.status === 'pending') && (
-                            <Loader2 className="w-3 h-3 text-slate-400 animate-spin" aria-label="Đang gửi" />
+                          {/* Success indicators — chỉ trên latest outbound */}
+                          {msg.id === lastOutboundMsgId && (
+                            <>
+                              {(msg.status === 'sending' || msg.status === 'pending') && (
+                                <Loader2 className="w-3 h-3 text-slate-400 animate-spin" aria-label="Đang gửi" />
+                              )}
+                              {msg.status === 'sent' && (
+                                <Check className="w-3.5 h-3.5 text-slate-400" aria-label="Đã gửi" />
+                              )}
+                              {msg.status === 'delivered' && (
+                                <CheckCheck className="w-3.5 h-3.5 text-slate-400" aria-label="Đã nhận" />
+                              )}
+                              {msg.status === 'read' && (
+                                <CheckCheck className="w-3.5 h-3.5 text-sky-500" aria-label="Đã đọc" />
+                              )}
+                            </>
                           )}
-                          {/* sent: 1 dấu check xám */}
-                          {msg.status === 'sent' && (
-                            <Check className="w-3.5 h-3.5 text-slate-400" aria-label="Đã gửi" />
-                          )}
-                          {/* delivered: 2 dấu check xám (đã tới platform, chưa đọc) */}
-                          {msg.status === 'delivered' && (
-                            <CheckCheck className="w-3.5 h-3.5 text-slate-400" aria-label="Đã nhận" />
-                          )}
-                          {/* read: 2 dấu check xanh (đã đọc) */}
-                          {msg.status === 'read' && (
-                            <CheckCheck className="w-3.5 h-3.5 text-sky-500" aria-label="Đã đọc" />
-                          )}
-                          {/* failed: badge đỏ + nút Thử lại */}
+                          {/* failed: badge đỏ + nút Thử lại — LUÔN hiện trên mọi tin failed */}
                           {msg.status === 'failed' && (
                             <>
                               <div className="flex items-center gap-1 bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
@@ -3456,303 +3459,303 @@ export default function InboxPage() {
                 </button>
               </div>
 
-            {selectedConvData ? (
-              <>
-                {/* Header Info */}
-                <div className="flex flex-col items-center py-5 border-b border-slate-100 px-4">
-                  {selectedConvData.avatarUrl ? (
-                    <img
-                      src={selectedConvData.avatarUrl}
-                      alt={selectedConvData.title || ''}
-                      className="w-16 h-16 rounded-full object-cover border border-slate-200 shadow-sm"
-                    />
-                  ) : (
-                    <div
-                      className={`w-16 h-16 rounded-full ${selectedConvData.isGroup ? 'bg-violet-600' : 'bg-primary-500'
-                        } flex items-center justify-center text-white text-xl font-bold`}
-                    >
-                      {selectedConvData.isGroup ? <Users className="w-8 h-8" /> : (selectedConvData.customer?.name || selectedConvData.title || 'K').charAt(0).toUpperCase()}
+              {selectedConvData ? (
+                <>
+                  {/* Header Info */}
+                  <div className="flex flex-col items-center py-5 border-b border-slate-100 px-4">
+                    {selectedConvData.avatarUrl ? (
+                      <img
+                        src={selectedConvData.avatarUrl}
+                        alt={selectedConvData.title || ''}
+                        className="w-16 h-16 rounded-full object-cover border border-slate-200 shadow-sm"
+                      />
+                    ) : (
+                      <div
+                        className={`w-16 h-16 rounded-full ${selectedConvData.isGroup ? 'bg-violet-600' : 'bg-primary-500'
+                          } flex items-center justify-center text-white text-xl font-bold`}
+                      >
+                        {selectedConvData.isGroup ? <Users className="w-8 h-8" /> : (selectedConvData.customer?.name || selectedConvData.title || 'K').charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                    <h3 className="font-bold text-sm text-slate-800 mt-2.5 text-center flex items-center justify-center gap-1.5">
+                      <span className="truncate">{selectedConvData.customer?.name || selectedConvData.title || (selectedConvData.isGroup ? 'Nhóm Chat' : 'Khách hàng')}</span>
+                      {!selectedConvData.isGroup && (
+                        <button
+                          onClick={handleOpenCustomerModal}
+                          className="text-slate-400 hover:text-primary-600 transition cursor-pointer p-0.5"
+                          title="Chỉnh sửa thông tin khách hàng"
+                        >
+                          <User className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </h3>
+                    <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold mt-1">
+                      Nền tảng: {selectedConvData.platform} {selectedConvData.isGroup ? '(Nhóm)' : '(Cá nhân)'}
+                    </span>
+                    {/* P2 (Gộp khách hàng đa kênh) — khách này là 1 định danh đã gộp
+                      từ nhiều kênh khác, nhân viên cần biết để không nhầm là 2 khách riêng. */}
+                    {!!selectedConvData.customer?.mergedCount && selectedConvData.customer.mergedCount > 0 && (
+                      <span
+                        className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700 text-[10px] font-bold mt-1.5"
+                        title={`Khách này đã được gộp từ ${selectedConvData.customer.mergedCount} kênh/tài khoản khác`}
+                      >
+                        <Merge className="w-3 h-3" />
+                        Đã gộp {selectedConvData.customer.mergedCount} kênh
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Tag Assignment Box */}
+                  <div className="p-4 border-b border-slate-100 space-y-2">
+                    <p className="text-xs font-bold text-slate-700">Nhãn cuộc hội thoại:</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {filterTagsByChannel(tagMap, selectedConvData.channelId).map((tag) => {
+                        const isSelected = (selectedConvData.tagIds || []).includes(tag.id);
+                        return (
+                          <button
+                            key={tag.id}
+                            onClick={() => handleToggleTagOnConv(selectedConvData.id, tag.id)}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer flex items-center gap-1 border ${isSelected
+                              ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                              }`}
+                          >
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: tag.color }}
+                            />
+                            {tag.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Accordion Lịch sử bàn giao & Ghi chú */}
+                  {convHistory.length > 0 && (
+                    <div className="p-3.5 border-b border-slate-100 bg-slate-50/50">
+                      <button
+                        onClick={() => setOpenHistoryAccordion(!openHistoryAccordion)}
+                        className="w-full flex items-center justify-between text-xs font-bold text-slate-700 hover:text-slate-900 transition cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2">
+                          <ArrowRightLeft className="w-4 h-4 text-primary-500" />
+                          <span>Lịch sử bàn giao & Ghi chú</span>
+                          <span className="px-1.5 py-0.2 rounded-full bg-primary-100 text-primary-700 text-[10px] font-bold">
+                            {convHistory.length}
+                          </span>
+                        </div>
+                        {openHistoryAccordion ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                      </button>
+
+                      {openHistoryAccordion && (
+                        <div className="mt-2.5 space-y-2 max-h-[220px] overflow-y-auto pr-1">
+                          {convHistory.map((item, idx) => {
+                            const actionLabel =
+                              item.action === 'ASSIGN'
+                                ? 'Gán việc'
+                                : item.action === 'REASSIGN'
+                                  ? 'Chuyển việc'
+                                  : item.action === 'SELF_CLAIM'
+                                    ? 'Tự nhận'
+                                    : item.action === 'UNASSIGN'
+                                      ? 'Bỏ gán'
+                                      : item.action;
+                            return (
+                              <div
+                                key={item.id || idx}
+                                className="p-2.5 rounded-xl bg-white border border-slate-200/80 shadow-2xs space-y-1 text-left"
+                              >
+                                <div className="flex items-center justify-between gap-1 text-[11px]">
+                                  <span className="font-bold text-slate-800 truncate">
+                                    {item.fromUserName ? `${item.fromUserName} ➔ ` : ''}
+                                    {item.toUserName || (item.toUserId ? 'Nhân viên' : 'Chưa gán')}
+                                  </span>
+                                  <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-bold text-[9px] shrink-0">
+                                    {actionLabel}
+                                  </span>
+                                </div>
+                                {item.reason && (
+                                  <div className="p-1.5 rounded-lg bg-primary-50/70 border border-primary-100 text-[11px] text-slate-700 font-semibold leading-relaxed">
+                                    📝 “{item.reason}”
+                                  </div>
+                                )}
+                                <div className="text-[10px] text-slate-400 font-mono">
+                                  {new Date(item.createdAt).toLocaleString('vi-VN', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    day: '2-digit',
+                                    month: '2-digit',
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
-                  <h3 className="font-bold text-sm text-slate-800 mt-2.5 text-center flex items-center justify-center gap-1.5">
-                    <span className="truncate">{selectedConvData.customer?.name || selectedConvData.title || (selectedConvData.isGroup ? 'Nhóm Chat' : 'Khách hàng')}</span>
-                    {!selectedConvData.isGroup && (
+
+                  {/* Accordion Zalo-Style Attachments (Ảnh/Video, File, Link) */}
+                  <div className="divide-y divide-slate-100">
+                    {/* 1. Accordion Ảnh/Video */}
+                    <div className="p-3.5">
                       <button
-                        onClick={handleOpenCustomerModal}
-                        className="text-slate-400 hover:text-primary-600 transition cursor-pointer p-0.5"
-                        title="Chỉnh sửa thông tin khách hàng"
+                        onClick={() => setOpenImages(!openImages)}
+                        className="w-full flex items-center justify-between text-xs font-bold text-slate-700 hover:text-slate-900 transition cursor-pointer"
                       >
-                        <User className="w-3.5 h-3.5" />
+                        <div className="flex items-center gap-2">
+                          <ImageIcon className="w-4 h-4 text-violet-500" />
+                          <span>Ảnh / Video</span>
+                          <span className="px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold">
+                            {imageMessages.length}
+                          </span>
+                        </div>
+                        {openImages ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
                       </button>
-                    )}
-                  </h3>
-                  <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold mt-1">
-                    Nền tảng: {selectedConvData.platform} {selectedConvData.isGroup ? '(Nhóm)' : '(Cá nhân)'}
-                  </span>
-                  {/* P2 (Gộp khách hàng đa kênh) — khách này là 1 định danh đã gộp
-                      từ nhiều kênh khác, nhân viên cần biết để không nhầm là 2 khách riêng. */}
-                  {!!selectedConvData.customer?.mergedCount && selectedConvData.customer.mergedCount > 0 && (
-                    <span
-                      className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700 text-[10px] font-bold mt-1.5"
-                      title={`Khách này đã được gộp từ ${selectedConvData.customer.mergedCount} kênh/tài khoản khác`}
-                    >
-                      <Merge className="w-3 h-3" />
-                      Đã gộp {selectedConvData.customer.mergedCount} kênh
-                    </span>
-                  )}
-                </div>
 
-                {/* Tag Assignment Box */}
-                <div className="p-4 border-b border-slate-100 space-y-2">
-                  <p className="text-xs font-bold text-slate-700">Nhãn cuộc hội thoại:</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {filterTagsByChannel(tagMap, selectedConvData.channelId).map((tag) => {
-                      const isSelected = (selectedConvData.tagIds || []).includes(tag.id);
-                      return (
-                        <button
-                          key={tag.id}
-                          onClick={() => handleToggleTagOnConv(selectedConvData.id, tag.id)}
-                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer flex items-center gap-1 border ${isSelected
-                            ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                            }`}
-                        >
-                          <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{ backgroundColor: tag.color }}
-                          />
-                          {tag.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Accordion Lịch sử bàn giao & Ghi chú */}
-                {convHistory.length > 0 && (
-                  <div className="p-3.5 border-b border-slate-100 bg-slate-50/50">
-                    <button
-                      onClick={() => setOpenHistoryAccordion(!openHistoryAccordion)}
-                      className="w-full flex items-center justify-between text-xs font-bold text-slate-700 hover:text-slate-900 transition cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2">
-                        <ArrowRightLeft className="w-4 h-4 text-primary-500" />
-                        <span>Lịch sử bàn giao & Ghi chú</span>
-                        <span className="px-1.5 py-0.2 rounded-full bg-primary-100 text-primary-700 text-[10px] font-bold">
-                          {convHistory.length}
-                        </span>
-                      </div>
-                      {openHistoryAccordion ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
-                    </button>
-
-                    {openHistoryAccordion && (
-                      <div className="mt-2.5 space-y-2 max-h-[220px] overflow-y-auto pr-1">
-                        {convHistory.map((item, idx) => {
-                          const actionLabel =
-                            item.action === 'ASSIGN'
-                              ? 'Gán việc'
-                              : item.action === 'REASSIGN'
-                              ? 'Chuyển việc'
-                              : item.action === 'SELF_CLAIM'
-                              ? 'Tự nhận'
-                              : item.action === 'UNASSIGN'
-                              ? 'Bỏ gán'
-                              : item.action;
-                          return (
-                            <div
-                              key={item.id || idx}
-                              className="p-2.5 rounded-xl bg-white border border-slate-200/80 shadow-2xs space-y-1 text-left"
-                            >
-                              <div className="flex items-center justify-between gap-1 text-[11px]">
-                                <span className="font-bold text-slate-800 truncate">
-                                  {item.fromUserName ? `${item.fromUserName} ➔ ` : ''}
-                                  {item.toUserName || (item.toUserId ? 'Nhân viên' : 'Chưa gán')}
-                                </span>
-                                <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-bold text-[9px] shrink-0">
-                                  {actionLabel}
-                                </span>
+                      {openImages && (
+                        <div className="mt-2.5">
+                          {imageMessages.length === 0 ? (
+                            <p className="text-[11px] text-slate-400 italic py-1">Chưa có ảnh/video nào</p>
+                          ) : (
+                            <>
+                              <div className="grid grid-cols-4 gap-1.5">
+                                {(showAllImages ? imageMessages : imageMessages.slice(0, 8)).map((imgMsg) => (
+                                  <img
+                                    key={imgMsg.id}
+                                    src={imgMsg.mediaUrl!}
+                                    alt="Attachment"
+                                    onClick={() => setPreviewImage(imgMsg.mediaUrl!)}
+                                    className="w-full h-14 object-cover rounded-lg border border-slate-200 cursor-pointer hover:opacity-80 transition shadow-2xs"
+                                  />
+                                ))}
                               </div>
-                              {item.reason && (
-                                <div className="p-1.5 rounded-lg bg-primary-50/70 border border-primary-100 text-[11px] text-slate-700 font-semibold leading-relaxed">
-                                  📝 “{item.reason}”
-                                </div>
+                              {imageMessages.length > 8 && (
+                                <button
+                                  onClick={() => setShowAllImages(!showAllImages)}
+                                  className="w-full py-1 text-center text-[11px] font-bold text-primary-600 hover:bg-primary-50 rounded-lg transition mt-2 cursor-pointer"
+                                >
+                                  {showAllImages ? 'Thu gọn' : `Xem tất cả (${imageMessages.length})`}
+                                </button>
                               )}
-                              <div className="text-[10px] text-slate-400 font-mono">
-                                {new Date(item.createdAt).toLocaleString('vi-VN', {
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                  day: '2-digit',
-                                  month: '2-digit',
-                                })}
-                              </div>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 2. Accordion File đính kèm */}
+                    <div className="p-3.5">
+                      <button
+                        onClick={() => setOpenFiles(!openFiles)}
+                        className="w-full flex items-center justify-between text-xs font-bold text-slate-700 hover:text-slate-900 transition cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2">
+                          <FileText className="w-4 h-4 text-sky-500" />
+                          <span>File đính kèm</span>
+                          <span className="px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold">
+                            {fileMessages.length}
+                          </span>
+                        </div>
+                        {openFiles ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                      </button>
+
+                      {openFiles && (
+                        <div className="mt-2.5">
+                          {fileMessages.length === 0 ? (
+                            <p className="text-[11px] text-slate-400 italic py-1">Chưa có file đính kèm nào</p>
+                          ) : (
+                            <div className="space-y-1.5">
+                              {fileMessages.map((fileMsg) => {
+                                const fileName = fileMsg.mediaUrl?.split('/').pop() || 'File đính kèm';
+                                const ext = fileName.split('.').pop()?.toUpperCase() || 'FILE';
+                                return (
+                                  <div key={fileMsg.id} className="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/70 hover:bg-slate-100 transition">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span className="px-1.5 py-0.5 rounded bg-primary-100 text-primary-700 text-[9px] font-extrabold shrink-0">
+                                        {ext}
+                                      </span>
+                                      <span className="text-[11px] font-semibold text-slate-700 truncate" title={fileName}>
+                                        {fileName}
+                                      </span>
+                                    </div>
+                                    <a
+                                      href={fileMsg.mediaUrl!}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="p-1 text-slate-400 hover:text-primary-600 transition shrink-0"
+                                      title="Tải xuống"
+                                    >
+                                      <Download className="w-3.5 h-3.5" />
+                                    </a>
+                                  </div>
+                                );
+                              })}
                             </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
+                          )}
+                        </div>
+                      )}
+                    </div>
 
-                {/* Accordion Zalo-Style Attachments (Ảnh/Video, File, Link) */}
-                <div className="divide-y divide-slate-100">
-                  {/* 1. Accordion Ảnh/Video */}
-                  <div className="p-3.5">
-                    <button
-                      onClick={() => setOpenImages(!openImages)}
-                      className="w-full flex items-center justify-between text-xs font-bold text-slate-700 hover:text-slate-900 transition cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2">
-                        <ImageIcon className="w-4 h-4 text-violet-500" />
-                        <span>Ảnh / Video</span>
-                        <span className="px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold">
-                          {imageMessages.length}
-                        </span>
-                      </div>
-                      {openImages ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
-                    </button>
+                    {/* 3. Accordion Link liên kết */}
+                    <div className="p-3.5">
+                      <button
+                        onClick={() => setOpenLinks(!openLinks)}
+                        className="w-full flex items-center justify-between text-xs font-bold text-slate-700 hover:text-slate-900 transition cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Link2 className="w-4 h-4 text-emerald-500" />
+                          <span>Link liên kết</span>
+                          <span className="px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold">
+                            {extractedLinks.length}
+                          </span>
+                        </div>
+                        {openLinks ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                      </button>
 
-                    {openImages && (
-                      <div className="mt-2.5">
-                        {imageMessages.length === 0 ? (
-                          <p className="text-[11px] text-slate-400 italic py-1">Chưa có ảnh/video nào</p>
-                        ) : (
-                          <>
-                            <div className="grid grid-cols-4 gap-1.5">
-                              {(showAllImages ? imageMessages : imageMessages.slice(0, 8)).map((imgMsg) => (
-                                <img
-                                  key={imgMsg.id}
-                                  src={imgMsg.mediaUrl!}
-                                  alt="Attachment"
-                                  onClick={() => setPreviewImage(imgMsg.mediaUrl!)}
-                                  className="w-full h-14 object-cover rounded-lg border border-slate-200 cursor-pointer hover:opacity-80 transition shadow-2xs"
-                                />
+                      {openLinks && (
+                        <div className="mt-2.5">
+                          {extractedLinks.length === 0 ? (
+                            <p className="text-[11px] text-slate-400 italic py-1">Chưa có link nào</p>
+                          ) : (
+                            <div className="space-y-1.5">
+                              {extractedLinks.map((linkItem) => (
+                                <a
+                                  key={linkItem.id}
+                                  href={linkItem.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/70 hover:bg-primary-50 transition group"
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <Globe className="w-3.5 h-3.5 text-slate-400 group-hover:text-primary-500 shrink-0" />
+                                    <div className="flex flex-col min-w-0">
+                                      <span className="text-[11px] font-bold text-slate-800 truncate group-hover:text-primary-600">
+                                        {linkItem.domain}
+                                      </span>
+                                      <span className="text-[9px] text-slate-400 truncate">{linkItem.url}</span>
+                                    </div>
+                                  </div>
+                                  <ExternalLink className="w-3 h-3 text-slate-400 group-hover:text-primary-500 shrink-0" />
+                                </a>
                               ))}
                             </div>
-                            {imageMessages.length > 8 && (
-                              <button
-                                onClick={() => setShowAllImages(!showAllImages)}
-                                className="w-full py-1 text-center text-[11px] font-bold text-primary-600 hover:bg-primary-50 rounded-lg transition mt-2 cursor-pointer"
-                              >
-                                {showAllImages ? 'Thu gọn' : `Xem tất cả (${imageMessages.length})`}
-                              </button>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    )}
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
-
-                  {/* 2. Accordion File đính kèm */}
-                  <div className="p-3.5">
-                    <button
-                      onClick={() => setOpenFiles(!openFiles)}
-                      className="w-full flex items-center justify-between text-xs font-bold text-slate-700 hover:text-slate-900 transition cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2">
-                        <FileText className="w-4 h-4 text-sky-500" />
-                        <span>File đính kèm</span>
-                        <span className="px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold">
-                          {fileMessages.length}
-                        </span>
-                      </div>
-                      {openFiles ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
-                    </button>
-
-                    {openFiles && (
-                      <div className="mt-2.5">
-                        {fileMessages.length === 0 ? (
-                          <p className="text-[11px] text-slate-400 italic py-1">Chưa có file đính kèm nào</p>
-                        ) : (
-                          <div className="space-y-1.5">
-                            {fileMessages.map((fileMsg) => {
-                              const fileName = fileMsg.mediaUrl?.split('/').pop() || 'File đính kèm';
-                              const ext = fileName.split('.').pop()?.toUpperCase() || 'FILE';
-                              return (
-                                <div key={fileMsg.id} className="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/70 hover:bg-slate-100 transition">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <span className="px-1.5 py-0.5 rounded bg-primary-100 text-primary-700 text-[9px] font-extrabold shrink-0">
-                                      {ext}
-                                    </span>
-                                    <span className="text-[11px] font-semibold text-slate-700 truncate" title={fileName}>
-                                      {fileName}
-                                    </span>
-                                  </div>
-                                  <a
-                                    href={fileMsg.mediaUrl!}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="p-1 text-slate-400 hover:text-primary-600 transition shrink-0"
-                                    title="Tải xuống"
-                                  >
-                                    <Download className="w-3.5 h-3.5" />
-                                  </a>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 3. Accordion Link liên kết */}
-                  <div className="p-3.5">
-                    <button
-                      onClick={() => setOpenLinks(!openLinks)}
-                      className="w-full flex items-center justify-between text-xs font-bold text-slate-700 hover:text-slate-900 transition cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2">
-                        <Link2 className="w-4 h-4 text-emerald-500" />
-                        <span>Link liên kết</span>
-                        <span className="px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold">
-                          {extractedLinks.length}
-                        </span>
-                      </div>
-                      {openLinks ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
-                    </button>
-
-                    {openLinks && (
-                      <div className="mt-2.5">
-                        {extractedLinks.length === 0 ? (
-                          <p className="text-[11px] text-slate-400 italic py-1">Chưa có link nào</p>
-                        ) : (
-                          <div className="space-y-1.5">
-                            {extractedLinks.map((linkItem) => (
-                              <a
-                                key={linkItem.id}
-                                href={linkItem.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/70 hover:bg-primary-50 transition group"
-                              >
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <Globe className="w-3.5 h-3.5 text-slate-400 group-hover:text-primary-500 shrink-0" />
-                                  <div className="flex flex-col min-w-0">
-                                    <span className="text-[11px] font-bold text-slate-800 truncate group-hover:text-primary-600">
-                                      {linkItem.domain}
-                                    </span>
-                                    <span className="text-[9px] text-slate-400 truncate">{linkItem.url}</span>
-                                  </div>
-                                </div>
-                                <ExternalLink className="w-3 h-3 text-slate-400 group-hover:text-primary-500 shrink-0" />
-                              </a>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                </>
+              ) : (
+                <div className="text-center py-10 text-slate-400 px-4">
+                  <Info className="w-8 h-8 text-slate-300 mx-auto mb-1 stroke-[1.5]" />
+                  <p className="text-xs font-semibold text-slate-600">Chưa chọn hội thoại</p>
                 </div>
-              </>
-            ) : (
-              <div className="text-center py-10 text-slate-400 px-4">
-                <Info className="w-8 h-8 text-slate-300 mx-auto mb-1 stroke-[1.5]" />
-                <p className="text-xs font-semibold text-slate-600">Chưa chọn hội thoại</p>
-              </div>
-            )}
-          </div>
-        </>
-      )}
+              )}
+            </div>
+          </>
+        )}
       </div>
       {/* Trash Management Modal */}
       {showTrashModal && (
@@ -4062,17 +4065,17 @@ export default function InboxPage() {
             prev.map((c) =>
               c.id === selectedConvData.id
                 ? {
-                    ...c,
-                    title: updatedCust.name || c.title,
+                  ...c,
+                  title: updatedCust.name || c.title,
+                  tagIds,
+                  customer: {
+                    ...(c.customer as any),
+                    name: updatedCust.name,
+                    phone: updatedCust.phone,
                     tagIds,
-                    customer: {
-                      ...(c.customer as any),
-                      name: updatedCust.name,
-                      phone: updatedCust.phone,
-                      tagIds,
-                      notes: updatedCust.notes,
-                    },
-                  }
+                    notes: updatedCust.notes,
+                  },
+                }
                 : c,
             ),
           );
