@@ -243,9 +243,6 @@ export default function ProfilePage() {
           {/* ── 1. HERO PROFILE CARD (Executive Banner Style) ──             */}
           {/* ═══════════════════════════════════════════════════════════════ */}
           <Card className="overflow-hidden rounded-3xl border border-border/80 bg-gradient-to-b from-card via-card to-card/90 shadow-sm">
-            {/* Top subtle decorative accent bar */}
-            <div className="h-2 w-full bg-gradient-to-r from-primary via-primary/80 to-amber-500/80" />
-
             <CardContent className="p-6 sm:p-8">
               <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
                 {/* Left: Avatar & Identity details */}
