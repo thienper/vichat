@@ -1,4 +1,4 @@
-# ViChat — Production stack.
+# ViChat — Production Docker Compose stack.
 #
 # Usage:
 #   1. cp .env.production.example .env.production   # then fill in real secrets
@@ -12,8 +12,9 @@
 name: vichat-prod
 
 services:
+  # ─── PostgreSQL 16 + pgvector ─────────────────────────────────────────
   postgres:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg17
     container_name: vichat-postgres
     restart: unless-stopped
     environment:
@@ -22,19 +23,34 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required in .env.production}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./backend/prisma/docker-init:/docker-entrypoint-initdb.d
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vichat} -d ${POSTGRES_DB:-vichat}"]
       interval: 10s
       timeout: 5s
       retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    networks:
+      - vichat-net
+    # Uncomment to expose Postgres to host for debugging:
     # ports:
     #   - "5432:5432"
 
+  # ─── Redis 7 ──────────────────────────────────────────────────────────
   redis:
     image: redis:7-alpine
     container_name: vichat-redis
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
+    command: >
+      redis-server
+      --appendonly yes
+      --maxmemory 96mb
+      --maxmemory-policy allkeys-lru
+      --save 60 1000
+      --save 300 100
     volumes:
       - redis_data:/data
     healthcheck:
@@ -42,7 +58,14 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    networks:
+      - vichat-net
 
+  # ─── NestJS Backend API ───────────────────────────────────────────────
   api:
     build:
       context: ./backend
@@ -54,27 +77,37 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    # All app config/secrets live in .env.production (DB creds use Docker hostnames).
     env_file:
       - .env.production
     environment:
       NODE_ENV: production
-      PORT: 3001
+      PORT: 3101
+      DATABASE_URL: postgresql://${POSTGRES_USER:-vichat}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-vichat}?schema=public
+      DIRECT_URL: postgresql://${POSTGRES_USER:-vichat}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-vichat}?schema=public
+      REDIS_URL: redis://redis:6379
+      BULLMQ_ENABLED: "true"
     ports:
-      - "3001:3001"
+      - "3101:3101"
+    deploy:
+      resources:
+        limits:
+          memory: 768M
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"const s=require('net').connect(3001,'127.0.0.1',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),2000)\""]
+      test: ["CMD-SHELL", "node -e \"const s=require('net').connect(3101,'127.0.0.1',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),2000)\""]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 30s
+    networks:
+      - vichat-net
 
+  # ─── Next.js Frontend ────────────────────────────────────────────────
   web:
     build:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?NEXT_PUBLIC_API_URL is required in .env.production}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.vichat.click}
     container_name: vichat-frontend
     restart: unless-stopped
     depends_on:
@@ -85,13 +118,53 @@ services:
       PORT: 3000
     ports:
       - "3000:3000"
+    deploy:
+      resources:
+        limits:
+          memory: 384M
     healthcheck:
       test: ["CMD-SHELL", "node -e \"const s=require('net').connect(3000,'127.0.0.1',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),2000)\""]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 20s
+    networks:
+      - vichat-net
+
+  # ─── Next.js Frontend Admin ──────────────────────────────────────────
+  admin:
+    build:
+      context: ./frontend-admin
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.vichat.click}
+    container_name: vichat-admin
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3002
+    ports:
+      - "3002:3002"
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"const s=require('net').connect(3002,'127.0.0.1',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),2000)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - vichat-net
 
 volumes:
   postgres_data:
   redis_data:
+
+networks:
+  vichat-net:
+    driver: bridge

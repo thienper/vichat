@@ -46,73 +46,9 @@ jobs:
             git reset --hard origin/$(git rev-parse --abbrev-ref HEAD)
 
             # -------------------------------------------------------------
-            # 1. BUILD BACKEND (NestJS)
+            # DOCKER PRODUCTION DEPLOYMENT
             # -------------------------------------------------------------
-            echo "⚙️ Building Backend..."
-            cd backend
-            npm install --silent
-            
-            echo "🗄️ Running Prisma Generate & Migrations..."
-            npx prisma generate
-            npx prisma migrate deploy || true
+            echo "🐳 Deploying with Docker Compose..."
+            bash scripts/deploy.sh
 
-            echo "📦 Compiling NestJS Code (Clean Build)..."
-            rm -rf dist tsconfig.build.tsbuildinfo tsconfig.tsbuildinfo
-            npm run build
-            # Giải phóng RAM sau khi build backend xong
-            sync && echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null 2>&1 || true
-            cd ..
-
-            # -------------------------------------------------------------
-            # 2. BUILD FRONTEND (Next.js)
-            # -------------------------------------------------------------
-            echo "⚙️ Building Frontend (Next.js)..."
-            cd frontend
-            npm install --silent
-
-            echo "📦 Compiling Next.js Application..."
-            npm run build
-            # Giải phóng RAM sau khi build frontend xong
-            sync && echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null 2>&1 || true
-            cd ..
-
-            # -------------------------------------------------------------
-            # 3. BUILD FRONTEND ADMIN (Next.js)
-            # -------------------------------------------------------------
-            echo "⚙️ Building Frontend Admin (Next.js)..."
-            cd frontend-admin
-            npm install --silent
-
-            echo "📦 Compiling Next.js Admin Application..."
-            npm run build
-            cd ..
-
-            # -------------------------------------------------------------
-            # 4. RELOAD PM2 SERVICES
-            # -------------------------------------------------------------
-            echo "🔄 Reloading PM2 services..."
-            if pm2 describe vichat-backend > /dev/null 2>&1; then
-              pm2 reload vichat-backend --update-env
-            else
-              pm2 start backend/dist/main.js --name "vichat-backend"
-            fi
-
-            if pm2 describe vichat-frontend > /dev/null 2>&1; then
-              pm2 reload vichat-frontend --update-env
-            else
-              (cd frontend && pm2 start npm --name "vichat-frontend" -- start)
-            fi
-
-            if pm2 describe vichat-frontend-admin > /dev/null 2>&1; then
-              pm2 reload vichat-frontend-admin --update-env
-            else
-              (cd frontend-admin && pm2 start npm --name "vichat-frontend-admin" -- start -- -p 3002)
-            fi
-
-            # Save PM2 process list
-            pm2 save
-
-            echo "📊 PM2 Current Status:"
-            pm2 status
-
-            echo "🎉 Deployment completed successfully!"
+            echo "🎉 Docker Deployment completed successfully!"

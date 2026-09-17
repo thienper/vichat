@@ -1,0 +1,49 @@
+# ViChat — Local Infrastructure (PostgreSQL 17 + pgvector & Redis 7)
+# Use this when running Backend, Frontend, and Admin directly on your local machine with hot-reload.
+#
+# Usage:
+#   docker compose -f docker-compose.local.yml up -d
+#   docker compose -f docker-compose.local.yml down
+
+name: vichat-local-infra
+
+services:
+  # ─── PostgreSQL 17 + pgvector ─────────────────────────────────────────
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: vichat-local-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-vichat}
+      POSTGRES_USER: ${POSTGRES_USER:-vichat}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vichat_secret_2026}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_local_data:/var/lib/postgresql/data
+      - ./backend/prisma/docker-init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vichat} -d ${POSTGRES_DB:-vichat}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ─── Redis 7 ──────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: vichat-local-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_local_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  postgres_local_data:
+  redis_local_data:

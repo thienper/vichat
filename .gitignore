@@ -61,9 +61,10 @@ logs/
 prisma/*.db
 prisma/*.db-journal
 
-# Docker data volumes
+# Docker data volumes & Backups
 postgres_data/
 redis_data/
+backups/
 
 # Session & temporary cache
 zalo_session/
