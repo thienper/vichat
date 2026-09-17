@@ -104,8 +104,8 @@ describe('PushController', () => {
       'https://fcm.googleapis.com/fcm/send/android-1',
     ]);
     mockPushService.sendPayloadlessDiag
-      .mockResolvedValueOnce(201)
-      .mockResolvedValueOnce(201);
+      .mockResolvedValueOnce({ httpCode: 201 })
+      .mockResolvedValueOnce({ httpCode: 201 });
 
     const result = await controller.testPush(mockUser, {
       title: 'Custom Title',
@@ -124,7 +124,7 @@ describe('PushController', () => {
     mockPushService.getUserEndpoints.mockResolvedValue([
       'https://web.push.apple.com/sub/ios-1',
     ]);
-    mockPushService.sendPayloadlessDiag.mockResolvedValue(403);
+    mockPushService.sendPayloadlessDiag.mockResolvedValue({ httpCode: 403, error: 'Forbidden' });
 
     const result = await controller.testPush(mockUser, {});
 

@@ -115,10 +115,11 @@ export class PushController {
     // Gửi payloadless push SONG SONG tới các endpoint, trả HTTP code THẬT (giống Zenbox SendPayloadlessDiag)
     const diagResults = await Promise.all(
       endpoints.map(async (endpoint) => {
-        const httpCode = await this.pushService.sendPayloadlessDiag(endpoint);
+        const diag = await this.pushService.sendPayloadlessDiag(endpoint);
         return {
           endpoint: endpoint.slice(0, 60) + '...',
-          httpCode,
+          httpCode: diag.httpCode,
+          error: diag.error,
         };
       }),
     );

@@ -24,6 +24,7 @@ export interface PushTestResponse {
   diagnostics?: Array<{
     endpoint: string;
     httpCode: number;
+    error?: string;
   }>;
 }
 
