@@ -2,13 +2,14 @@ import { Injectable, Logger, OnModuleInit, Inject, forwardRef, Optional } from '
 import { InjectQueue } from '@nestjs/bull';
 import type { Queue } from 'bull';
 import { ConfigService } from '@nestjs/config';
-import { TelegramClient } from 'telegram';
+import { TelegramClient, Api } from 'telegram';
 import { StringSession } from 'telegram/sessions';
-import { NewMessage } from 'telegram/events';
+import { NewMessage, Raw } from 'telegram/events';
 import { PrismaService } from '../../../infra/prisma.service';
 import { R2Service } from '../../../infra/r2.service';
 import { MediaSignService } from '../../../infra/media-sign.service';
 import { InboxService } from '../../inbox/inbox.service';
+import { InboxGateway } from '../../inbox/inbox.gateway';
 import { WEBHOOK_INGEST_QUEUE, WEBHOOK_JOB } from '../../../infra/queue/queue.constants';
 
 /** Khoảng thời gian kiểm tra kết nối Telegram và tự động reconnect (ms) */
@@ -43,6 +44,13 @@ export class TelegramListenerService implements OnModuleInit {
     private readonly configService: ConfigService,
     @Inject(forwardRef(() => InboxService))
     private readonly inboxService: InboxService,
+    /**
+     * Phase 2 (Webhook Production Architecture): emit message_status 'read' khi nhận
+     * UpdateReadHistoryOutbox (PM) hoặc UpdateReadChannelOutbox (group) từ Telegram.
+     * forwardRef tránh circular dep ChannelModule ↔ InboxModule.
+     */
+    @Inject(forwardRef(() => InboxGateway))
+    private readonly inboxGateway: InboxGateway,
     /**
      * Phase 1.5 (Plan B): webhook-ingest queue. Listener enqueue thay vì gọi
      * trực tiếp inboxService.receiveInboundMessage — restart-safe + retry/DLQ.
@@ -80,6 +88,52 @@ export class TelegramListenerService implements OnModuleInit {
    */
   isClientActive(channelId: string): boolean {
     return this.getActiveClient(channelId) !== null;
+  }
+
+  /**
+   * Phase 2 (Webhook Production Architecture): xử lý read receipt từ Telegram
+   * (UpdateReadHistoryOutbox cho PM, UpdateReadChannelOutbox cho group).
+   *
+   * Map `maxId` (Telegram message id) → DB Message row → update status='read'
+   * + readAt + deliveredAt timestamps → emit WS `message_status`.
+   *
+   * 'sent' đã imply 'delivered' cho Telegram (GramJS sendMessage ack = đã tới
+   * Telegram server), nên đây là chuyển trạng thái từ 'sent' (hoặc 'delivered'
+   * nếu trước đó có handler) lên 'read' — KHÔNG có 'delivered' event riêng.
+   *
+   * Idempotent: skip nếu status đã là 'read'.
+   */
+  async handleTelegramReadReceipt(channel: any, remoteId: string): Promise<void> {
+    if (!remoteId) return;
+    try {
+      const msg = await this.inboxService.findOutboundMessageByRemoteId(
+        channel.tenantId,
+        'telegram',
+        remoteId,
+      );
+      if (!msg) return;
+      if (msg.status === 'read') return;
+      const now = new Date();
+      await this.prisma.message.update({
+        where: { id: msg.id },
+        data: {
+          status: 'read',
+          readAt: now,
+          // Set deliveredAt = readAt nếu trước đó chỉ ở 'sent' để query
+          // "đã delivered" không bỏ sót.
+          deliveredAt: now,
+        },
+      });
+      this.inboxGateway.emitMessageStatus(channel.tenantId, {
+        messageId: msg.id,
+        conversationId: msg.conversationId,
+        status: 'read',
+      });
+    } catch (err) {
+      this.logger.warn(
+        `[Telegram Listener] handleTelegramReadReceipt error (remoteId=${remoteId}): ${err instanceof Error ? err.message : err}`,
+      );
+    }
   }
 
   /**
@@ -715,6 +769,32 @@ export class TelegramListenerService implements OnModuleInit {
           }
         })();
       }, new NewMessage({}));
+
+      // ─────────────────── Phase 2: Telegram read receipts ───────────────────
+      // GramJS event:
+      //   - UpdateReadHistoryOutbox: ai đó đọc tin mình gửi trong PM (peer = userId).
+      //   - UpdateReadChannelOutbox: ai đó đọc tin mình gửi trong group/channel.
+      // 'sent' đã imply 'delivered' cho TG (GramJS sendMessage ack = đã tới TG server),
+      // nên chỉ wire 'read'. UpdateReadHistoryInbox / UpdateReadChannelInbox bỏ qua
+      // vì đó là "mình đọc inbox" (FE-driven), không phải receipt từ người khác.
+      client.addEventHandler(async (update: any) => {
+        try {
+          let maxId: number | undefined;
+          if (update instanceof Api.UpdateReadHistoryOutbox) {
+            maxId = update.maxId;
+          } else if (update instanceof Api.UpdateReadChannelOutbox) {
+            maxId = update.maxId;
+          } else {
+            return;
+          }
+          if (maxId == null) return;
+          await this.handleTelegramReadReceipt(channel, String(maxId));
+        } catch (err) {
+          this.logger.warn(
+            `[Telegram Listener] read receipt error: ${err instanceof Error ? err.message : err}`,
+          );
+        }
+      }, new Raw({}));
 
       this.logger.log(`Đã kích hoạt bộ lắng nghe Telegram cho tài khoản: ${channel.name} (${channel.uid})`);
     } catch (err) {
