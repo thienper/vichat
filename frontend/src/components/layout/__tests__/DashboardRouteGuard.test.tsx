@@ -24,6 +24,10 @@ describe('DashboardRouteGuard Component', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.spyOn(React, 'useMemo').mockImplementation((fn: () => unknown) => fn());
+    jest.spyOn(React, 'useCallback').mockImplementation(((fn: unknown) => fn) as never);
+    jest.spyOn(React, 'useRef').mockImplementation(((init: unknown) => ({ current: init })) as never);
+    jest.spyOn(React, 'useState').mockImplementation(((init: unknown) => [typeof init === 'function' ? (init as () => unknown)() : init, jest.fn()]) as never);
+    jest.spyOn(React, 'useEffect').mockImplementation(() => {});
   });
 
   afterEach(() => {

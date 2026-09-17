@@ -28,16 +28,13 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
   const pathname = usePathname();
   const isHome = isLandingPage !== undefined ? isLandingPage : pathname === '/';
 
-  const [isLoggedIn, setIsLoggedIn] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return AuthService.isAuthenticated();
-    }
-    return false;
-  });
+  const [mounted, setMounted] = useState(false);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [featuresDropdownOpen, setFeaturesDropdownOpen] = useState(false);
 
   useEffect(() => {
+    setMounted(true);
     setIsLoggedIn(AuthService.isAuthenticated());
   }, []);
 

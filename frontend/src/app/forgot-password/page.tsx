@@ -74,33 +74,47 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="relative min-h-screen bg-background text-foreground font-sans antialiased flex flex-col justify-between overflow-x-hidden transition-colors duration-200">
+    <div className="relative min-h-screen text-slate-900 dark:text-slate-100 font-sans antialiased flex flex-col justify-between overflow-x-hidden transition-colors duration-200">
       
-      {/* Background Decorative Mesh Orbs */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-        <div className="absolute -top-40 -left-40 w-[500px] h-[500px] bg-primary/10 rounded-full blur-[140px]" />
-        <div className="absolute top-1/3 -right-40 w-[450px] h-[450px] bg-sky-500/10 rounded-full blur-[140px]" />
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,#80808008_1px,transparent_1px),linear-gradient(to_bottom,#80808008_1px,transparent_1px)] bg-[size:28px_28px]" />
-      </div>
+      {/* ================= LIGHT MODE BACKGROUND IMAGE ================= */}
+      <div
+        className="fixed inset-0 bg-cover bg-center bg-no-repeat pointer-events-none z-0 block dark:hidden transition-opacity duration-300"
+        style={{
+          backgroundImage: 'url(/images/background-auth.png)',
+        }}
+      />
 
-      <header className="relative z-10 px-6 py-5 max-w-7xl mx-auto w-full flex items-center justify-between">
-        <Link href="/" className="flex items-center gap-3 no-underline group">
-          <div className="w-9 h-9 rounded-xl flex items-center justify-center overflow-hidden shrink-0 group-hover:scale-105 transition-transform">
+      {/* ================= DARK MODE BACKGROUND IMAGE ================= */}
+      <div
+        className="fixed inset-0 bg-cover bg-center bg-no-repeat pointer-events-none z-0 hidden dark:block transition-opacity duration-300"
+        style={{
+          backgroundImage: 'url(/images/background-auth-dark.png)',
+        }}
+      />
+
+      <header className="relative z-10 px-6 py-5 max-w-6xl mx-auto w-full flex items-center justify-between">
+        <Link href="/" className="flex items-center gap-2.5 no-underline group bg-white/80 dark:bg-slate-900/80 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-slate-200/80 dark:border-slate-800 shadow-xs">
+          <div className="w-7 h-7 rounded-xl flex items-center justify-center overflow-hidden shrink-0 group-hover:scale-105 transition-transform">
             <img
               src="/images/logo-vichat-Photoroom.png"
               alt="ViChat Logo"
               className="w-full h-full object-contain"
             />
           </div>
-          <span className="font-bold text-base text-foreground tracking-tight">
+          <span className="font-semibold text-sm text-slate-900 dark:text-white tracking-normal">
             ViChat
           </span>
+          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+            v2.0
+          </span>
         </Link>
-        <ThemeToggle />
+        <div className="flex items-center gap-3 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md p-1 rounded-full border border-slate-200/80 dark:border-slate-800 shadow-xs">
+          <ThemeToggle />
+        </div>
       </header>
 
-      <main className="relative z-10 flex-1 flex items-center justify-center p-4 sm:p-6 my-2">
-        <div className="max-w-[480px] w-full bg-card/95 backdrop-blur-2xl rounded-3xl border border-border shadow-2xl p-7 sm:p-9 space-y-6">
+      <main className="relative z-10 flex-1 flex items-center justify-center p-4 sm:p-6 my-4">
+        <div className="max-w-[480px] sm:max-w-[500px] w-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-[28px] border border-white/80 dark:border-slate-800/90 shadow-2xl shadow-purple-950/15 p-7 sm:p-9 space-y-6">
           <div className="space-y-1.5 text-left">
             <Link
               href="/login"
@@ -239,8 +253,16 @@ export default function ForgotPasswordPage() {
         </div>
       </main>
 
-      <footer className="relative z-10 px-6 py-4 max-w-7xl mx-auto w-full text-center text-xs text-muted-foreground font-mono">
-        © 2026 ViChat SaaS Platform. All rights reserved.
+      {/* Bottom Footer */}
+      <footer className="relative z-10 px-6 py-4 max-w-6xl mx-auto w-full flex flex-col sm:flex-row items-center justify-between text-xs text-slate-600 dark:text-slate-300 gap-2">
+        <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-md px-3 py-1 rounded-full border border-slate-200/60 dark:border-slate-800/60">
+          © 2026 ViChat SaaS Platform. All rights reserved.
+        </div>
+        <div className="flex items-center gap-4 text-xs bg-white/70 dark:bg-slate-900/70 backdrop-blur-md px-3 py-1 rounded-full border border-slate-200/60 dark:border-slate-800/60">
+          <Link href="/policy" className="hover:text-primary transition font-medium">Điều khoản &amp; Bảo mật</Link>
+          <span>·</span>
+          <span>Hỗ trợ kỹ thuật 24/7</span>
+        </div>
       </footer>
     </div>
   );

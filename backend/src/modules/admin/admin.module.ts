@@ -21,6 +21,7 @@ import { AdminSystemService } from './system/admin-system.service';
 import { AdminTicketService } from './ticket/admin-ticket.service';
 import { AdminAiTemplateService } from './ai-template/admin-ai-template.service';
 import { AdminDemoBookingService } from './demo-booking/admin-demo-booking.service';
+import { AdminBlogService } from './blog/admin-blog.service';
 
 // Controllers
 import { AdminAuditLogController } from './audit-log/admin-audit-log.controller';
@@ -46,6 +47,7 @@ import {
 } from './ai-template/ai-template-client.controller';
 import { AdminDemoBookingController } from './demo-booking/admin-demo-booking.controller';
 import { DemoBookingClientController } from './demo-booking/demo-booking-client.controller';
+import { AdminBlogController } from './blog/admin-blog.controller';
 
 @Module({
   imports: [
@@ -77,6 +79,7 @@ import { DemoBookingClientController } from './demo-booking/demo-booking-client.
     AiTemplateClientController,
     AdminDemoBookingController,
     DemoBookingClientController,
+    AdminBlogController,
   ],
   providers: [
     MailerService,
@@ -95,6 +98,7 @@ import { DemoBookingClientController } from './demo-booking/demo-booking-client.
     AdminAiTemplateService,
     R2Service,
     AdminDemoBookingService,
+    AdminBlogService,
   ],
   exports: [
     AdminAuthService,
@@ -102,6 +106,7 @@ import { DemoBookingClientController } from './demo-booking/demo-booking-client.
     AdminNotificationService,
     AdminAiTemplateService,
     AdminDemoBookingService,
+    AdminBlogService,
   ],
 })
 export class AdminModule {}
