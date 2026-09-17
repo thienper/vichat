@@ -2,19 +2,14 @@
 
 import { useState } from 'react';
 import {
-  AlertTriangle,
-  CheckCircle2,
   Clock3,
   Globe,
   Laptop,
   Loader2,
   LogOut,
-  MapPin,
   Monitor,
-  ShieldAlert,
   ShieldCheck,
   Smartphone,
-  Trash2,
 } from 'lucide-react';
 import {
   AlertDialog,
@@ -36,19 +31,15 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import type { UserSession } from '@/services/auth.service';
+import { maskIp } from '@/lib/network';
 
 interface ProfileSessionSecurityProps {
   sessions: UserSession[];
   loading: boolean;
-  hasMore?: boolean;
-  loadingMore?: boolean;
   revokingSessionId: string | null;
-  deletingSessionId: string | null;
-  deletingExpiredSessions: boolean;
+  revokingAllOther: boolean;
   onRevokeSession: (session: UserSession) => Promise<void>;
-  onDeleteExpiredSession: (session: UserSession) => Promise<void>;
-  onDeleteAllExpiredSessions: () => Promise<void>;
-  onLoadMore?: () => Promise<void>;
+  onRevokeAllOtherSessions: () => Promise<void>;
 }
 
 function formatRelativeTime(value?: string | null): string {
@@ -115,61 +106,40 @@ function getDeviceMeta(session: UserSession): {
 export function ProfileSessionSecurity({
   sessions,
   loading,
-  hasMore = false,
-  loadingMore = false,
   revokingSessionId,
-  deletingSessionId,
-  deletingExpiredSessions,
+  revokingAllOther,
   onRevokeSession,
-  onDeleteExpiredSession,
-  onDeleteAllExpiredSessions,
-  onLoadMore,
+  onRevokeAllOtherSessions,
 }: ProfileSessionSecurityProps) {
   const [sessionToRevoke, setSessionToRevoke] = useState<UserSession | null>(null);
-  const [sessionToDelete, setSessionToDelete] = useState<UserSession | null>(null);
-  const [confirmClearExpiredOpen, setConfirmClearExpiredOpen] = useState(false);
+  const [confirmSignOutOthersOpen, setConfirmSignOutOthersOpen] = useState(false);
 
-  const activeSessions = sessions.filter((s) => s.status === 'active' || s.isCurrent);
-  const inactiveSessions = sessions.filter((s) => s.status !== 'active' && !s.isCurrent);
-  const hasExpiredToDelete = inactiveSessions.some(
-    (s) => s.canDelete || s.status === 'expired' || s.status === 'revoked'
-  );
+  // Only ACTIVE sessions reach this component (backend already filters).
+  // Still sort them so the user's own device is rendered first.
+  const sortedSessions = [...sessions].sort((a, b) => {
+    if (a.isCurrent && !b.isCurrent) return -1;
+    if (!a.isCurrent && b.isCurrent) return 1;
+    return new Date(b.lastSeenAt || b.createdAt).getTime()
+      - new Date(a.lastSeenAt || a.createdAt).getTime();
+  });
+
+  const otherSessions = sortedSessions.filter((s) => !s.isCurrent);
 
   return (
     <Card className="rounded-2xl border-border/70 bg-card shadow-xs">
       <CardHeader className="border-b border-border/50 bg-muted/20 pb-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-              <ShieldCheck className="h-4 w-4" />
-            </div>
-            <div>
-              <CardTitle className="text-base font-bold text-foreground">
-                Thiết bị & Phiên đăng nhập
-              </CardTitle>
-              <CardDescription className="text-xs text-muted-foreground">
-                Quản lý và kiểm soát các thiết bị đang đăng nhập tài khoản của bạn
-              </CardDescription>
-            </div>
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+            <ShieldCheck className="h-4 w-4" />
           </div>
-
-          {hasExpiredToDelete && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={deletingExpiredSessions}
-              onClick={() => setConfirmClearExpiredOpen(true)}
-              className="h-8 gap-1.5 rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground"
-            >
-              {deletingExpiredSessions ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Trash2 className="h-3.5 w-3.5" />
-              )}
-              Dọn dẹp phiên cũ
-            </Button>
-          )}
+          <div>
+            <CardTitle className="text-base font-bold text-foreground">
+              Thiết bị & Phiên đăng nhập
+            </CardTitle>
+            <CardDescription className="text-xs text-muted-foreground">
+              Các thiết bị hiện đang đăng nhập tài khoản của bạn. Phiên cũ được dọn dẹp tự động.
+            </CardDescription>
+          </div>
         </div>
       </CardHeader>
 
@@ -181,179 +151,128 @@ export function ProfileSessionSecurity({
               Đang tải danh sách thiết bị...
             </p>
           </div>
-        ) : sessions.length === 0 ? (
+        ) : sortedSessions.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border/80 py-10 text-center">
             <Monitor className="h-8 w-8 text-muted-foreground/50" />
             <p className="mt-2 text-sm font-semibold text-foreground">
-              Chưa có dữ liệu phiên đăng nhập
+              Chưa có phiên đăng nhập nào
             </p>
             <p className="text-xs text-muted-foreground">
-              Các phiên đăng nhập của bạn sẽ xuất hiện tại đây.
+              Các thiết bị đang đăng nhập sẽ hiển thị tại đây.
             </p>
           </div>
         ) : (
-          <div className="space-y-4">
-            {/* Active Sessions List */}
-            <div className="space-y-3">
-              <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                Đang hoạt động ({activeSessions.length})
-              </div>
-
-              {activeSessions.map((session) => {
-                const device = getDeviceMeta(session);
-                const DeviceIcon = device.icon;
-                const isRevoking = revokingSessionId === session.id;
-
-                return (
-                  <div
-                    key={session.id}
-                    className={`flex flex-col gap-3 rounded-xl border p-4 transition-all sm:flex-row sm:items-center sm:justify-between ${
-                      session.isCurrent
-                        ? 'border-emerald-500/30 bg-emerald-500/5 dark:bg-emerald-950/15'
-                        : 'border-border/70 bg-card hover:bg-muted/30'
-                    }`}
-                  >
-                    <div className="flex items-start gap-3.5">
-                      <div
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                          session.isCurrent
-                            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                            : 'bg-muted text-muted-foreground'
-                        }`}
-                      >
-                        <DeviceIcon className="h-5 w-5" />
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-bold text-foreground">
-                            {device.name}
-                          </span>
-                          {session.isCurrent && (
-                            <Badge
-                              variant="outline"
-                              className="h-5 border-emerald-500/40 bg-emerald-500/10 px-2 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300"
-                            >
-                              <span className="mr-1 h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                              Thiết bị này
-                            </Badge>
-                          )}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground font-medium">
-                          {session.ip && (
-                            <span className="flex items-center gap-1">
-                              <Globe className="h-3 w-3" />
-                              {session.ip}
-                            </span>
-                          )}
-                          <span className="flex items-center gap-1">
-                            <Clock3 className="h-3 w-3" />
-                            {session.lastSeenAt
-                              ? `Hoạt động ${formatRelativeTime(session.lastSeenAt)}`
-                              : `Tạo ${formatRelativeTime(session.createdAt)}`}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {!session.isCurrent && session.canRevoke && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={isRevoking}
-                        onClick={() => setSessionToRevoke(session)}
-                        className="h-8 shrink-0 rounded-lg text-xs font-bold text-destructive hover:bg-destructive/10 hover:text-destructive self-end sm:self-center"
-                      >
-                        {isRevoking ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <LogOut className="h-3.5 w-3.5 mr-1" />
-                        )}
-                        Đăng xuất
-                      </Button>
-                    )}
-                  </div>
-                );
-              })}
+          <div className="space-y-3">
+            <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
+              Đang hoạt động ({sortedSessions.length})
             </div>
 
-            {/* Expired / Inactive Sessions List */}
-            {inactiveSessions.length > 0 && (
-              <div className="space-y-3 pt-3 border-t border-border/50">
-                <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                  Lịch sử phiên cũ ({inactiveSessions.length})
-                </div>
+            {sortedSessions.map((session) => {
+              const device = getDeviceMeta(session);
+              const DeviceIcon = device.icon;
+              const isRevoking = revokingSessionId === session.id;
 
-                {inactiveSessions.map((session) => {
-                  const device = getDeviceMeta(session);
-                  const DeviceIcon = device.icon;
-                  const isDeleting = deletingSessionId === session.id;
-
-                  return (
+              return (
+                <div
+                  key={session.id}
+                  className={`flex flex-col gap-3 rounded-xl border p-4 transition-all sm:flex-row sm:items-center sm:justify-between ${
+                    session.isCurrent
+                      ? 'border-emerald-500/30 bg-emerald-500/5 dark:bg-emerald-950/15'
+                      : 'border-border/70 bg-card hover:bg-muted/30'
+                  }`}
+                >
+                  <div className="flex items-start gap-3.5">
                     <div
-                      key={session.id}
-                      className="flex items-center justify-between rounded-xl border border-border/50 bg-muted/20 p-3.5 text-muted-foreground opacity-75 transition-opacity hover:opacity-100"
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                        session.isCurrent
+                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-muted text-muted-foreground'
+                      }`}
                     >
-                      <div className="flex items-center gap-3">
-                        <DeviceIcon className="h-4 w-4 shrink-0" />
-                        <div className="space-y-0.5">
-                          <div className="text-xs font-semibold text-foreground">
-                            {device.name}
-                          </div>
-                          <div className="text-[11px] text-muted-foreground">
-                            {session.ip || 'IP không xác định'} •{' '}
-                            {session.status === 'revoked' ? 'Đã thu hồi' : 'Đã hết hạn'}
-                          </div>
-                        </div>
+                      <DeviceIcon className="h-5 w-5" />
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-foreground">
+                          {device.name}
+                        </span>
+                        {session.isCurrent && (
+                          <Badge
+                            variant="outline"
+                            className="h-5 border-emerald-500/40 bg-emerald-500/10 px-2 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300"
+                          >
+                            <span className="mr-1 h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                            Thiết bị này
+                          </Badge>
+                        )}
                       </div>
 
-                      {session.canDelete && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          disabled={isDeleting}
-                          onClick={() => setSessionToDelete(session)}
-                          className="h-7 w-7 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                          title="Xóa phiên"
-                        >
-                          {isDeleting ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <Trash2 className="h-3.5 w-3.5" />
-                          )}
-                        </Button>
-                      )}
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground font-medium">
+                        {session.ip && (
+                          <span className="flex items-center gap-1" title={session.ip}>
+                            <Globe className="h-3 w-3" />
+                            {maskIp(session.ip)}
+                          </span>
+                        )}
+                        <span className="flex items-center gap-1">
+                          <Clock3 className="h-3 w-3" />
+                          {session.lastSeenAt
+                            ? `Hoạt động ${formatRelativeTime(session.lastSeenAt)}`
+                            : `Tạo ${formatRelativeTime(session.createdAt)}`}
+                        </span>
+                      </div>
                     </div>
-                  );
-                })}
+                  </div>
 
-                {hasMore && onLoadMore && (
-                  <div className="flex justify-center pt-1">
+                  {!session.isCurrent && session.canRevoke && (
                     <Button
                       type="button"
-                      variant="outline"
+                      variant="ghost"
                       size="sm"
-                      disabled={loadingMore}
-                      onClick={onLoadMore}
-                      className="h-8 gap-1.5 rounded-xl text-xs font-semibold"
+                      disabled={isRevoking}
+                      onClick={() => setSessionToRevoke(session)}
+                      className="h-8 shrink-0 rounded-lg text-xs font-bold text-destructive hover:bg-destructive/10 hover:text-destructive self-end sm:self-center"
                     >
-                      {loadingMore ? (
+                      {isRevoking ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : null}
-                      Xem thêm phiên cũ
+                      ) : (
+                        <LogOut className="h-3.5 w-3.5 mr-1" />
+                      )}
+                      Đăng xuất
                     </Button>
-                  </div>
-                )}
+                  )}
+                </div>
+              );
+            })}
+
+            {otherSessions.length > 0 && (
+              <div className="pt-3 mt-3 border-t border-border/50">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={revokingAllOther}
+                  onClick={() => setConfirmSignOutOthersOpen(true)}
+                  className="h-9 w-full gap-2 rounded-xl border-destructive/30 text-xs font-bold text-destructive hover:bg-destructive/10 hover:text-destructive"
+                >
+                  {revokingAllOther ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <LogOut className="h-3.5 w-3.5" />
+                  )}
+                  Đăng xuất khỏi tất cả thiết bị khác ({otherSessions.length})
+                </Button>
+                <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                  Phiên của thiết bị này sẽ được giữ nguyên — bạn vẫn tiếp tục đăng nhập tại đây.
+                </p>
               </div>
             )}
           </div>
         )}
       </CardContent>
 
-      {/* Confirmation Dialog for Revoking Session */}
+      {/* Per-device confirmation */}
       <AlertDialog
         open={Boolean(sessionToRevoke)}
         onOpenChange={(open) => !open && setSessionToRevoke(null)}
@@ -364,7 +283,7 @@ export function ProfileSessionSecurity({
               Đăng xuất khỏi thiết bị này?
             </AlertDialogTitle>
             <AlertDialogDescription className="text-xs text-muted-foreground">
-              Thiết bị này sẽ bị ngắt kết nối ngay lập tức và cần đăng nhập lại để tiếp tục sử dụng.
+              Thiết bị được chọn sẽ bị ngắt kết nối ngay lập tức và cần đăng nhập lại để tiếp tục sử dụng.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -386,18 +305,19 @@ export function ProfileSessionSecurity({
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Confirmation Dialog for Clearing All Expired Sessions */}
+      {/* Sign-out-others confirmation */}
       <AlertDialog
-        open={confirmClearExpiredOpen}
-        onOpenChange={setConfirmClearExpiredOpen}
+        open={confirmSignOutOthersOpen}
+        onOpenChange={setConfirmSignOutOthersOpen}
       >
         <AlertDialogContent className="rounded-2xl">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-base font-bold text-foreground">
-              Dọn dẹp toàn bộ phiên cũ?
+              Đăng xuất khỏi tất cả thiết bị khác?
             </AlertDialogTitle>
             <AlertDialogDescription className="text-xs text-muted-foreground">
-              Toàn bộ lịch sử các phiên đăng nhập đã hết hạn hoặc đã thu hồi sẽ bị xóa vĩnh viễn khỏi danh sách.
+              Tất cả {otherSessions.length} phiên đang hoạt động trên các thiết bị khác sẽ bị thu hồi ngay lập tức.
+              Phiên của thiết bị này được giữ nguyên — bạn không cần đăng nhập lại.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -406,12 +326,12 @@ export function ProfileSessionSecurity({
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                onDeleteAllExpiredSessions();
-                setConfirmClearExpiredOpen(false);
+                onRevokeAllOtherSessions();
+                setConfirmSignOutOthersOpen(false);
               }}
-              className="h-9 rounded-xl bg-primary text-primary-foreground text-xs font-bold"
+              className="h-9 rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90 text-xs font-bold"
             >
-              Xác nhận xóa
+              Đăng xuất tất cả
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

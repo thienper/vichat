@@ -11,6 +11,7 @@ import { MediaSignService } from '../../infra/media-sign.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { getEffectivePermissions } from '../staff/permissions.constant';
+import { revokeAllOtherTokens } from '../../shared/utils/refresh-token.util';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 
@@ -174,102 +175,57 @@ export class UserService {
     return this.requireProfile(userId);
   }
 
+  /**
+   * List the user's ACTIVE refresh-token sessions. Inactive sessions (revoked
+   * or expired) are intentionally hidden — the security screen follows the
+   * Google/GitHub pattern (only "where you are signed in"), and the cleanup
+   * cron (`user.cron.ts`) prunes expired rows out of the DB on a daily basis.
+   */
   async listSessions(
     userId: string,
     currentSessionId?: string,
-    options: { limit?: number; cursor?: string } = {},
-  ): Promise<{ sessions: UserSessionListItem[]; nextCursor: string | null }> {
-    const limit = Math.min(Math.max(options.limit ?? 50, 1), 100);
-    const cursor = options.cursor;
+  ): Promise<UserSessionListItem[]> {
     const now = new Date();
-    const SESSION_SELECT = {
-      id: true,
-      sessionId: true,
-      createdAt: true,
-      expiresAt: true,
-      revokedAt: true,
-      userAgent: true,
-      ip: true,
-    } as const;
-
-    // 1. Active records — always returned in full (typically <10 devices/user).
     const activeRecords = (await this.prisma.refreshToken.findMany({
       where: { userId, revokedAt: null, expiresAt: { gt: now } },
       orderBy: { createdAt: 'desc' },
-      select: SESSION_SELECT,
-    })) as UserSessionRecord[];
-
-    // 2. Inactive records — cursor paginated on id (sibling-id order matches
-    //    `createdAt DESC` because the `(userId, createdAt)` index is used).
-    const inactivePage = (await this.prisma.refreshToken.findMany({
-      where: {
-        userId,
-        OR: [{ revokedAt: { not: null } }, { expiresAt: { lte: now } }],
+      select: {
+        id: true,
+        sessionId: true,
+        createdAt: true,
+        expiresAt: true,
+        revokedAt: true,
+        userAgent: true,
+        ip: true,
       },
-      orderBy: { createdAt: 'desc' },
-      take: limit + 1,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: SESSION_SELECT,
     })) as UserSessionRecord[];
 
-    const hasMore = inactivePage.length > limit;
-    const inactiveSlice = hasMore ? inactivePage.slice(0, limit) : inactivePage;
-    const nextCursor: string | null = hasMore
-      ? inactiveSlice[inactiveSlice.length - 1].id
-      : null;
-
-    // 3. To keep grouping complete within a page (a single sessionId can have
-    //    multiple inactive rotation records split across pages), one extra
-    //    bounded query fetches ALL inactive siblings for the sessionIds in
-    //    this page — 1 round-trip, not N+1.
-    const distinctSessionIds = [...new Set(inactiveSlice.map((r) => r.sessionId))];
-    const inactiveSiblings =
-      distinctSessionIds.length === 0
-        ? []
-        : ((await this.prisma.refreshToken.findMany({
-            where: {
-              sessionId: { in: distinctSessionIds },
-              OR: [{ revokedAt: { not: null } }, { expiresAt: { lte: now } }],
-            },
-            orderBy: { createdAt: 'desc' },
-            select: SESSION_SELECT,
-          })) as UserSessionRecord[]);
-
-    // 4. Group active + inactive-siblings by sessionId.
+    // Group by sessionId. With the rotation fix in auth.service.ts, one device
+    // collapses to a single sessionId, so this Map typically has 1 entry per
+    // device (with N records being the rotation chain).
     const grouped = new Map<string, UserSessionRecord[]>();
-    for (const record of [...activeRecords, ...inactiveSiblings]) {
+    for (const record of activeRecords) {
       const bucket = grouped.get(record.sessionId) ?? [];
       bucket.push(record);
       grouped.set(record.sessionId, bucket);
     }
 
-    const sessions: UserSessionListItem[] = Array.from(grouped.entries()).map(
-      ([sessionId, records]) => {
-        const latest = records[0];
-        const isActive = records.some(
-          (s) => !s.revokedAt && s.expiresAt > now,
-        );
-        return {
-          id: sessionId,
-          createdAt: records[records.length - 1].createdAt,
-          lastSeenAt: latest.createdAt,
-          expiresAt: latest.expiresAt,
-          revokedAt: latest.revokedAt,
-          userAgent: latest.userAgent,
-          ip: latest.ip,
-          isCurrent: sessionId === currentSessionId,
-          status: isActive
-            ? 'active'
-            : latest.revokedAt
-              ? 'revoked'
-              : 'expired',
-          canRevoke: isActive,
-          canDelete: !isActive,
-        };
-      },
-    );
-
-    return { sessions, nextCursor };
+    return Array.from(grouped.entries()).map(([sessionId, records]) => {
+      const latest = records[0];
+      return {
+        id: sessionId,
+        createdAt: records[records.length - 1].createdAt,
+        lastSeenAt: latest.createdAt,
+        expiresAt: latest.expiresAt,
+        revokedAt: latest.revokedAt,
+        userAgent: latest.userAgent,
+        ip: latest.ip,
+        isCurrent: sessionId === currentSessionId,
+        status: 'active',
+        canRevoke: sessionId !== currentSessionId,
+        canDelete: false,
+      };
+    });
   }
 
   async revokeSession(userId: string, sessionId: string): Promise<void> {
@@ -296,42 +252,30 @@ export class UserService {
     });
   }
 
-  async deleteExpiredSession(userId: string, sessionId: string): Promise<void> {
-    const records = await this.prisma.refreshToken.findMany({
-      where: { userId, sessionId },
-      select: { id: true, revokedAt: true, expiresAt: true },
-    });
-
-    if (records.length === 0) {
-      throw new NotFoundException('Phiên đăng nhập không tồn tại');
+  /**
+   * Sign the user out of every active session EXCEPT the one they're currently
+   * authenticated with. Returns the number of refresh-token rows revoked.
+   */
+  async revokeAllOtherSessions(
+    userId: string,
+    currentSessionId: string,
+  ): Promise<{ revokedCount: number }> {
+    if (!currentSessionId) {
+      // Should never happen — JwtStrategy.validate() always populates sid —
+      // but refuse rather than accidentally nuke the current session.
+      throw new BadRequestException('Không xác định được phiên hiện tại.');
     }
-
-    const now = new Date();
-    const isActive = records.some((r) => !r.revokedAt && r.expiresAt > now);
-    if (isActive) {
-      throw new BadRequestException(
-        'Chỉ có thể xoá phiên đã đăng xuất hoặc hết hạn. Vui lòng đăng xuất phiên trước khi xoá.',
+    const revokedCount = await revokeAllOtherTokens(
+      this.prisma,
+      userId,
+      currentSessionId,
+    );
+    if (revokedCount > 0) {
+      this.logger.log(
+        `User ${userId} revoked ${revokedCount} other refresh-token sessions (kept sid=${currentSessionId}).`,
       );
     }
-
-    await this.prisma.refreshToken.deleteMany({
-      where: { userId, sessionId },
-    });
-  }
-
-  async deleteAllExpiredSessions(userId: string): Promise<{ deletedCount: number }> {
-    const now = new Date();
-    const result = await this.prisma.refreshToken.deleteMany({
-      where: {
-        userId,
-        OR: [
-          { revokedAt: { not: null } },
-          { expiresAt: { lte: now } },
-        ],
-      },
-    });
-
-    return { deletedCount: result.count };
+    return { revokedCount };
   }
 
   private async requireProfile(userId: string) {

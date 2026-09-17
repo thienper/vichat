@@ -9,8 +9,13 @@ import { MailerService } from '../../infra/mailer.service';
 import { JwtService } from '@nestjs/jwt';
 import { QuickReplyService } from '../quick-reply/quick-reply.service';
 import { getEffectivePermissions } from '../staff/permissions.constant';
+import {
+  createRefreshTokenRecord,
+  findReusableSessionId,
+  hashRefreshToken,
+  revokeAllUserTokens,
+} from '../../shared/utils/refresh-token.util';
 import * as bcrypt from 'bcrypt';
-import * as crypto from 'crypto';
 
 interface PendingRegister {
   email: string;
@@ -48,7 +53,6 @@ const MAX_FAILED_LOGINS = 5;
 const LOCK_DURATION_MS = 15 * 60 * 1000; // 15 minutes
 const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const TRIAL_DURATION_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
-export const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 @Injectable()
 export class AuthService {
@@ -276,7 +280,7 @@ export class AuthService {
       throw new UnauthorizedException('Phiên đăng nhập không hợp lệ.');
     }
 
-    const tokenHash = this.hashToken(rawToken);
+    const tokenHash = hashRefreshToken(rawToken);
     const record = await this.prisma.refreshToken.findUnique({
       where: { tokenHash },
     });
@@ -291,7 +295,7 @@ export class AuthService {
       this.logger.warn(
         `Refresh token reuse detected for user ${record.userId} — revoking all tokens.`,
       );
-      await this.revokeAllUserTokens(record.userId);
+      await revokeAllUserTokens(this.prisma, record.userId);
       throw new UnauthorizedException('Phiên đăng nhập không hợp lệ.');
     }
 
@@ -309,12 +313,20 @@ export class AuthService {
     });
 
     if (!user || !user.isActive) {
-      await this.revokeAllUserTokens(record.userId);
+      await revokeAllUserTokens(this.prisma, record.userId);
       throw new UnauthorizedException('Tài khoản không khả dụng.');
     }
 
-    // Rotate: issue a new refresh token, revoke the current one.
-    const newRecord = await this.createRefreshTokenRecord(user.id, meta);
+    // Rotate: issue a new refresh token under the EXISTING sessionId so the
+    // rotated token shares identity with the previous one. Without this, the
+    // JWT minted for the new access-token would carry a fresh sid, making the
+    // security screen show a duplicate "Chrome on Windows" entry every 15 min.
+    const newRecord = await createRefreshTokenRecord(
+      this.prisma,
+      user.id,
+      meta,
+      record.sessionId,
+    );
 
     await this.prisma.refreshToken.update({
       where: { id: record.id },
@@ -322,7 +334,7 @@ export class AuthService {
     });
 
     return {
-      accessToken: this.signToken(user.id, user.email, user.tenantId, user.role.name),
+      accessToken: this.signToken(user.id, user.email, user.tenantId, user.role.name, record.sessionId),
       refreshToken: newRecord.raw,
       user: this.toAuthUser(user),
     };
@@ -333,7 +345,7 @@ export class AuthService {
    */
   async logout(rawToken: string | undefined): Promise<void> {
     if (!rawToken) return;
-    const tokenHash = this.hashToken(rawToken);
+    const tokenHash = hashRefreshToken(rawToken);
     await this.prisma.refreshToken
       .updateMany({
         where: { tokenHash, revokedAt: null },
@@ -353,7 +365,12 @@ export class AuthService {
       throw new UnauthorizedException('Tài khoản không tồn tại.');
     }
 
-    const record = await this.createRefreshTokenRecord(user.id, meta);
+    // Reuse sessionId if the same UA+IP already has an active login — keeps
+    // repeat logins from the same browser from ballooning the device list.
+    const sessionId =
+      (await findReusableSessionId(this.prisma, user.id, meta)) ??
+      (await import('crypto')).randomUUID();
+    const record = await createRefreshTokenRecord(this.prisma, user.id, meta, sessionId);
 
     return {
       accessToken: this.signToken(
@@ -366,37 +383,6 @@ export class AuthService {
       refreshToken: record.raw,
       user: this.toAuthUser(user),
     };
-  }
-
-  private async createRefreshTokenRecord(
-    userId: string,
-    meta: ClientMeta,
-    sessionId: string = crypto.randomUUID(),
-  ) {
-    const raw = crypto.randomBytes(48).toString('base64url');
-    const tokenHash = this.hashToken(raw);
-    const created = await this.prisma.refreshToken.create({
-      data: {
-        userId,
-        tokenHash,
-        sessionId,
-        expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
-        userAgent: meta.userAgent,
-        ip: meta.ip,
-      },
-    });
-    return { id: created.id, raw, sessionId };
-  }
-
-  private async revokeAllUserTokens(userId: string) {
-    await this.prisma.refreshToken.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-  }
-
-  private hashToken(raw: string): string {
-    return crypto.createHash('sha256').update(raw).digest('hex');
   }
 
   private toAuthUser(user: {

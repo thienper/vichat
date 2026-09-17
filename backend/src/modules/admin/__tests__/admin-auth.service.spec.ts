@@ -19,6 +19,7 @@ describe('AdminAuthService', () => {
     },
     refreshToken: {
       create: jest.fn().mockResolvedValue({ id: 'rt-1' }),
+      findFirst: jest.fn().mockResolvedValue(null),
     },
   };
 

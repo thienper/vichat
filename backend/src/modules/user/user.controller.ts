@@ -9,7 +9,6 @@ import {
   Param,
   Patch,
   Post,
-  Query,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
@@ -93,14 +92,8 @@ export class UserController {
   async listSessions(
     @CurrentUser('id') userId: string,
     @CurrentUser('sid') currentSessionId: string,
-    @Query('limit') limit?: string,
-    @Query('cursor') cursor?: string,
   ) {
-    const parsedLimit = limit ? Number.parseInt(limit, 10) : undefined;
-    return this.userService.listSessions(userId, currentSessionId, {
-      limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
-      cursor: cursor || undefined,
-    });
+    return this.userService.listSessions(userId, currentSessionId);
   }
 
   @Post('me/sessions/:sessionId/revoke')
@@ -113,19 +106,17 @@ export class UserController {
     return { success: true };
   }
 
-  @Delete('me/sessions/expired')
+  /**
+   * Sign the current user out of every active session EXCEPT the one they're
+   * calling this endpoint from (i.e. every "other device"). Backed by the
+   * `RefreshTokenCleanupCron` for daily DB pruning of already-revoked rows.
+   */
+  @Post('me/sessions/others/revoke')
   @HttpCode(HttpStatus.OK)
-  async deleteAllExpiredSessions(@CurrentUser('id') userId: string) {
-    return this.userService.deleteAllExpiredSessions(userId);
-  }
-
-  @Delete('me/sessions/:sessionId')
-  @HttpCode(HttpStatus.OK)
-  async deleteExpiredSession(
+  async revokeAllOtherSessions(
     @CurrentUser('id') userId: string,
-    @Param() params: RevokeSessionParamsDto,
+    @CurrentUser('sid') currentSessionId: string,
   ) {
-    await this.userService.deleteExpiredSession(userId, params.sessionId);
-    return { success: true };
+    return this.userService.revokeAllOtherSessions(userId, currentSessionId);
   }
 }

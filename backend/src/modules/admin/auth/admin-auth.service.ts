@@ -10,6 +10,11 @@ import * as crypto from 'crypto';
 import { PrismaService } from '../../../infra/prisma.service';
 import { AdminLoginDto } from './dto/admin-login.dto';
 import { AdminAuditLogService } from '../audit-log/admin-audit-log.service';
+import {
+  createRefreshTokenRecord,
+  findReusableSessionId,
+  REFRESH_TOKEN_TTL_MS,
+} from '../../../shared/utils/refresh-token.util';
 
 export interface AdminAuthResult {
   accessToken: string;
@@ -21,8 +26,6 @@ export interface AdminAuthResult {
     avatarUrl: string | null;
   };
 }
-
-const ADMIN_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 @Injectable()
 export class AdminAuthService {
@@ -62,30 +65,27 @@ export class AdminAuthService {
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
     }
 
-    const sessionId = crypto.randomUUID();
-    const rawToken = crypto.randomBytes(48).toString('base64url');
-    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    // Reuse the same sessionId if a prior active login from the same UA+IP
+    // already exists — matches the behaviour in auth.service.ts so a superadmin
+    // logging in from the same browser does not spawn duplicate session rows.
+    const sessionId =
+      (await findReusableSessionId(this.prisma, user.id, { userAgent, ip })) ??
+      crypto.randomUUID();
+    const record = await createRefreshTokenRecord(
+      this.prisma,
+      user.id,
+      { userAgent, ip },
+      sessionId,
+      REFRESH_TOKEN_TTL_MS,
+    );
 
-    await this.prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        tokenHash,
-        sessionId,
-        expiresAt: new Date(Date.now() + ADMIN_SESSION_TTL_MS),
-        userAgent,
-        ip,
-      },
-    });
-
-    const payload = {
+    const accessToken = this.jwtService.sign({
       sub: user.id,
       email: user.email,
       tenantId: user.tenantId,
       role: 'superadmin',
-      sid: sessionId,
-    };
-
-    const accessToken = this.jwtService.sign(payload);
+      sid: record.sessionId,
+    });
 
     await this.auditLogService.log({
       adminId: user.id,

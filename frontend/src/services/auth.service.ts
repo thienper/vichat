@@ -238,28 +238,26 @@ export class AuthService {
     return profile;
   }
 
-  static async getSessions(
-    options: { limit?: number; cursor?: string } = {},
-  ): Promise<{ sessions: UserSession[]; nextCursor: string | null }> {
-    const params = new URLSearchParams();
-    if (options.limit) params.set('limit', String(options.limit));
-    if (options.cursor) params.set('cursor', options.cursor);
-    const qs = params.toString();
-    return ApiService.get<{ sessions: UserSession[]; nextCursor: string | null }>(
-      `/user/me/sessions${qs ? `?${qs}` : ''}`,
-    );
+  /**
+   * Active refresh-token sessions for the current user. Inactive sessions
+   * (expired/revoked) are hidden by the backend — they get cleaned up by
+   * a daily cron and are not part of the security surface.
+   */
+  static async getSessions(): Promise<UserSession[]> {
+    return ApiService.get<UserSession[]>('/user/me/sessions');
   }
 
   static async revokeSession(sessionId: string): Promise<void> {
     await ApiService.post(`/user/me/sessions/${sessionId}/revoke`);
   }
 
-  static async deleteExpiredSession(sessionId: string): Promise<void> {
-    await ApiService.delete(`/user/me/sessions/${sessionId}`);
-  }
-
-  static async deleteAllExpiredSessions(): Promise<{ deletedCount: number }> {
-    return ApiService.delete<{ deletedCount: number }>('/user/me/sessions/expired');
+  /**
+   * Sign the user out of every active session EXCEPT the one they're currently
+   * calling from (i.e. every other device). Used by the security screen's
+   * "Đăng xuất khỏi tất cả thiết bị khác" button.
+   */
+  static async revokeAllOtherSessions(): Promise<{ revokedCount: number }> {
+    return ApiService.post<{ revokedCount: number }>('/user/me/sessions/others/revoke', {});
   }
 
   private static persistProfile(profile: UserProfile): void {

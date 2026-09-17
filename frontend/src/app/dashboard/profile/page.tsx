@@ -13,17 +13,13 @@ import { Card, CardContent } from '@/components/ui/card';
 import {
   Building2,
   Check,
-  CheckCircle2,
-  Copy,
   Crown,
   Fingerprint,
   Loader2,
   Mail,
-  Phone,
   RefreshCw,
   Shield,
   ShieldCheck,
-  Sparkles,
   User,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -116,11 +112,8 @@ export default function ProfilePage() {
   const [refreshing, setRefreshing] = useState(false);
   const [sessions, setSessions] = useState<UserSession[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(true);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loadingMoreSessions, setLoadingMoreSessions] = useState(false);
   const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
-  const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
-  const [deletingExpiredSessions, setDeletingExpiredSessions] = useState(false);
+  const [revokingAllOther, setRevokingAllOther] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
 
   const roleMeta = useMemo(() => getRoleMeta(user?.role), [user?.role]);
@@ -138,12 +131,10 @@ export default function ProfilePage() {
         setUser(profile as CurrentUserProfile);
         try {
           setSessionsLoading(true);
-          const result = await AuthService.getSessions();
-          setSessions(result.sessions);
-          setNextCursor(result.nextCursor);
+          const list = await AuthService.getSessions();
+          setSessions(list);
         } catch (error) {
           setSessions([]);
-          setNextCursor(null);
           if (silent)
             toast.error(error instanceof Error ? error.message : 'Không thể tải phiên đăng nhập');
         } finally {
@@ -153,7 +144,6 @@ export default function ProfilePage() {
       } else {
         setUser(null);
         setSessions([]);
-        setNextCursor(null);
       }
     } catch (err) {
       console.error('Failed to load current user profile', err);
@@ -199,19 +189,8 @@ export default function ProfilePage() {
     setRevokingSessionId(session.id);
     try {
       await AuthService.revokeSession(session.id);
-      setSessions((current) =>
-        current.map((item) =>
-          item.id === session.id
-            ? {
-                ...item,
-                status: 'revoked',
-                revokedAt: new Date().toISOString(),
-                canRevoke: false,
-                canDelete: true,
-              }
-            : item
-        )
-      );
+      // After revoking, the row is no longer active — drop it from the list.
+      setSessions((current) => current.filter((item) => item.id !== session.id));
       toast.success('Đã đăng xuất phiên trên thiết bị này');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Không thể đăng xuất phiên');
@@ -220,50 +199,21 @@ export default function ProfilePage() {
     }
   };
 
-  const handleDeleteExpiredSession = async (session: UserSession): Promise<void> => {
-    setDeletingSessionId(session.id);
+  const handleRevokeAllOtherSessions = async (): Promise<void> => {
+    setRevokingAllOther(true);
     try {
-      await AuthService.deleteExpiredSession(session.id);
-      setSessions((current) => current.filter((item) => item.id !== session.id));
-      toast.success('Đã xóa phiên đăng nhập');
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Không thể xóa phiên đăng nhập');
-    } finally {
-      setDeletingSessionId(null);
-    }
-  };
-
-  const handleDeleteAllExpiredSessions = async (): Promise<void> => {
-    setDeletingExpiredSessions(true);
-    try {
-      const result = await AuthService.deleteAllExpiredSessions();
-      setSessions((current) =>
-        current.filter((item) => item.status === 'active' && !item.canDelete)
-      );
-      setNextCursor(null);
+      const result = await AuthService.revokeAllOtherSessions();
+      // Drop everything except the current session (which is preserved by the API).
+      setSessions((current) => current.filter((item) => item.isCurrent));
       toast.success(
-        result?.deletedCount
-          ? `Đã xóa ${result.deletedCount} phiên hết hạn`
-          : 'Đã xóa toàn bộ phiên hết hạn'
+        result.revokedCount
+          ? `Đã đăng xuất ${result.revokedCount} thiết bị khác`
+          : 'Không có thiết bị nào khác đang đăng nhập',
       );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Không thể xóa các phiên hết hạn');
+      toast.error(error instanceof Error ? error.message : 'Không thể đăng xuất các thiết bị khác');
     } finally {
-      setDeletingExpiredSessions(false);
-    }
-  };
-
-  const handleLoadMoreSessions = async (): Promise<void> => {
-    if (!nextCursor || loadingMoreSessions) return;
-    setLoadingMoreSessions(true);
-    try {
-      const result = await AuthService.getSessions({ cursor: nextCursor });
-      setSessions((current) => [...current, ...result.sessions]);
-      setNextCursor(result.nextCursor);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Không thể tải thêm phiên');
-    } finally {
-      setLoadingMoreSessions(false);
+      setRevokingAllOther(false);
     }
   };
 
@@ -343,10 +293,8 @@ export default function ProfilePage() {
                         >
                           <Fingerprint className="h-3 w-3 text-primary" />
                           <span>ID: {shortId(user.id)}</span>
-                          {copiedId ? (
+                          {copiedId && (
                             <Check className="h-3 w-3 text-emerald-500" />
-                          ) : (
-                            <Copy className="h-3 w-3 opacity-60 group-hover:opacity-100" />
                           )}
                         </button>
                       )}
@@ -393,15 +341,10 @@ export default function ProfilePage() {
           <ProfileSessionSecurity
             sessions={sessions}
             loading={sessionsLoading}
-            hasMore={nextCursor !== null}
-            loadingMore={loadingMoreSessions}
             revokingSessionId={revokingSessionId}
-            deletingSessionId={deletingSessionId}
-            deletingExpiredSessions={deletingExpiredSessions}
+            revokingAllOther={revokingAllOther}
             onRevokeSession={handleRevokeSession}
-            onDeleteExpiredSession={handleDeleteExpiredSession}
-            onDeleteAllExpiredSessions={handleDeleteAllExpiredSessions}
-            onLoadMore={handleLoadMoreSessions}
+            onRevokeAllOtherSessions={handleRevokeAllOtherSessions}
           />
         </div>
       </div>
