@@ -22,6 +22,7 @@ import { AdminSystemService } from './system/admin-system.service';
 import { AdminTicketService } from './ticket/admin-ticket.service';
 import { AdminAiTemplateService } from './ai-template/admin-ai-template.service';
 import { AdminDemoBookingService } from './demo-booking/admin-demo-booking.service';
+import { AdminBlogService } from './blog/admin-blog.service';
 
 // Controllers
 import { AdminAuditLogController } from './audit-log/admin-audit-log.controller';
@@ -47,6 +48,7 @@ import {
 } from './ai-template/ai-template-client.controller';
 import { AdminDemoBookingController } from './demo-booking/admin-demo-booking.controller';
 import { DemoBookingClientController } from './demo-booking/demo-booking-client.controller';
+import { AdminBlogController } from './blog/admin-blog.controller';
 
 // Phase 2B: Bull Board UI mount cho orgadmin debug queue realtime.
 import { QueueAdminController } from './queue-admin.controller';
@@ -83,6 +85,7 @@ import { QueueAdminController } from './queue-admin.controller';
     AdminDemoBookingController,
     DemoBookingClientController,
     QueueAdminController, // Phase 2B: Bull Board mount
+    AdminBlogController,
   ],
   providers: [
     MailerService,
@@ -101,6 +104,7 @@ import { QueueAdminController } from './queue-admin.controller';
     AdminAiTemplateService,
     R2Service,
     AdminDemoBookingService,
+    AdminBlogService,
   ],
   exports: [
     AdminAuthService,
@@ -108,6 +112,7 @@ import { QueueAdminController } from './queue-admin.controller';
     AdminNotificationService,
     AdminAiTemplateService,
     AdminDemoBookingService,
+    AdminBlogService,
   ],
 })
 export class AdminModule {}

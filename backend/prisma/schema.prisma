@@ -1424,3 +1424,33 @@ model DemoBooking {
   @@index([phone])
   @@index([email])
 }
+
+// ── Blog & Article Management ──────────────
+
+model Blog {
+  id            String    @id @default(uuid())
+  title         String
+  slug          String    @unique
+  summary       String?   @db.Text
+  content       String    @db.Text
+  thumbnail     String?
+  thumbnailKey  String?
+  category      String    @default("general") // ai, anti-ban, omnichannel, growth, news, feature
+  categoryLabel String?   // "Công nghệ AI", "Anti-ban Zalo", "Bán hàng Đa kênh", "Chiến lược ROI", "Tính năng mới", "Tin tức"
+  categoryColor String?   // indigo, emerald, primary, amber, sky, rose
+  authorName    String    @default("ViChat Team")
+  authorAvatar  String?
+  status        String    @default("DRAFT") // DRAFT, PUBLISHED, ARCHIVED
+  views         Int       @default(0)
+  readTime      String?   // e.g. "5 phút đọc"
+  isFeatured    Boolean   @default(false)
+  tags          String[]  @default([])
+  publishedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status, publishedAt])
+  @@index([category])
+  @@index([slug])
+  @@index([createdAt])
+}
