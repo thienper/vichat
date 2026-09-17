@@ -14,10 +14,17 @@ import {
   Optional,
   Inject,
 } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bull';
+import { ConfigService } from '@nestjs/config';
+import type { Queue } from 'bull';
 import { Request, Response } from 'express';
 import { FbBridgeService } from './fb-bridge.service';
 import { IgBridgeService } from '../ig-bridge/ig-bridge.service';
 import { Public } from '../../../shared/decorators/public.decorator';
+import {
+  WEBHOOK_INGEST_QUEUE,
+  WEBHOOK_JOB,
+} from '../../../infra/queue/queue.constants';
 
 @Public()
 @Controller('channels/fb-bridge')
@@ -26,9 +33,24 @@ export class FbBridgeController {
 
   constructor(
     private readonly fbBridgeService: FbBridgeService,
+    private readonly configService: ConfigService,
     @Optional() @Inject(IgBridgeService)
     private readonly igBridgeService?: IgBridgeService,
+    /**
+     * Webhook-ingest queue. Có thể undefined nếu QueueModule không wire
+     * → fallback về inline `.catch()` cũ.
+     */
+    @InjectQueue(WEBHOOK_INGEST_QUEUE) private readonly webhookQueue?: Queue,
   ) {}
+
+  /**
+   * BULLMQ_ENABLED=false → caller dùng legacy inline path.
+   * Lưu ý: BullModule vẫn wire queue (workers vẫn chạy nhưng idle). Caller quyết
+   * định có enqueue hay không dựa trên flag này.
+   */
+  private get bullmqEnabled(): boolean {
+    return this.configService.get<string>('BULLMQ_ENABLED', 'true') === 'true';
+  }
 
   /**
    * Helper trích xuất tenantId từ JWT token.
@@ -205,14 +227,30 @@ export class FbBridgeController {
       this.logger.log(`[FB/IG Controller] 📩 Nhận Webhook POST (object=${req.body?.object}): ${JSON.stringify(req.body)}`);
       res.status(HttpStatus.OK).send('EVENT_RECEIVED');
 
-      // Route webhook theo body.object: 'instagram' → IgBridgeService, 'page' → FbBridgeService
-      if (req.body?.object === 'instagram' && this.igBridgeService) {
-        this.igBridgeService.handleIncomingWebhook(req.body).catch((err) => {
-          this.logger.error(`Lỗi xử lý IG webhook: ${err?.message || err}`);
+      // Enqueue job để worker xử lý.
+      // Fallback về inline `.catch()` nếu BULLMQ_ENABLED=false.
+      const isInstagram = req.body?.object === 'instagram' && this.igBridgeService;
+      const jobName = isInstagram ? WEBHOOK_JOB.PROCESS_IG_EVENT : WEBHOOK_JOB.PROCESS_FB_EVENT;
+      const targetService = isInstagram ? this.igBridgeService! : this.fbBridgeService;
+
+      if (this.bullmqEnabled && this.webhookQueue) {
+        // Durable queue với retry + idempotency qua DB.
+        this.webhookQueue.add(jobName, req.body, {
+          // Không set jobId vì cùng payload có thể retry nhiều lần với content khác nhau.
+          // Idempotency thật sự nằm trong `tryReserveEventId` của service (DB unique constraint).
+        }).catch((err) => {
+          this.logger.error(
+            `[FB/IG Controller] Không enqueue được webhook job: ${err?.message || err}. ` +
+            `Fallback về inline xử lý (có thể mất message nếu server restart).`,
+          );
+          targetService.handleIncomingWebhook(req.body).catch((e) => {
+            this.logger.error(`Lỗi xử lý ${isInstagram ? 'IG' : 'FB'} webhook (fallback): ${e?.message || e}`);
+          });
         });
       } else {
-        this.fbBridgeService.handleIncomingWebhook(req.body).catch((err) => {
-          this.logger.error(`Lỗi xử lý FB webhook: ${err?.message || err}`);
+        // Legacy path (BULLMQ_ENABLED=false): inline .catch() — giữ cho backward compat.
+        targetService.handleIncomingWebhook(req.body).catch((err) => {
+          this.logger.error(`Lỗi xử lý ${isInstagram ? 'IG' : 'FB'} webhook: ${err?.message || err}`);
         });
       }
       return;

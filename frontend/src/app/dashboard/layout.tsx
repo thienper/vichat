@@ -34,9 +34,8 @@ export default function DashboardLayout({
       const profile = await AuthService.validateSession();
       if (isCancelled) return;
 
-      if (!profile) {
-        // Tài khoản đã bị khóa hoặc token không hợp lệ
-        router.replace('/login?error=blocked');
+      if (!profile && !AuthService.isAuthenticated()) {
+        router.replace('/login');
         return;
       }
 

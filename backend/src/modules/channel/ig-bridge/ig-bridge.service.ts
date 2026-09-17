@@ -1,8 +1,10 @@
 import { Injectable, Logger, Inject, forwardRef, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../infra/prisma.service';
 import { InboxService } from '../../inbox/inbox.service';
+import { InboxGateway } from '../../inbox/inbox.gateway';
 import { CommentAutoReplyService } from '../comment-auto-reply/comment-auto-reply.service';
-import fetch from 'node-fetch';
+import { platformFetch, throwForFetchError } from '../../../infra/platform-fetch';
+import { PLATFORM_TIMEOUTS_MS } from '../../../infra/queue/queue.constants';
 
 @Injectable()
 export class IgBridgeService {
@@ -12,6 +14,12 @@ export class IgBridgeService {
     private readonly prisma: PrismaService,
     @Inject(forwardRef(() => InboxService))
     private readonly inboxService: InboxService,
+    /**
+     * Emit message_status 'delivered' cho IG qua cùng Meta webhook delivery receipt
+     * (entry.messaging[].delivery.mids).
+     */
+    @Inject(forwardRef(() => InboxGateway))
+    private readonly inboxGateway: InboxGateway,
     @Optional()
     private readonly commentAutoReplyService?: CommentAutoReplyService,
   ) { }
@@ -393,7 +401,9 @@ export class IgBridgeService {
       // Subscribe webhook cho Page (messages field bao gồm cả IG messages khi IG account được liên kết)
       try {
         await fetch(
-          `https://graph.facebook.com/v20.0/${page.id}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,message_echoes&access_token=${pageAccessToken}`,
+          // Thêm `message_deliveries` để nhận delivery receipt (cùng
+          // webhook field với FB vì IG Messaging dùng chung Meta platform).
+          `https://graph.facebook.com/v20.0/${page.id}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,message_echoes,message_deliveries&access_token=${pageAccessToken}`,
           { method: 'POST' },
         );
       } catch (err) {
@@ -433,13 +443,14 @@ export class IgBridgeService {
   /**
    * Gửi tin nhắn phản hồi tới người dùng qua Instagram Messaging API.
    * Sử dụng endpoint Send API tương tự Facebook Messenger nhưng gửi tới IG-scoped user ID.
+   * Trả về { success, remoteId } — IG Send API trả `message_id` giống FB.
    */
   async sendMessage(
     pageAccessToken: string,
     recipientIgsid: string,
     text?: string,
     mediaUrl?: string,
-  ): Promise<boolean> {
+  ): Promise<{ success: boolean; remoteId?: string }> {
     try {
       const isIgUserToken =
         pageAccessToken.startsWith('IGAA') ||
@@ -448,13 +459,16 @@ export class IgBridgeService {
       const host = isIgUserToken ? 'https://graph.instagram.com' : 'https://graph.facebook.com';
       const url = `${host}/v20.0/me/messages?access_token=${pageAccessToken}`;
       this.logger.log(`IG Send (${host}): recipientIgsid=${recipientIgsid}, text="${text?.substring(0, 50)}", mediaUrl=${!!mediaUrl}`);
+      let lastRemoteId: string | undefined;
 
       // Instagram Send API cũng không hỗ trợ text + attachment cùng 1 payload → gửi riêng
       if (mediaUrl) {
-        const imageRes = await fetch(url, {
+        const imageResult = await platformFetch<{ message_id?: string }>({
+          url,
+          platform: 'instagram',
+          endpoint: 'send-message-attachment',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+          body: {
             recipient: { id: recipientIgsid },
             message: {
               attachment: {
@@ -462,27 +476,30 @@ export class IgBridgeService {
                 payload: { url: mediaUrl, is_reusable: true },
               },
             },
-          }),
+          },
+          timeoutMs: PLATFORM_TIMEOUTS_MS.INSTAGRAM_GRAPH,
         });
-
-        const imageData: any = await imageRes.json();
-        if (imageData.error) {
-          this.logger.error(`Lỗi gửi ảnh IG Send API: ${JSON.stringify(imageData.error)}`);
+        if (!imageResult.ok) {
+          throwForFetchError(imageResult, 'IG send image attachment');
         }
+        if (imageResult.data?.message_id) lastRemoteId = imageResult.data.message_id;
 
         if (text && text.trim()) {
-          const textRes = await fetch(url, {
+          const textResult = await platformFetch<{ message_id?: string }>({
+            url,
+            platform: 'instagram',
+            endpoint: 'send-message-text',
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
+            body: {
               recipient: { id: recipientIgsid },
               message: { text },
-            }),
+            },
+            timeoutMs: PLATFORM_TIMEOUTS_MS.INSTAGRAM_GRAPH,
           });
-          const textData: any = await textRes.json();
-          if (textData.error) {
-            this.logger.error(`Lỗi gửi text IG Send API: ${JSON.stringify(textData.error)}`);
+          if (!textResult.ok) {
+            throwForFetchError(textResult, 'IG send text');
           }
+          if (textResult.data?.message_id) lastRemoteId = textResult.data.message_id;
         }
       } else {
         const body = JSON.stringify({
@@ -491,24 +508,29 @@ export class IgBridgeService {
         });
         this.logger.log(`IG Send API request body: ${body}`);
 
-        const res = await fetch(url, {
+        const res = await platformFetch<{ message_id?: string }>({
+          url,
+          platform: 'instagram',
+          endpoint: 'send-message',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body,
+          body: {
+            recipient: { id: recipientIgsid },
+            message: { text: text || '' },
+          },
+          timeoutMs: PLATFORM_TIMEOUTS_MS.INSTAGRAM_GRAPH,
         });
-
-        const data: any = await res.json();
-        this.logger.log(`IG Send API response: ${JSON.stringify(data)}`);
-        if (data.error) {
-          this.logger.error(`Lỗi gửi tin nhắn IG Send API: ${JSON.stringify(data.error)}`);
-          return false;
+        this.logger.log(`IG Send API response: ${JSON.stringify(res.ok ? res.data : res.errorBody)}`);
+        if (!res.ok) {
+          throwForFetchError(res, 'IG send message');
         }
+        if (res.data?.message_id) lastRemoteId = res.data.message_id;
       }
 
-      return true;
+      return { success: true, remoteId: lastRemoteId };
     } catch (e) {
-      this.logger.error(`Exception khi gửi tin nhắn IG: ${e}`);
-      return false;
+      // Throw error để OutboundProcessor xử lý (retry/DLQ).
+      this.logger.error(`Exception khi gửi tin nhắn IG: ${(e as Error).message}`);
+      throw e;
     }
   }
 
@@ -561,6 +583,12 @@ export class IgBridgeService {
       for (const channel of channels) {
         for (const messagingItem of messagingList) {
           try {
+            // Delivery receipt (cùng cấu trúc FB). IG chính thức không
+            // có read receipt qua Send API, chỉ wire delivery.
+            if (messagingItem.delivery?.mids?.length) {
+              await this.handleIgDeliveryReceipts(channel, messagingItem.delivery.mids);
+              continue;
+            }
             await this.processOneIgMessage(channel, messagingItem, igUserId);
           } catch (err: unknown) {
             const errMsg = err instanceof Error ? err.message : String(err);
@@ -572,6 +600,38 @@ export class IgBridgeService {
       }
     }
     this.logger.log(`IG Webhook xử lý xong trong ${Date.now() - startMs}ms`);
+  }
+
+  /**
+   * Xử lý delivery receipt cho IG. Cùng pattern với FB delivery handler —
+   * map mid → messageId → update + emit.
+   */
+  async handleIgDeliveryReceipts(channel: any, mids: string[]): Promise<void> {
+    if (!Array.isArray(mids) || mids.length === 0) return;
+    for (const mid of mids) {
+      try {
+        const msg = await this.inboxService.findOutboundMessageByRemoteId(
+          channel.tenantId,
+          'instagram',
+          String(mid),
+        );
+        if (!msg) continue;
+        if (msg.status === 'delivered' || msg.status === 'read') continue;
+        await this.prisma.message.update({
+          where: { id: msg.id },
+          data: { status: 'delivered', deliveredAt: new Date() },
+        });
+        this.inboxGateway.emitMessageStatus(channel.tenantId, {
+          messageId: msg.id,
+          conversationId: msg.conversationId,
+          status: 'delivered',
+        });
+      } catch (err) {
+        this.logger.warn(
+          `[IG] delivery receipt error (mid=${mid}, channelId=${channel.id}): ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
   }
 
   /**

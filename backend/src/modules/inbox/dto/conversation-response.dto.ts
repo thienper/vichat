@@ -7,9 +7,9 @@ export class CustomerDto {
   remoteId?: string | null;
   pipelineStage?: string;
   /**
-   * P2 (Gộp khách hàng đa kênh) — số lần khách khác đã được gộp VÀO khách này
-   * (chưa bị tách lại). > 0 nghĩa là khách này đang đại diện cho nhiều định
-   * danh/kênh gộp lại — FE hiển thị badge "Đã gộp" để nhân viên biết.
+   * Số lần khách khác đã được gộp VÀO khách này (chưa bị tách lại). > 0 nghĩa là
+   * khách này đang đại diện cho nhiều định danh/kênh gộp lại — FE hiển thị badge
+   * "Đã gộp" để nhân viên biết.
    */
   mergedCount?: number;
 }
@@ -26,8 +26,8 @@ export class ConversationResponseDto {
   isGroup?: boolean;
   tags?: string[];
   /**
-   * Phase 3: denormalized Tag.id[] cache (GIN indexed) — đồng bộ với bảng
-   * ConversationTag. FE dùng để hiển thị tag chips và filter nhanh.
+   * Denormalized Tag.id[] cache (GIN indexed) — đồng bộ với bảng ConversationTag.
+   * FE dùng để hiển thị tag chips và filter nhanh.
    *
    * Quan trọng: response PHẢI trả field này để khi user remount inbox (sau khi
    * navigate tab khác rồi quay lại), frontend nhận lại tagIds đã gán trước đó.
@@ -42,7 +42,7 @@ export class ConversationResponseDto {
   isMuted: boolean;
   /** Bật/tắt riêng Trợ lý AI cho cuộc hội thoại này (null = kế thừa Channel) */
   aiEnabled?: boolean | null;
-  /** P2 (Khóa hội thoại VIP): khi true, các quy trình tự động phải bỏ qua hội thoại này. */
+  /** Khi true, các quy trình tự động phải bỏ qua hội thoại này. */
   isLocked?: boolean;
   /** Đánh dấu cuộc hội thoại đã hoàn tất hỗ trợ / đã chốt đơn */
   isResolved?: boolean;

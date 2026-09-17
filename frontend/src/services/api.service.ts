@@ -21,13 +21,23 @@ export class ApiService {
     return localStorage.getItem('accessToken');
   }
 
-  /** Clear local session and force re-login when the refresh flow fails. */
+  /** Clear local session and force re-login when session is explicitly expired. */
   private static handleSessionExpired(): void {
     if (typeof window === 'undefined') return;
     localStorage.removeItem('accessToken');
     localStorage.removeItem('user');
     if (window.location.pathname !== '/login') {
-      window.location.href = '/login';
+      window.location.href = '/login?error=expired';
+    }
+  }
+
+  /** Clear local session and force re-login when account is blocked by admin. */
+  private static handleSessionBlocked(): void {
+    if (typeof window === 'undefined') return;
+    localStorage.removeItem('accessToken');
+    localStorage.removeItem('user');
+    if (window.location.pathname !== '/login') {
+      window.location.href = '/login?error=blocked';
     }
   }
 
@@ -51,19 +61,34 @@ export class ApiService {
       });
     };
 
-    let res = await doFetch(this.getToken());
+    let res: Response;
+    try {
+      res = await doFetch(this.getToken());
+    } catch (fetchErr) {
+      throw new Error('Không thể kết nối đến máy chủ. Vui lòng kiểm tra lại kết nối mạng hoặc thử lại sau.');
+    }
 
     // On 401, attempt a single refresh (deduped) then retry the original call (except for auth endpoints).
     if (res.status === 401 && !endpoint.startsWith('/auth/refresh') && !endpoint.startsWith('/auth/login')) {
-      const newToken = await this.refreshAccessToken();
-      if (newToken) {
-        res = await doFetch(newToken);
-      } else {
+      const refreshResult = await this.refreshAccessToken();
+      if (refreshResult.token) {
+        try {
+          res = await doFetch(refreshResult.token);
+        } catch {
+          throw new Error('Không thể kết nối đến máy chủ.');
+        }
+      } else if (refreshResult.isBlocked) {
+        this.handleSessionBlocked();
+        throw new Error('Tài khoản của bạn đã bị vô hiệu hóa bởi Quản trị viên hệ thống.');
+      } else if (refreshResult.isExpired) {
         this.handleSessionExpired();
         const data = await res.json().catch(() => ({}));
         throw new Error(
           extractErrorMessage(data, 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'),
         );
+      } else {
+        // Network error / Server restart during refresh -> DO NOT log out, throw network error
+        throw new Error('Không thể kết nối đến máy chủ. Vui lòng kiểm tra lại kết nối mạng.');
       }
     }
 
@@ -77,11 +102,11 @@ export class ApiService {
   /**
    * Exchange the HttpOnly refresh cookie for a new access token.
    * Deduped: concurrent 401s share one refresh request.
-   * Returns the new token, or null if refresh failed.
+   * Returns token result with distinction between expired, blocked, and network error.
    */
-  private static refreshPromise: Promise<string | null> | null = null;
+  private static refreshPromise: Promise<{ token: string | null; isBlocked?: boolean; isExpired?: boolean; isNetworkError?: boolean }> | null = null;
 
-  private static refreshAccessToken(): Promise<string | null> {
+  private static refreshAccessToken(): Promise<{ token: string | null; isBlocked?: boolean; isExpired?: boolean; isNetworkError?: boolean }> {
     if (this.refreshPromise) return this.refreshPromise;
     this.refreshPromise = (async () => {
       try {
@@ -93,15 +118,27 @@ export class ApiService {
           },
           credentials: 'include', // sends the refresh cookie
         });
-        if (!res.ok) return null;
-        const data = await res.json();
-        const token: string | undefined = data?.accessToken;
-        if (token && typeof window !== 'undefined') {
-          localStorage.setItem('accessToken', token);
+        if (res.ok) {
+          const data = await res.json().catch(() => ({}));
+          const token: string | undefined = data?.accessToken;
+          if (token && typeof window !== 'undefined') {
+            localStorage.setItem('accessToken', token);
+          }
+          return { token: token ?? null };
         }
-        return token ?? null;
+
+        if (res.status === 401 || res.status === 403) {
+          const data = await res.json().catch(() => ({}));
+          const msg = extractErrorMessage(data, '').toLowerCase();
+          const isBlocked = msg.includes('khóa') || msg.includes('vô hiệu hóa') || msg.includes('tạm ngưng');
+          return { token: null, isBlocked, isExpired: !isBlocked };
+        }
+
+        // 500, 502, 503... Server Error
+        return { token: null, isNetworkError: true };
       } catch {
-        return null;
+        // Network error / server restarting
+        return { token: null, isNetworkError: true };
       } finally {
         this.refreshPromise = null;
       }
@@ -143,18 +180,32 @@ export class ApiService {
       });
     };
 
-    let res = await doFetch(this.getToken());
+    let res: Response;
+    try {
+      res = await doFetch(this.getToken());
+    } catch {
+      throw new Error('Không thể kết nối đến máy chủ. Vui lòng kiểm tra lại kết nối mạng.');
+    }
 
     if (res.status === 401) {
-      const newToken = await this.refreshAccessToken();
-      if (newToken) {
-        res = await doFetch(newToken);
-      } else {
+      const refreshResult = await this.refreshAccessToken();
+      if (refreshResult.token) {
+        try {
+          res = await doFetch(refreshResult.token);
+        } catch {
+          throw new Error('Không thể kết nối đến máy chủ.');
+        }
+      } else if (refreshResult.isBlocked) {
+        this.handleSessionBlocked();
+        throw new Error('Tài khoản của bạn đã bị vô hiệu hóa bởi Quản trị viên hệ thống.');
+      } else if (refreshResult.isExpired) {
         this.handleSessionExpired();
         const data = await res.json().catch(() => ({}));
         throw new Error(
           extractErrorMessage(data, 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'),
         );
+      } else {
+        throw new Error('Không thể kết nối đến máy chủ.');
       }
     }
 

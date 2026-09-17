@@ -1,15 +1,18 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { getQueueToken } from '@nestjs/bull';
 import { BroadcastService } from '../broadcast.service';
 import { PrismaService } from '../../../infra/prisma.service';
 import { InboxService } from '../../inbox/inbox.service';
 import { RateLimitService } from '../../rate-limit/rate-limit.service';
 import { PackageFeaturesService } from '../../package-features/package-features.service';
+import { OUTBOUND_SEND_QUEUE } from '../../../infra/queue/queue.constants';
 
 describe('BroadcastService', () => {
   let service: BroadcastService;
   let prisma: any;
   let inboxService: any;
   let rateLimitService: any;
+  let outboundQueue: any;
 
   const mockCampaign = {
     id: 'camp-1',
@@ -63,6 +66,11 @@ describe('BroadcastService', () => {
       recordSent: jest.fn(),
     };
 
+    outboundQueue = {
+      add: jest.fn().mockResolvedValue({ id: 'job-1' }),
+      addBulk: jest.fn().mockResolvedValue([{ id: 'job-1' }, { id: 'job-2' }]),
+    };
+
     // PackageFeaturesService stub — cho phép tất cả feature qua (test default).
     const packageFeatures = {
       assertFeature: jest.fn().mockResolvedValue(undefined),
@@ -78,6 +86,7 @@ describe('BroadcastService', () => {
         { provide: InboxService, useValue: inboxService },
         { provide: RateLimitService, useValue: rateLimitService },
         { provide: PackageFeaturesService, useValue: packageFeatures },
+        { provide: getQueueToken(OUTBOUND_SEND_QUEUE), useValue: outboundQueue },
       ],
     }).compile();
 

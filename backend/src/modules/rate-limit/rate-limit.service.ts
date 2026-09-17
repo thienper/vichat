@@ -6,7 +6,14 @@ import { AntiBanConfig } from '@prisma/client';
 export interface AntiBanCheckResult {
   allowed: boolean;
   reason?: string;
+  /** Khoảng cách tối thiểu (giây) phải đợi trước khi được gửi tiếp — set khi
+   *  checkCanSend bị deny vì lý do minInterval (chưa đủ thời gian từ tin trước).
+   *  Worker dùng cho RateLimitError.retryAfterSeconds để moveToDelayed đúng delay. */
   waitSeconds?: number;
+  /** Alias semantic của `waitSeconds` cho Bull worker: giá trị này được
+   *  copy sang RateLimitError.retryAfterSeconds khi anti-ban deny. Mặc định 60s
+   *  nếu không set. */
+  retryAfterSeconds?: number;
 }
 
 export interface AntiBanStatsResponse {
@@ -193,6 +200,9 @@ export class RateLimitService {
             allowed: false,
             reason: `Khoảng cách giữa các tin gửi quá ngắn (yêu cầu giãn cách tối thiểu ${config.minIntervalSec}s).`,
             waitSeconds,
+            // Expose retryAfterSeconds cho worker (OutboundProcessor.handleSendBroadcast
+            // throw RateLimitError(retryAfterSeconds) → moveToDelayed đúng delay).
+            retryAfterSeconds: waitSeconds,
           };
         }
       }

@@ -1,8 +1,10 @@
 import { Injectable, Logger, Inject, forwardRef, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../infra/prisma.service';
 import { InboxService } from '../../inbox/inbox.service';
+import { InboxGateway } from '../../inbox/inbox.gateway';
 import { CommentAutoReplyService } from '../comment-auto-reply/comment-auto-reply.service';
-import fetch from 'node-fetch';
+import { platformFetch, throwForFetchError } from '../../../infra/platform-fetch';
+import { PLATFORM_TIMEOUTS_MS } from '../../../infra/queue/queue.constants';
 
 @Injectable()
 export class FbBridgeService {
@@ -12,6 +14,12 @@ export class FbBridgeService {
     private readonly prisma: PrismaService,
     @Inject(forwardRef(() => InboxService))
     private readonly inboxService: InboxService,
+    /**
+     * Emit message_status 'delivered' khi nhận delivery receipt từ Facebook webhook
+     * (entry.messaging[].delivery.mids). forwardRef tránh circular dep ChannelModule ↔ InboxModule.
+     */
+    @Inject(forwardRef(() => InboxGateway))
+    private readonly inboxGateway: InboxGateway,
     @Optional()
     private readonly commentAutoReplyService?: CommentAutoReplyService,
   ) { }
@@ -373,8 +381,10 @@ export class FbBridgeService {
 
       // Tự động subscribe Webhook cho Page
       try {
+        // Thêm `message_deliveries` để nhận delivery receipt → emit 'delivered' status.
+        // `message_reads` chưa wire (read receipt dùng watermark phức tạp + IG không hỗ trợ → defer).
         await fetch(
-          `https://graph.facebook.com/v20.0/${pageId}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,message_echoes,feed&access_token=${pageAccessToken}`,
+          `https://graph.facebook.com/v20.0/${pageId}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,message_echoes,message_deliveries,feed&access_token=${pageAccessToken}`,
           { method: 'POST' },
         );
       } catch (err) {
@@ -402,23 +412,28 @@ export class FbBridgeService {
 
   /**
    * Gửi tin nhắn phản hồi tới người dùng qua Facebook Send API
+   * Trả về { success, remoteId } thay vì boolean — remoteId dùng cho
+   * revokeMessage và dedup. FB Graph Send API trả `message_id` trong response.
    */
   async sendMessage(
     pageAccessToken: string,
     recipientPsid: string,
     text?: string,
     mediaUrl?: string,
-  ): Promise<boolean> {
+  ): Promise<{ success: boolean; remoteId?: string }> {
     try {
       const url = `https://graph.facebook.com/v20.0/me/messages?access_token=${pageAccessToken}`;
+      let lastRemoteId: string | undefined;
 
       // Facebook Send API không hỗ trợ text + attachment cùng 1 payload
       // → gửi ảnh trước, sau đó gửi text riêng
       if (mediaUrl) {
-        const imageRes = await fetch(url, {
+        const imageResult = await platformFetch<{ message_id?: string }>({
+          url,
+          platform: 'facebook',
+          endpoint: 'send-message-attachment',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+          body: {
             recipient: { id: recipientPsid },
             messaging_type: 'RESPONSE',
             message: {
@@ -430,53 +445,59 @@ export class FbBridgeService {
                 },
               },
             },
-          }),
+          },
+          timeoutMs: PLATFORM_TIMEOUTS_MS.FACEBOOK_GRAPH,
         });
-
-        const imageData: any = await imageRes.json();
-        if (imageData.error) {
-          this.logger.error(`Lỗi gửi ảnh FB Send API: ${JSON.stringify(imageData.error)}`);
+        if (!imageResult.ok) {
+          throwForFetchError(imageResult, 'FB send image attachment');
         }
+        if (imageResult.data?.message_id) lastRemoteId = imageResult.data.message_id;
 
         // Gửi text riêng nếu có nội dung văn bản kèm theo (ví dụ: thông tin sản phẩm)
         if (text && text.trim()) {
-          const textRes = await fetch(url, {
+          const textResult = await platformFetch<{ message_id?: string }>({
+            url,
+            platform: 'facebook',
+            endpoint: 'send-message-text',
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
+            body: {
               recipient: { id: recipientPsid },
               messaging_type: 'RESPONSE',
               message: { text },
-            }),
+            },
+            timeoutMs: PLATFORM_TIMEOUTS_MS.FACEBOOK_GRAPH,
           });
-
-          const textData: any = await textRes.json();
-          if (textData.error) {
-            this.logger.error(`Lỗi gửi text FB Send API: ${JSON.stringify(textData.error)}`);
+          if (!textResult.ok) {
+            throwForFetchError(textResult, 'FB send text');
           }
+          // Text message thường là message chính người dùng đọc → ưu tiên lưu ID này.
+          if (textResult.data?.message_id) lastRemoteId = textResult.data.message_id;
         }
       } else {
-        const res = await fetch(url, {
+        const res = await platformFetch<{ message_id?: string }>({
+          url,
+          platform: 'facebook',
+          endpoint: 'send-message',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+          body: {
             recipient: { id: recipientPsid },
             messaging_type: 'RESPONSE',
             message: { text: text || '' },
-          }),
+          },
+          timeoutMs: PLATFORM_TIMEOUTS_MS.FACEBOOK_GRAPH,
         });
-
-        const data: any = await res.json();
-        if (data.error) {
-          this.logger.error(`Lỗi gửi tin nhắn FB Send API: ${JSON.stringify(data.error)}`);
-          return false;
+        if (!res.ok) {
+          throwForFetchError(res, 'FB send message');
         }
+        if (res.data?.message_id) lastRemoteId = res.data.message_id;
       }
 
-      return true;
+      return { success: true, remoteId: lastRemoteId };
     } catch (e) {
-      this.logger.error(`Exception khi gửi tin nhắn FB: ${e}`);
-      return false;
+      // Throw error để OutboundProcessor xử lý (retry/DLQ). Legacy
+      // fallback path trong InboxService.sendMessage vẫn catch và mark 'failed'.
+      this.logger.error(`Exception khi gửi tin nhắn FB: ${(e as Error).message}`);
+      throw e;
     }
   }
 
@@ -531,6 +552,19 @@ export class FbBridgeService {
       for (const channel of channels) {
         for (const messagingItem of messagingList) {
           try {
+            // Delivery receipt từ Facebook (entry.messaging[].delivery.mids[]).
+            // Nếu có → emit 'delivered' cho từng mid, skip processOneFbMessage cho
+            // item này (delivery không có `message` field nên sẽ skip anyway, nhưng
+            // check rõ ràng hơn).
+            if (messagingItem.delivery?.mids?.length) {
+              await this.handleFbDeliveryReceipts(channel, messagingItem.delivery.mids);
+              continue;
+            }
+            // Read watermark (deferred). FB gửi { read: { watermark } }
+            // nghĩa là tất cả message có mid <= watermark đã đọc. Cần query batch
+            // theo createdAt thay vì mid (FB message_id là string không so sánh
+            // được với watermark timestamp). Phức tạp + IG không hỗ trợ → defer.
+            // Hiện tại KHÔNG wire read cho FB/IG.
             await this.processOneFbMessage(channel, messagingItem, pageId);
           } catch (err: any) {
             this.logger.error(
@@ -541,6 +575,42 @@ export class FbBridgeService {
       }
     }
     this.logger.log(`FB Webhook xử lý xong trong ${Date.now() - startMs}ms`);
+  }
+
+  /**
+   * Xử lý delivery receipt từ FB.
+   * Map `mid` (FB message_id) → DB Message row → update status='delivered' +
+   * deliveredAt timestamp → emit WS `message_status`.
+   *
+   * Idempotent: skip nếu status đã là 'delivered'/'read'.
+   * Cùng pattern với Zalo delivery handler — unified cho 4 platforms.
+   */
+  async handleFbDeliveryReceipts(channel: any, mids: string[]): Promise<void> {
+    if (!Array.isArray(mids) || mids.length === 0) return;
+    for (const mid of mids) {
+      try {
+        const msg = await this.inboxService.findOutboundMessageByRemoteId(
+          channel.tenantId,
+          'facebook',
+          String(mid),
+        );
+        if (!msg) continue;
+        if (msg.status === 'delivered' || msg.status === 'read') continue;
+        await this.prisma.message.update({
+          where: { id: msg.id },
+          data: { status: 'delivered', deliveredAt: new Date() },
+        });
+        this.inboxGateway.emitMessageStatus(channel.tenantId, {
+          messageId: msg.id,
+          conversationId: msg.conversationId,
+          status: 'delivered',
+        });
+      } catch (err) {
+        this.logger.warn(
+          `[FB] delivery receipt error (mid=${mid}, channelId=${channel.id}): ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
   }
 
   /**
@@ -588,7 +658,7 @@ export class FbBridgeService {
 
     if (!messageText && !mediaUrl) return;
 
-    // P1 Fix: Idempotency. Meta retry 5 lần trong 5s. Dùng message.mid làm
+    // Idempotency. Meta retry 5 lần trong 5s. Dùng message.mid làm
     // dedup key. Nếu đã xử lý rồi → skip (return sớm trước khi tốn DB lookup).
     const externalId = messagingItem.message?.mid || `${customerUid}_${Date.now()}`;
     const fresh = await this.inboxService.tryReserveEventId(

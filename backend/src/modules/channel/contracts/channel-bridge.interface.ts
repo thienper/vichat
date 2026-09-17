@@ -11,6 +11,19 @@ export interface OutboundMessagePayload {
   mediaUrl?: string;
 }
 
+/**
+ * Kết quả gửi tin nhắn outbound.
+ * - `success`: true nếu platform API xác nhận đã nhận (status 2xx).
+ * - `remoteId`: ID phía platform của tin nhắn vừa gửi (vd FB `message_id`,
+ *   Telegram `message.id`, Zalo `msgId`). Dùng cho revokeMessage và dedup.
+ *   Có thể undefined nếu platform không trả về (vd: gửi thành công nhưng
+ *   response shape khác) — caller xử lý gracefully.
+ */
+export interface SendMessageResult {
+  success: boolean;
+  remoteId?: string;
+}
+
 export interface ChannelBridge {
   /** Giá trị chính của Channel.platform mà adapter này phục vụ */
   readonly platform: string;
@@ -25,8 +38,11 @@ export interface ChannelBridge {
   isActive(channelId: string): boolean;
   /** Xác thực session/token còn hiệu lực với platform (có thể gọi network) */
   validateSession(channel: Channel): Promise<boolean>;
-  /** Gửi tin nhắn outbound tới 1 thread/khách hàng cụ thể trên platform */
-  sendMessage(channel: Channel, threadId: string, payload: OutboundMessagePayload): Promise<boolean>;
+  /**
+   * Gửi tin nhắn outbound tới 1 thread/khách hàng cụ thể trên platform.
+   * Trả về `{ success, remoteId }`.
+   */
+  sendMessage(channel: Channel, threadId: string, payload: OutboundMessagePayload): Promise<SendMessageResult>;
 }
 
 // ───────────────────────── Capability interfaces (chỉ 1 số platform hỗ trợ) ─────────────────────────

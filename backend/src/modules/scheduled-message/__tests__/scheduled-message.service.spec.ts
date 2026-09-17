@@ -1,16 +1,19 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { getQueueToken } from '@nestjs/bull';
 import { ScheduledMessageService } from '../scheduled-message.service';
 import { PrismaService } from '../../../infra/prisma.service';
 import { InboxService } from '../../inbox/inbox.service';
 import { InboxGateway } from '../../inbox/inbox.gateway';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { RepeatType } from '../dto/create-scheduled-message.dto';
+import { OUTBOUND_SEND_QUEUE } from '../../../infra/queue/queue.constants';
 
 describe('ScheduledMessageService', () => {
   let service: ScheduledMessageService;
   let prismaService: any;
   let inboxService: any;
   let inboxGateway: any;
+  let outboundQueue: any;
 
   const mockPrisma = {
     conversation: {
@@ -35,8 +38,15 @@ describe('ScheduledMessageService', () => {
     emitScheduledMessageSent: jest.fn(),
   };
 
+  const mockOutboundQueue = {
+    addBulk: jest.fn().mockResolvedValue([]),
+    add: jest.fn(),
+  };
+
   beforeEach(async () => {
     jest.clearAllMocks();
+    mockOutboundQueue.addBulk.mockClear();
+    mockOutboundQueue.addBulk.mockResolvedValue([{ id: 'job-1' }]);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -44,6 +54,7 @@ describe('ScheduledMessageService', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: InboxService, useValue: mockInboxService },
         { provide: InboxGateway, useValue: mockInboxGateway },
+        { provide: getQueueToken(OUTBOUND_SEND_QUEUE), useValue: mockOutboundQueue },
       ],
     }).compile();
 
@@ -204,17 +215,19 @@ describe('ScheduledMessageService', () => {
         status: 'PENDING',
       };
       mockPrisma.scheduledMessage.findMany.mockResolvedValue([dueMsg]);
-      mockInboxService.sendMessage.mockResolvedValue({ id: 'msg-sent' });
+      mockOutboundQueue.addBulk.mockResolvedValue([{ id: 'job-scheduled-1' }]);
       mockPrisma.scheduledMessage.update.mockResolvedValue({ ...dueMsg, status: 'SENT' });
 
       const count = await service.processDueMessages();
+      // Chỉ enqueue, không gọi inboxService.sendMessage đồng bộ nữa.
       expect(count).toBe(1);
-      expect(mockInboxService.sendMessage).toHaveBeenCalledWith('tenant-1', {
-        conversationId: 'conv-1',
-        content: 'Due text',
-        mediaUrl: undefined,
-      });
-      expect(mockPrisma.scheduledMessage.update).toHaveBeenCalled();
+      expect(mockInboxService.sendMessage).not.toHaveBeenCalled();
+      expect(mockOutboundQueue.addBulk).toHaveBeenCalled();
+      const jobs = mockOutboundQueue.addBulk.mock.calls[0][0];
+      expect(jobs).toHaveLength(1);
+      expect(jobs[0].name).toBe('send-scheduled');
+      expect(jobs[0].opts.jobId).toBe(`scheduled-${dueMsg.id}-${dueMsg.scheduledAt.getTime()}`);
+      // WS event vẫn emit (FE refresh trạng thái sớm).
       expect(mockInboxGateway.emitScheduledMessageSent).toHaveBeenCalledWith('tenant-1', {
         conversationId: 'conv-1',
         scheduledMessageId: 'sm-due',

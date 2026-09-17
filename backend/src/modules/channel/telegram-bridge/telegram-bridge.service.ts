@@ -8,6 +8,7 @@ import { R2Service } from '../../../infra/r2.service';
 import { MediaSignService } from '../../../infra/media-sign.service';
 import { QrSessionStatus, InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-session.dto';
 import { TelegramListenerService } from './telegram-listener.service';
+import { RateLimitError, NonRetryableError } from '../../../infra/queue/rate-limit.error';
 
 interface TelegramSession {
   sessionId: string;
@@ -117,6 +118,44 @@ export class TelegramBridgeService {
   }
 
   /**
+   * Phân loại lỗi từ GramJS → RateLimitError | NonRetryableError | null.
+   * Trả về null cho unknown error → caller giữ fallback behavior hiện tại
+   * (vd: media null nhưng text bên dưới vẫn gửi được).
+   *
+   * GramJS error format phổ biến:
+   * - `FLOOD_WAIT_<seconds>` — Telegram rate limit (seconds trong message +
+   *   `err.seconds` do GramJS set). Throw RateLimitError để worker delay retry.
+   * - `PEER_FLOOD`, `USER_DEACTIVATED`, `USER_IS_BLOCKED`, `PEER_ID_INVALID` —
+   *   user-side error → không retry với target đó. NonRetryableError.
+   * - `AUTH_KEY_INVALID`, `AUTH_KEY_UNREGISTERED`, `SESSION_REVOKED` — auth
+   *   fail → mark channel disconnected. NonRetryableError(httpStatus=401).
+   * - `PHOTO_INVALID`, `MEDIA_EMPTY`, `FILE_REFERENCE_*` — media sai format
+   *   → retry sẽ fail lại như nhau. NonRetryableError.
+   */
+  private classifyTelegramError(err: any): RateLimitError | NonRetryableError | null {
+    if (!err) return null;
+    const msg = String(err?.message ?? err?.errorMessage ?? err ?? '');
+    const seconds = Number(err?.seconds ?? 0);
+
+    if (/FLOOD_WAIT/i.test(msg)) {
+      // GramJS set err.seconds cho FloodWaitError (TS class riêng); fallback parse
+      // từ message regex vì một số error chỉ expose raw string.
+      const explicitSeconds = seconds > 0 ? seconds : (Number((msg.match(/FLOOD_WAIT_(\d+)/i) ?? [])[1]) || 60);
+      return new RateLimitError(`Telegram flood wait (${explicitSeconds}s): ${msg}`, explicitSeconds);
+    }
+    if (/PEER_FLOOD|USER_DEACTIVATED|USER_IS_BLOCKED|PEER_ID_INVALID|CHAT_NOT_FOUND/i.test(msg)) {
+      return new NonRetryableError(`Telegram user error: ${msg}`, 400);
+    }
+    if (/AUTH_KEY_INVALID|AUTH_KEY_UNREGISTERED|SESSION_REVOKED/i.test(msg)) {
+      return new NonRetryableError(`Telegram auth error: ${msg}`, 401);
+    }
+    if (/PHOTO_INVALID|VIDEO_INVALID|FILE_REFERENCE_|MEDIA_EMPTY|MEDIA_INVALID/i.test(msg)) {
+      return new NonRetryableError(`Telegram media error: ${msg}`, 400);
+    }
+    return null;
+  }
+
+  /**
    * Lấy trạng thái phiên quét QR Telegram
    */
   getSessionStatus(sessionId: string): QrSessionStatusResponseDto {
@@ -173,6 +212,9 @@ export class TelegramBridgeService {
   /**
    * Gửi tin nhắn / hình ảnh / file tới người dùng/kênh Telegram.
    * Tái sử dụng active listener client để tránh xung đột session (nguyên nhân gốc lỗi mất nhận tin nhắn).
+   * Trả về { success, remoteId } với remoteId = Message.id từ GramJS
+   * response (cast về string). Dùng cho revokeMessage nếu thêm TelegramChannelBridge
+   * .revokeMessage sau này.
    */
   async sendMessage(
     sessionString: string,
@@ -180,9 +222,9 @@ export class TelegramBridgeService {
     content?: string,
     mediaUrl?: string,
     channelId?: string,
-  ): Promise<boolean> {
+  ): Promise<{ success: boolean; remoteId?: string }> {
     try {
-      if (!sessionString) return false;
+      if (!sessionString) return { success: false };
 
       // Ưu tiên tái sử dụng active listener client (KHÔNG tạo client mới)
       let client: TelegramClient | null = null;
@@ -215,20 +257,34 @@ export class TelegramBridgeService {
 
       this.logger.log(`[TG-SEND] peerId="${peerId}" → cleanId="${cleanId}" isGroup=${isGroup}`);
 
+      let lastMessageId: string | undefined;
+
       if (mediaUrl) {
         // Gửi ảnh media
-        await client.sendFile(resolvedPeer, { file: mediaUrl, caption: content || '' }).catch((err) => {
+        // Throw classified errors để outer catch propagate tới
+        // OutboundProcessor. Unknown → giữ null (current behavior) cho UX cũ.
+        const mediaMsg = await client.sendFile(resolvedPeer, { file: mediaUrl, caption: content || '' }).catch((err) => {
           this.logger.warn(`[TG-SEND] sendFile error: ${err?.message || err}`);
+          const classified = this.classifyTelegramError(err);
+          if (classified) throw classified;
+          return null;
         });
+        if (mediaMsg && mediaMsg.id != null) lastMessageId = String(mediaMsg.id);
 
         // Nếu có văn bản đi kèm, luôn gửi thêm tin nhắn văn bản độc lập để đảm bảo Telegram luôn nhận đủ 100% nội dung sản phẩm
         if (content && content.trim()) {
-          await client.sendMessage(resolvedPeer, { message: content }).catch((err) => {
+          const textMsg = await client.sendMessage(resolvedPeer, { message: content }).catch((err) => {
             this.logger.warn(`[TG-SEND] sendMessage content error: ${err?.message || err}`);
+            const classified = this.classifyTelegramError(err);
+            if (classified) throw classified;
+            return null;
           });
+          // Ưu tiên text message ID (user đọc cái này trước).
+          if (textMsg && textMsg.id != null) lastMessageId = String(textMsg.id);
         }
       } else if (content) {
-        await client.sendMessage(resolvedPeer, { message: content });
+        const textMsg = await client.sendMessage(resolvedPeer, { message: content });
+        if (textMsg && textMsg.id != null) lastMessageId = String(textMsg.id);
       }
 
       // CHỈ disconnect nếu là client tạm (không phải listener client)
@@ -236,10 +292,28 @@ export class TelegramBridgeService {
         await client.disconnect().catch(() => {});
       }
 
-      return true;
+      return { success: true, remoteId: lastMessageId };
     } catch (err) {
+      // Classified errors (RateLimitError / NonRetryableError) đã bubble
+      // từ inner .catch. Propagate nguyên xi để OutboundProcessor phân loại retry.
+      // Unknown errors → log + rethrow để worker retry exponential backoff.
+      if (err instanceof RateLimitError) {
+        this.logger.warn(`[TG-SEND] Propagating rate-limit to OutboundProcessor: ${err.message}`);
+        throw err;
+      }
+      if (err instanceof NonRetryableError) {
+        this.logger.warn(`[TG-SEND] Propagating non-retryable to OutboundProcessor: ${err.message}`);
+        // Auth errors → mark channel disconnected (caller xử lý thêm UI reconnect).
+        if (channelId && err.httpStatus === 401) {
+          await this.prisma.channel.update({
+            where: { id: channelId },
+            data: { isConnected: false },
+          }).catch(() => {});
+        }
+        throw err;
+      }
       this.logger.error(`Failed to send Telegram message to ${peerId}:`, err);
-      return false;
+      throw err;
     }
   }
 

@@ -1,4 +1,7 @@
 import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, ConflictException, Inject, forwardRef } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bull';
+import type { Queue } from 'bull';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
 import { MediaSignService } from '../../infra/media-sign.service';
@@ -22,13 +25,14 @@ import { BusinessHoursService } from '../business-hours/business-hours.service';
 import { SlaService } from '../sla/sla.service';
 import { AiEngineService } from '../ai/engine/ai-engine.service';
 import { AiRateLimiterService } from '../ai/engine/ai-rate-limiter.service';
+import { OUTBOUND_SEND_QUEUE, OUTBOUND_JOB } from '../../infra/queue/queue.constants';
 
-// P1 (Giao việc): quá ngưỡng này trong khoảng thời gian ngắn → coi là "đá việc",
+// Giao việc: quá ngưỡng này trong khoảng thời gian ngắn → coi là "đá việc",
 // staff phải nhờ Manager/OrgAdmin xử lý thay vì tiếp tục tự chuyển.
 const MAX_CONSECUTIVE_TRANSFERS = 3;
 const MAX_CONSECUTIVE_TRANSFERS_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-// P2 (Ca làm việc/Giờ hành chính): không gửi lại auto-reply ngoài giờ nếu vừa
+// Ca làm việc / Giờ hành chính: không gửi lại auto-reply ngoài giờ nếu vừa
 // gửi trong khoảng thời gian này — tránh spam khách mỗi tin nhắn họ gửi thêm.
 const BUSINESS_HOURS_AUTO_REPLY_DEBOUNCE_MS = 4 * 60 * 60 * 1000;
 
@@ -45,9 +49,15 @@ export class InboxService {
     private readonly prisma: PrismaService,
     private readonly r2Service: R2Service,
     private readonly mediaSign: MediaSignService,
+    private readonly configService: ConfigService,
     @Inject(forwardRef(() => BridgeRegistry))
     private readonly bridgeRegistry: BridgeRegistry,
     private readonly inboxGateway: InboxGateway,
+    /**
+     * Outbound queue — sẽ là undefined nếu BULLMQ_ENABLED=false
+     * (fallback về fire-and-forget inline cũ).
+     */
+    @InjectQueue(OUTBOUND_SEND_QUEUE) private readonly outboundQueue: Queue | undefined,
     @Inject(forwardRef(() => TagAssignService))
     private readonly tagAssignService: TagAssignService,
     @Inject(forwardRef(() => TagService))
@@ -62,6 +72,15 @@ export class InboxService {
     @Inject(forwardRef(() => AiRateLimiterService))
     private readonly aiRateLimiter: AiRateLimiterService,
   ) { }
+
+  /**
+   * BULLMQ_ENABLED=false → caller dùng legacy inline path.
+   * Lưu ý: `this.outboundQueue` luôn được BullModule inject (kể cả khi flag off)
+   * — check config flag là nguồn quyết định duy nhất.
+   */
+  private get bullmqEnabled(): boolean {
+    return this.configService.get<string>('BULLMQ_ENABLED', 'true') === 'true';
+  }
 
   /**
    * Lấy danh sách hội thoại của tenant
@@ -208,9 +227,9 @@ export class InboxService {
       fallbackCustomers.filter((cust) => cust.remoteId).map((cust) => [cust.remoteId!, cust]),
     );
 
-    // P2 (Gộp khách hàng đa kênh) — đếm số lần đã gộp VÀO mỗi khách (chưa tách
-    // lại) để FE hiển thị badge "Đã gộp" trên panel hội thoại. 1 query batch
-    // thay vì N+1 theo từng conversation.
+    // Gộp khách hàng đa kênh — đếm số lần đã gộp VÀO mỗi khách (chưa tách lại)
+    // để FE hiển thị badge "Đã gộp" trên panel hội thoại. 1 query batch thay vì
+    // N+1 theo từng conversation.
     const customerIdsInPage = [
       ...new Set(
         conversations
@@ -242,11 +261,11 @@ export class InboxService {
         avatarUrl: c.avatarUrl || cust?.avatarUrl || null,
         isGroup: !!c.isGroup,
         tags: (c.tags as string[]) || [],
-        // Phase 3: trả về denormalized tagIds[] cache. Trước đây response thiếu
-        // field này → khi remount inbox (navigate tab khác rồi quay lại), FE không
-        // có tagIds để render chips → user mất tag hiển thị dù DB đã lưu đúng.
-        // TagAssignService đã sync Conversation.tagIds khi assign, nên chỉ cần
-        // include field này là đủ — không cần JOIN bảng ConversationTag.
+        // Denormalized tagIds[] cache trả về trong response. Trước đây response
+        // thiếu field này → khi remount inbox (navigate tab khác rồi quay lại),
+        // FE không có tagIds để render chips → user mất tag hiển thị dù DB đã
+        // lưu đúng. TagAssignService đã sync Conversation.tagIds khi assign,
+        // nên chỉ cần include field này là đủ — không cần JOIN bảng ConversationTag.
         tagIds: c.tagIds || [],
         lastMessageAt: c.lastMessageAt || c.updatedAt,
         lastMessageText: c.lastMessageText || '',
@@ -467,11 +486,11 @@ export class InboxService {
     }
 
     // Đánh dấu đã đọc và broadcast qua WebSocket
-    // P1 Fix: Dùng updateMany với WHERE unreadCount > 0 để tránh race khi 2 clients
-    // cùng mở conv. Trước đây `findFirst` rồi `update` toàn bộ row → race window
-    // giữa 2 transaction: nếu listener inbound tăng unreadCount lên N+1 giữa chừng,
-    // client B đọc N → update 0 (mất unread vừa nhận). Bây giờ updateMany chỉ áp dụng
-    // khi unreadCount > 0 (atomic ở DB).
+    // Dùng updateMany với WHERE unreadCount > 0 để tránh race khi 2 clients cùng
+    // mở conv. Trước đây `findFirst` rồi `update` toàn bộ row → race window giữa
+    // 2 transaction: nếu listener inbound tăng unreadCount lên N+1 giữa chừng,
+    // client B đọc N → update 0 (mất unread vừa nhận). Bây giờ updateMany chỉ áp
+    // dụng khi unreadCount > 0 (atomic ở DB).
     const updateResult = await this.prisma.conversation.updateMany({
       where: { id: conversationId, unreadCount: { gt: 0 } },
       data: { unreadCount: 0 },
@@ -603,24 +622,6 @@ export class InboxService {
     // Bridge tự xác định ThreadType (Group vs User) dựa vào prefix, sau đó strip nội bộ.
     const bridgeRecipientId = conversation.remoteId;
 
-    // Gửi tin nhắn thực tế qua ChannelBridge tương ứng platform (Zalo/Telegram/Facebook/...)
-    let sentSuccess = false;
-    const bridge = this.bridgeRegistry.tryGet(channel.platform);
-    if (bridge) {
-      sentSuccess = await bridge.sendMessage(channel, bridgeRecipientId, {
-        content: dto.content,
-        mediaUrl: dto.mediaUrl,
-      });
-    }
-    if (!sentSuccess) {
-      // Message model chưa có cột status để lưu trạng thái gửi thất bại (cần thêm nếu
-      // muốn hiển thị lỗi lên UI) — log ở đây để lỗi gửi tin không bị âm thầm nuốt mất.
-      this.logger.warn(
-        `Gửi tin nhắn thất bại trên platform (channel=${channel.id}, platform=${channel.platform}, ` +
-        `conversation=${conversation.id}) — vẫn lưu vào DB để giữ lịch sử chat, nhưng khách CHƯA nhận được tin này.`,
-      );
-    }
-
     // Xác định contentType chính xác (ưu tiên dto.contentType -> mediaUrl extension -> 'text')
     let contentType = dto.contentType;
     if (!contentType) {
@@ -634,6 +635,9 @@ export class InboxService {
 
     // Tạo message + cập nhật conversation trong 1 transaction — tránh trường hợp 1 trong 2
     // bước lỗi giữa chừng khiến Message và Conversation.lastMessageText/lastMessageAt lệch nhau.
+    //
+    // Outbox pattern: ghi message với status='pending' TRƯỚC, enqueue worker SAU — không
+    // gọi platform API sync trong request scope. Worker xử lý platform call async với retry.
     const [message] = await this.prisma.$transaction([
       this.prisma.message.create({
         data: {
@@ -649,6 +653,7 @@ export class InboxService {
           aiPersonaVersion: dto.aiPersonaVersion ?? null,
           senderName: channel.name,
           senderAvatar: channel.avatarUrl,
+          status: 'pending', // ← Outbox pattern: pending → sent/failed
         },
       }),
       // Cập nhật cuộc hội thoại và reset unreadCount = 0 (vì user đang tương tác gửi tin nhắn)
@@ -658,7 +663,7 @@ export class InboxService {
           lastMessageAt: new Date(),
           lastMessageText: dto.content || (dto.mediaUrl ? '[Hình ảnh/File]' : ''),
           unreadCount: 0,
-          // P2 (SLA tracking): tin outbound đầu tiên của chu kỳ hiện tại — chỉ set
+          // SLA tracking: tin outbound đầu tiên của chu kỳ hiện tại — chỉ set
           // 1 lần, không ghi đè nếu đã có (đã "đạt SLA" cho chu kỳ này rồi).
           ...(conversation.assignedUserId && !conversation.firstRespondedAt
             ? { firstRespondedAt: new Date() }
@@ -681,10 +686,14 @@ export class InboxService {
       isAiGenerated: message.isAiGenerated,
       senderName: message.senderName,
       senderAvatar: message.senderAvatar,
+      status: message.status,
+      error: (message as any).error ?? null,
       createdAt: message.createdAt,
     };
 
-    // Phát sự kiện WebSocket realtime
+    // Phát sự kiện WebSocket realtime — emit message mới với status='pending' ngay
+    // để frontend hiển thị bubble (icon spinner/clock). Worker sẽ emit message_status
+    // sau khi xử lý xong.
     this.inboxGateway.emitNewMessage(tenantId, messageResponse as unknown as Record<string, unknown>);
     this.inboxGateway.emitConversationUpdated(tenantId, {
       id: conversation.id,
@@ -693,6 +702,76 @@ export class InboxService {
       unreadCount: 0,
     });
 
+    // Enqueue job để worker gửi qua platform API.
+    if (this.bullmqEnabled && this.outboundQueue) {
+      await this.outboundQueue.add(
+        OUTBOUND_JOB.SEND_MESSAGE,
+        {
+          messageId: message.id,
+          channelId: channel.id,
+          bridgeRecipientId,
+          tenantId,
+          payload: {
+            content: dto.content,
+            mediaUrl: dto.mediaUrl,
+          },
+        },
+        {
+          // Idempotency key — nếu cùng message được retry enqueue, chỉ 1 job chạy.
+          jobId: `outbound-${message.id}`,
+          // removeOnComplete/removeOnFail kế thừa từ DEFAULT_JOB_OPTIONS.
+        },
+      );
+      this.logger.debug(
+        `[sendMessage] messageId=${message.id} enqueued. Worker sẽ gửi qua ${channel.platform}.`,
+      );
+    } else {
+      // Fallback path: BULLMQ_ENABLED=false. Gọi bridge sync như code cũ (backward compat).
+      // Giữ cho tới khi rollout ổn định — xóa sau khi tất cả tenants on queue.
+      this.logger.warn(
+        `[sendMessage] BULLMQ_ENABLED=false — gọi bridge sync (legacy fallback).`,
+      );
+      const bridge = this.bridgeRegistry.tryGet(channel.platform);
+      if (bridge) {
+        bridge
+          .sendMessage(channel, bridgeRecipientId, {
+            content: dto.content,
+            mediaUrl: dto.mediaUrl,
+          })
+          .then(async (result) => {
+            // Result là { success, remoteId } thay vì boolean — remoteId dùng để
+            // map delivery/read receipt từ platform về message row.
+            if (result.success) {
+              await this.prisma.message.update({
+                where: { id: message.id },
+                data: {
+                  status: 'sent',
+                  error: null,
+                  ...(result.remoteId ? { remoteId: result.remoteId } : {}),
+                },
+              });
+              this.inboxGateway.emitMessageStatus(tenantId, {
+                messageId: message.id,
+                conversationId: conversation.id,
+                status: 'sent',
+              });
+            } else {
+              await this.prisma.message.update({
+                where: { id: message.id },
+                data: { status: 'failed', error: 'Bridge returned success=false' },
+              });
+            }
+          })
+          .catch(async (err) => {
+            this.logger.error(`[sendMessage legacy] bridge error: ${(err as Error).message}`);
+            await this.prisma.message.update({
+              where: { id: message.id },
+              data: { status: 'failed', error: (err as Error).message.slice(0, 500) },
+            });
+          });
+      }
+    }
+
     return messageResponse;
   }
 
@@ -700,7 +779,7 @@ export class InboxService {
    * Reserve 1 webhook event id cho idempotency. Trả về true nếu event mới
    * (chưa được xử lý), false nếu đã tồn tại (duplicate — caller phải skip).
    *
-   * P1: Meta retry 5 lần trong 5s, Telegram getUpdates có thể re-deliver.
+   * Meta retry 5 lần trong 5s, Telegram getUpdates có thể re-deliver.
    * Trước đây không có dedup → duplicate messages + unreadCount sai.
    * Caller pattern:
    *   const fresh = await this.inboxService.tryReserveEventId('facebook', pageId_msgId);
@@ -744,6 +823,38 @@ export class InboxService {
       );
       return true;
     }
+  }
+
+  /**
+   * Map `remoteId` (platform message ID) → DB Message row. Dùng bởi 4 receipt
+   * handlers (FB/IG/Zalo/Telegram) khi nhận delivery/read event từ platform →
+   * tìm message tương ứng trong DB để update status.
+   *
+   * Index `@@index([tenantId, remoteId])` đã có sẵn trên Message model → O(1) lookup.
+   *
+   * CHỈ tìm message direction='outbound' vì receipt chỉ apply cho tin admin gửi đi.
+   * (Tin inbound đã có status='sent' sẵn — không cần receipt từ platform.)
+   *
+   * Edge case: nếu cùng remoteId có nhiều row (vd: retry send tạo message mới), lấy
+   * row MỚI NHẤT theo `createdAt` — receiver chỉ care về tin cuối cùng được gửi.
+   */
+  async findOutboundMessageByRemoteId(
+    tenantId: string,
+    platform: string,
+    remoteId: string,
+  ): Promise<{ id: string; conversationId: string; status: string } | null> {
+    if (!remoteId) return null;
+    const msg = await this.prisma.message.findFirst({
+      where: {
+        tenantId,
+        platform,
+        remoteId,
+        direction: 'outbound',
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, conversationId: true, status: true },
+    });
+    return msg ? { id: msg.id, conversationId: msg.conversationId, status: msg.status } : null;
   }
 
   /**
@@ -898,16 +1009,16 @@ export class InboxService {
         customerId = customer.id;
       }
 
-      // P1 (Giao việc — tự động phân công): chỉ áp dụng cho hội thoại MỚI TẠO
-      // và chat riêng (không auto-assign chat nhóm cho 1 cá nhân — xem B4 trong
+      // Giao việc — tự động phân công: chỉ áp dụng cho hội thoại MỚI TẠO và
+      // chat riêng (không auto-assign chat nhóm cho 1 cá nhân — xem B4 trong
       // tài liệu logic). conversationBeforeTx null nghĩa là hội thoại này chưa
       // tồn tại trước request này (có thể vẫn thua race, xử lý ở dưới).
       const autoAssignedUserId =
         !conversationBeforeTx && !isGroup
           ? await this.pickAutoAssignee(tx, tenantId, channelId, customerId)
           : null;
-      // P2 (SLA tracking): hội thoại mới auto-assign được luôn là chưa ai giữ
-      // → có người giữ, bắt đầu chu kỳ chờ phản hồi ngay từ lúc tạo.
+      // SLA tracking: hội thoại mới auto-assign được luôn là chưa ai giữ →
+      // có người giữ, bắt đầu chu kỳ chờ phản hồi ngay từ lúc tạo.
       const autoAssignFirstResponseDueAt = autoAssignedUserId
         ? await this.slaService.computeFirstResponseDueAt(tenantId)
         : null;
@@ -1048,14 +1159,14 @@ export class InboxService {
 
     this.logger.log(`Received ${direction} message: sender=${customerName}, isGroup=${isGroup}, convId=${conversation.id}`);
 
-    // P2 (Ca làm việc/Giờ hành chính): khách nhắn ngoài giờ → tự động trả lời 1
+    // Ca làm việc / Giờ hành chính: khách nhắn ngoài giờ → tự động trả lời 1
     // lần (debounce vài giờ), không phân biệt hội thoại mới hay cũ.
     if (direction === 'inbound' && channel) {
       await this.maybeSendBusinessHoursAutoReply(tenantId, channel, conversation);
     }
 
-    // P1: báo cho người vừa được hệ thống tự động giao (tái dùng đúng cơ chế
-    // conversation_assigned của P0 — FE đã có badge/banner sẵn, chỉ cần actorId
+    // Báo cho người vừa được hệ thống tự động giao (tái dùng cơ chế
+    // conversation_assigned — FE đã có badge/banner sẵn, chỉ cần actorId
     // đặc biệt 'SYSTEM' để FE hiển thị khác đi thay vì tên người).
     if (conversationJustCreated && autoAssignedUserId) {
       this.notificationService.notifyConversationAssigned(tenantId, autoAssignedUserId, {
@@ -1098,7 +1209,7 @@ export class InboxService {
       unreadCount: conversation.unreadCount,
     });
 
-    // P3: Tự động kích hoạt Trợ lý AI (L1 Gợi ý / L2 Tự động trả lời) qua cơ chế Debounce gom tin nhắn
+    // Tự động kích hoạt Trợ lý AI (L1 Gợi ý / L2 Tự động trả lời) qua cơ chế Debounce gom tin nhắn
     if (direction === 'inbound' && !isGroup && content) {
       this.handleInboundAiDebounced(tenantId, channel, conversation, content);
     }
@@ -1167,7 +1278,7 @@ export class InboxService {
   /**
    * Xóa vĩnh viễn (xóa cứng) sạch toàn bộ data cuộc hội thoại & khách hàng từ DB
    *
-   * P1 Fix: Dùng $transaction để đảm bảo atomicity. Trước đây chạy 2 query tuần tự
+   * Dùng $transaction để đảm bảo atomicity. Trước đây chạy 2 query tuần tự
    * (conversation.delete → customer.delete) → nếu query 2 fail sau khi query 1 OK:
    * - Customer bị xoá vĩnh viễn trong khi conversation (orphan) tồn tại
    * - Hoặc ngược lại: customer còn, conversation mất → FK cascade nhưng data dơ
@@ -1228,7 +1339,7 @@ export class InboxService {
     }));
   }
 
-  // ─── Auto-assignment (P1 giao việc) ────────────────────────────
+  // ─── Auto-assignment (giao việc) ────────────────────────────
 
   /**
    * 1 nhân viên có đủ điều kiện nhận thêm hội thoại trên kênh này không:
@@ -1266,8 +1377,8 @@ export class InboxService {
    *      tức nhân viên mới/chưa từng được tự động giao việc).
    *   3. Không ai đủ điều kiện → trả null, hội thoại vào hàng chờ Unassigned như cũ.
    *
-   * P2 (Ca làm việc/Giờ hành chính): nếu tenant đã bật giới hạn giờ và hiện
-   * đang NGOÀI giờ, coi như không ai "đang trực" — trả null ngay, không chạy
+   * Ca làm việc / Giờ hành chính: nếu tenant đã bật giới hạn giờ và hiện đang
+   * NGOÀI giờ, coi như không ai "đang trực" — trả null ngay, không chạy
    * continuity/round-robin.
    */
   private async pickAutoAssignee(
@@ -1327,8 +1438,8 @@ export class InboxService {
   }
 
   /**
-   * P2 (Ca làm việc/Giờ hành chính): khách nhắn ngoài giờ hành chính đã cấu
-   * hình → gửi 1 tin tự động báo ngoài giờ, debounce theo
+   * Ca làm việc / Giờ hành chính: khách nhắn ngoài giờ hành chính đã cấu hình →
+   * gửi 1 tin tự động báo ngoài giờ, debounce theo
    * BUSINESS_HOURS_AUTO_REPLY_DEBOUNCE_MS để không spam mỗi tin nhắn khách gửi
    * thêm trong lúc đang ngoài giờ.
    */
@@ -1434,7 +1545,7 @@ export class InboxService {
       );
     }
 
-    // P2 (Khóa hội thoại VIP): staff không được tự chuyển hội thoại đang khóa —
+    // Khóa hội thoại VIP: staff không được tự chuyển hội thoại đang khóa —
     // chỉ orgadmin/manager (người khóa/mở khóa được) mới thao tác được lúc này.
     if (existing.isLocked && actor.role === 'staff') {
       throw new ForbiddenException(
@@ -1478,7 +1589,7 @@ export class InboxService {
     const fromUserId = existing.assignedUserId;
     const action = assigneeUserId === null ? 'UNASSIGN' : fromUserId ? 'REASSIGN' : 'ASSIGN';
 
-    // P1: chặn đá việc liên tục — staff không được chuyển tiếp quá N lần trong
+    // Chặn đá việc liên tục — staff không được chuyển tiếp quá N lần trong
     // 1 khoảng thời gian ngắn. OrgAdmin/Manager không bị giới hạn.
     if (action === 'REASSIGN' && actor.role === 'staff') {
       const since = new Date(Date.now() - MAX_CONSECUTIVE_TRANSFERS_WINDOW_MS);
@@ -1492,9 +1603,9 @@ export class InboxService {
       }
     }
 
-    // P2 (SLA tracking): chuyển từ chưa ai giữ → có người giữ = bắt đầu 1 chu
-    // kỳ chờ phản hồi mới. Không tính khi CHUYỂN giữa 2 người (đã có người
-    // phụ trách từ trước, tổ chức coi như đã "nhận việc" từ lúc đó).
+    // SLA tracking: chuyển từ chưa ai giữ → có người giữ = bắt đầu 1 chu kỳ
+    // chờ phản hồi mới. Không tính khi CHUYỂN giữa 2 người (đã có người phụ
+    // trách từ trước, tổ chức coi như đã "nhận việc" từ lúc đó).
     const startsNewSlaClock = fromUserId === null && assigneeUserId !== null;
     const firstResponseDueAt = startsNewSlaClock
       ? await this.slaService.computeFirstResponseDueAt(tenantId)
@@ -1582,12 +1693,12 @@ export class InboxService {
       }
     }
 
-    // P2 (SLA tracking): tự nhận luôn là chưa ai giữ → có người giữ, bắt đầu 1
+    // SLA tracking: tự nhận luôn là chưa ai giữ → có người giữ, bắt đầu 1
     // chu kỳ chờ phản hồi mới.
     const firstResponseDueAt = await this.slaService.computeFirstResponseDueAt(tenantId);
 
-    // Atomic update chỉ khi conversation chưa ai nhận VÀ không bị khóa (P2 —
-    // Khóa hội thoại VIP) — tránh race 2 staff cùng click.
+    // Atomic update chỉ khi conversation chưa ai nhận VÀ không bị khóa (tránh
+    // race 2 staff cùng click và tôn trọng khóa hội thoại VIP).
     const result = await this.prisma.$transaction(async (tx) => {
       const updateResult = await tx.conversation.updateMany({
         where: { id: conversationId, tenantId, assignedUserId: null, isLocked: false },
@@ -1638,10 +1749,10 @@ export class InboxService {
   }
 
   /**
-   * P2 (Khóa hội thoại VIP) — chỉ orgadmin/manager. Khi khóa, các quy trình TỰ
-   * ĐỘNG (auto-assignment, auto-unassign khi nhân viên bị vô hiệu hóa,
-   * self-claim) phải bỏ qua hội thoại này; orgadmin/manager vẫn gán/chuyển tay
-   * bình thường (xem assignConversation).
+   * Khóa hội thoại VIP — chỉ orgadmin/manager. Khi khóa, các quy trình TỰ ĐỘNG
+   * (auto-assignment, auto-unassign khi nhân viên bị vô hiệu hóa, self-claim)
+   * phải bỏ qua hội thoại này; orgadmin/manager vẫn gán/chuyển tay bình thường
+   * (xem assignConversation).
    */
   async lockConversation(
     tenantId: string,
@@ -1941,9 +2052,9 @@ export class InboxService {
   /**
    * Toggle reaction (emoji) trên tin nhắn
    *
-   * P1 Fix: Validate emoji + userId/userName + max 50 reactions. Trước đây
-   * không validate → user spam 1000 emoji → JSONB phình to; controller có
-   * fallback 'unknown'/'User' làm audit trail lệch.
+   * Validate emoji + userId/userName + max 50 reactions. Trước đây không
+   * validate → user spam 1000 emoji → JSONB phình to; controller có fallback
+   * 'unknown'/'User' làm audit trail lệch.
    */
   async reactToMessage(
     tenantId: string,
@@ -2182,7 +2293,7 @@ export class InboxService {
   }
 
   /**
-   * P3: Kích hoạt Trợ lý AI (L1 Gợi ý / L2 Tự động gửi) cho tin nhắn mới đến
+   * Kích hoạt Trợ lý AI (L1 Gợi ý / L2 Tự động gửi) cho tin nhắn mới đến
    */
   private async triggerAiAssistant(
     tenantId: string,
