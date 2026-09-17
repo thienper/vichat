@@ -189,7 +189,7 @@ export class ScheduledMessageService {
 
   /**
    * Quét và enqueue các tin nhắn hẹn giờ đến hạn (Do CronJob gọi).
-   * Phase 2B outbox pattern: chỉ enqueue, KHÔNG gửi sync. Worker xử lý async.
+   * Outbox pattern: chỉ enqueue, KHÔNG gửi sync. Worker xử lý async.
    *
    * Idempotency: jobId = `scheduled-${msg.id}-${msg.scheduledAt.getTime()}` ổn định
    * per run. Nếu cron tick lặp lại trước khi worker xử lý xong (vd worker chậm,
@@ -201,7 +201,7 @@ export class ScheduledMessageService {
    * Quan trọng KHÔNG gọi inboxService.sendMessage ở đây nữa (OutboundProcessor
    * cũng không gọi lại inboxService cho SEND_MESSAGE — handler trực tiếp dùng
    * BridgeRegistry để tránh double-enqueue). Tương tự broadcast, scheduled sẽ
-   * sử dụng lại bridge.sendMessage trong worker (Phase 2B+ - reuse handleSendBroadcast).
+   * sử dụng lại bridge.sendMessage trong worker (reuse handleSendBroadcast).
    */
   async processDueMessages(): Promise<number> {
     const now = new Date();

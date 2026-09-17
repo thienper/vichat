@@ -243,19 +243,19 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   /**
-   * Phase 1 + Phase 2 (Webhook Production Architecture): Phát sự kiện status update
-   * khi outbound message đổi trạng thái (pending → sent → delivered → read,
-   * hoặc → failed). Frontend subscribe để update icon trên message bubble
-   * (clock → check → double-check xám → double-check xanh).
+   * Phát sự kiện status update khi outbound message đổi trạng thái
+   * (pending → sent → delivered → read, hoặc → failed). Frontend subscribe để
+   * update icon trên message bubble (clock → check → double-check xám →
+   * double-check xanh).
    *
    * Nguồn emit:
    * - 'sent' / 'failed': OutboundProcessor sau khi platform API ack (success path)
-   *   hoặc retry exhausted (failure path) — Phase 1.
+   *   hoặc retry exhausted (failure path).
    * - 'delivered': Zalo/FB/IG webhook handler khi nhận delivery receipt
    *   (delivered_messages qua zca-js; messaging[].delivery.mids qua FB Graph) →
-   *   map remoteId → messageId rồi emit — Phase 2A.
+   *   map remoteId → messageId rồi emit.
    * - 'read': Zalo (seen_messages), Telegram (UpdateReadHistoryOutbox /
-   *   UpdateReadChannelOutbox) — Phase 2A.
+   *   UpdateReadChannelOutbox).
    *
    * Room: tenant:{tenantId} (giống new_message — mọi staff cùng tenant đều cần).
    */
@@ -287,9 +287,9 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   /**
-   * P1 (Giao việc): hội thoại mới không ai đủ điều kiện tự động nhận (offline
-   * hết / đầy tải hết / kênh chưa cấp quyền ai) — cảnh báo cho cả tenant, FE
-   * chỉ hiện cho orgadmin/manager vì chỉ họ mới gán tay được.
+   * Giao việc: hội thoại mới không ai đủ điều kiện tự động nhận (offline hết /
+   * đầy tải hết / kênh chưa cấp quyền ai) — cảnh báo cho cả tenant, FE chỉ hiện
+   * cho orgadmin/manager vì chỉ họ mới gán tay được.
    */
   emitUnassignedAlert(tenantId: string, data: Record<string, unknown>): void {
     this.server.to(`tenant:${tenantId}`).emit('unassigned_alert', data);

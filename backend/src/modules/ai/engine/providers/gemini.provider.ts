@@ -88,7 +88,7 @@ export class GeminiProvider implements ILlmProvider {
           'x-goog-api-key': params.apiKey,
         },
         body: JSON.stringify(payload),
-        // Phase 1: AbortSignal.timeout cho LLM call. Tránh hold event loop vô hạn
+        // AbortSignal.timeout cho LLM call. Tránh hold event loop vô hạn
         // khi Gemini chậm (có thể latency 5-15s cho Flash, 30s+ cho Pro).
         signal: AbortSignal.timeout(15_000),
       });

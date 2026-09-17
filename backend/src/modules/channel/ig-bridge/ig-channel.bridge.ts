@@ -62,7 +62,7 @@ export class IgChannelBridge implements ChannelBridge, OAuthCapable, AvatarBackf
   }
 
   /**
-   * Phase 1 (Webhook Production Architecture): Inbound webhook handler.
+   * Inbound webhook handler.
    */
   handleIncomingWebhook(body: any): Promise<void> {
     return this.igBridgeService.handleIncomingWebhook(body);

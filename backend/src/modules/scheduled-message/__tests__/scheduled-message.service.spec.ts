@@ -219,7 +219,7 @@ describe('ScheduledMessageService', () => {
       mockPrisma.scheduledMessage.update.mockResolvedValue({ ...dueMsg, status: 'SENT' });
 
       const count = await service.processDueMessages();
-      // Phase 2B: chỉ enqueue, không gọi inboxService.sendMessage đồng bộ nữa.
+      // Chỉ enqueue, không gọi inboxService.sendMessage đồng bộ nữa.
       expect(count).toBe(1);
       expect(mockInboxService.sendMessage).not.toHaveBeenCalled();
       expect(mockOutboundQueue.addBulk).toHaveBeenCalled();

@@ -56,7 +56,7 @@ export class FbChannelBridge implements ChannelBridge, OAuthCapable, AvatarBackf
   }
 
   /**
-   * Phase 1 (Webhook Production Architecture): Inbound webhook handler.
+   * Inbound webhook handler.
    * Exposed qua bridge để ChannelModule có thể register dispatcher cho WebhookProcessor.
    */
   handleIncomingWebhook(body: any): Promise<void> {

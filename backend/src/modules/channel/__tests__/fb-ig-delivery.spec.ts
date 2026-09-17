@@ -7,7 +7,7 @@ import { InboxGateway } from '../../inbox/inbox.gateway';
 import { CommentAutoReplyService } from '../comment-auto-reply/comment-auto-reply.service';
 
 /**
- * Unit tests cho FB/IG delivery receipt handlers (Phase 2).
+ * Unit tests cho FB/IG delivery receipt handlers.
  *
  * Cover:
  * - map mid → messageId, update DB + emit WS 'delivered'
@@ -16,7 +16,7 @@ import { CommentAutoReplyService } from '../comment-auto-reply/comment-auto-repl
  * - Error trong 1 receipt không break batch
  * - IG gọi platform 'instagram' (không phải 'facebook') khi query
  */
-describe('FB/IG delivery receipt handlers — Phase 2', () => {
+describe('FB/IG delivery receipt handlers', () => {
   let fbService: FbBridgeService;
   let igService: IgBridgeService;
   let mockPrisma: any;

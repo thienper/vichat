@@ -5,7 +5,7 @@ import { PrismaService } from '../../../infra/prisma.service';
 import { RateLimitError, NonRetryableError } from '../../../infra/queue/rate-limit.error';
 
 /**
- * Unit tests cho ZaloBridgeService error classification (Phase 2 A7).
+ * Unit tests cho ZaloBridgeService error classification.
  *
  * Cover:
  * - classifyZaloError() trả về RateLimitError cho error_code -201, -801, spam/quota text.
@@ -14,7 +14,7 @@ import { RateLimitError, NonRetryableError } from '../../../infra/queue/rate-lim
  * - Send classified errors qua Outer catch propagate nguyên xi
  *   (không wrap BadRequestException) để OutboundProcessor phân loại retry policy.
  */
-describe('ZaloBridgeService — Phase 2 error classification', () => {
+describe('ZaloBridgeService — error classification', () => {
   let service: ZaloBridgeService;
   let mockPrisma: any;
   let mockListener: any;

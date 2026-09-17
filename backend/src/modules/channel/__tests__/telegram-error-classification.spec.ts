@@ -8,7 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { RateLimitError, NonRetryableError } from '../../../infra/queue/rate-limit.error';
 
 /**
- * Unit tests cho TelegramBridgeService error classification (Phase 2 A7).
+ * Unit tests cho TelegramBridgeService error classification.
  *
  * Cover:
  * - classifyTelegramError() trả về RateLimitError cho FLOOD_WAIT_XXX (lấy seconds
@@ -17,7 +17,7 @@ import { RateLimitError, NonRetryableError } from '../../../infra/queue/rate-lim
  *   PEER_ID_INVALID (400), AUTH_KEY_INVALID/SESSION_REVOKED (401), media errors (400).
  * - Trả về null cho unknown error → giữ fallback behavior.
  */
-describe('TelegramBridgeService — Phase 2 error classification', () => {
+describe('TelegramBridgeService — error classification', () => {
   let service: TelegramBridgeService;
   let mockPrisma: any;
   let mockListener: any;

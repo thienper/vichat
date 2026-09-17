@@ -212,7 +212,7 @@ export class TelegramBridgeService {
   /**
    * Gửi tin nhắn / hình ảnh / file tới người dùng/kênh Telegram.
    * Tái sử dụng active listener client để tránh xung đột session (nguyên nhân gốc lỗi mất nhận tin nhắn).
-   * Review F4: trả về { success, remoteId } với remoteId = Message.id từ GramJS
+   * Trả về { success, remoteId } với remoteId = Message.id từ GramJS
    * response (cast về string). Dùng cho revokeMessage nếu thêm TelegramChannelBridge
    * .revokeMessage sau này.
    */
@@ -261,7 +261,7 @@ export class TelegramBridgeService {
 
       if (mediaUrl) {
         // Gửi ảnh media
-        // Phase 2 fix: throw classified errors để outer catch propagate tới
+        // Throw classified errors để outer catch propagate tới
         // OutboundProcessor. Unknown → giữ null (current behavior) cho UX cũ.
         const mediaMsg = await client.sendFile(resolvedPeer, { file: mediaUrl, caption: content || '' }).catch((err) => {
           this.logger.warn(`[TG-SEND] sendFile error: ${err?.message || err}`);
@@ -294,7 +294,7 @@ export class TelegramBridgeService {
 
       return { success: true, remoteId: lastMessageId };
     } catch (err) {
-      // Phase 2 fix: classified errors (RateLimitError / NonRetryableError) đã bubble
+      // Classified errors (RateLimitError / NonRetryableError) đã bubble
       // từ inner .catch. Propagate nguyên xi để OutboundProcessor phân loại retry.
       // Unknown errors → log + rethrow để worker retry exponential backoff.
       if (err instanceof RateLimitError) {

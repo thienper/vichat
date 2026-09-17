@@ -3,7 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../../infra/prisma.service';
 
 /**
- * Phase 1 (Webhook Production Architecture): WebhookEvent cleanup cron.
+ * WebhookEvent cleanup cron.
  *
  * Bảng WebhookEvent dùng để dedup inbound webhook (Meta retry 5 lần / 5s).
  * Mỗi inbound message tạo 1 row → table phình rất nhanh nếu không cleanup.
@@ -28,7 +28,7 @@ export class WebhookEventCleanupCron {
 
   /**
    * Cron job chạy lúc 3h sáng mỗi ngày theo giờ Việt Nam (Asia/Ho_Chi_Minh).
-   * Fix F7: pin timezone để không phụ thuộc server TZ. CronExpression.EVERY_DAY_AT_3AM = '0 3 * * *'.
+   * Pin timezone để không phụ thuộc server TZ. CronExpression.EVERY_DAY_AT_3AM = '0 3 * * *'.
    */
   @Cron('0 3 * * *', { timeZone: 'Asia/Ho_Chi_Minh' })
   async handleCleanup(): Promise<void> {

@@ -28,14 +28,14 @@ export class IgBridgeController {
     private readonly igBridgeService: IgBridgeService,
     private readonly configService: ConfigService,
     /**
-     * Phase 1: webhook-ingest queue. Có thể undefined nếu BULLMQ_ENABLED=false
+     * Webhook-ingest queue. Có thể undefined nếu BULLMQ_ENABLED=false
      * hoặc nếu QueueModule không wire queue → fallback về inline `.catch()` cũ.
      */
     @InjectQueue(WEBHOOK_INGEST_QUEUE) private readonly webhookQueue?: Queue,
   ) {}
 
   /**
-   * Phase 1 kill switch: trả về true nếu cả config flag + queue đều sẵn sàng.
+   * Trả về true nếu cả config flag + queue đều sẵn sàng.
    * Khi false → caller dùng legacy inline `.catch()` (backward compat).
    */
   private get bullmqEnabled(): boolean {
@@ -316,8 +316,7 @@ export class IgBridgeController {
       this.logger.log(`[IG Controller] 📩 Nhận Webhook POST: ${JSON.stringify(req.body)}`);
       res.status(HttpStatus.OK).send('EVENT_RECEIVED');
 
-      // Phase 1 (Webhook Production Architecture): Enqueue job để worker xử lý.
-      // Fix F1: IG controller cũng phải enqueue y hệt FB — cùng Meta hub, cùng
+      // Enqueue job để worker xử lý. IG controller cũng phải enqueue y hệt FB — cùng Meta hub, cùng
       // risk mất message khi server restart giữa xử lý.
       // Fallback về inline `.catch()` nếu BULLMQ_ENABLED=false hoặc queue không wire.
       if (this.bullmqEnabled && this.webhookQueue) {

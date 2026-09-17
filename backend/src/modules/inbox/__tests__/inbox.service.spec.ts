@@ -353,7 +353,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
     });
   });
 
-  describe('Auto-assignment cho hội thoại mới (P1 giao việc)', () => {
+  describe('Auto-assignment cho hội thoại mới (giao việc)', () => {
     const privateParams = {
       tenantId: 'tenant-1',
       channelId: 'channel-1',
@@ -517,7 +517,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
     });
   });
 
-  describe('Ca làm việc/Giờ hành chính (P2)', () => {
+  describe('Ca làm việc/Giờ hành chính', () => {
     const privateParams = {
       tenantId: 'tenant-1',
       channelId: 'channel-1',
@@ -556,7 +556,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       mockPrismaService.conversation.count.mockResolvedValue(0);
     });
 
-    it('ngoài giờ hành chính → không auto-assign (P1) dù có candidate hợp lệ', async () => {
+    it('ngoài giờ hành chính → không auto-assign dù có candidate hợp lệ', async () => {
       mockBusinessHoursService.getConfig.mockResolvedValue({
         enabled: true,
         timezone: 'Asia/Ho_Chi_Minh',
@@ -682,7 +682,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       });
     });
 
-    it('P2 (SLA): tin outbound đầu tiên sau khi được gán → set firstRespondedAt', async () => {
+    it('SLA: tin outbound đầu tiên sau khi được gán → set firstRespondedAt', async () => {
       mockPrismaService.conversation.findFirst.mockResolvedValue({
         id: 'conv-1',
         tenantId: 'tenant-1',
@@ -706,7 +706,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       });
     });
 
-    it('P2 (SLA): đã có firstRespondedAt từ trước → KHÔNG ghi đè', async () => {
+    it('SLA: đã có firstRespondedAt từ trước → KHÔNG ghi đè', async () => {
       const alreadyResponded = new Date('2026-08-17T02:00:00.000Z');
       mockPrismaService.conversation.findFirst.mockResolvedValue({
         id: 'conv-1',
@@ -769,7 +769,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         tenantId: 'tenant-1',
         customerId: 'cust-1',
       });
-      // P1 Fix (HIGH #4): hardDelete giờ dùng $transaction để đảm bảo atomicity
+      // hardDelete giờ dùng $transaction để đảm bảo atomicity
       mockPrismaService.$transaction.mockResolvedValue([{}, {}]);
 
       const result = await service.hardDeleteConversation('tenant-1', 'conv-1');
@@ -783,7 +783,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
 
     it('getMessages should return paginated messages with limit and hasMore flag', async () => {
       mockPrismaService.conversation.findFirst.mockResolvedValue({ id: 'conv-1', tenantId: 'tenant-1' });
-      // P1 Fix (MEDIUM #5): read-receipt giờ dùng updateMany với WHERE unreadCount > 0
+      // read-receipt giờ dùng updateMany với WHERE unreadCount > 0 để tránh race
       mockPrismaService.conversation.updateMany.mockResolvedValue({ count: 0 });
       mockPrismaService.message.findMany.mockResolvedValue([
         { id: 'msg-2', conversationId: 'conv-1', createdAt: new Date() },
@@ -1007,7 +1007,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
     });
   });
 
-  describe('Khóa hội thoại VIP (P2)', () => {
+  describe('Khóa hội thoại VIP', () => {
     const orgadmin: ActorScope = { id: 'admin-1', tenantId: 'tenant-1', role: 'orgadmin' };
     const staffActor: ActorScope = { id: 'staff-1', tenantId: 'tenant-1', role: 'staff' };
 

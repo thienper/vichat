@@ -7,7 +7,7 @@ import { InboxGateway } from '../../inbox/inbox.gateway';
 import { OUTBOUND_SEND_QUEUE } from '../../../infra/queue/queue.constants';
 
 /**
- * Unit tests cho Phase 2B B3: scheduled message outbox pattern.
+ * Unit tests cho scheduled message outbox pattern.
  *
  * Cover:
  * - processDueMessages enqueue batch jobs qua addBulk (BullMQ idempotent).
@@ -16,7 +16,7 @@ import { OUTBOUND_SEND_QUEUE } from '../../../infra/queue/queue.constants';
  * - WS event emit sau khi enqueue để FE refresh trạng thái.
  * - KHÔNG gọi inboxService.sendMessage đồng bộ (deprecated path).
  */
-describe('ScheduledMessageService — Phase 2B outbox pattern', () => {
+describe('ScheduledMessageService — outbox pattern', () => {
   let service: ScheduledMessageService;
   let prisma: any;
   let inboxService: any;

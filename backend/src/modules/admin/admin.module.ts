@@ -50,13 +50,13 @@ import { AdminDemoBookingController } from './demo-booking/admin-demo-booking.co
 import { DemoBookingClientController } from './demo-booking/demo-booking-client.controller';
 import { AdminBlogController } from './blog/admin-blog.controller';
 
-// Phase 2B: Bull Board UI mount cho orgadmin debug queue realtime.
+// Bull Board UI mount cho orgadmin debug queue realtime.
 import { QueueAdminController } from './queue-admin.controller';
 
 @Module({
   imports: [
     forwardRef(() => InboxModule),
-    AuthModule, // Phase 2B: cung cấp JwtService cho QueueAdminController.authMiddleware
+    AuthModule, // Cung cấp JwtService cho QueueAdminController.authMiddleware
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -84,7 +84,7 @@ import { QueueAdminController } from './queue-admin.controller';
     AiTemplateClientController,
     AdminDemoBookingController,
     DemoBookingClientController,
-    QueueAdminController, // Phase 2B: Bull Board mount
+    QueueAdminController, // Bull Board mount
     AdminBlogController,
   ],
   providers: [

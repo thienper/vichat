@@ -10,7 +10,7 @@ export interface AntiBanCheckResult {
    *  checkCanSend bị deny vì lý do minInterval (chưa đủ thời gian từ tin trước).
    *  Worker dùng cho RateLimitError.retryAfterSeconds để moveToDelayed đúng delay. */
   waitSeconds?: number;
-  /** Alias semantic của `waitSeconds` cho Bull worker (F-3): giá trị này được
+  /** Alias semantic của `waitSeconds` cho Bull worker: giá trị này được
    *  copy sang RateLimitError.retryAfterSeconds khi anti-ban deny. Mặc định 60s
    *  nếu không set. */
   retryAfterSeconds?: number;
@@ -200,7 +200,7 @@ export class RateLimitService {
             allowed: false,
             reason: `Khoảng cách giữa các tin gửi quá ngắn (yêu cầu giãn cách tối thiểu ${config.minIntervalSec}s).`,
             waitSeconds,
-            // F-3: expose retryAfterSeconds cho worker (OutboundProcessor.handleSendBroadcast
+            // Expose retryAfterSeconds cho worker (OutboundProcessor.handleSendBroadcast
             // throw RateLimitError(retryAfterSeconds) → moveToDelayed đúng delay).
             retryAfterSeconds: waitSeconds,
           };

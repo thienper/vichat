@@ -268,12 +268,12 @@ export class BroadcastService {
   }
 
   /**
-   * Thực thi gửi tin nhắn cho chiến dịch — Phase 2B outbox pattern.
+   * Thực thi gửi tin nhắn cho chiến dịch — outbox pattern.
    *
-   * Trước Phase 2B: loop sync gọi `inboxService.sendMessage` + `setTimeout` 3s/recipient
+   * Trước đây: loop sync gọi `inboxService.sendMessage` + `setTimeout` 3s/recipient
    * → n=1000 recipients × 3s = 50 phút blocking HTTP + không retry trên crash giữa chừng.
    *
-   * Sau Phase 2B: chỉ ENQUEUE — return ngay. Worker (`OutboundProcessor.handleSendBroadcast`)
+   * Sau: chỉ ENQUEUE — return ngay. Worker (`OutboundProcessor.handleSendBroadcast`)
    * xử lý async: anti-ban pacing + bridge.sendMessage + DB update.
    *
    * Idempotency:
@@ -283,12 +283,11 @@ export class BroadcastService {
    * - jobId trùng giữa retries → BullMQ idempotent (không tạo 2 job).
    *
    * Resume crash: Khi worker xử lý xong → set recipient.status='sent'/'failed'. Campaign
-   * complete khi không còn 'pending' và 'enqueued' (deferred check — Phase 2C cron sẽ
-   * update status='completed'). Trong Phase 2B, để tránh partial state, ta thêm check nhanh
-   * cuối hàm.
+   * complete khi không còn 'pending' và 'enqueued' (deferred check — cron sẽ
+   * update status='completed'). Để tránh partial state, ta thêm check nhanh cuối hàm.
    */
   async executeCampaign(campaignId: string): Promise<void> {
-    // F-8: chống re-entry race. Trước đây code đọc findUnique → check status →
+    // Chống re-entry race. Trước đây code đọc findUnique → check status →
     // update. Nếu 2 request đến đồng thời (vd cron + manual click), cả 2 cùng
     // thấy status='pending' → cùng update sang 'running' → cùng enqueue recipients
     // → duplicate Bull jobs (jobId dedup chỉ chặn được nếu cùng lúc enqueue 2
@@ -341,7 +340,7 @@ export class BroadcastService {
     const tenantId = campaign.tenantId;
     const now = new Date();
 
-    // Phase 2B: thay sync loop bằng batch enqueue. Mỗi recipient resolve conv
+    // Thay sync loop bằng batch enqueue. Mỗi recipient resolve conv
     // + interpolate text TRƯỚC khi enqueue (worker chỉ handle, không re-resolve
     // — tránh race khi conversation/channel bị xoá giữa chừng).
     const jobs: { name: string; data: any; opts: any }[] = [];

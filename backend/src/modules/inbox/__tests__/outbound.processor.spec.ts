@@ -7,11 +7,11 @@ import { RateLimitError, NonRetryableError } from '../../../infra/queue/rate-lim
 import { RateLimitService } from '../../rate-limit/rate-limit.service';
 
 /**
- * Unit tests cho OutboundProcessor — Phase 1 (Webhook Production Architecture).
+ * Unit tests cho OutboundProcessor.
  *
  * Cover các path quan trọng:
  * - Happy path: bridge trả success → mark sent + emit WS.
- * - remoteId save (Review F4).
+ * - remoteId save.
  * - Idempotency: message đã sent → skip.
  * - Message/channel không tồn tại → skip (không retry).
  * - RateLimitError → rethrow (BullMQ retry với backoff).
@@ -38,7 +38,7 @@ describe('OutboundProcessor', () => {
       tenantId: 't-1',
       payload: { content: 'hello', mediaUrl: undefined },
     },
-    // F-5: onFailed dispatch theo job.name — baseJob mặc định là SEND_MESSAGE.
+    // onFailed dispatch theo job.name — baseJob mặc định là SEND_MESSAGE.
     name: 'send-message',
     attemptsMade: 0,
   } as any;
@@ -120,7 +120,7 @@ describe('OutboundProcessor', () => {
       });
     });
 
-    it('saves remoteId từ bridge response (Review F4)', async () => {
+    it('saves remoteId từ bridge response', async () => {
       mockBridge.sendMessage.mockResolvedValue({
         success: true,
         remoteId: 'm_abc123',
@@ -182,7 +182,7 @@ describe('OutboundProcessor', () => {
 
   // ── Error classification ──────────────────────────────────────
   describe('handleSendMessage — error paths', () => {
-    it('RateLimitError: move job to delayed queue với delay = retryAfterSeconds * 1000 (Phase 2)', async () => {
+    it('RateLimitError: move job to delayed queue với delay = retryAfterSeconds * 1000', async () => {
       const moveToDelayedMock = jest.fn().mockResolvedValue(undefined);
       const job = { ...baseJob, attemptsMade: 0, moveToDelayed: moveToDelayedMock, token: 'tok-1' };
       const now = Date.now();
@@ -292,7 +292,7 @@ describe('OutboundProcessor', () => {
       await expect(processor.onFailed(job, err)).resolves.toBeUndefined();
     });
 
-    it('slice error message xuống 500 chars (Review F10)', async () => {
+    it('slice error message xuống 500 chars', async () => {
       const longErr = 'x'.repeat(1000);
       const job = { ...baseJob, attemptsMade: 5 } as any;
 
@@ -311,8 +311,8 @@ describe('OutboundProcessor', () => {
     });
   });
 
-  // ── handleSendBroadcast (Phase 2B) ────────────────────────────
-  describe('handleSendBroadcast — Phase 2B outbox pattern', () => {
+  // ── handleSendBroadcast ────────────────────────────
+  describe('handleSendBroadcast', () => {
     const broadcastJob = {
       id: 'job-bcast-1',
       data: {
@@ -464,8 +464,8 @@ describe('OutboundProcessor', () => {
       });
     });
 
-    it('Bridge success=false → throw generic để BullMQ retry (KHÔNG mark failed sớm — F-Phase2-2)', async () => {
-      // F-2: success=false được throw như generic Error. Trước đây processor mark
+    it('Bridge success=false → throw generic để BullMQ retry (KHÔNG mark failed sớm)', async () => {
+      // success=false được throw như generic Error. Trước đây processor mark
       // status='failed' ngay trong catch → retry lần sau bị idempotency check skip
       // (recipient.status !== 'enqueued' → return). Fix: chỉ mark failed khi
       // NonRetryableError HOẶC @OnQueueFailed hook (attempts exhausted).
@@ -479,8 +479,8 @@ describe('OutboundProcessor', () => {
     });
   });
 
-  // ── handleSendScheduled (Phase 2B) ────────────────────────────
-  describe('handleSendScheduled — Phase 2B outbox pattern', () => {
+  // ── handleSendScheduled ────────────────────────────
+  describe('handleSendScheduled', () => {
     const scheduledJob = {
       id: 'job-sched-1',
       data: {

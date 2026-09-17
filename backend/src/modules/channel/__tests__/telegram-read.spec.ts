@@ -8,7 +8,7 @@ import { InboxService } from '../../inbox/inbox.service';
 import { InboxGateway } from '../../inbox/inbox.gateway';
 
 /**
- * Unit tests cho Telegram read receipt handler (Phase 2).
+ * Unit tests cho Telegram read receipt handler.
  *
  * Cover:
  * - handleTelegramReadReceipt: map maxId → messageId, update DB + emit WS 'read'
@@ -16,7 +16,7 @@ import { InboxGateway } from '../../inbox/inbox.gateway';
  * - Skip nếu remoteId rỗng / message không tồn tại
  * - deliveredAt = readAt = now() (vì TG không có delivery event riêng)
  */
-describe('TelegramListenerService — Phase 2 read receipt', () => {
+describe('TelegramListenerService — read receipt', () => {
   let service: TelegramListenerService;
   let mockPrisma: any;
   let mockInboxService: any;

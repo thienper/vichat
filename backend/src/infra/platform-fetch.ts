@@ -1,5 +1,5 @@
 /**
- * Phase 1 (Webhook Production Architecture): Platform fetch wrapper.
+ * Platform fetch wrapper.
  *
  * Helper dùng để wrap tất cả `fetch()` calls tới platform API (FB/IG/Zalo/Telegram/LLM).
  * Đảm bảo:

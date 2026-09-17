@@ -10,7 +10,7 @@ import { IgChannelBridge } from './ig-bridge/ig-channel.bridge';
 import { InboxService } from '../inbox/inbox.service';
 
 /**
- * Phase 1 (Webhook Production Architecture): WebhookProcessor.
+ * WebhookProcessor.
  *
  * Worker xử lý inbound webhook events từ Facebook/Instagram/Telegram/Zalo.
  * Thay thế flow inline `.catch()` trong FB/IG controllers (dễ mất message khi
@@ -31,17 +31,17 @@ import { InboxService } from '../inbox/inbox.service';
  * - Retry tự động với exponential backoff (5 attempts).
  * - Concurrency control: WORKER_CONCURRENCY env (default 10).
  *
- * Dispatcher registration (Review F3): trước đây dùng `static dispatchers` Map +
+ * Dispatcher registration: trước đây dùng `static dispatchers` Map +
  * `WEBHOOK_DISPATCHERS_INIT` factory provider. Provider đó KHÔNG được inject bởi
  * ai → NestJS skip instantiating → factory không chạy → dispatchers không register
  * → mọi job fail với "No dispatcher registered". Đã refactor sang DI thuần:
  * bridges inject qua constructor (Optional — không có platform đó = skip), map
  * lưu instance. Register trong constructor (sync, chạy trước Bull worker start).
  *
- * Phase 1.5 (Plan B — 4-platform consistency): Zalo + Telegram listener cũng
- * enqueue prepared payload vào webhook-ingest queue (trước đây xử lý sync trong
- * listener — risk mất message khi restart). Worker gọi inboxService.receiveInboundMessage
- * với payload listener đã chuẩn bị (echo detection, customer lookup, content parsing).
+ * Zalo + Telegram listener cũng enqueue prepared payload vào webhook-ingest queue
+ * (trước đây xử lý sync trong listener — risk mất message khi restart). Worker gọi
+ * inboxService.receiveInboundMessage với payload listener đã chuẩn bị
+ * (echo detection, customer lookup, content parsing).
  */
 @Injectable()
 @Processor(WEBHOOK_INGEST_QUEUE)
@@ -53,7 +53,7 @@ export class WebhookProcessor {
 
   constructor(
     /**
-     * Phase 1.5 (Plan B): Zalo + Telegram listener enqueue prepared payload
+     * Zalo + Telegram listener enqueue prepared payload
      * (đã parse msg, lookup customer, build content) → worker chỉ cần gọi
      * inboxService.receiveInboundMessage để lưu DB + trigger AI auto-reply.
      * forwardRef tránh circular dep giữa ChannelModule ↔ InboxModule.

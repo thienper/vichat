@@ -49,14 +49,14 @@ export class ZaloListenerService {
     @Inject(forwardRef(() => InboxService))
     private readonly inboxService: InboxService,
     /**
-     * Phase 2 (Webhook Production Architecture): emit message_status event khi nhận
+     * Emit message_status event khi nhận
      * delivered/read receipt từ zca-js. forwardRef tránh circular dep giữa
      * ChannelModule ↔ InboxModule (InboxModule import ChannelModule qua forwardRef).
      */
     @Inject(forwardRef(() => InboxGateway))
     private readonly inboxGateway: InboxGateway,
     /**
-     * Phase 1.5 (Plan B): webhook-ingest queue. Listener enqueue thay vì gọi
+     * Webhook-ingest queue. Listener enqueue thay vì gọi
      * trực tiếp inboxService.receiveInboundMessage — restart-safe + retry/DLQ.
      * Optional để tương thích BULLMQ_ENABLED=false (caller fallback inline).
      */
@@ -64,7 +64,7 @@ export class ZaloListenerService {
   ) { }
 
   /**
-   * Phase 1.5 kill switch: check cờ BULLMQ_ENABLED. Khi false → caller dùng
+   * Check cờ BULLMQ_ENABLED. Khi false → caller dùng
    * legacy inline path (trực tiếp receiveInboundMessage — risk mất message khi restart).
    */
   private get bullmqEnabled(): boolean {
@@ -306,7 +306,7 @@ export class ZaloListenerService {
   }
 
   /**
-   * Phase 2 (Webhook Production Architecture): xử lý `delivered_messages` event
+   * Xử lý `delivered_messages` event
    * từ zca-js. Public để test trực tiếp (mocks listener registration phức tạp).
    *
    * Idempotent: skip nếu status đã là 'delivered' hoặc 'read' (tránh re-write timestamp
@@ -346,7 +346,7 @@ export class ZaloListenerService {
   }
 
   /**
-   * Phase 2 (Webhook Production Architecture): xử lý `seen_messages` event
+   * Xử lý `seen_messages` event
    * từ zca-js. Public để test trực tiếp.
    *
    * Idempotent: skip nếu status đã là 'read'.
@@ -648,7 +648,7 @@ export class ZaloListenerService {
                       const arrayBuf = await imgRes.arrayBuffer();
                       const fileBuffer = Buffer.from(arrayBuf);
                       if (fileBuffer.length > 50) {
-                        // P1 fix: Date.now() chỉ là fallback khi ID thật sự missing.
+                        // Date.now() chỉ là fallback khi ID thật sự missing.
                         // Cùng sticker gửi lại → cùng key → R2 dedup.
                         const r2Key = `zalo/stickers/${cateId || 'unknown'}_${stickerId || Date.now()}.png`;
                         const unsignedUrl = await this.r2Service.uploadFile(
@@ -724,7 +724,7 @@ export class ZaloListenerService {
                     const arrayBuf = await imgRes.arrayBuffer();
                     const fileBuffer = Buffer.from(arrayBuf);
                     if (fileBuffer.length > 50) {
-                      // P1 fix: key ổn định theo contactRemoteId — không cần Date.now() lặp lại
+                      // Key ổn định theo contactRemoteId — không cần Date.now() lặp lại
                       const r2Key = `zalo/contacts/qr_${contactRemoteId || Date.now()}.png`;
                       const unsignedUrl = await this.r2Service.uploadFile(
                         r2Key,
@@ -759,7 +759,7 @@ export class ZaloListenerService {
                       const arrayBuf = await imgRes.arrayBuffer();
                       const fileBuffer = Buffer.from(arrayBuf);
                       if (fileBuffer.length > 50) {
-                        // P1 fix: key ổn định theo contactRemoteId (không Date.now())
+                        // Key ổn định theo contactRemoteId (không Date.now())
                         const r2Key = `zalo/contacts/qr_api_${contactRemoteId}.png`;
                         const unsignedUrl = await this.r2Service.uploadFile(r2Key, fileBuffer, mime.includes('image') ? mime : 'image/jpeg');
                         qrCodeUrl = this.mediaSign.signUrl(unsignedUrl, 7 * 24 * 3600);
@@ -966,7 +966,7 @@ export class ZaloListenerService {
               direction: msg.isSelf ? ('outbound' as const) : ('inbound' as const),
             };
 
-            // Phase 1.5 (Plan B): enqueue vào webhook-ingest queue. Worker
+            // Enqueue vào webhook-ingest queue. Worker
             // (WebhookProcessor.handleZaloEvent) sẽ gọi inboxService.receiveInboundMessage
             // với payload đã chuẩn bị sẵn. Restart-safe + retry/DLQ thống nhất với FB/IG.
             if (this.bullmqEnabled && this.webhookQueue) {
@@ -975,7 +975,7 @@ export class ZaloListenerService {
                   WEBHOOK_JOB.PROCESS_ZALO_EVENT,
                   preparedPayload,
                   {
-                    // F-Phase1.5-1: deterministic jobId để BullMQ dedup nếu cùng
+                    // Deterministic jobId để BullMQ dedup nếu cùng
                     // event bị enqueue 2 lần (zca-js WS reconnect bắn lại event
                     // cũ, server restart giữa enqueue, manual replay). msgId từ
                     // zca-js không stable qua version → fallback cliMsgId → cuối
@@ -985,7 +985,7 @@ export class ZaloListenerService {
                   },
                 );
               } catch (queueErr: unknown) {
-                // F-Phase1.5-2: phân biệt 2 loại lỗi:
+                // Phân biệt 2 loại lỗi:
                 // - JobExistsError: dedup thành công (cùng message bị enqueue lần 2)
                 //   → skip, KHÔNG fallback (giữ semantics "at-least-once").
                 // - Lỗi khác (Redis down, network partition): fallback inline để
@@ -1014,7 +1014,7 @@ export class ZaloListenerService {
           }
         });
 
-        // ─────────────────── Phase 2: Delivery + Read receipts ───────────────────
+        // ─────────────────── Delivery + Read receipts ───────────────────
         // zca-js phát 2 event riêng:
         //   - 'delivered_messages': người nhận đã nhận (server ack)
         //   - 'seen_messages':      người nhận đã mở/đọc

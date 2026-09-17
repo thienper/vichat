@@ -349,16 +349,15 @@ model Message {
   replyToId        String? // ID tin nhắn đang trả lời
   forwardedFromId  String? // ID tin nhắn gốc được chuyển tiếp
   metadata         Json? // Metadata cấu trúc cho tin nhắn rich (file size/ext, location lat/lon, contact phone/avatar, sticker ID)
-  // Phase 1 (Webhook Production Architecture): trạng thái gửi outbound qua outbox pattern.
+  // Outbox pattern: trạng thái gửi outbound.
   // pending = đã ghi DB, đang chờ worker gửi qua platform API.
   // sent    = platform API xác nhận thành công.
   // failed  = retry hết attempts hoặc non-retryable error.
-  // Phase 2: thêm 'delivered' + 'read' cho receipt từ platform (FB/IG/Zalo/Telegram).
   // delivered = platform xác nhận tin nhắn đã tới người nhận (qua delivery event).
   // read      = người nhận đã đọc (qua read event / UpdateReadHistoryOutbox).
   status           MessageStatus @default(pending)
   error            String? // Lý do fail (chỉ khi status = failed)
-  // Phase 2: timestamp để audit + query "đã delivered/read lúc nào".
+  // Timestamp để audit + query "đã delivered/read lúc nào".
   deliveredAt      DateTime? // Lần đầu platform xác nhận delivered
   readAt           DateTime? // Lần đầu platform xác nhận read
   createdAt        DateTime      @default(now())
@@ -373,9 +372,8 @@ model Message {
 }
 
 /// Trạng thái gửi tin outbound. Inbound messages luôn ở 'sent' (đã có sẵn từ
-/// platform). Default 'pending' cho outbound — outbox pattern.
-///
-/// Phase 2 bổ sung 'delivered' + 'read' cho receipt pipeline (4 platforms).
+/// platform). Default 'pending' cho outbound — outbox pattern. 'delivered' +
+/// 'read' dùng cho receipt pipeline (4 platforms).
 enum MessageStatus {
   pending
   sent

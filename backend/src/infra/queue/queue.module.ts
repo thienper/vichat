@@ -9,13 +9,13 @@ import {
 } from './queue.constants';
 
 /**
- * QueueModule — Phase 1 (Webhook Production Architecture).
+ * QueueModule.
  *
  * Cấu hình BullMQ với Redis dùng chung (REDIS_URL env). Cho phép:
  * - Wire 2 queues: webhook-ingest, outbound-send.
  * - Export Queue tokens để các module khác inject.
  *
- * Feature flag `BULLMQ_ENABLED` (default true) là "soft kill switch" (Review F2):
+ * Feature flag `BULLMQ_ENABLED` (default true) là "soft kill switch":
  * - Khi false: Redis connect với `lazyConnect: true` (không connect cho đến khi
  *   cần). Queues vẫn được register nhưng workers idle (không ai enqueue).
  * - Caller PHẢI check `BULLMQ_ENABLED` qua ConfigService trước khi gọi `queue.add()`

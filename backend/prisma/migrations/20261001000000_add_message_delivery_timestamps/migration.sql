@@ -1,4 +1,4 @@
--- Phase 2 (Webhook Production Architecture): Message delivery/read receipt timestamps.
+-- Message delivery/read receipt timestamps.
 -- Thêm 2 cột timestamp nullable để track khi nào platform xác nhận delivered/read,
 -- và mở rộng enum MessageStatus thêm 'delivered' + 'read' cho 4-platform status pipeline
 -- (FB/IG/Zalo/Telegram receipt handlers sẽ update các giá trị này).
@@ -19,7 +19,7 @@ ALTER TABLE "Message"
   ADD COLUMN IF NOT EXISTS "readAt" TIMESTAMP(3);
 
 -- 3. Index mới cho query "tất cả message delivered chưa đọc" hoặc monitoring.
---    (Cho Phase 2 chưa dùng tới nhưng declare sẵn để tránh migration thêm lần nữa.)
+--    Declare sẵn để tránh migration thêm lần nữa khi FE cần filter.
 CREATE INDEX IF NOT EXISTS "Message_tenantId_deliveredAt_idx"
   ON "Message"("tenantId", "deliveredAt");
 

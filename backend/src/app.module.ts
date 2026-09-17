@@ -86,7 +86,7 @@ import { QueueModule } from './infra/queue/queue.module';
     PackageFeaturesModule,
     TicketModule,
     AdminModule,
-    // Phase 1 (Webhook Production Architecture): BullMQ wiring (webhook-ingest,
+    // BullMQ wiring (webhook-ingest,
     // outbound-send queues). Feature flag BULLMQ_ENABLED=false để fallback cũ.
     QueueModule.forRootAsync(),
   ],

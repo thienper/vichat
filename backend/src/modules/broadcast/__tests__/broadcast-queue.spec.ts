@@ -8,9 +8,9 @@ import { PackageFeaturesService } from '../../package-features/package-features.
 import { OUTBOUND_SEND_QUEUE, OUTBOUND_JOB } from '../../../infra/queue/queue.constants';
 
 /**
- * Unit tests cho Phase 2B B1: broadcast outbox pattern.
+ * Unit tests cho broadcast outbox pattern.
  *
- * Trước Phase 2B: executeCampaign loop sync gọi inboxService.sendMessage + setTimeout.
+ * Trước đây: executeCampaign loop sync gọi inboxService.sendMessage + setTimeout.
  * Sau: chỉ enqueue jobs với jobId stable — worker xử lý async.
  *
  * Cover:
@@ -21,7 +21,7 @@ import { OUTBOUND_SEND_QUEUE, OUTBOUND_JOB } from '../../../infra/queue/queue.co
  * - Revert enqueued → pending nếu addBulk fail.
  * - KHÔNG gọi inboxService.sendMessage (deprecated path).
  */
-describe('BroadcastService — Phase 2B outbox pattern', () => {
+describe('BroadcastService — outbox pattern', () => {
   let service: BroadcastService;
   let prisma: any;
   let inboxService: any;
@@ -68,7 +68,7 @@ describe('BroadcastService — Phase 2B outbox pattern', () => {
       broadcastCampaign: {
         findUnique: jest.fn(),
         update: jest.fn().mockResolvedValue(campaign),
-        // F-8: executeCampaign giờ dùng updateMany atomic claim thay vì findUnique+update.
+        // executeCampaign giờ dùng updateMany atomic claim thay vì findUnique+update.
         // Default mock trả count=1 (claim thành công) cho happy path. Test cancelled/empty
         // sẽ override để trả count=0.
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -231,7 +231,7 @@ describe('BroadcastService — Phase 2B outbox pattern', () => {
   });
 
   it('Campaign cancelled → return ngay không enqueue', async () => {
-    // F-8: atomic claim. Khi campaign.status='cancelled' không thuộc IN list,
+    // Atomic claim. Khi campaign.status='cancelled' không thuộc IN list,
     // updateMany WHERE không match → count=0 → return ngay, không cần load
     // recipients.
     prisma.broadcastCampaign.updateMany.mockResolvedValueOnce({ count: 0 });

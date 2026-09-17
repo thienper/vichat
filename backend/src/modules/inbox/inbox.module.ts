@@ -18,8 +18,8 @@ import { MediaSignService } from '../../infra/media-sign.service';
 /**
  * Unified Inbox (hội thoại, tin nhắn, realtime WebSocket).
  *
- * Phase 1 (Webhook Production Architecture) bổ sung:
- * - OutboundProcessor: worker xử lý OUTBOUND_SEND_QUEUE (outbox pattern).
+ * Bổ sung cho outbox pattern:
+ * - OutboundProcessor: worker xử lý OUTBOUND_SEND_QUEUE.
  * - WebhookEventCleanupCron: xóa WebhookEvent rows > 30 ngày.
  * - QueueModule (global) cung cấp BullMQ wiring — đã import ở app.module.ts.
  */
@@ -32,11 +32,9 @@ import { MediaSignService } from '../../infra/media-sign.service';
     BusinessHoursModule,
     forwardRef(() => SlaModule),
     forwardRef(() => AiModule),
-    // Phase 2B: OutboundProcessor cần RateLimitService cho anti-ban pacing
-    // (handleSendBroadcast throw RateLimitError khi checkCanSend denied). Module
-    // không import trước đây → Nest runtime không resolve được RateLimitService
-    // ở index [3] constructor → app crash on boot. Direct import OK vì
-    // RateLimitModule không import InboxModule (no circular dep).
+    // OutboundProcessor cần RateLimitService cho anti-ban pacing
+    // (handleSendBroadcast throw RateLimitError khi checkCanSend denied).
+    // Direct import OK vì RateLimitModule không import InboxModule (no circular).
     RateLimitModule,
   ],
   controllers: [InboxController],

@@ -8,7 +8,7 @@ import { InboxService } from '../../inbox/inbox.service';
 import { InboxGateway } from '../../inbox/inbox.gateway';
 
 /**
- * Unit tests cho Zalo receipt handlers (Phase 2).
+ * Unit tests cho Zalo receipt handlers.
  *
  * Cover:
  * - handleZaloDeliveredReceipts: map msgId → messageId, update DB + emit WS.
@@ -17,7 +17,7 @@ import { InboxGateway } from '../../inbox/inbox.gateway';
  * - Skip nếu remoteId rỗng hoặc message không tồn tại trong DB.
  * - Error trong 1 receipt không break cả batch.
  */
-describe('ZaloListenerService — Phase 2 receipts', () => {
+describe('ZaloListenerService — receipts', () => {
   let service: ZaloListenerService;
   let mockPrisma: any;
   let mockInboxService: any;

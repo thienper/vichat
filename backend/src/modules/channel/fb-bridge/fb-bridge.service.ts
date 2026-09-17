@@ -15,9 +15,8 @@ export class FbBridgeService {
     @Inject(forwardRef(() => InboxService))
     private readonly inboxService: InboxService,
     /**
-     * Phase 2 (Webhook Production Architecture): emit message_status 'delivered'
-     * khi nhận delivery receipt từ Facebook webhook (entry.messaging[].delivery.mids).
-     * forwardRef tránh circular dep ChannelModule ↔ InboxModule.
+     * Emit message_status 'delivered' khi nhận delivery receipt từ Facebook webhook
+     * (entry.messaging[].delivery.mids). forwardRef tránh circular dep ChannelModule ↔ InboxModule.
      */
     @Inject(forwardRef(() => InboxGateway))
     private readonly inboxGateway: InboxGateway,
@@ -382,7 +381,7 @@ export class FbBridgeService {
 
       // Tự động subscribe Webhook cho Page
       try {
-        // Phase 2: thêm `message_deliveries` để nhận delivery receipt → emit 'delivered' status.
+        // Thêm `message_deliveries` để nhận delivery receipt → emit 'delivered' status.
         // `message_reads` chưa wire (read receipt dùng watermark phức tạp + IG không hỗ trợ → defer).
         await fetch(
           `https://graph.facebook.com/v20.0/${pageId}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,message_echoes,message_deliveries,feed&access_token=${pageAccessToken}`,
@@ -413,7 +412,7 @@ export class FbBridgeService {
 
   /**
    * Gửi tin nhắn phản hồi tới người dùng qua Facebook Send API
-   * Review F4: trả về { success, remoteId } thay vì boolean — remoteId dùng cho
+   * Trả về { success, remoteId } thay vì boolean — remoteId dùng cho
    * revokeMessage và dedup. FB Graph Send API trả `message_id` trong response.
    */
   async sendMessage(
@@ -495,7 +494,7 @@ export class FbBridgeService {
 
       return { success: true, remoteId: lastRemoteId };
     } catch (e) {
-      // Phase 1: throw error để OutboundProcessor xử lý (retry/DLQ). Legacy
+      // Throw error để OutboundProcessor xử lý (retry/DLQ). Legacy
       // fallback path trong InboxService.sendMessage vẫn catch và mark 'failed'.
       this.logger.error(`Exception khi gửi tin nhắn FB: ${(e as Error).message}`);
       throw e;
@@ -553,7 +552,7 @@ export class FbBridgeService {
       for (const channel of channels) {
         for (const messagingItem of messagingList) {
           try {
-            // Phase 2: delivery receipt từ Facebook (entry.messaging[].delivery.mids[]).
+            // Delivery receipt từ Facebook (entry.messaging[].delivery.mids[]).
             // Nếu có → emit 'delivered' cho từng mid, skip processOneFbMessage cho
             // item này (delivery không có `message` field nên sẽ skip anyway, nhưng
             // check rõ ràng hơn).
@@ -561,11 +560,11 @@ export class FbBridgeService {
               await this.handleFbDeliveryReceipts(channel, messagingItem.delivery.mids);
               continue;
             }
-            // Phase 2 (deferred): read watermark. FB gửi { read: { watermark } }
+            // Read watermark (deferred). FB gửi { read: { watermark } }
             // nghĩa là tất cả message có mid <= watermark đã đọc. Cần query batch
             // theo createdAt thay vì mid (FB message_id là string không so sánh
-            // được với watermark timestamp). Phức tạp + IG không hỗ trợ → defer
-            // Phase 3. Hiện tại KHÔNG wire read cho FB/IG.
+            // được với watermark timestamp). Phức tạp + IG không hỗ trợ → defer.
+            // Hiện tại KHÔNG wire read cho FB/IG.
             await this.processOneFbMessage(channel, messagingItem, pageId);
           } catch (err: any) {
             this.logger.error(
@@ -579,12 +578,12 @@ export class FbBridgeService {
   }
 
   /**
-   * Phase 2 (Webhook Production Architecture): xử lý delivery receipt từ FB.
+   * Xử lý delivery receipt từ FB.
    * Map `mid` (FB message_id) → DB Message row → update status='delivered' +
    * deliveredAt timestamp → emit WS `message_status`.
    *
    * Idempotent: skip nếu status đã là 'delivered'/'read'.
-   * Cùng pattern với Zalo delivery handler — Phase 2A unifies 4 platforms.
+   * Cùng pattern với Zalo delivery handler — unified cho 4 platforms.
    */
   async handleFbDeliveryReceipts(channel: any, mids: string[]): Promise<void> {
     if (!Array.isArray(mids) || mids.length === 0) return;
@@ -659,7 +658,7 @@ export class FbBridgeService {
 
     if (!messageText && !mediaUrl) return;
 
-    // P1 Fix: Idempotency. Meta retry 5 lần trong 5s. Dùng message.mid làm
+    // Idempotency. Meta retry 5 lần trong 5s. Dùng message.mid làm
     // dedup key. Nếu đã xử lý rồi → skip (return sớm trước khi tốn DB lookup).
     const externalId = messagingItem.message?.mid || `${customerUid}_${Date.now()}`;
     const fresh = await this.inboxService.tryReserveEventId(

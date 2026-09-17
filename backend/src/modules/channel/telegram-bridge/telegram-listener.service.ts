@@ -45,21 +45,21 @@ export class TelegramListenerService implements OnModuleInit {
     @Inject(forwardRef(() => InboxService))
     private readonly inboxService: InboxService,
     /**
-     * Phase 2 (Webhook Production Architecture): emit message_status 'read' khi nhận
+     * Emit message_status 'read' khi nhận
      * UpdateReadHistoryOutbox (PM) hoặc UpdateReadChannelOutbox (group) từ Telegram.
      * forwardRef tránh circular dep ChannelModule ↔ InboxModule.
      */
     @Inject(forwardRef(() => InboxGateway))
     private readonly inboxGateway: InboxGateway,
     /**
-     * Phase 1.5 (Plan B): webhook-ingest queue. Listener enqueue thay vì gọi
+     * Webhook-ingest queue. Listener enqueue thay vì gọi
      * trực tiếp inboxService.receiveInboundMessage — restart-safe + retry/DLQ.
      */
     @Optional() @InjectQueue(WEBHOOK_INGEST_QUEUE) private readonly webhookQueue?: Queue,
   ) { }
 
   /**
-   * Phase 1.5 kill switch: BULLMQ_ENABLED=false → gọi sync (legacy fallback).
+   * BULLMQ_ENABLED=false → gọi sync (legacy fallback).
    */
   private get bullmqEnabled(): boolean {
     return this.configService.get<string>('BULLMQ_ENABLED', 'true') === 'true' && !!this.webhookQueue;
@@ -91,7 +91,7 @@ export class TelegramListenerService implements OnModuleInit {
   }
 
   /**
-   * Phase 2 (Webhook Production Architecture): xử lý read receipt từ Telegram
+   * Xử lý read receipt từ Telegram
    * (UpdateReadHistoryOutbox cho PM, UpdateReadChannelOutbox cho group).
    *
    * Map `maxId` (Telegram message id) → DB Message row → update status='read'
@@ -647,7 +647,7 @@ export class TelegramListenerService implements OnModuleInit {
             const direction: 'inbound' | 'outbound' = isSelf ? 'outbound' : 'inbound';
             this.logger.log(`Telegram Listener [${direction}] (isGroup=${isGroup}): customer=${customerName}, text=${text}, mediaUrl=${mediaUrl}`);
 
-            // Phase 1.5 (Plan B): enqueue prepared payload vào webhook-ingest queue.
+            // Enqueue prepared payload vào webhook-ingest queue.
             // Worker (WebhookProcessor.handleTelegramEvent) sẽ gọi
             // inboxService.receiveInboundMessage với payload đã chuẩn bị.
             const mainPayload = {
@@ -672,7 +672,7 @@ export class TelegramListenerService implements OnModuleInit {
                   WEBHOOK_JOB.PROCESS_TG_EVENT,
                   mainPayload,
                   {
-                    // F-Phase1.5-1: deterministic jobId từ GramJS message.id (stable
+                    // Deterministic jobId từ GramJS message.id (stable
                     // per-platform, không thay đổi qua các version như Zalo).
                     // Dedup nếu cùng event bị enqueue 2 lần (GramJS resync, server
                     // restart giữa enqueue, manual replay).
@@ -680,7 +680,7 @@ export class TelegramListenerService implements OnModuleInit {
                   },
                 );
               } catch (queueErr: unknown) {
-                // F-Phase1.5-2: phân biệt JobExistsError (dedup thành công → skip)
+                // Phân biệt JobExistsError (dedup thành công → skip)
                 // vs lỗi queue (Redis down → fallback inline để không mất message).
                 const errMsg = queueErr instanceof Error ? queueErr.message : String(queueErr);
                 if (queueErr && typeof queueErr === 'object' && 'name' in queueErr && (queueErr as { name: string }).name === 'JobExistsError') {
@@ -736,7 +736,7 @@ export class TelegramListenerService implements OnModuleInit {
                         WEBHOOK_JOB.PROCESS_TG_EVENT,
                         mirrorPayload,
                         {
-                          // F-Phase1.5-1: mirror dùng senderChannel.id (khác channel —
+                          // Mirror dùng senderChannel.id (khác channel —
                           // gắn vào channel của staff, không phải customer channel)
                           // + cùng message.id. jobId riêng biệt với main để 2 worker
                           // job có thể chạy độc lập.
@@ -744,7 +744,7 @@ export class TelegramListenerService implements OnModuleInit {
                         },
                       );
                     } catch (queueErr: unknown) {
-                      // F-Phase1.5-2: xem comment ở main handler trên.
+                      // Xem comment ở main handler trên.
                       const errMsg = queueErr instanceof Error ? queueErr.message : String(queueErr);
                       if (queueErr && typeof queueErr === 'object' && 'name' in queueErr && (queueErr as { name: string }).name === 'JobExistsError') {
                         this.logger.debug?.(`[Telegram Listener] Mirror duplicate job skipped: ${errMsg}`);
@@ -770,7 +770,7 @@ export class TelegramListenerService implements OnModuleInit {
         })();
       }, new NewMessage({}));
 
-      // ─────────────────── Phase 2: Telegram read receipts ───────────────────
+      // ─────────────────── Telegram read receipts ───────────────────
       // GramJS event:
       //   - UpdateReadHistoryOutbox: ai đó đọc tin mình gửi trong PM (peer = userId).
       //   - UpdateReadChannelOutbox: ai đó đọc tin mình gửi trong group/channel.

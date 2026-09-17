@@ -10,12 +10,12 @@ import {
 } from '../../../infra/queue/queue.constants';
 
 /**
- * Unit tests cho QueueAdminController (Phase 2B).
+ * Unit tests cho QueueAdminController.
  *
  * Cover:
  * - constructor inject 2 queues + JwtService + HttpAdapterHost + ConfigService.
  * - authMiddleware (public method để test không cần mock Bull Board runtime):
- *   • F-6: IP allowlist — 403 nếu IP không trong allowlist.
+ *   • IP allowlist — 403 nếu IP không trong allowlist.
  *   • 401 nếu không có token / token invalid.
  *   • 403 nếu role không thuộc admin.
  *   • next() nếu role='orgadmin' | 'superadmin' | 'super_admin'.
@@ -32,7 +32,7 @@ describe('QueueAdminController', () => {
     mockWebhookQ = { name: 'webhook-ingest' };
     mockOutboundQ = { name: 'outbound-send' };
     mockJwt = { verify: jest.fn() };
-    // F-6: default allowlist = '127.0.0.1,::1' (dev convenience). Test IP allowlist
+    // Default allowlist = '127.0.0.1,::1' (dev convenience). Test IP allowlist
     // bằng cách tạo instance riêng với config override.
     mockConfig = { get: jest.fn().mockReturnValue('127.0.0.1,::1') };
 
@@ -53,7 +53,7 @@ describe('QueueAdminController', () => {
     controller = module.get<QueueAdminController>(QueueAdminController);
   });
 
-  /** Helper tạo instance với allowlist tùy chỉnh (cho test IP allowlist F-6). */
+  /** Helper tạo instance với allowlist tùy chỉnh (cho test IP allowlist). */
   async function buildWithAllowlist(allowedIps: string): Promise<QueueAdminController> {
     mockConfig.get.mockReturnValueOnce(allowedIps);
     const module: TestingModule = await Test.createTestingModule({
@@ -76,8 +76,8 @@ describe('QueueAdminController', () => {
     expect(controller).toBeDefined();
   });
 
-  // ── F-6: IP allowlist ──────────────────────────────────────
-  describe('F-6: IP allowlist', () => {
+  // ── IP allowlist ──────────────────────────────────────
+  describe('IP allowlist', () => {
     it('403 khi IP không trong allowlist', async () => {
       const ctrl = await buildWithAllowlist('10.0.0.0/8');
       const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };

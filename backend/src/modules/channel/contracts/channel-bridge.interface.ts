@@ -12,7 +12,7 @@ export interface OutboundMessagePayload {
 }
 
 /**
- * Kết quả gửi tin nhắn outbound (Review F4).
+ * Kết quả gửi tin nhắn outbound.
  * - `success`: true nếu platform API xác nhận đã nhận (status 2xx).
  * - `remoteId`: ID phía platform của tin nhắn vừa gửi (vd FB `message_id`,
  *   Telegram `message.id`, Zalo `msgId`). Dùng cho revokeMessage và dedup.
@@ -40,7 +40,7 @@ export interface ChannelBridge {
   validateSession(channel: Channel): Promise<boolean>;
   /**
    * Gửi tin nhắn outbound tới 1 thread/khách hàng cụ thể trên platform.
-   * Trả về `{ success, remoteId }` — Review F4.
+   * Trả về `{ success, remoteId }`.
    */
   sendMessage(channel: Channel, threadId: string, payload: OutboundMessagePayload): Promise<SendMessageResult>;
 }

@@ -13,22 +13,18 @@ import { BridgeRegistry } from '../channel/contracts/bridge-registry.service';
 import { RateLimitService } from '../rate-limit/rate-limit.service';
 
 /**
- * Phase 1 (Webhook Production Architecture): OutboundProcessor.
+ * OutboundProcessor — worker xử lý outbound message jobs.
  *
- * Worker xử lý job `send-message` từ OUTBOUND_SEND_QUEUE. Thay thế flow inline
- * trong `InboxService.sendMessage` (gọi platform API sync, block HTTP response).
- *
- * Outbox pattern (đã đảo ngược từ code cũ):
+ * Thay thế flow inline trong `InboxService.sendMessage` (gọi platform API sync,
+ * block HTTP response) bằng outbox pattern:
  * 1. InboxService.sendMessage ghi Message(status='pending') → enqueue → return 202 ngay.
  * 2. Worker này đọc job → load channel + bridge → gọi bridge.sendMessage().
  * 3. Update Message.status='sent' hoặc 'failed' + emit WebSocket status event.
  *
  * Retry: BullMQ auto-retry 5 lần với exponential backoff (DEFAULT_JOB_OPTIONS).
- * - RateLimitError (Phase 2 fix): move job vào delayed queue với delay =
- *   `retryAfterSeconds * 1000` (từ platform's Retry-After header). KHÔNG tính
- *   là failed attempt — job sẽ retry khi delay hết mà không tốn attempt slot.
- *   Trước Phase 2: throw err → BullMQ dùng default 2s backoff → có thể spam
- *   platform khi Retry-After=60s.
+ * - RateLimitError: move job vào delayed queue với delay = `retryAfterSeconds * 1000`
+ *   (từ platform's Retry-After header). KHÔNG tính là failed attempt — job sẽ
+ *   retry khi delay hết mà không tốn attempt slot.
  * - NonRetryableError: fail ngay → DLQ.
  * - Generic Error: retry cho tới khi hết attempts → DLQ.
  */
@@ -87,18 +83,18 @@ export class OutboundProcessor {
       );
     }
 
-    // 3. Gọi bridge.sendMessage(). Review F4: bridge trả về { success, remoteId }
-    //    thay vì boolean. remoteId được lưu vào Message.remoteId để dùng cho
-    //    revokeMessage và dedup sau này.
+    // 3. Gọi bridge.sendMessage(). Bridge trả về { success, remoteId } thay vì
+    //    boolean. remoteId được lưu vào Message.remoteId để dùng cho revokeMessage
+    //    và dedup sau này.
     let sendResult: { success: boolean; remoteId?: string };
     try {
       sendResult = await bridge.sendMessage(channel, bridgeRecipientId, payload);
     } catch (err) {
       // Phân loại error để quyết định retry strategy.
       if (err instanceof RateLimitError) {
-        // F-4: extract helper. Phase 2 fix: respect Retry-After từ platform. Move job
-        // vào delayed queue với delay = retryAfterSeconds * 1000 — BullMQ sẽ pick
-        // up lại khi delay hết mà KHÔNG tính attempt (giữ nguyên attemptsMade).
+        // Respect Retry-After từ platform: move job vào delayed queue với delay
+        // = retryAfterSeconds * 1000 — BullMQ sẽ pick up lại khi delay hết mà
+        // KHÔNG tính attempt (giữ nguyên attemptsMade).
         const moved = await this.tryMoveToDelayed(job, err, 'outbound-send');
         if (moved) return;
         // moveToDelayed fail (worker token stale) → fallback throw để BullMQ
@@ -141,7 +137,10 @@ export class OutboundProcessor {
 
   /**
    * Worker xử lý broadcast: mỗi job = 1 recipient của campaign.
-   * Phase 2B outbox pattern: thay sync pacing loop trong BroadcastService.executeCampaign.
+   *
+   * Thay sync pacing loop trong BroadcastService.executeCampaign bằng outbox
+   * pattern: BroadcastService.executeCampaign enqueue 1 job per recipient với
+   * stable jobId, worker này xử lý async — crash-safe + Bull Board visibility.
    *
    * Luồng:
    * 1. Load recipient (skip nếu đã terminal state = idempotent).
@@ -198,9 +197,9 @@ export class OutboundProcessor {
     // 2. Anti-ban pacing — check NGAY worker để giãn cách theo rateLimitService.
     const antiBan = await this.rateLimitService.checkCanSend(tenantId, channelId || undefined);
     if (!antiBan.allowed) {
-      // F-3: dùng antiBan.retryAfterSeconds do RateLimitService trả về (set khi
-      // deny vì lý do minInterval). Fallback 60s cho các deny reason khác
-      // (work hours, daily cap) — không có waitSeconds cụ thể.
+      // Dùng antiBan.retryAfterSeconds do RateLimitService trả về (set khi deny
+      // vì lý do minInterval). Fallback 60s cho các deny reason khác (work hours,
+      // daily cap) — không có waitSeconds cụ thể.
       const retryAfter = antiBan.retryAfterSeconds ?? 60;
       throw new RateLimitError(`Broadcast anti-ban: ${antiBan.reason}`, retryAfter);
     }
@@ -241,9 +240,9 @@ export class OutboundProcessor {
         throw new Error(`Bridge trả success=false khi broadcast tới conversation ${conversationId}`);
       }
     } catch (err) {
-      // Phân loại error giống handleSendMessage (Phase 2A6).
+      // Phân loại error giống handleSendMessage.
       if (err instanceof RateLimitError) {
-        // F-4: extract helper. Move job to delayed (Retry-After) — không tốn attempt slot.
+        // Move job to delayed (Retry-After) — không tốn attempt slot.
         const moved = await this.tryMoveToDelayed(job, err, 'outbound-broadcast');
         if (moved) return;
         throw err;
@@ -252,12 +251,12 @@ export class OutboundProcessor {
         await this.markRecipientFailed(recipientId, campaignId, err.message);
         throw err;
       }
-      // Generic Error → KHÔNG mark failed ở đây (review F-Phase2-2).
-      // Marking status='failed' trước retry sẽ phá idempotency check ở L173
-      // (recipient.status !== 'enqueued' → return skip), retry trở thành no-op.
-      // Chỉ set 'failed' khi: (a) NonRetryableError path trên; (b) @OnQueueFailed
-      // hook khi exhausted attempts. Transient errors (timeout, 5xx, network blip)
-      // được BullMQ exponential backoff xử lý tự nhiên.
+      // Generic Error → KHÔNG mark failed ở đây. Marking status='failed' trước
+      // retry sẽ phá idempotency check ở L173 (recipient.status !== 'enqueued' →
+      // return skip), retry trở thành no-op. Chỉ set 'failed' khi:
+      // (a) NonRetryableError path trên; (b) @OnQueueFailed hook khi exhausted
+      // attempts. Transient errors (timeout, 5xx, network blip) được BullMQ
+      // exponential backoff xử lý tự nhiên.
       this.logger.warn(
         `[outbound-broadcast] Job ${job.id} transient error: ${err.message}. ` +
         `Throw để BullMQ retry (attempt ${job.attemptsMade + 1}/${DEFAULT_JOB_OPTIONS.attempts}).`,
@@ -282,7 +281,7 @@ export class OutboundProcessor {
   }
 
   /**
-   * Worker xử lý scheduled message đến hạn. Phase 2B outbox pattern.
+   * Worker xử lý scheduled message đến hạn.
    *
    * Khác với handleSendBroadcast:
    * - Không anti-ban pacing (scheduled thường ít concurrent).
@@ -374,7 +373,7 @@ export class OutboundProcessor {
       }
     } catch (err) {
       if (err instanceof RateLimitError) {
-        // F-4: extract helper. Move job to delayed (Retry-After) — không tốn attempt slot.
+        // Move job to delayed (Retry-After) — không tốn attempt slot.
         const moved = await this.tryMoveToDelayed(job, err, 'outbound-scheduled');
         if (moved) return;
         throw err;
@@ -383,9 +382,9 @@ export class OutboundProcessor {
         await this.markScheduledFailed(scheduledMessageId, err.message);
         throw err;
       }
-      // Generic Error → KHÔNG mark failed (review F-Phase2-2). Marking trước retry
-      // phá idempotency check ở L323 (scheduledMessage.status !== 'PENDING' → skip).
-      // Chỉ set 'FAILED' khi NonRetryableError (trên) hoặc @OnQueueFailed hook khi
+      // Generic Error → KHÔNG mark failed. Marking trước retry phá idempotency
+      // check ở L323 (scheduledMessage.status !== 'PENDING' → skip). Chỉ set
+      // 'FAILED' khi NonRetryableError (trên) hoặc @OnQueueFailed hook khi
       // exhausted attempts. Transient errors để BullMQ exponential backoff xử lý.
       this.logger.warn(
         `[outbound-scheduled] Job ${job.id} transient error: ${err.message}. ` +
@@ -397,7 +396,7 @@ export class OutboundProcessor {
 
   /**
    * Tính next run cho REPEAT message. Sync với logic cũ trong scheduled-message.service.ts.
-   * Phase 2B: chuyển từ service sang worker vì chỉ worker mới biết next run khi xử lý xong.
+   * Worker tính next run vì chỉ worker mới biết `sentAt` (thời điểm gửi thật sự).
    */
   private async advanceScheduledMessage(
     scheduledMessageId: string,
@@ -471,7 +470,7 @@ export class OutboundProcessor {
   }
 
   /**
-   * F-4: helper chung để move job vào delayed queue khi RateLimitError, tôn trọng
+   * Helper chung để move job vào delayed queue khi RateLimitError, tôn trọng
    * Retry-After header / FLOOD_WAIT / anti-ban pacing. Dùng bởi 3 handler:
    * handleSendMessage, handleSendBroadcast, handleSendScheduled.
    *
@@ -500,15 +499,15 @@ export class OutboundProcessor {
 
   /**
    * Hook khi job fail hoàn toàn (sau hết attempts). Move vào DLQ — alert ops
-   * qua NotificationService (chưa wire ở Phase 1, sẽ làm Phase 2).
+   * qua NotificationService (chưa wire, sẽ làm phase sau).
    *
-   * F-5: dispatch theo job.name thay vì assume messageId. Trước đây hook chỉ
+   * Dispatch theo job.name thay vì assume messageId. Lý do: trước đây hook chỉ
    * đọc `messageId` từ job.data → nếu job là SEND_BROADCAST/SEND_SCHEDULED thì
    * destructure ra undefined → markFailed(undefined) sẽ crash tiếp.
    *
-   * Fix F8: wrap markFailed trong try/catch — nếu DB cũng lỗi lúc này thì
-   * log noise nhưng không để exception thoát ra ngoài Bull worker.
-   * Fix F10: apply .slice(0, 500) cho error message (đồng bộ với markFailed).
+   * markFailed được wrap trong try/catch — nếu DB cũng lỗi lúc này thì log
+   * noise nhưng không để exception thoát ra ngoài Bull worker.
+   * Apply .slice(0, 500) cho error message (đồng bộ với markFailed).
    */
   @OnQueueFailed()
   async onFailed(job: Job, err: Error): Promise<void> {

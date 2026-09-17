@@ -1,5 +1,5 @@
 /**
- * Queue infrastructure constants — Phase 1 (Webhook Production Architecture).
+ * Queue infrastructure constants.
  *
  * Centralized queue names so producers (controllers/services) và consumers
  * (processors) không dùng string literal rải rác — đổi tên queue chỉ cần sửa 1 chỗ.

@@ -15,8 +15,8 @@ export class IgBridgeService {
     @Inject(forwardRef(() => InboxService))
     private readonly inboxService: InboxService,
     /**
-     * Phase 2 (Webhook Production Architecture): emit message_status 'delivered'
-     * cho IG qua cùng Meta webhook delivery receipt (entry.messaging[].delivery.mids).
+     * Emit message_status 'delivered' cho IG qua cùng Meta webhook delivery receipt
+     * (entry.messaging[].delivery.mids).
      */
     @Inject(forwardRef(() => InboxGateway))
     private readonly inboxGateway: InboxGateway,
@@ -401,7 +401,7 @@ export class IgBridgeService {
       // Subscribe webhook cho Page (messages field bao gồm cả IG messages khi IG account được liên kết)
       try {
         await fetch(
-          // Phase 2: thêm `message_deliveries` để nhận delivery receipt (cùng
+          // Thêm `message_deliveries` để nhận delivery receipt (cùng
           // webhook field với FB vì IG Messaging dùng chung Meta platform).
           `https://graph.facebook.com/v20.0/${page.id}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,message_echoes,message_deliveries&access_token=${pageAccessToken}`,
           { method: 'POST' },
@@ -443,7 +443,7 @@ export class IgBridgeService {
   /**
    * Gửi tin nhắn phản hồi tới người dùng qua Instagram Messaging API.
    * Sử dụng endpoint Send API tương tự Facebook Messenger nhưng gửi tới IG-scoped user ID.
-   * Review F4: trả về { success, remoteId } — IG Send API trả `message_id` giống FB.
+   * Trả về { success, remoteId } — IG Send API trả `message_id` giống FB.
    */
   async sendMessage(
     pageAccessToken: string,
@@ -528,7 +528,7 @@ export class IgBridgeService {
 
       return { success: true, remoteId: lastRemoteId };
     } catch (e) {
-      // Phase 1: throw error để OutboundProcessor xử lý (retry/DLQ).
+      // Throw error để OutboundProcessor xử lý (retry/DLQ).
       this.logger.error(`Exception khi gửi tin nhắn IG: ${(e as Error).message}`);
       throw e;
     }
@@ -583,7 +583,7 @@ export class IgBridgeService {
       for (const channel of channels) {
         for (const messagingItem of messagingList) {
           try {
-            // Phase 2: delivery receipt (cùng cấu trúc FB). IG chính thức không
+            // Delivery receipt (cùng cấu trúc FB). IG chính thức không
             // có read receipt qua Send API, chỉ wire delivery.
             if (messagingItem.delivery?.mids?.length) {
               await this.handleIgDeliveryReceipts(channel, messagingItem.delivery.mids);
@@ -603,7 +603,7 @@ export class IgBridgeService {
   }
 
   /**
-   * Phase 2: xử lý delivery receipt cho IG. Cùng pattern với FB delivery handler —
+   * Xử lý delivery receipt cho IG. Cùng pattern với FB delivery handler —
    * map mid → messageId → update + emit.
    */
   async handleIgDeliveryReceipts(channel: any, mids: string[]): Promise<void> {

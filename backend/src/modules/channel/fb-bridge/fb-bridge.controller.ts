@@ -37,14 +37,14 @@ export class FbBridgeController {
     @Optional() @Inject(IgBridgeService)
     private readonly igBridgeService?: IgBridgeService,
     /**
-     * Phase 1: webhook-ingest queue. Có thể undefined nếu QueueModule không wire
+     * Webhook-ingest queue. Có thể undefined nếu QueueModule không wire
      * → fallback về inline `.catch()` cũ.
      */
     @InjectQueue(WEBHOOK_INGEST_QUEUE) private readonly webhookQueue?: Queue,
   ) {}
 
   /**
-   * Phase 1 kill switch: BULLMQ_ENABLED=false → caller dùng legacy inline path.
+   * BULLMQ_ENABLED=false → caller dùng legacy inline path.
    * Lưu ý: BullModule vẫn wire queue (workers vẫn chạy nhưng idle). Caller quyết
    * định có enqueue hay không dựa trên flag này.
    */
@@ -227,14 +227,14 @@ export class FbBridgeController {
       this.logger.log(`[FB/IG Controller] 📩 Nhận Webhook POST (object=${req.body?.object}): ${JSON.stringify(req.body)}`);
       res.status(HttpStatus.OK).send('EVENT_RECEIVED');
 
-      // Phase 1 (Webhook Production Architecture): Enqueue job để worker xử lý.
+      // Enqueue job để worker xử lý.
       // Fallback về inline `.catch()` nếu BULLMQ_ENABLED=false.
       const isInstagram = req.body?.object === 'instagram' && this.igBridgeService;
       const jobName = isInstagram ? WEBHOOK_JOB.PROCESS_IG_EVENT : WEBHOOK_JOB.PROCESS_FB_EVENT;
       const targetService = isInstagram ? this.igBridgeService! : this.fbBridgeService;
 
       if (this.bullmqEnabled && this.webhookQueue) {
-        // Phase 1 path: durable queue với retry + idempotency qua DB.
+        // Durable queue với retry + idempotency qua DB.
         this.webhookQueue.add(jobName, req.body, {
           // Không set jobId vì cùng payload có thể retry nhiều lần với content khác nhau.
           // Idempotency thật sự nằm trong `tryReserveEventId` của service (DB unique constraint).

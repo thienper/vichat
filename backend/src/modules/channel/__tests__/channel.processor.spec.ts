@@ -6,13 +6,13 @@ import { InboxService } from '../../inbox/inbox.service';
 import { WEBHOOK_JOB } from '../../../infra/queue/queue.constants';
 
 /**
- * Unit tests cho WebhookProcessor — Phase 1 (Webhook Production Architecture).
+ * Unit tests cho WebhookProcessor.
  *
  * Cover:
  * - Constructor registers dispatchers từ DI (FbChannelBridge + IgChannelBridge nếu có).
  * - handleFbEvent dispatches sang FbChannelBridge.handleIncomingWebhook.
  * - handleIgEvent dispatches sang IgChannelBridge.handleIncomingWebhook.
- * - Phase 1.5 (Plan B): handleZaloEvent + handleTelegramEvent dispatch sang
+ * - handleZaloEvent + handleTelegramEvent dispatch sang
  *   InboxService.receiveInboundMessage với prepared payload từ listener.
  * - Constructor không có bridge nào → log empty (vẫn construct OK).
  * - handleFbEvent khi dispatcher không register (vd: platform bị disable)
@@ -72,7 +72,7 @@ describe('WebhookProcessor', () => {
     expect(mockFbBridge.handleIncomingWebhook).not.toHaveBeenCalled();
   });
 
-  // ── Phase 1.5 (Plan B): Zalo + TG → InboxService ──
+  // ── Zalo + TG → InboxService ──
   it('handleZaloEvent gọi InboxService.receiveInboundMessage với prepared payload từ listener', async () => {
     const preparedPayload = {
       tenantId: 't-1',

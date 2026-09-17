@@ -65,7 +65,7 @@ const ENABLED_CHANNEL_PLATFORMS = (
         { token: IgChannelBridge, optional: true },
       ],
     },
-    // Phase 1 (Review F3): WEBHOOK_DISPATCHERS_INIT factory đã bỏ — WebhookProcessor
+    // WEBHOOK_DISPATCHERS_INIT factory đã bỏ — WebhookProcessor
     // tự inject FbChannelBridge/IgChannelBridge qua DI (Optional) và register
     // dispatchers trong constructor (sync, chạy trước Bull worker start).
   ],

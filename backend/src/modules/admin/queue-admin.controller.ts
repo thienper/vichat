@@ -13,7 +13,7 @@ import {
 } from '../../infra/queue/queue.constants';
 
 /**
- * Phase 2B: Bull Board mount cho orgadmin debug queue realtime.
+ * Bull Board mount cho orgadmin debug queue realtime.
  *
  * Mount ở path `/admin/queues` (NGOÀI global prefix `/api/v1` vì bull-board là
  * Express middleware trực tiếp, không đi qua NestJS controller + global prefix).
@@ -22,8 +22,8 @@ import {
  * không dùng @UseGuards(JwtAuthGuard, RolesGuard): Bull Board router là
  * Express middleware, không bound vào NestJS guard pipeline.
  *
- * F-6: IP allowlist — đọc `BULL_BOARD_ALLOWED_IPS` (comma-separated CIDR/glob).
- * Mặc định deny all nếu env var không set (fail-safe). Production nên đặt:
+ * IP allowlist — đọc `BULL_BOARD_ALLOWED_IPS` (comma-separated CIDR/exact).
+ * Mặc định `127.0.0.1,::1` (dev). Production nên đặt:
  *   BULL_BOARD_ALLOWED_IPS="10.0.0.0/8,127.0.0.1,::1"
  * hoặc chỉ expose behind VPN / internal ALB.
  *
@@ -33,9 +33,9 @@ import {
 @Controller('admin/queues')
 export class QueueAdminController implements OnModuleInit {
   /**
-   * F-6: danh sách IP/CIDR được phép truy cập Bull Board. Parse từ env một lần
-   * ở constructor. Mặc định rỗng → deny all trừ localhost (127.0.0.1, ::1) để
-   * dev/test còn truy cập được.
+   * Danh sách IP/CIDR được phép truy cập Bull Board. Parse từ env một lần
+   * ở constructor. Mặc định `127.0.0.1,::1` (localhost) để dev/test còn
+   * truy cập được; production nên override bằng CIDR nội bộ.
    */
   private readonly allowedIps: string[];
 
@@ -54,7 +54,7 @@ export class QueueAdminController implements OnModuleInit {
   }
 
   /**
-   * F-6: check IP có trong allowlist không. Hỗ trợ exact match (127.0.0.1) và
+   * Check IP có trong allowlist không. Hỗ trợ exact match (127.0.0.1) và
    * CIDR (10.0.0.0/8). Nếu allowlist rỗng → fail-safe deny.
    *
    * Lưu ý: `req.ip` phụ thuộc Express `trust proxy` setting. Nếu behind ALB
@@ -95,7 +95,7 @@ export class QueueAdminController implements OnModuleInit {
    * độc lập mà không cần mock Bull Board / ExpressAdapter (cả 2 đều require
    * runtime instances).
    *
-   * F-7: Response format `{ error: string }` (application/json) là intentional.
+   * Response format `{ error: string }` (application/json) là intentional.
    * Lý do: trả JSON nhất quán với toàn bộ NestJS REST API (tránh HTML/text
    * mà tooling / curl script khó parse). Status code tách biệt:
    *   401 — không có token / token invalid / token expired.

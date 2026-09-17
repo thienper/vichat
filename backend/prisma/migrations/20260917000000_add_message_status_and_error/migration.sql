@@ -1,4 +1,4 @@
--- Phase 1 (Webhook Production Architecture): MessageStatus outbox pattern.
+-- MessageStatus outbox pattern.
 -- Thêm cột `status` + `error` để InboxService.sendMessage ghi pending → enqueue →
 -- worker update sent/failed. Hai index mới cho cleanup/monitoring query.
 --
@@ -26,9 +26,9 @@ CREATE INDEX IF NOT EXISTS "Message_status_createdAt_idx"
   ON "Message"("status", "createdAt");
 
 -- 4. Backfill existing rows.
--- Tất cả rows hiện có trong DB đều đã được gửi/nhận xong trước khi Phase 1 triển khai
--- (Phase 1 chỉ thêm cột, không đổi write path cũ). Set 'sent' cho tất cả → tránh UI
--- hiển thị status='pending' giả mạo cho lịch sử chat cũ.
+-- Tất cả rows hiện có trong DB đều đã được gửi/nhận xong trước khi triển khai
+-- (chỉ thêm cột, không đổi write path cũ). Set 'sent' cho tất cả → tránh UI hiển thị
+-- status='pending' giả mạo cho lịch sử chat cũ.
 UPDATE "Message"
   SET "status" = 'sent'
   WHERE "status" = 'pending';

@@ -261,7 +261,7 @@ export class ZaloBridgeService {
   /**
    * Gửi tin nhắn / hình ảnh / đính kèm tới người dùng Zalo.
    * Tái sử dụng active listener API để tránh xung đột session (giống Telegram fix).
-   * Review F4: trả về { success, remoteId } với remoteId = msgId từ Zalo response
+   * Trả về { success, remoteId } với remoteId = msgId từ Zalo response
    * — dùng cho revokeMessage (ZaloChannelBridge.revokeMessage gọi api.undo).
    */
   async sendMessage(
@@ -335,7 +335,7 @@ export class ZaloBridgeService {
           this.logger.warn(`Failed to fetch mediaUrl buffer, falling back to raw URL:`, fetchErr);
         }
 
-        // Phase 2 fix: classify error trước khi fallback.
+        // Classify error trước khi fallback.
         // - RateLimitError → rethrow → outer catch propagate → OutboundProcessor delays.
         // - NonRetryableError → rethrow → fail ngay → DLQ (vd cookie expired, user blocked).
         // - Unknown → giữ fallback text-only (không break UX).
@@ -406,10 +406,10 @@ export class ZaloBridgeService {
 
       return { success: true, remoteId: lastMsgId };
     } catch (err: any) {
-      // Phase 2 fix: classified errors (RateLimitError / NonRetryableError) đã được
+      // Classified errors (RateLimitError / NonRetryableError) đã được
       // bubble từ inner .catch. Propagate nguyên xi để OutboundProcessor phân loại
       // retry policy. Chỉ wrap thành BadRequestException cho error chưa classify
-      // (thường là bug / unexpected) — backward compatible với Phase 1 UX (UI show
+      // (thường là bug / unexpected) — backward compatible với UX cũ (UI show
       // lỗi disconnected cho user thao tác thủ công).
       if (err instanceof RateLimitError) {
         this.logger.warn(`[Zalo] Propagating rate-limit to OutboundProcessor: ${err.message}`);
