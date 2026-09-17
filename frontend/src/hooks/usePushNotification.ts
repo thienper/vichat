@@ -429,10 +429,23 @@ export function usePushNotification(): UsePushNotificationReturn {
         });
 
         if (res.success) {
-          toast.success('Đã gửi thông báo test! Hãy kiểm tra màn hình của bạn.');
+          // Hiện chi tiết HTTP codes để debug
+          const diagInfo = res.diagnostics?.map(
+            (d: { endpoint: string; httpCode: number }) => `HTTP ${d.httpCode}`
+          ).join(', ') || '';
+          toast.success(
+            `Đã gửi thông báo test! (${res.result.sent}/${res.result.total} thiết bị)${diagInfo ? ` [${diagInfo}]` : ''}`
+          );
           return true;
         } else {
-          toast.error('Gửi thông báo thất bại. Hãy chắc chắn bạn đã cấp quyền và đăng ký thiết bị.');
+          // Hiện chi tiết lỗi để debug iOS
+          const diagInfo = res.diagnostics?.map(
+            (d: { endpoint: string; httpCode: number }) => `${d.endpoint.includes('apple') ? 'iOS' : d.endpoint.includes('fcm') ? 'Android' : 'Other'}: HTTP ${d.httpCode}`
+          ).join('\n') || '';
+          toast.error(
+            `Push thất bại (${res.result.failed}/${res.result.total}).${diagInfo ? `\n${diagInfo}` : ''}\nKiểm tra: đã cấp quyền + cài PWA?`,
+            { duration: 8000 }
+          );
           return false;
         }
       } catch (err) {

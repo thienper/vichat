@@ -60,6 +60,17 @@ export class PushService implements OnModuleInit {
   }
 
   /**
+   * Lấy tất cả push endpoints của user (dùng cho diagnostic test push)
+   */
+  async getUserEndpoints(userId: string): Promise<string[]> {
+    const subs = await this.prisma.pushSubscription.findMany({
+      where: { userId },
+      select: { endpoint: true },
+    });
+    return subs.map((s) => s.endpoint);
+  }
+
+  /**
    * Lưu hoặc cập nhật Subscription của thiết bị
    */
   async subscribe(
@@ -354,6 +365,40 @@ export class PushService implements OnModuleInit {
     } catch (err: unknown) {
       this.logger.warn(`Payloadless push failed [${endpoint.slice(0, 40)}...]: ${(err as Error).message}`);
       return 2;
+    }
+  }
+
+  /**
+   * CHẨN ĐOÁN: Gửi payloadless push và trả HTTP status code THẬT từ push service.
+   * Giống Zenbox SendPayloadlessDiag — dùng để debug iOS push.
+   * Trả về: HTTP code (201 = OK), 0 = lỗi mạng/exception.
+   */
+  async sendPayloadlessDiag(endpoint: string): Promise<number> {
+    if (!this.vapidConfigured) return 0;
+    try {
+      const uri = new URL(endpoint);
+      const audience = `${uri.protocol}//${uri.host}`;
+      const jwt = this.buildVapidJwt(audience);
+
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Authorization': `vapid t=${jwt}, k=${this.publicKey}`,
+          'TTL': String(PAYLOADLESS_TTL),
+          'Urgency': 'high',
+          'Content-Length': '0',
+        },
+        body: null,
+      });
+
+      const code = response.status;
+      if (code < 200 || code >= 300) {
+        this.logger.warn(`Payloadless DIAG [${uri.host}] → HTTP ${code}`);
+      }
+      return code;
+    } catch (err: unknown) {
+      this.logger.warn(`Payloadless DIAG failed: ${(err as Error).message}`);
+      return 0;
     }
   }
 
