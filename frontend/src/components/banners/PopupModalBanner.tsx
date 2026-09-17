@@ -16,6 +16,77 @@ import {
 } from 'lucide-react';
 import { BannerService, ClientBanner, BannerSlideItem } from '@/services/banner.service';
 
+/**
+ * Preload a single image URL into browser cache.
+ * Resolves safely on load, error, or after safety timeout.
+ */
+function preloadImage(url?: string, timeoutMs = 3500): Promise<void> {
+  return new Promise((resolve) => {
+    if (!url || typeof window === 'undefined' || typeof window.Image === 'undefined') {
+      return resolve();
+    }
+    const img = new window.Image();
+    let settled = false;
+
+    const done = () => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    };
+
+    const timer = setTimeout(done, timeoutMs);
+
+    img.onload = () => {
+      clearTimeout(timer);
+      done();
+    };
+    img.onerror = () => {
+      clearTimeout(timer);
+      done();
+    };
+
+    img.src = url;
+    if (img.complete) {
+      clearTimeout(timer);
+      done();
+    }
+  });
+}
+
+/**
+ * Preload all banner images (main image + slider images) concurrently.
+ */
+async function preloadBannerImages(banner: ClientBanner, timeoutMs = 3500): Promise<void> {
+  const urls: string[] = [];
+
+  if (banner.imageUrl) {
+    urls.push(banner.imageUrl);
+  }
+
+  if (banner.type === 'image_slider' && banner.sliderImages) {
+    let slides: BannerSlideItem[] = [];
+    if (Array.isArray(banner.sliderImages)) {
+      slides = banner.sliderImages;
+    } else if (typeof banner.sliderImages === 'string') {
+      try {
+        slides = JSON.parse(banner.sliderImages);
+      } catch {
+        slides = [];
+      }
+    }
+    for (const slide of slides) {
+      if (slide.imageUrl && !urls.includes(slide.imageUrl)) {
+        urls.push(slide.imageUrl);
+      }
+    }
+  }
+
+  if (urls.length === 0) return;
+
+  await Promise.all(urls.map((u) => preloadImage(u, timeoutMs)));
+}
+
 export default function PopupModalBanner() {
   const pathname = usePathname();
   const [banner, setBanner] = useState<ClientBanner | null>(null);
@@ -26,9 +97,15 @@ export default function PopupModalBanner() {
   const [isPaused, setIsPaused] = useState(false);
 
   useEffect(() => {
+    let isCancelled = false;
+    let autoCloseTimer: NodeJS.Timeout | null = null;
+    let delayTimer: NodeJS.Timeout | null = null;
+
     async function checkPopup() {
       try {
         const banners = await BannerService.getActiveBanners('popup_modal', pathname);
+        if (isCancelled) return;
+
         if (banners.length > 0) {
           const active = banners[0];
           if (!BannerService.isBannerDismissed(active)) {
@@ -37,20 +114,30 @@ export default function PopupModalBanner() {
               : 1;
             const delayMs = Math.max(delaySec * 1000, 200);
 
-            const timer = setTimeout(() => {
-              setBanner(active);
-              setIsOpen(true);
-              setSlideIdx(0);
-              BannerService.recordImpression(active.id);
+            // Chạy song song: vừa đếm ngược thời gian xuất hiện, vừa nạp ảnh ngầm trước vào browser cache
+            const delayPromise = new Promise<void>((resolve) => {
+              delayTimer = setTimeout(resolve, delayMs);
+            });
+            const preloadPromise = preloadBannerImages(active, 3500);
 
-              if (active.autoCloseSeconds && active.autoCloseSeconds > 0) {
-                setTimeout(() => {
+            // Đợi cả độ trễ và quá trình nạp ảnh hoàn tất -> Popup bật lên là ảnh đã sẵn sàng hiển thị ngay lập tức
+            await Promise.all([delayPromise, preloadPromise]);
+
+            if (isCancelled) return;
+
+            setBanner(active);
+            setIsOpen(true);
+            setSlideIdx(0);
+            BannerService.recordImpression(active.id);
+
+            if (active.autoCloseSeconds && active.autoCloseSeconds > 0) {
+              autoCloseTimer = setTimeout(() => {
+                if (!isCancelled) {
                   setIsOpen(false);
                   BannerService.dismissBanner(active);
-                }, active.autoCloseSeconds * 1000);
-              }
-            }, delayMs);
-            return () => clearTimeout(timer);
+                }
+              }, active.autoCloseSeconds * 1000);
+            }
           } else {
             setBanner(null);
             setIsOpen(false);
@@ -60,11 +147,20 @@ export default function PopupModalBanner() {
           setIsOpen(false);
         }
       } catch {
-        setBanner(null);
-        setIsOpen(false);
+        if (!isCancelled) {
+          setBanner(null);
+          setIsOpen(false);
+        }
       }
     }
+
     checkPopup();
+
+    return () => {
+      isCancelled = true;
+      if (delayTimer) clearTimeout(delayTimer);
+      if (autoCloseTimer) clearTimeout(autoCloseTimer);
+    };
   }, [pathname]);
 
   // Image Slider Auto-rotation Timer for Popup Modal
@@ -251,6 +347,8 @@ export default function PopupModalBanner() {
               <img
                 src={banner.imageUrl}
                 alt={banner.title}
+                loading="eager"
+                decoding="async"
                 className={`w-full h-auto max-h-[85vh] ${
                   fit === 'cover' ? 'object-cover' : 'object-contain'
                 } transition-transform duration-500 group-hover:scale-[1.005]`}
@@ -290,6 +388,8 @@ export default function PopupModalBanner() {
                 <img
                   src={banner.imageUrl}
                   alt={banner.title}
+                  loading="eager"
+                  decoding="async"
                   className={`w-full h-full ${
                     fit === 'contain' ? 'object-contain' : 'object-cover'
                   } transition-transform duration-500 group-hover:scale-105`}
@@ -388,6 +488,8 @@ export default function PopupModalBanner() {
                     <img
                       src={currentSlide.imageUrl}
                       alt={currentSlide.title || banner.title}
+                      loading="eager"
+                      decoding="async"
                       className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
                   ) : (
@@ -556,6 +658,8 @@ export default function PopupModalBanner() {
                 <img
                   src={banner.imageUrl}
                   alt={banner.title}
+                  loading="eager"
+                  decoding="async"
                   className={`w-full max-h-[380px] ${
                     fit === 'contain' ? 'object-contain' : 'object-cover'
                   } transition-transform duration-300 group-hover:scale-105`}
