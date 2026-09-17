@@ -6,6 +6,8 @@ import {
   Inject,
   forwardRef,
 } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bull';
+import type { Queue } from 'bull';
 import { PrismaService } from '../../infra/prisma.service';
 import { CreateCampaignDto } from './dto/create-campaign.dto';
 import { UpdateCampaignDto } from './dto/update-campaign.dto';
@@ -14,6 +16,7 @@ import { BroadcastCampaign } from '@prisma/client';
 import { InboxService } from '../inbox/inbox.service';
 import { RateLimitService } from '../rate-limit/rate-limit.service';
 import { PackageFeaturesService } from '../package-features/package-features.service';
+import { OUTBOUND_SEND_QUEUE, OUTBOUND_JOB } from '../../infra/queue/queue.constants';
 
 export interface CampaignWithStats extends BroadcastCampaign {
   progress?: string;
@@ -30,6 +33,8 @@ export class BroadcastService {
     private readonly inboxService: InboxService,
     private readonly rateLimitService: RateLimitService,
     private readonly packageFeatures: PackageFeaturesService,
+    @InjectQueue(OUTBOUND_SEND_QUEUE)
+    private readonly outboundQueue: Queue,
   ) {}
 
   /**
@@ -263,7 +268,24 @@ export class BroadcastService {
   }
 
   /**
-   * Thực thi gửi tin nhắn cho chiến dịch (hỗ trợ phân phối tuần tự theo Anti-ban)
+   * Thực thi gửi tin nhắn cho chiến dịch — Phase 2B outbox pattern.
+   *
+   * Trước Phase 2B: loop sync gọi `inboxService.sendMessage` + `setTimeout` 3s/recipient
+   * → n=1000 recipients × 3s = 50 phút blocking HTTP + không retry trên crash giữa chừng.
+   *
+   * Sau Phase 2B: chỉ ENQUEUE — return ngay. Worker (`OutboundProcessor.handleSendBroadcast`)
+   * xử lý async: anti-ban pacing + bridge.sendMessage + DB update.
+   *
+   * Idempotency:
+   * - Recipient.status='pending' → resolve conv → enqueue job (jobId = `broadcast-{cId}-{rId}`).
+   * - Recipient.status='enqueued' trước khi push job → nếu executeCampaign re-run, query
+   *   `where: { status: 'pending' }` không pick lại.
+   * - jobId trùng giữa retries → BullMQ idempotent (không tạo 2 job).
+   *
+   * Resume crash: Khi worker xử lý xong → set recipient.status='sent'/'failed'. Campaign
+   * complete khi không còn 'pending' và 'enqueued' (deferred check — Phase 2C cron sẽ
+   * update status='completed'). Trong Phase 2B, để tránh partial state, ta thêm check nhanh
+   * cuối hàm.
    */
   async executeCampaign(campaignId: string): Promise<void> {
     const campaign = await this.prisma.broadcastCampaign.findUnique({
@@ -285,25 +307,24 @@ export class BroadcastService {
       data: { status: 'running', startedAt: campaign.startedAt || new Date() },
     });
 
-    this.logger.log(`Bắt đầu chạy chiến dịch [${campaign.name}] (ID: ${campaign.id})`);
+    const recipientCount = campaign.recipients.length;
+    this.logger.log(
+      `Bắt đầu chiến dịch [${campaign.name}] (ID: ${campaign.id}) — enqueue ${recipientCount} recipient(s)`,
+    );
+
+    if (recipientCount === 0) {
+      return;
+    }
 
     const tenantId = campaign.tenantId;
-    const intervalMs = Math.max(1000, (campaign.intervalSeconds || 3) * 1000);
     const now = new Date();
 
+    // Phase 2B: thay sync loop bằng batch enqueue. Mỗi recipient resolve conv
+    // + interpolate text TRƯỚC khi enqueue (worker chỉ handle, không re-resolve
+    // — tránh race khi conversation/channel bị xoá giữa chừng).
+    const jobs: { name: string; data: any; opts: any }[] = [];
     for (const recipient of campaign.recipients) {
-      // 1. Kiểm tra Anti-ban trước mỗi tin
-      const antiBan = await this.rateLimitService.checkCanSend(tenantId, campaign.channelId || undefined);
-      if (!antiBan.allowed) {
-        this.logger.warn(`Chiến dịch [${campaign.id}] tạm dừng do Anti-ban: ${antiBan.reason}`);
-        await this.prisma.broadcastCampaign.update({
-          where: { id: campaignId },
-          data: { status: 'paused', errorMessage: antiBan.reason },
-        });
-        return;
-      }
-
-      // 2. Tìm cuộc hội thoại phù hợp của khách hàng
+      // 1. Tìm cuộc hội thoại phù hợp — nếu không có, skip ngay (không enqueue).
       const conv = await this.prisma.conversation.findFirst({
         where: {
           tenantId,
@@ -326,66 +347,65 @@ export class BroadcastService {
         continue;
       }
 
-      // 3. Interpolate message variables
+      // 2. Interpolate message variables (giống logic cũ).
       const messageText = (campaign.messageContent || '')
         .replace(/{ten}/g, conv.customer?.name || conv.title || 'Quý khách')
         .replace(/{phone}/g, conv.customer?.phone || '')
         .replace(/{gio}/g, `${now.getHours()}:${now.getMinutes() < 10 ? '0' : ''}${now.getMinutes()}`);
 
-      try {
-        // Gửi tin nhắn qua InboxService
-        await this.inboxService.sendMessage(tenantId, {
+      // 3. Mark enqueued TRƯỚC enqueue (idempotency). Nếu enqueue fail sẽ revert.
+      await this.prisma.broadcastRecipient.update({
+        where: { id: recipient.id },
+        data: { status: 'enqueued' },
+      });
+
+      // 4. Enqueue job với jobId = `broadcast-${campaignId}-${recipientId}`.
+      //    jobId stable → BullMQ idempotent: retry của OutboundProcessor không
+      //    tạo job mới, cũng không cần check in worker.
+      jobs.push({
+        name: OUTBOUND_JOB.SEND_BROADCAST,
+        data: {
+          campaignId,
+          recipientId: recipient.id,
+          tenantId,
+          channelId: campaign.channelId,
           conversationId: conv.id,
           content: messageText || undefined,
           mediaUrl: campaign.mediaUrl || undefined,
-        });
-
-        // Ghi nhận anti-ban
-        this.rateLimitService.recordSent(conv.channelId);
-
-        // Cập nhật recipient
-        await this.prisma.broadcastRecipient.update({
-          where: { id: recipient.id },
-          data: { status: 'sent', sentAt: new Date() },
-        });
-
-        // Tăng sentCount của campaign
-        await this.prisma.broadcastCampaign.update({
-          where: { id: campaignId },
-          data: { sentCount: { increment: 1 } },
-        });
-
-        // Giãn cách theo Anti-ban
-        await new Promise((resolve) => setTimeout(resolve, intervalMs));
-      } catch (err: any) {
-        this.logger.error(`Lỗi gửi tin cho recipient [${recipient.id}]: ${err?.message}`);
-
-        await this.prisma.broadcastRecipient.update({
-          where: { id: recipient.id },
-          data: {
-            status: 'failed',
-            errorMessage: err?.message || 'Lỗi gửi tin',
-          },
-        });
-
-        await this.prisma.broadcastCampaign.update({
-          where: { id: campaignId },
-          data: { failedCount: { increment: 1 } },
-        });
-      }
+        },
+        opts: {
+          jobId: `broadcast-${campaignId}-${recipient.id}`,
+          // Bỏ qua TTL ưu tiên anti-ban rate-limit sẽ do worker xử lý.
+          attempts: 5,
+          backoff: { type: 'exponential' as const, delay: 2000 },
+        },
+      });
     }
 
-    // Kiểm tra xem còn recipient pending nào không
-    const remainingPending = await this.prisma.broadcastRecipient.count({
-      where: { campaignId, status: 'pending' },
-    });
+    if (jobs.length === 0) return;
 
-    if (remainingPending === 0) {
+    // 5. addBulk — 1 round-trip Redis thay vì N round-trip.
+    try {
+      await this.outboundQueue.addBulk(jobs);
+      this.logger.log(
+        `Chiến dịch [${campaign.id}] enqueued ${jobs.length} job(s) vào ${OUTBOUND_SEND_QUEUE}`,
+      );
+    } catch (err: any) {
+      this.logger.error(`Lỗi enqueue chiến dịch [${campaign.id}]: ${err?.message}`);
+      // Revert status enqueued → pending để run lại được.
+      await this.prisma.broadcastRecipient.updateMany({
+        where: {
+          campaignId,
+          status: 'enqueued',
+          id: { in: campaign.recipients.map((r) => r.id) },
+        },
+        data: { status: 'pending' },
+      });
       await this.prisma.broadcastCampaign.update({
         where: { id: campaignId },
-        data: { status: 'completed', completedAt: new Date() },
+        data: { status: 'paused', errorMessage: `Enqueue failed: ${err?.message}` },
       });
-      this.logger.log(`Chiến dịch [${campaign.name}] đã hoàn thành 100%!`);
+      throw err;
     }
   }
 

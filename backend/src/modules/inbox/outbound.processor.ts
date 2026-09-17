@@ -1,5 +1,5 @@
 import { Processor, Process, OnQueueFailed, InjectQueue } from '@nestjs/bull';
-import { Logger, Injectable } from '@nestjs/common';
+import { Logger, Injectable, forwardRef, Inject } from '@nestjs/common';
 import type { Job, Queue } from 'bull';
 import { PrismaService } from '../../infra/prisma.service';
 import {
@@ -10,6 +10,7 @@ import {
 import { RateLimitError, NonRetryableError } from '../../infra/queue/rate-limit.error';
 import { InboxGateway } from './inbox.gateway';
 import { BridgeRegistry } from '../channel/contracts/bridge-registry.service';
+import { RateLimitService } from '../rate-limit/rate-limit.service';
 
 /**
  * Phase 1 (Webhook Production Architecture): OutboundProcessor.
@@ -40,6 +41,8 @@ export class OutboundProcessor {
     private readonly prisma: PrismaService,
     private readonly inboxGateway: InboxGateway,
     private readonly bridgeRegistry: BridgeRegistry,
+    @Inject(forwardRef(() => RateLimitService))
+    private readonly rateLimitService: RateLimitService,
   ) {}
 
   @Process(OUTBOUND_JOB.SEND_MESSAGE)
@@ -152,6 +155,152 @@ export class OutboundProcessor {
       // Bridge trả success=false (không throw) → fail an toàn, retry tiếp.
       throw new Error(`Bridge trả về success=false khi gửi message ${messageId}`);
     }
+  }
+
+  /**
+   * Worker xử lý broadcast: mỗi job = 1 recipient của campaign.
+   * Phase 2B outbox pattern: thay sync pacing loop trong BroadcastService.executeCampaign.
+   *
+   * Luồng:
+   * 1. Load recipient (skip nếu đã terminal state = idempotent).
+   * 2. Load channel.
+   * 3. Anti-ban check (RateLimitService.checkCanSend). Nếu denied → RateLimitError
+   *    với retryAfterSeconds để worker delay + retry (không spam platform).
+   * 4. bridge.sendMessage gửi 1 tin qua platform.
+   * 5. Update recipient.status='sent' + tăng campaign sentCount.
+   * 6. recordSent cho anti-ban.
+   *
+   * Error classification giống handleSendMessage: RateLimitError → moveToDelayed,
+   * NonRetryableError → mark failed + DLQ.
+   */
+  @Process(OUTBOUND_JOB.SEND_BROADCAST)
+  async handleSendBroadcast(job: Job): Promise<void> {
+    const { recipientId, campaignId, tenantId, channelId, conversationId, content, mediaUrl } = job.data as {
+      recipientId: string;
+      campaignId: string;
+      tenantId: string;
+      channelId: string;
+      conversationId: string;
+      content?: string;
+      mediaUrl?: string;
+    };
+
+    // 1. Idempotency: skip nếu recipient đã ở terminal state (sent/failed/skipped).
+    const recipient = await this.prisma.broadcastRecipient.findUnique({
+      where: { id: recipientId },
+    });
+    if (!recipient) {
+      this.logger.warn(`[outbound-broadcast] Job ${job.id}: recipient ${recipientId} không tồn tại. Bỏ qua.`);
+      return;
+    }
+    if (recipient.status !== 'enqueued') {
+      this.logger.debug(
+        `[outbound-broadcast] Job ${job.id}: recipient ${recipientId} đã ở status='${recipient.status}'. Bỏ qua (idempotent).`,
+      );
+      return;
+    }
+
+    const campaign = await this.prisma.broadcastCampaign.findUnique({ where: { id: campaignId } });
+    if (!campaign || campaign.status === 'cancelled' || campaign.status === 'completed') {
+      this.logger.warn(
+        `[outbound-broadcast] Job ${job.id}: campaign ${campaignId} cancelled hoặc completed. Bỏ qua.`,
+      );
+      // Đánh dấu recipient 'skipped' để query 'pending'+'enqueued' count = 0.
+      await this.prisma.broadcastRecipient.update({
+        where: { id: recipientId },
+        data: { status: 'skipped', errorMessage: 'Campaign đã bị huỷ / hoàn thành' },
+      });
+      return;
+    }
+
+    // 2. Anti-ban pacing — check NGAY worker để giãn cách theo rateLimitService.
+    const antiBan = await this.rateLimitService.checkCanSend(tenantId, channelId || undefined);
+    if (!antiBan.allowed) {
+      // RateLimitError sẽ trigger moveToDelayed của `handleRateLimit` (Phase 2A6).
+      // Worker không spam platform — đợi anti-ban window xong rồi retry.
+      // AntiBanCheckResult chỉ có allowed/reason — default 60s cho anti-ban.
+      throw new RateLimitError(`Broadcast anti-ban: ${antiBan.reason}`, 60);
+    }
+
+    const channel = await this.prisma.channel.findFirst({
+      where: { id: channelId, tenantId },
+    });
+    if (!channel) {
+      await this.markRecipientFailed(recipientId, campaignId, `Channel ${channelId} không tồn tại`);
+      throw new NonRetryableError(`Channel ${channelId} không tồn tại.`);
+    }
+
+    const bridge = this.bridgeRegistry.tryGet(channel.platform);
+    if (!bridge) {
+      await this.markRecipientFailed(recipientId, campaignId, `Không có bridge cho platform=${channel.platform}`);
+      throw new NonRetryableError(`No bridge for platform=${channel.platform}`);
+    }
+
+    // 3. Gọi bridge.sendMessage với conversationId làm threadId (broad side).
+    try {
+      const result = await bridge.sendMessage(channel, conversationId, { content, mediaUrl });
+
+      if (result.success) {
+        await this.prisma.broadcastRecipient.update({
+          where: { id: recipientId },
+          data: { status: 'sent', sentAt: new Date() },
+        });
+        await this.prisma.broadcastCampaign.update({
+          where: { id: campaignId },
+          data: { sentCount: { increment: 1 } },
+        });
+        this.rateLimitService.recordSent(channelId);
+        this.logger.log(
+          `[outbound-broadcast] Job ${job.id} ✓ recipient=${recipientId} (campaign=${campaignId})`,
+        );
+      } else {
+        // Bridge trả success=false (không throw) → retry tiếp.
+        throw new Error(`Bridge trả success=false khi broadcast tới conversation ${conversationId}`);
+      }
+    } catch (err) {
+      // Phân loại error giống handleSendMessage (Phase 2A6).
+      if (err instanceof RateLimitError) {
+        // Move job to delayed (Retry-After) — không tốn attempt slot.
+        const delay = (err.retryAfterSeconds ?? 60) * 1000;
+        this.logger.warn(
+          `[outbound-broadcast] Job ${job.id} rate-limited: ${err.message}. Move delayed ${delay}ms.`,
+        );
+        try {
+          await (job as any).moveToDelayed(Date.now() + delay, (job as any).token);
+          return;
+        } catch (moveErr) {
+          this.logger.error(
+            `[outbound-broadcast] moveToDelayed failed for job ${job.id}: ${(moveErr as Error).message}. Fallback throw.`,
+          );
+          throw err;
+        }
+      }
+      if (err instanceof NonRetryableError) {
+        await this.markRecipientFailed(recipientId, campaignId, err.message);
+        throw err;
+      }
+      // Generic Error → mark failed tạm (ghi nhận), throw để retry.
+      // Khi exhausted attempts, onFailed sẽ chạy (Phase 1 hook). Ở đây update
+      // recipient.status='failed' luôn để dashboard phản ánh đúng — job retry sẽ
+      // tự skip vì idempotency check ở L173.
+      await this.markRecipientFailed(recipientId, campaignId, err.message ?? 'Unknown error');
+      throw err;
+    }
+  }
+
+  /**
+   * Mark broadcast recipient failed + tăng campaign failedCount.
+   * Public để test không cần qua full job flow.
+   */
+  private async markRecipientFailed(recipientId: string, campaignId: string, errorMessage: string): Promise<void> {
+    await this.prisma.broadcastRecipient.update({
+      where: { id: recipientId },
+      data: { status: 'failed', errorMessage: errorMessage.slice(0, 500) },
+    });
+    await this.prisma.broadcastCampaign.update({
+      where: { id: campaignId },
+      data: { failedCount: { increment: 1 } },
+    });
   }
 
   /**

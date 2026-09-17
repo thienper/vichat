@@ -1032,7 +1032,7 @@ model BroadcastRecipient {
   campaignId   String
   campaign     BroadcastCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   customerId   String
-  status       String            @default("pending") // pending, sent, failed, skipped
+  status       String            @default("pending") // pending, enqueued, sent, failed, skipped
   sentAt       DateTime?
   errorMessage String?
   createdAt    DateTime          @default(now())

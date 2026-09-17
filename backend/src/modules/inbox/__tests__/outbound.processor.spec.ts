@@ -4,6 +4,7 @@ import { PrismaService } from '../../../infra/prisma.service';
 import { InboxGateway } from '../inbox.gateway';
 import { BridgeRegistry } from '../../channel/contracts/bridge-registry.service';
 import { RateLimitError, NonRetryableError } from '../../../infra/queue/rate-limit.error';
+import { RateLimitService } from '../../rate-limit/rate-limit.service';
 
 /**
  * Unit tests cho OutboundProcessor — Phase 1 (Webhook Production Architecture).
@@ -26,6 +27,7 @@ describe('OutboundProcessor', () => {
   let mockGateway: any;
   let mockRegistry: any;
   let mockBridge: any;
+  let mockRateLimit: any;
 
   const baseJob = {
     id: 'job-1',
@@ -74,6 +76,10 @@ describe('OutboundProcessor', () => {
     mockRegistry = {
       tryGet: jest.fn().mockReturnValue(mockBridge),
     };
+    mockRateLimit = {
+      checkCanSend: jest.fn().mockResolvedValue({ allowed: true }),
+      recordSent: jest.fn(),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -81,6 +87,7 @@ describe('OutboundProcessor', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: InboxGateway, useValue: mockGateway },
         { provide: BridgeRegistry, useValue: mockRegistry },
+        { provide: RateLimitService, useValue: mockRateLimit },
       ],
     }).compile();
 
@@ -298,6 +305,170 @@ describe('OutboundProcessor', () => {
       });
       const actualError = mockPrisma.message.update.mock.calls[0][0].data.error;
       expect(actualError.length).toBeLessThanOrEqual(500);
+    });
+  });
+
+  // ── handleSendBroadcast (Phase 2B) ────────────────────────────
+  describe('handleSendBroadcast — Phase 2B outbox pattern', () => {
+    const broadcastJob = {
+      id: 'job-bcast-1',
+      data: {
+        campaignId: 'camp-1',
+        recipientId: 'rec-1',
+        tenantId: 't-1',
+        channelId: 'ch-1',
+        conversationId: 'conv-1',
+        content: 'hi',
+        mediaUrl: undefined,
+      },
+      attemptsMade: 0,
+    } as any;
+
+    const fakeRecipient = {
+      id: 'rec-1',
+      campaignId: 'camp-1',
+      customerId: 'cust-1',
+      status: 'enqueued',
+    };
+    const fakeCampaign = {
+      id: 'camp-1',
+      tenantId: 't-1',
+      status: 'running',
+      channelId: 'ch-1',
+    };
+
+    beforeEach(() => {
+      // Extend mockPrisma with broadcast models
+      mockPrisma.broadcastRecipient = {
+        findUnique: jest.fn().mockResolvedValue(fakeRecipient),
+        update: jest.fn().mockResolvedValue({ ...fakeRecipient, status: 'sent' }),
+      };
+      mockPrisma.broadcastCampaign = {
+        findUnique: jest.fn().mockResolvedValue(fakeCampaign),
+        update: jest.fn().mockResolvedValue({ ...fakeCampaign }),
+      };
+    });
+
+    it('happy path: load → antiBan ok → sendMessage → update DB + recordSent', async () => {
+      mockBridge.sendMessage.mockResolvedValue({ success: true, remoteId: 'm_xyz' });
+      // handleSendBroadcast chỉ load channel khi campaign resolved — fakeChannel có sẵn ở scope.
+      mockPrisma.channel.findFirst.mockResolvedValue({ ...fakeChannel });
+
+      await processor.handleSendBroadcast(broadcastJob);
+
+      // Anti-ban check đầu tiên.
+      expect(mockRateLimit.checkCanSend).toHaveBeenCalledWith('t-1', 'ch-1');
+
+      // Bridge được gọi với (channel, conversationId, payload).
+      expect(mockBridge.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'ch-1' }),
+        'conv-1',
+        { content: 'hi', mediaUrl: undefined },
+      );
+
+      // Recipient status='sent' + sentAt.
+      expect(mockPrisma.broadcastRecipient.update).toHaveBeenCalledWith({
+        where: { id: 'rec-1' },
+        data: { status: 'sent', sentAt: expect.any(Date) },
+      });
+      // Campaign sentCount increment.
+      expect(mockPrisma.broadcastCampaign.update).toHaveBeenCalledWith({
+        where: { id: 'camp-1' },
+        data: { sentCount: { increment: 1 } },
+      });
+      // Anti-ban recordSent.
+      expect(mockRateLimit.recordSent).toHaveBeenCalledWith('ch-1');
+    });
+
+    it('idempotent: skip nếu recipient status != "enqueued"', async () => {
+      mockPrisma.broadcastRecipient.findUnique.mockResolvedValue({
+        ...fakeRecipient,
+        status: 'sent',
+      });
+
+      await processor.handleSendBroadcast(broadcastJob);
+
+      expect(mockBridge.sendMessage).not.toHaveBeenCalled();
+      expect(mockPrisma.broadcastRecipient.update).not.toHaveBeenCalled();
+    });
+
+    it('skip nếu recipient không tồn tại', async () => {
+      mockPrisma.broadcastRecipient.findUnique.mockResolvedValue(null);
+
+      await processor.handleSendBroadcast(broadcastJob);
+
+      expect(mockBridge.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it('campaign cancelled → mark recipient skipped + return', async () => {
+      mockPrisma.broadcastCampaign.findUnique.mockResolvedValue({
+        ...fakeCampaign,
+        status: 'cancelled',
+      });
+
+      await processor.handleSendBroadcast(broadcastJob);
+
+      expect(mockPrisma.broadcastRecipient.update).toHaveBeenCalledWith({
+        where: { id: 'rec-1' },
+        data: {
+          status: 'skipped',
+          errorMessage: expect.stringContaining('huỷ'),
+        },
+      });
+      expect(mockBridge.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it('anti-ban denied → throw RateLimitError (60s) cho worker delay', async () => {
+      mockRateLimit.checkCanSend.mockResolvedValueOnce({
+        allowed: false,
+        reason: 'Daily quota exceeded',
+      });
+
+      await expect(processor.handleSendBroadcast(broadcastJob)).rejects.toThrow(RateLimitError);
+      expect(mockBridge.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it('Channel không tồn tại → mark recipient failed + throw NonRetryableError', async () => {
+      mockPrisma.channel.findFirst.mockResolvedValue(null);
+
+      await expect(processor.handleSendBroadcast(broadcastJob)).rejects.toThrow(NonRetryableError);
+      expect(mockPrisma.broadcastRecipient.update).toHaveBeenCalledWith({
+        where: { id: 'rec-1' },
+        data: { status: 'failed', errorMessage: expect.stringContaining('Channel') },
+      });
+    });
+
+    it('Bridge throw RateLimitError → moveToDelayed (không tốn attempt slot)', async () => {
+      const moveToDelayedMock = jest.fn().mockResolvedValue(undefined);
+      const job = { ...broadcastJob, moveToDelayed: moveToDelayedMock, token: 'tok-1' };
+      mockBridge.sendMessage.mockRejectedValue(new RateLimitError('429', 45));
+
+      await processor.handleSendBroadcast(job);
+
+      expect(moveToDelayedMock).toHaveBeenCalledTimes(1);
+      const [targetTs] = moveToDelayedMock.mock.calls[0];
+      expect(targetTs).toBeGreaterThanOrEqual(Date.now() + 44000);
+      expect(targetTs).toBeLessThanOrEqual(Date.now() + 100000);
+    });
+
+    it('Bridge throw NonRetryableError → mark failed + throw để DLQ', async () => {
+      mockBridge.sendMessage.mockRejectedValue(new NonRetryableError('401 unauthorized', 401));
+
+      await expect(processor.handleSendBroadcast(broadcastJob)).rejects.toThrow(NonRetryableError);
+      expect(mockPrisma.broadcastRecipient.update).toHaveBeenCalledWith({
+        where: { id: 'rec-1' },
+        data: { status: 'failed', errorMessage: expect.stringContaining('401 unauthorized') },
+      });
+    });
+
+    it('Bridge success=false → mark failed + throw generic (retry)', async () => {
+      mockBridge.sendMessage.mockResolvedValue({ success: false });
+
+      await expect(processor.handleSendBroadcast(broadcastJob)).rejects.toThrow(/success=false/);
+      expect(mockPrisma.broadcastRecipient.update).toHaveBeenCalledWith({
+        where: { id: 'rec-1' },
+        data: { status: 'failed', errorMessage: expect.stringContaining('success=false') },
+      });
     });
   });
 });
