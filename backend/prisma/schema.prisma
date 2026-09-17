@@ -58,6 +58,7 @@ model User {
   channelAccess         StaffChannelAccess[]
   assignedConversations Conversation[]       @relation("AssignedUser")
   assignedTasks         Task[]               @relation("TaskAssignee")
+  pushSubscriptions     PushSubscription[]
 
   @@unique([tenantId, username])
   @@unique([tenantId, email])
@@ -123,6 +124,27 @@ model RefreshToken {
   @@index([userId, createdAt(sort: Desc)])
 }
 
+// ── Push Notification Subscriptions (PWA / Web Push) ──────
+
+model PushSubscription {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenantId  String
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  endpoint  String    @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  lastSeenAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([tenantId])
+  @@index([userId, lastSeenAt])
+}
+
 // ── Tenant & Billing ─────────────────
 
 model Tenant {
@@ -147,6 +169,7 @@ model Tenant {
   forcedReason    String? // Ghi chú lý do ép gói (tùy chọn)
 
   users              User[]
+  pushSubscriptions  PushSubscription[]
   settings           TenantSetting[]
   aiConfig           AiConfig?
   aiPersonas         AiPersona[]

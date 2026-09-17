@@ -36,6 +36,7 @@ import { SlaModule } from './modules/sla/sla.module';
 import { ReminderModule } from './modules/reminder/reminder.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { TicketModule } from './modules/ticket/ticket.module';
+import { PushModule } from './modules/push/push.module';
 
 import { ScheduleModule } from '@nestjs/schedule';
 import { ScheduledMessageModule } from './modules/scheduled-message/scheduled-message.module';
@@ -86,6 +87,7 @@ import { QueueModule } from './infra/queue/queue.module';
     PackageFeaturesModule,
     TicketModule,
     AdminModule,
+    PushModule,
     // BullMQ wiring (webhook-ingest,
     // outbound-send queues). Feature flag BULLMQ_ENABLED=false để fallback cũ.
     QueueModule.forRootAsync(),
