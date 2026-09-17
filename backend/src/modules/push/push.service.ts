@@ -281,27 +281,78 @@ export class PushService implements OnModuleInit {
   // ══════════════════════════════════════════════════════════════════════
 
   /**
+   * Ký JWT VAPID (ES256) cho audience (origin của push endpoint).
+   * Giống hệt cách Zenbox (BuildVapidJwt) — tạo JWT thủ công.
+   */
+  private buildVapidJwt(audience: string): string {
+    const header = Buffer.from('{"typ":"JWT","alg":"ES256"}').toString('base64url');
+    const exp = Math.floor(Date.now() / 1000) + 12 * 3600;
+    const payloadJson = JSON.stringify({
+      aud: audience,
+      exp,
+      sub: this.vapidSubject || 'mailto:admin@vichat.click',
+    });
+    const payload = Buffer.from(payloadJson).toString('base64url');
+    const signingInput = `${header}.${payload}`;
+
+    // Ký bằng EC P-256 (ES256) — web-push đã có private key format
+    const sign = crypto.createSign('SHA256');
+    sign.update(signingInput);
+    // Private key VAPID dưới dạng base64url → cần chuyển sang PEM hoặc JWK
+    const privateKeyJwk = {
+      kty: 'EC',
+      crv: 'P-256',
+      d: this.privateKey,
+      // Lấy x, y từ public key (uncompressed point: 04 || x || y)
+      x: Buffer.from(this.publicKey, 'base64url').subarray(1, 33).toString('base64url'),
+      y: Buffer.from(this.publicKey, 'base64url').subarray(33, 65).toString('base64url'),
+    };
+    const keyObject = crypto.createPrivateKey({ key: privateKeyJwk, format: 'jwk' });
+    const sig = crypto.sign('SHA256', Buffer.from(signingInput), {
+      key: keyObject,
+      dsaEncoding: 'ieee-p1363',
+    });
+    return `${signingInput}.${sig.toString('base64url')}`;
+  }
+
+  /**
    * Gửi 1 push KHÔNG payload tới endpoint (chỉ đánh thức Service Worker).
-   * SW sẽ tự fetch /push/unread-summary để lấy nội dung hiện notification.
+   * Tự tạo raw HTTP giống hệt Zenbox (SendPayloadless) — KHÔNG dùng web-push library.
+   *
+   * Zenbox gửi:
+   *   POST <endpoint>
+   *   Authorization: vapid t=<jwt>, k=<publicKey>
+   *   TTL: 2419200
+   *   Urgency: high
+   *   Content-Length: 0
+   *
    * Trả về: 0 = OK, 1 = endpoint chết (404/410 → nên xoá sub), 2 = lỗi khác.
    */
   async sendPayloadlessToEndpoint(endpoint: string): Promise<number> {
     if (!this.vapidConfigured) return 2;
     try {
-      const pushSubConfig: webpush.PushSubscription = {
-        endpoint,
-        keys: { p256dh: '', auth: '' },
-      };
-      // Gửi null payload → web-push library sẽ gửi request không body
-      await webpush.sendNotification(pushSubConfig, null as unknown as string, {
-        TTL: PAYLOADLESS_TTL,
-        urgency: 'high',
+      const uri = new URL(endpoint);
+      const audience = `${uri.protocol}//${uri.host}`;
+      const jwt = this.buildVapidJwt(audience);
+
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Authorization': `vapid t=${jwt}, k=${this.publicKey}`,
+          'TTL': String(PAYLOADLESS_TTL),
+          'Urgency': 'high',
+          'Content-Length': '0',
+        },
+        body: null,
       });
-      return 0;
+
+      const code = response.status;
+      if (code === 404 || code === 410) return 1;
+      if (code >= 200 && code < 300) return 0;
+      this.logger.warn(`Payloadless push [${uri.host}] → HTTP ${code}`);
+      return 2;
     } catch (err: unknown) {
-      const statusCode = (err as { statusCode?: number })?.statusCode;
-      if (statusCode === 404 || statusCode === 410) return 1;
-      this.logger.warn(`Payloadless push failed [${endpoint.slice(0, 40)}...]: ${statusCode || (err as Error).message}`);
+      this.logger.warn(`Payloadless push failed [${endpoint.slice(0, 40)}...]: ${(err as Error).message}`);
       return 2;
     }
   }
