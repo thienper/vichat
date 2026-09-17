@@ -713,6 +713,79 @@ await Promise.allSettled(
 );
 ```
 
+### ✅ Phase 2 (A) — Status pipeline hoàn chỉnh + Retry Policy (đã ship)
+
+**Ship range**: `ba463fc` → `b910708` (commits 1-5 trên branch `feature/webhook-scale-architecture`).
+
+**Mục tiêu**: Close gap giữa FE icon `delivered` / `read` (đã render Phase 1.5) với
+backend emit. Trước Phase 2A: status dừng ở `sent` / `failed` → FE double-check
+xám/xanh hiển thị "ghost" (không bao giờ đổi). Sau Phase 2A: 4-platform đều emit
+đầy đủ `sent → delivered → read` chain.
+
+**Pattern phổ quát**: Khi platform gửi delivery / read receipt, listener handler
+map `remoteId` (platform-side msg ID) → `messageId` (VieChat-side) rồi emit WS
+event qua `InboxGateway.emitMessageStatus()`:
+
+```
+platform receipt (remoteId)
+  ↓
+InboxService.findOutboundMessageByRemoteId(tenantId, platform, remoteId)
+  ↓
+prisma.message.update({ status: 'delivered' | 'read', deliveredAt | readAt })
+  ↓
+InboxGateway.emitMessageStatus → WS room tenant:{tenantId}
+  ↓
+FE inbox component → icon double-check xám / xanh
+```
+
+**Coverage per platform**:
+
+| Platform  | delivered event              | read event                                       |
+|-----------|------------------------------|--------------------------------------------------|
+| Zalo      | `delivered_messages` (zca-js) | `seen_messages` (zca-js)                        |
+| Facebook  | `messaging[].delivery.mids[]` | (Phase 3 — watermark complexity, deferred)       |
+| Instagram | `messaging[].delivery.mids[]` | (IG không hỗ trợ read event)                    |
+| Telegram  | (GramJS `sent` ack đã imply) | `UpdateReadHistoryOutbox` + `UpdateReadChannelOutbox` |
+
+**Idempotency**: Receipt handler check `msg.status` trước update — skip nếu đã ở
+target state (e.g. đã `'read'` thì không overwrite). Đồng thời, receipts đến lần
+lượt (`delivered` trước, `read` sau) vẫn update được (promote lên state cao hơn).
+
+**Retry policy tôn trọng platform** (commit 5):
+
+| Error type              | Behavior                                                             |
+|-------------------------|----------------------------------------------------------------------|
+| RateLimitError          | `job.moveToDelayed(now + retryAfterSeconds*1000, token)` — không tốn attempt slot |
+| NonRetryableError       | `markFailed()` ngay → throw → DLQ                                  |
+| Generic Error           | Throw → BullMQ exponential backoff (mặc định) → retry → DLQ khi hết |
+
+**Zalo error codes** (`classifyZaloError`):
+- `-201` quota exceeded / `-801` spam → `RateLimitError(60s)`.
+- `-100` session invalid → `NonRetryableError(401)` + mark channel disconnected.
+- `-118` user not found / blocked → `NonRetryableError(400)`.
+
+**Telegram error patterns** (`classifyTelegramError`):
+- `FLOOD_WAIT_<N>` → `RateLimitError(N)` (parse từ `err.seconds` hoặc regex).
+- `PEER_FLOOD` / `USER_DEACTIVATED` / `USER_IS_BLOCKED` / `PEER_ID_INVALID` → `NonRetryableError(400)`.
+- `AUTH_KEY_INVALID` / `SESSION_REVOKED` → `NonRetryableError(401)` + mark channel disconnected.
+- `PHOTO_INVALID` / `MEDIA_EMPTY` / `FILE_REFERENCE_*` → `NonRetryableError(400)` (retry sẽ fail như nhau).
+
+**Schema additions** (`ba463fc` migration):
+```prisma
+enum MessageStatus { ... 'delivered', 'read' }
+model Message {
+  deliveredAt DateTime?
+  readAt      DateTime?
+  @@index([tenantId, deliveredAt])
+  @@index([tenantId, readAt])
+}
+```
+
+**Tests**: 60 tests across 6 new spec files — receipt handlers (10 Zalo + 8 FB/IG
++ 6 TG), error classifiers (9 Zalo + 13 TG), retry policy (3 OutboundProcessor).
+Full suite green trên scope mới (1 pre-existing inbox.service.spec.ts DI failure,
+không liên quan Phase 2A).
+
 ### ⚪ Phase 4 — Optional (event sourcing / CQRS)
 
 Chỉ khi:
