@@ -119,6 +119,8 @@ model RefreshToken {
 
   @@index([userId])
   @@index([userId, sessionId])
+  // Supports `listSessions` filtered by userId and ordered by createdAt DESC.
+  @@index([userId, createdAt(sort: Desc)])
 }
 
 // ── Tenant & Billing ─────────────────

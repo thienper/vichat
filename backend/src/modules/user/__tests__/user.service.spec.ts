@@ -4,6 +4,7 @@ import { UnauthorizedException } from '@nestjs/common';
 import { UserService } from '../user.service';
 import { PrismaService } from '../../../infra/prisma.service';
 import { R2Service } from '../../../infra/r2.service';
+import { MediaSignService } from '../../../infra/media-sign.service';
 
 describe('UserService', () => {
   let service: UserService;
@@ -22,6 +23,10 @@ describe('UserService', () => {
   const mockR2 = {
     uploadFile: jest.fn(),
     deleteFile: jest.fn(),
+  };
+  const mockMediaSign = {
+    signUrl: jest.fn((url: string) => `${url}?exp=123&sig=abc`),
+    verify: jest.fn(() => true),
   };
 
   const profileUser = {
@@ -44,11 +49,18 @@ describe('UserService', () => {
         UserService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: R2Service, useValue: mockR2 },
+        { provide: MediaSignService, useValue: mockMediaSign },
       ],
     }).compile();
     service = module.get<UserService>(UserService);
     passwordHash = await bcrypt.hash('CorrectPassword1', 10);
     jest.clearAllMocks();
+    // Reset mock implementations on nested prisma tables so queues from previous
+    // tests don't leak — `clearAllMocks()` only clears history, not queued returns.
+    (mockPrisma.refreshToken.findMany as jest.Mock).mockReset();
+    (mockPrisma.refreshToken.findFirst as jest.Mock).mockReset();
+    (mockPrisma.refreshToken.updateMany as jest.Mock).mockReset();
+    (mockPrisma.refreshToken.deleteMany as jest.Mock).mockReset();
     mockR2.deleteFile.mockResolvedValue(true);
   });
 
@@ -87,7 +99,7 @@ describe('UserService', () => {
       }),
     });
     expect(mockR2.deleteFile).toHaveBeenCalledWith(profileUser.avatarKey);
-    expect(profile.avatarUrl).toBe(profileUser.avatarUrl);
+    expect(profile.avatarUrl).toBe(mockMediaSign.signUrl(profileUser.avatarUrl));
   });
 
   it('clears the avatar reference before deleting its owned R2 object', async () => {
@@ -107,34 +119,39 @@ describe('UserService', () => {
 
   it('groups rotated refresh tokens into one device session and exposes its active state', async () => {
     const now = Date.now();
-    mockPrisma.refreshToken.findMany.mockResolvedValue([
-      {
-        id: 'a11353b8-619d-470c-89a8-69932cd260a0',
-        sessionId: 'b11353b8-619d-470c-89a8-69932cd260a0',
-        tokenHash: 'current-hash',
-        createdAt: new Date(now),
-        expiresAt: new Date(now + 60_000),
-        revokedAt: null,
-        userAgent: 'Mozilla/5.0 Chrome/120',
-        ip: '127.0.0.1',
-      },
-      {
-        id: 'c11353b8-619d-470c-89a8-69932cd260a0',
-        sessionId: 'b11353b8-619d-470c-89a8-69932cd260a0',
-        tokenHash: 'old-hash',
-        createdAt: new Date(now - 60_000),
-        expiresAt: new Date(now + 60_000),
-        revokedAt: new Date(now - 1_000),
-        userAgent: 'Mozilla/5.0 Chrome/120',
-        ip: '127.0.0.1',
-      },
-    ]);
+    const activeRecord = {
+      id: 'a11353b8-619d-470c-89a8-69932cd260a0',
+      sessionId: 'b11353b8-619d-470c-89a8-69932cd260a0',
+      tokenHash: 'current-hash',
+      createdAt: new Date(now),
+      expiresAt: new Date(now + 60_000),
+      revokedAt: null,
+      userAgent: 'Mozilla/5.0 Chrome/120',
+      ip: '127.0.0.1',
+    };
+    const inactiveRecord = {
+      id: 'c11353b8-619d-470c-89a8-69932cd260a0',
+      sessionId: 'b11353b8-619d-470c-89a8-69932cd260a0',
+      tokenHash: 'old-hash',
+      createdAt: new Date(now - 60_000),
+      expiresAt: new Date(now + 60_000),
+      revokedAt: new Date(now - 1_000),
+      userAgent: 'Mozilla/5.0 Chrome/120',
+      ip: '127.0.0.1',
+    };
 
-    const sessions = await service.listSessions(
+    // 1) active records query, 2) inactive page query, 3) sibling fetch
+    mockPrisma.refreshToken.findMany
+      .mockResolvedValueOnce([activeRecord])
+      .mockResolvedValueOnce([inactiveRecord])
+      .mockResolvedValueOnce([inactiveRecord]);
+
+    const { sessions, nextCursor } = await service.listSessions(
       profileUser.id,
       'b11353b8-619d-470c-89a8-69932cd260a0',
     );
 
+    expect(nextCursor).toBeNull();
     expect(sessions).toEqual([
       expect.objectContaining({
         id: 'b11353b8-619d-470c-89a8-69932cd260a0',
@@ -143,6 +160,79 @@ describe('UserService', () => {
         isCurrent: true,
       }),
     ]);
+  });
+
+  it('returns nextCursor when there are more inactive sessions than the requested limit', async () => {
+    const now = Date.now();
+    // limit (default 50) + 1 inactive records: triggers hasMore
+    const page = Array.from({ length: 51 }, (_, i) => ({
+      id: `tok-${i}`,
+      sessionId: `sess-${i}`,
+      createdAt: new Date(now - i * 1000),
+      expiresAt: new Date(now - 60_000),
+      revokedAt: new Date(now - 60_000),
+      userAgent: 'UA',
+      ip: '1.2.3.4',
+    }));
+
+    mockPrisma.refreshToken.findMany
+      .mockResolvedValueOnce([]) // active
+      .mockResolvedValueOnce(page) // inactive page (51 records)
+      .mockResolvedValueOnce(page.slice(0, 50)); // siblings for distinct sessionIds
+
+    const { sessions, nextCursor } = await service.listSessions(profileUser.id);
+
+    expect(sessions.length).toBe(50);
+    expect(nextCursor).toBe('tok-49');
+    // First findMany (active) should NOT have taken/used cursor
+    expect(mockPrisma.refreshToken.findMany.mock.calls[0][0]).not.toHaveProperty('cursor');
+    expect(mockPrisma.refreshToken.findMany.mock.calls[1][0]).toHaveProperty('take', 51);
+    expect(mockPrisma.refreshToken.findMany.mock.calls[1][0]).not.toHaveProperty('cursor');
+  });
+
+  it('passes cursor through to the inactive query and skips the cursor record', async () => {
+    mockPrisma.refreshToken.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+
+    await service.listSessions(profileUser.id, undefined, { cursor: 'cursor-xyz' });
+
+    const inactiveArgs = mockPrisma.refreshToken.findMany.mock.calls[1][0];
+    expect(inactiveArgs).toHaveProperty('cursor', { id: 'cursor-xyz' });
+    expect(inactiveArgs).toHaveProperty('skip', 1);
+  });
+
+  it('clamps the limit to [1, 100]', async () => {
+    mockPrisma.refreshToken.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+
+    await service.listSessions(profileUser.id, undefined, { limit: 9999 });
+
+    expect(mockPrisma.refreshToken.findMany.mock.calls[1][0]).toHaveProperty('take', 101);
+  });
+
+  it('skips the siblings query when the page has no inactive records', async () => {
+    mockPrisma.refreshToken.findMany
+      .mockResolvedValueOnce([{
+        id: 'active-only',
+        sessionId: 'sess-a',
+        createdAt: new Date(),
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: null,
+        userAgent: 'UA',
+        ip: null,
+      }])
+      .mockResolvedValueOnce([]); // empty inactive page
+
+    const { sessions, nextCursor } = await service.listSessions(profileUser.id);
+
+    expect(nextCursor).toBeNull();
+    expect(sessions).toHaveLength(1);
+    // Only 2 findMany calls expected (active + inactive page), no siblings
+    expect(mockPrisma.refreshToken.findMany).toHaveBeenCalledTimes(2);
   });
 
   it('revokes every still-valid token belonging to the requested login session', async () => {

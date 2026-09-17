@@ -9,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
@@ -92,8 +93,14 @@ export class UserController {
   async listSessions(
     @CurrentUser('id') userId: string,
     @CurrentUser('sid') currentSessionId: string,
+    @Query('limit') limit?: string,
+    @Query('cursor') cursor?: string,
   ) {
-    return this.userService.listSessions(userId, currentSessionId);
+    const parsedLimit = limit ? Number.parseInt(limit, 10) : undefined;
+    return this.userService.listSessions(userId, currentSessionId, {
+      limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
+      cursor: cursor || undefined,
+    });
   }
 
   @Post('me/sessions/:sessionId/revoke')

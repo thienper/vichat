@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
+import { MediaSignService } from '../../infra/media-sign.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { getEffectivePermissions } from '../staff/permissions.constant';
@@ -28,6 +29,20 @@ interface UserSessionRecord {
   ip: string | null;
 }
 
+export interface UserSessionListItem {
+  id: string;
+  createdAt: Date;
+  lastSeenAt: Date;
+  expiresAt: Date;
+  revokedAt: Date | null;
+  userAgent: string | null;
+  ip: string | null;
+  isCurrent: boolean;
+  status: 'active' | 'expired' | 'revoked';
+  canRevoke: boolean;
+  canDelete: boolean;
+}
+
 /**
  * Quản lý user, staff, phân quyền
  */
@@ -38,6 +53,7 @@ export class UserService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly r2Service: R2Service,
+    private readonly mediaSign: MediaSignService,
   ) {}
 
   /** Return the current user's profile (no secrets). */
@@ -53,7 +69,7 @@ export class UserService {
       email: user.email,
       displayName: user.displayName || user.username,
       phone: user.phone,
-      avatarUrl: user.avatarUrl,
+      avatarUrl: user.avatarUrl ? this.mediaSign.signUrl(user.avatarUrl) : null,
       hasManagedAvatar: Boolean(user.avatarKey),
       role: user.role.name.toUpperCase(),
       tenant: { id: user.tenantId, name: user.tenant?.name },
@@ -158,46 +174,102 @@ export class UserService {
     return this.requireProfile(userId);
   }
 
-  async listSessions(userId: string, currentSessionId?: string) {
+  async listSessions(
+    userId: string,
+    currentSessionId?: string,
+    options: { limit?: number; cursor?: string } = {},
+  ): Promise<{ sessions: UserSessionListItem[]; nextCursor: string | null }> {
+    const limit = Math.min(Math.max(options.limit ?? 50, 1), 100);
+    const cursor = options.cursor;
     const now = new Date();
-    const sessions = (await this.prisma.refreshToken.findMany({
-      where: { userId },
+    const SESSION_SELECT = {
+      id: true,
+      sessionId: true,
+      createdAt: true,
+      expiresAt: true,
+      revokedAt: true,
+      userAgent: true,
+      ip: true,
+    } as const;
+
+    // 1. Active records — always returned in full (typically <10 devices/user).
+    const activeRecords = (await this.prisma.refreshToken.findMany({
+      where: { userId, revokedAt: null, expiresAt: { gt: now } },
       orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        sessionId: true,
-        createdAt: true,
-        expiresAt: true,
-        revokedAt: true,
-        userAgent: true,
-        ip: true,
-      },
+      select: SESSION_SELECT,
     })) as UserSessionRecord[];
 
-    const groupedSessions = new Map<string, UserSessionRecord[]>();
-    for (const session of sessions) {
-      const records = groupedSessions.get(session.sessionId) ?? [];
-      records.push(session);
-      groupedSessions.set(session.sessionId, records);
+    // 2. Inactive records — cursor paginated on id (sibling-id order matches
+    //    `createdAt DESC` because the `(userId, createdAt)` index is used).
+    const inactivePage = (await this.prisma.refreshToken.findMany({
+      where: {
+        userId,
+        OR: [{ revokedAt: { not: null } }, { expiresAt: { lte: now } }],
+      },
+      orderBy: { createdAt: 'desc' },
+      take: limit + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      select: SESSION_SELECT,
+    })) as UserSessionRecord[];
+
+    const hasMore = inactivePage.length > limit;
+    const inactiveSlice = hasMore ? inactivePage.slice(0, limit) : inactivePage;
+    const nextCursor: string | null = hasMore
+      ? inactiveSlice[inactiveSlice.length - 1].id
+      : null;
+
+    // 3. To keep grouping complete within a page (a single sessionId can have
+    //    multiple inactive rotation records split across pages), one extra
+    //    bounded query fetches ALL inactive siblings for the sessionIds in
+    //    this page — 1 round-trip, not N+1.
+    const distinctSessionIds = [...new Set(inactiveSlice.map((r) => r.sessionId))];
+    const inactiveSiblings =
+      distinctSessionIds.length === 0
+        ? []
+        : ((await this.prisma.refreshToken.findMany({
+            where: {
+              sessionId: { in: distinctSessionIds },
+              OR: [{ revokedAt: { not: null } }, { expiresAt: { lte: now } }],
+            },
+            orderBy: { createdAt: 'desc' },
+            select: SESSION_SELECT,
+          })) as UserSessionRecord[]);
+
+    // 4. Group active + inactive-siblings by sessionId.
+    const grouped = new Map<string, UserSessionRecord[]>();
+    for (const record of [...activeRecords, ...inactiveSiblings]) {
+      const bucket = grouped.get(record.sessionId) ?? [];
+      bucket.push(record);
+      grouped.set(record.sessionId, bucket);
     }
 
-    return Array.from(groupedSessions.entries()).map(([sessionId, records]) => {
-      const latest = records[0];
-      const isActive = records.some((session) => !session.revokedAt && session.expiresAt > now);
-      return {
-        id: sessionId,
-        createdAt: records[records.length - 1].createdAt,
-        lastSeenAt: latest.createdAt,
-        expiresAt: latest.expiresAt,
-        revokedAt: latest.revokedAt,
-        userAgent: latest.userAgent,
-        ip: latest.ip,
-        isCurrent: sessionId === currentSessionId,
-        status: isActive ? 'active' : latest.revokedAt ? 'revoked' : 'expired',
-        canRevoke: isActive,
-        canDelete: !isActive,
-      };
-    });
+    const sessions: UserSessionListItem[] = Array.from(grouped.entries()).map(
+      ([sessionId, records]) => {
+        const latest = records[0];
+        const isActive = records.some(
+          (s) => !s.revokedAt && s.expiresAt > now,
+        );
+        return {
+          id: sessionId,
+          createdAt: records[records.length - 1].createdAt,
+          lastSeenAt: latest.createdAt,
+          expiresAt: latest.expiresAt,
+          revokedAt: latest.revokedAt,
+          userAgent: latest.userAgent,
+          ip: latest.ip,
+          isCurrent: sessionId === currentSessionId,
+          status: isActive
+            ? 'active'
+            : latest.revokedAt
+              ? 'revoked'
+              : 'expired',
+          canRevoke: isActive,
+          canDelete: !isActive,
+        };
+      },
+    );
+
+    return { sessions, nextCursor };
   }
 
   async revokeSession(userId: string, sessionId: string): Promise<void> {

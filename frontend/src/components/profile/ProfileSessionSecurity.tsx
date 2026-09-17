@@ -2,13 +2,18 @@
 
 import { useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Clock3,
+  Globe,
+  Laptop,
   Loader2,
   LogOut,
   MapPin,
-  MonitorSmartphone,
+  Monitor,
+  ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Trash2,
 } from 'lucide-react';
 import {
@@ -23,44 +28,61 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import type { UserSession } from '@/services/auth.service';
 
 interface ProfileSessionSecurityProps {
   sessions: UserSession[];
   loading: boolean;
+  hasMore?: boolean;
+  loadingMore?: boolean;
   revokingSessionId: string | null;
   deletingSessionId: string | null;
   deletingExpiredSessions: boolean;
   onRevokeSession: (session: UserSession) => Promise<void>;
   onDeleteExpiredSession: (session: UserSession) => Promise<void>;
   onDeleteAllExpiredSessions: () => Promise<void>;
+  onLoadMore?: () => Promise<void>;
 }
 
-function formatDateTime(value: string): string {
-  return new Intl.DateTimeFormat('vi-VN', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(new Date(value));
+function formatRelativeTime(value?: string | null): string {
+  if (!value) return 'Không xác định';
+  try {
+    const date = new Date(value);
+    const now = new Date();
+    const diffMs = now.getTime() - date.getTime();
+    const diffMins = Math.floor(diffMs / 60000);
+    const diffHours = Math.floor(diffMins / 60);
+    const diffDays = Math.floor(diffHours / 24);
+
+    if (diffMins < 1) return 'Vừa xong';
+    if (diffMins < 60) return `${diffMins} phút trước`;
+    if (diffHours < 24) return `${diffHours} giờ trước`;
+    if (diffDays < 7) return `${diffDays} ngày trước`;
+
+    return new Intl.DateTimeFormat('vi-VN', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+    }).format(date);
+  } catch {
+    return value;
+  }
 }
 
-function getSessionDevice(session: UserSession): string {
+function getDeviceMeta(session: UserSession): {
+  name: string;
+  isMobile: boolean;
+  icon: typeof Laptop;
+} {
   const agent = session.userAgent || '';
+  const isMobile = /android|iphone|ipad|mobile/i.test(agent);
+
   const browser = /edg\//i.test(agent)
     ? 'Microsoft Edge'
     : /chrome\//i.test(agent)
@@ -69,7 +91,8 @@ function getSessionDevice(session: UserSession): string {
         ? 'Firefox'
         : /safari\//i.test(agent)
           ? 'Safari'
-          : 'Trình duyệt không xác định';
+          : 'Trình duyệt Web';
+
   const system = /windows/i.test(agent)
     ? 'Windows'
     : /android/i.test(agent)
@@ -80,268 +103,319 @@ function getSessionDevice(session: UserSession): string {
           ? 'macOS'
           : /linux/i.test(agent)
             ? 'Linux'
-            : 'thiết bị không xác định';
-  return `${browser} trên ${system}`;
-}
+            : 'Thiết bị không xác định';
 
-function getSessionStatus(session: UserSession): { label: string; className: string } {
-  if (session.status === 'active') {
-    return {
-      label: 'Còn hiệu lực',
-      className: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-    };
-  }
-  if (session.status === 'expired') {
-    return {
-      label: 'Đã hết hạn',
-      className: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-    };
-  }
   return {
-    label: 'Đã đăng xuất',
-    className: 'border-border bg-muted text-muted-foreground',
+    name: `${browser} trên ${system}`,
+    isMobile,
+    icon: isMobile ? Smartphone : Laptop,
   };
 }
 
 export function ProfileSessionSecurity({
   sessions,
   loading,
+  hasMore = false,
+  loadingMore = false,
   revokingSessionId,
   deletingSessionId,
   deletingExpiredSessions,
   onRevokeSession,
   onDeleteExpiredSession,
   onDeleteAllExpiredSessions,
+  onLoadMore,
 }: ProfileSessionSecurityProps) {
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const [sessionPendingDeletion, setSessionPendingDeletion] = useState<UserSession | null>(null);
-  const [confirmDeleteAllExpired, setConfirmDeleteAllExpired] = useState(false);
-  const sortedSessions = [...sessions].sort((first, second) => {
-    if (first.isCurrent !== second.isCurrent) return first.isCurrent ? -1 : 1;
-    return new Date(second.lastSeenAt).getTime() - new Date(first.lastSeenAt).getTime();
-  });
-  const overviewSessions = sortedSessions.slice(0, 2);
-  const expiredSessions = sortedSessions.filter((session) => session.canDelete);
+  const [sessionToRevoke, setSessionToRevoke] = useState<UserSession | null>(null);
+  const [sessionToDelete, setSessionToDelete] = useState<UserSession | null>(null);
+  const [confirmClearExpiredOpen, setConfirmClearExpiredOpen] = useState(false);
 
-  const handleDeleteExpiredSession = async (): Promise<void> => {
-    if (!sessionPendingDeletion) return;
-    await onDeleteExpiredSession(sessionPendingDeletion);
-    setSessionPendingDeletion(null);
-  };
-
-  const handleDeleteAllExpiredSessions = async (): Promise<void> => {
-    await onDeleteAllExpiredSessions();
-    setConfirmDeleteAllExpired(false);
-  };
+  const activeSessions = sessions.filter((s) => s.status === 'active' || s.isCurrent);
+  const inactiveSessions = sessions.filter((s) => s.status !== 'active' && !s.isCurrent);
+  const hasExpiredToDelete = inactiveSessions.some(
+    (s) => s.canDelete || s.status === 'expired' || s.status === 'revoked'
+  );
 
   return (
-    <>
-      <Card className="rounded-2xl border-border/80 bg-card shadow-xs">
-        <CardHeader className="border-b border-border/60 bg-muted/20 pb-4">
-          <CardTitle className="flex items-center gap-2 text-base font-extrabold">
-            <ShieldCheck className="h-4 w-4 text-emerald-500" />
-            Bảo mật phiên
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3 p-4 sm:p-6">
-          <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3.5 text-sm">
-            <div className="flex items-center gap-2 font-bold text-emerald-700 dark:text-emerald-300">
-              <CheckCircle2 className="h-4 w-4" />
-              Đang đăng nhập
+    <Card className="rounded-2xl border-border/70 bg-card shadow-xs">
+      <CardHeader className="border-b border-border/50 bg-muted/20 pb-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+              <ShieldCheck className="h-4 w-4" />
             </div>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              Chỉ hiển thị tóm tắt các phiên gần đây. Xem toàn bộ chi tiết ở bên dưới.
-            </p>
+            <div>
+              <CardTitle className="text-base font-bold text-foreground">
+                Thiết bị & Phiên đăng nhập
+              </CardTitle>
+              <CardDescription className="text-xs text-muted-foreground">
+                Quản lý và kiểm soát các thiết bị đang đăng nhập tài khoản của bạn
+              </CardDescription>
+            </div>
           </div>
 
-          {loading ? (
-            <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-muted/25 p-3.5 text-xs text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Đang tải lịch sử đăng nhập...
-            </div>
-          ) : sessions.length === 0 ? (
-            <div className="rounded-xl border border-border/70 bg-muted/25 p-3.5 text-xs leading-relaxed text-muted-foreground">
-              Chưa có lịch sử phiên đăng nhập để hiển thị.
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {overviewSessions.map((session) => {
-                const status = getSessionStatus(session);
+          {hasExpiredToDelete && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={deletingExpiredSessions}
+              onClick={() => setConfirmClearExpiredOpen(true)}
+              className="h-8 gap-1.5 rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground"
+            >
+              {deletingExpiredSessions ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+              Dọn dẹp phiên cũ
+            </Button>
+          )}
+        </div>
+      </CardHeader>
+
+      <CardContent className="p-4 sm:p-6">
+        {loading ? (
+          <div className="flex flex-col items-center justify-center py-10 text-center">
+            <Loader2 className="h-6 w-6 animate-spin text-primary" />
+            <p className="mt-2 text-xs font-medium text-muted-foreground">
+              Đang tải danh sách thiết bị...
+            </p>
+          </div>
+        ) : sessions.length === 0 ? (
+          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border/80 py-10 text-center">
+            <Monitor className="h-8 w-8 text-muted-foreground/50" />
+            <p className="mt-2 text-sm font-semibold text-foreground">
+              Chưa có dữ liệu phiên đăng nhập
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Các phiên đăng nhập của bạn sẽ xuất hiện tại đây.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {/* Active Sessions List */}
+            <div className="space-y-3">
+              <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                Đang hoạt động ({activeSessions.length})
+              </div>
+
+              {activeSessions.map((session) => {
+                const device = getDeviceMeta(session);
+                const DeviceIcon = device.icon;
+                const isRevoking = revokingSessionId === session.id;
+
                 return (
-                  <div key={session.id} className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/25 p-3">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <MonitorSmartphone className="h-4 w-4 shrink-0 text-primary" />
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-bold text-foreground">{getSessionDevice(session)}</div>
-                        <div className="mt-0.5 text-[11px] text-muted-foreground">
-                          {session.isCurrent ? 'Thiết bị hiện tại' : `Hoạt động: ${formatDateTime(session.lastSeenAt)}`}
+                  <div
+                    key={session.id}
+                    className={`flex flex-col gap-3 rounded-xl border p-4 transition-all sm:flex-row sm:items-center sm:justify-between ${
+                      session.isCurrent
+                        ? 'border-emerald-500/30 bg-emerald-500/5 dark:bg-emerald-950/15'
+                        : 'border-border/70 bg-card hover:bg-muted/30'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3.5">
+                      <div
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                          session.isCurrent
+                            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                            : 'bg-muted text-muted-foreground'
+                        }`}
+                      >
+                        <DeviceIcon className="h-5 w-5" />
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-foreground">
+                            {device.name}
+                          </span>
+                          {session.isCurrent && (
+                            <Badge
+                              variant="outline"
+                              className="h-5 border-emerald-500/40 bg-emerald-500/10 px-2 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300"
+                            >
+                              <span className="mr-1 h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                              Thiết bị này
+                            </Badge>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground font-medium">
+                          {session.ip && (
+                            <span className="flex items-center gap-1">
+                              <Globe className="h-3 w-3" />
+                              {session.ip}
+                            </span>
+                          )}
+                          <span className="flex items-center gap-1">
+                            <Clock3 className="h-3 w-3" />
+                            {session.lastSeenAt
+                              ? `Hoạt động ${formatRelativeTime(session.lastSeenAt)}`
+                              : `Tạo ${formatRelativeTime(session.createdAt)}`}
+                          </span>
                         </div>
                       </div>
                     </div>
-                    <Badge variant="outline" className={`shrink-0 ${status.className}`}>{status.label}</Badge>
+
+                    {!session.isCurrent && session.canRevoke && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={isRevoking}
+                        onClick={() => setSessionToRevoke(session)}
+                        className="h-8 shrink-0 rounded-lg text-xs font-bold text-destructive hover:bg-destructive/10 hover:text-destructive self-end sm:self-center"
+                      >
+                        {isRevoking ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <LogOut className="h-3.5 w-3.5 mr-1" />
+                        )}
+                        Đăng xuất
+                      </Button>
+                    )}
                   </div>
                 );
               })}
-              <Button type="button" variant="outline" size="sm" className="mt-1 w-full" onClick={() => setDetailsOpen(true)}>
-                Xem thêm ({sessions.length} phiên)
-              </Button>
             </div>
-          )}
-        </CardContent>
-      </Card>
 
-      <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
-        <DialogContent className="max-h-[88vh] w-[calc(100vw-2rem)] !max-w-none gap-0 overflow-hidden p-0 sm:w-[min(1120px,calc(100vw-4rem))] sm:!max-w-none">
-          <DialogHeader className="border-b border-border px-5 py-4 pr-12 sm:px-7 sm:pr-14">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <DialogTitle className="flex items-center gap-2 text-base font-extrabold">
-                  <ShieldCheck className="h-4 w-4 text-emerald-500" />
-                  Danh sách phiên đăng nhập
-                </DialogTitle>
-                <DialogDescription className="mt-1">
-                  Kiểm tra thiết bị, địa chỉ IP, thời hạn và đăng xuất các phiên còn hiệu lực.
-                </DialogDescription>
-              </div>
-              {expiredSessions.length > 0 && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="shrink-0 border-destructive/35 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                  onClick={() => setConfirmDeleteAllExpired(true)}
-                  disabled={deletingExpiredSessions}
-                >
-                  {deletingExpiredSessions ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Trash2 className="h-3.5 w-3.5" />
-                  )}
-                  Xóa {expiredSessions.length} phiên hết hạn
-                </Button>
-              )}
-            </div>
-          </DialogHeader>
-          <div className="max-h-[calc(88vh-112px)] overflow-auto">
-            <Table className="min-w-[1030px]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Thiết bị</TableHead>
-                  <TableHead>Địa chỉ IP</TableHead>
-                  <TableHead>Đăng nhập</TableHead>
-                  <TableHead>Hoạt động gần nhất</TableHead>
-                  <TableHead>Hết hạn</TableHead>
-                  <TableHead>Trạng thái</TableHead>
-                  <TableHead className="text-right">Thao tác</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {sortedSessions.map((session) => {
-                  const status = getSessionStatus(session);
+            {/* Expired / Inactive Sessions List */}
+            {inactiveSessions.length > 0 && (
+              <div className="space-y-3 pt-3 border-t border-border/50">
+                <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                  Lịch sử phiên cũ ({inactiveSessions.length})
+                </div>
+
+                {inactiveSessions.map((session) => {
+                  const device = getDeviceMeta(session);
+                  const DeviceIcon = device.icon;
+                  const isDeleting = deletingSessionId === session.id;
+
                   return (
-                    <TableRow key={session.id}>
-                      <TableCell className="whitespace-normal">
-                        <div className="flex min-w-[185px] items-start gap-2">
-                          <MonitorSmartphone className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                          <div>
-                            <div className="font-semibold text-foreground">{getSessionDevice(session)}</div>
-                            {session.isCurrent && <span className="text-[11px] text-primary">Thiết bị hiện tại</span>}
+                    <div
+                      key={session.id}
+                      className="flex items-center justify-between rounded-xl border border-border/50 bg-muted/20 p-3.5 text-muted-foreground opacity-75 transition-opacity hover:opacity-100"
+                    >
+                      <div className="flex items-center gap-3">
+                        <DeviceIcon className="h-4 w-4 shrink-0" />
+                        <div className="space-y-0.5">
+                          <div className="text-xs font-semibold text-foreground">
+                            {device.name}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {session.ip || 'IP không xác định'} •{' '}
+                            {session.status === 'revoked' ? 'Đã thu hồi' : 'Đã hết hạn'}
                           </div>
                         </div>
-                      </TableCell>
-                      <TableCell><span className="flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{session.ip || 'Không xác định'}</span></TableCell>
-                      <TableCell><span className="flex items-center gap-1"><Clock3 className="h-3.5 w-3.5" />{formatDateTime(session.createdAt)}</span></TableCell>
-                      <TableCell>{formatDateTime(session.lastSeenAt)}</TableCell>
-                      <TableCell>{session.status === 'active' ? formatDateTime(session.expiresAt) : '—'}</TableCell>
-                      <TableCell><Badge variant="outline" className={status.className}>{status.label}</Badge></TableCell>
-                      <TableCell className="text-right">
-                        {session.canRevoke ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={revokingSessionId === session.id}
-                            onClick={() => onRevokeSession(session)}
-                          >
-                            {revokingSessionId === session.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogOut className="h-3.5 w-3.5" />}
-                            Đăng xuất
-                          </Button>
-                        ) : session.canDelete ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="border-destructive/35 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                            disabled={deletingSessionId === session.id}
-                            onClick={() => setSessionPendingDeletion(session)}
-                          >
-                            {deletingSessionId === session.id ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Trash2 className="h-3.5 w-3.5" />
-                            )}
-                            Xóa
-                          </Button>
-                        ) : '—'}
-                      </TableCell>
-                    </TableRow>
+                      </div>
+
+                      {session.canDelete && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          disabled={isDeleting}
+                          onClick={() => setSessionToDelete(session)}
+                          className="h-7 w-7 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                          title="Xóa phiên"
+                        >
+                          {isDeleting ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                        </Button>
+                      )}
+                    </div>
                   );
                 })}
-              </TableBody>
-            </Table>
+
+                {hasMore && onLoadMore && (
+                  <div className="flex justify-center pt-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={loadingMore}
+                      onClick={onLoadMore}
+                      className="h-8 gap-1.5 rounded-xl text-xs font-semibold"
+                    >
+                      {loadingMore ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : null}
+                      Xem thêm phiên cũ
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-        </DialogContent>
-      </Dialog>
+        )}
+      </CardContent>
 
+      {/* Confirmation Dialog for Revoking Session */}
       <AlertDialog
-        open={Boolean(sessionPendingDeletion)}
-        onOpenChange={(open) => !open && setSessionPendingDeletion(null)}
+        open={Boolean(sessionToRevoke)}
+        onOpenChange={(open) => !open && setSessionToRevoke(null)}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="rounded-2xl">
           <AlertDialogHeader>
-            <AlertDialogTitle>Xóa phiên đã hết hạn?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Lịch sử của phiên này sẽ bị xóa vĩnh viễn. Thao tác không ảnh hưởng đến các phiên còn hiệu lực.
+            <AlertDialogTitle className="text-base font-bold text-foreground">
+              Đăng xuất khỏi thiết bị này?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-xs text-muted-foreground">
+              Thiết bị này sẽ bị ngắt kết nối ngay lập tức và cần đăng nhập lại để tiếp tục sử dụng.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletingSessionId !== null}>Hủy</AlertDialogCancel>
+            <AlertDialogCancel className="h-9 rounded-xl text-xs font-bold">
+              Hủy
+            </AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              disabled={deletingSessionId !== null}
-              onClick={handleDeleteExpiredSession}
+              onClick={() => {
+                if (sessionToRevoke) {
+                  onRevokeSession(sessionToRevoke);
+                  setSessionToRevoke(null);
+                }
+              }}
+              className="h-9 rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90 text-xs font-bold"
             >
-              {deletingSessionId ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-              Xóa phiên
+              Đăng xuất
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
+      {/* Confirmation Dialog for Clearing All Expired Sessions */}
       <AlertDialog
-        open={confirmDeleteAllExpired}
-        onOpenChange={(open) => !open && setConfirmDeleteAllExpired(false)}
+        open={confirmClearExpiredOpen}
+        onOpenChange={setConfirmClearExpiredOpen}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="rounded-2xl">
           <AlertDialogHeader>
-            <AlertDialogTitle>Xóa toàn bộ phiên đã hết hạn?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {expiredSessions.length} phiên đã hết hạn sẽ bị xóa vĩnh viễn. Các phiên còn hiệu lực vẫn được giữ nguyên.
+            <AlertDialogTitle className="text-base font-bold text-foreground">
+              Dọn dẹp toàn bộ phiên cũ?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-xs text-muted-foreground">
+              Toàn bộ lịch sử các phiên đăng nhập đã hết hạn hoặc đã thu hồi sẽ bị xóa vĩnh viễn khỏi danh sách.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletingExpiredSessions}>Hủy</AlertDialogCancel>
+            <AlertDialogCancel className="h-9 rounded-xl text-xs font-bold">
+              Hủy
+            </AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              disabled={deletingExpiredSessions}
-              onClick={handleDeleteAllExpiredSessions}
+              onClick={() => {
+                onDeleteAllExpiredSessions();
+                setConfirmClearExpiredOpen(false);
+              }}
+              className="h-9 rounded-xl bg-primary text-primary-foreground text-xs font-bold"
             >
-              {deletingExpiredSessions ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-              Xóa toàn bộ
+              Xác nhận xóa
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </Card>
   );
 }

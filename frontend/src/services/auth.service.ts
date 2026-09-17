@@ -238,8 +238,16 @@ export class AuthService {
     return profile;
   }
 
-  static async getSessions(): Promise<UserSession[]> {
-    return ApiService.get<UserSession[]>('/user/me/sessions');
+  static async getSessions(
+    options: { limit?: number; cursor?: string } = {},
+  ): Promise<{ sessions: UserSession[]; nextCursor: string | null }> {
+    const params = new URLSearchParams();
+    if (options.limit) params.set('limit', String(options.limit));
+    if (options.cursor) params.set('cursor', options.cursor);
+    const qs = params.toString();
+    return ApiService.get<{ sessions: UserSession[]; nextCursor: string | null }>(
+      `/user/me/sessions${qs ? `?${qs}` : ''}`,
+    );
   }
 
   static async revokeSession(sessionId: string): Promise<void> {
