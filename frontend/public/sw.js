@@ -165,7 +165,7 @@ self.addEventListener('push', (event) => {
     actions: [
       {
         action: 'open_chat',
-        title: '💬 Xem tin nhắn',
+        title: 'Xem tin nhắn',
       },
       {
         action: 'close',

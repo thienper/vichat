@@ -190,7 +190,7 @@ export default function InstallAppPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => sendTestPush('💬 Khách hàng Zalo', 'Chào shop, mình muốn đặt hàng!')}
+                    onClick={() => sendTestPush('Khách hàng Zalo', 'Chào shop, mình muốn đặt hàng!')}
                     className="text-xs gap-1.5 h-9 rounded-xl"
                   >
                     <Send className="w-3.5 h-3.5 text-primary" />

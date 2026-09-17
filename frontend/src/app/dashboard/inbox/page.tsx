@@ -2520,8 +2520,8 @@ export default function InboxPage() {
                 <button
                   onClick={() => handleToggleResolve(selectedConvData.id, !selectedConvData.isResolved)}
                   className={`h-8 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer shadow-2xs ${selectedConvData.isResolved
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-300'
-                      : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-300'
+                    : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
                     }`}
                   title={
                     selectedConvData.isResolved
@@ -2570,8 +2570,8 @@ export default function InboxPage() {
                             <span className="font-medium">Trợ lý AI tự động</span>
                           </div>
                           <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${isConvAiActive
-                              ? 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300'
-                              : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                            ? 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300'
+                            : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
                             }`}>
                             {isConvAiActive ? 'BẬT' : 'TẮT'}
                           </span>
@@ -2592,8 +2592,8 @@ export default function InboxPage() {
                               <span className="font-medium">Khóa hội thoại VIP</span>
                             </div>
                             <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${selectedConvData.isLocked
-                                ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
-                                : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                              ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
+                              : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
                               }`}>
                               {selectedConvData.isLocked ? 'ĐANG KHÓA' : 'MỞ'}
                             </span>
@@ -2614,8 +2614,8 @@ export default function InboxPage() {
                             <span className="font-medium">Nhận thông báo</span>
                           </div>
                           <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${selectedConvData.isMuted
-                              ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'
-                              : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                            ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'
+                            : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
                             }`}>
                             {selectedConvData.isMuted ? 'TẮT' : 'BẬT'}
                           </span>
@@ -3418,7 +3418,7 @@ export default function InboxPage() {
                   isSelectedConvDisconnected
                     ? 'Tài khoản đã mất kết nối — Vui lòng kết nối lại để gửi tin nhắn...'
                     : selectedConvId
-                      ? 'Nhập tin nhắn... (Enter để gửi, Shift+Enter để xuống dòng)'
+                      ? 'Nhập tin nhắn...'
                       : 'Chọn một cuộc hội thoại để chat'
                 }
                 className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:border-primary-400 focus:ring-2 focus:ring-primary-100 outline-none transition disabled:opacity-50 resize-none max-h-32 leading-relaxed"

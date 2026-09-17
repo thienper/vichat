@@ -1219,7 +1219,10 @@ export class InboxService {
 
     // Gửi Web Push Notification khi có tin nhắn mới từ khách hàng
     if (direction === 'inbound') {
-      const senderTitle = `💬 ${message.senderName || 'Khách hàng'} (${(conversation.platform || channel?.platform || '').toUpperCase()})`;
+      const platform = (conversation.platform || channel?.platform || '').toUpperCase();
+      const senderTitle = platform
+        ? `${message.senderName || 'Khách hàng'} (${platform})`
+        : (message.senderName || 'Khách hàng');
       const snippet = message.content || (message.mediaUrl ? '[Đã gửi một hình ảnh/tệp tin]' : 'Bạn có tin nhắn mới');
       const pushPayload = {
         title: senderTitle,

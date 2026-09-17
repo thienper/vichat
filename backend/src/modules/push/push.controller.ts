@@ -83,7 +83,7 @@ export class PushController {
     @Body() dto: TestPushDto,
   ): Promise<{ success: boolean; result: { total: number; sent: number; failed: number } }> {
     const summary = await this.pushService.sendToUser(user.id, {
-      title: dto.title || '🔔 VieChat Notification Test',
+      title: dto.title || 'VieChat Notification Test',
       body: dto.body || 'Hệ thống thông báo đẩy Web Push VAPID đang hoạt động chuẩn xác!',
       url: dto.url || '/dashboard',
       icon: '/images/logo-vichat-Photoroom.png',
