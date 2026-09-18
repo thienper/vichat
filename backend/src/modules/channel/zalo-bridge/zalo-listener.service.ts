@@ -671,11 +671,52 @@ export class ZaloListenerService {
               mediaUrl = uploadedR2StickerUrl || candidateUrls[0] || undefined;
               metadata = { stickerId, cateId, stickerUrl: mediaUrl };
             } else if (
-              msgType.includes('contact') ||
-              msgType.includes('recommend') ||
+              rawContent?.action === 'recommened.link' ||
+              rawContent?.action === 'recommend.link' ||
+              msgType.includes('link') ||
+              msgType.includes('share.link') ||
+              (rawContent && typeof rawContent === 'object' && (rawContent.href || (rawContent.url && !rawContent.phone && !rawContent.qrCodeUrl && !rawContent.stickerId && !rawContent.fileSize)) && rawContent.action !== 'recommened.user' && rawContent.action !== 'recommend.user' && !rawContent.phone && !rawContent.phoneNum)
+            ) {
+              contentType = 'link';
+              const title = rawContent?.title || '';
+              const description = rawContent?.description || '';
+              const href = rawContent?.href || rawContent?.url || rawContent?.link || '';
+              const thumb = rawContent?.thumb || rawContent?.thumbUrl || rawContent?.src || rawContent?.mediaUrl || undefined;
+
+              let fullText = '';
+              if (title && description) {
+                fullText = `${title}\n${description}`;
+              } else if (title) {
+                fullText = title;
+              } else if (description) {
+                fullText = description;
+              } else {
+                fullText = href;
+              }
+
+              if (href && !fullText.includes(href)) {
+                fullText = fullText ? `${fullText}\n${href}` : href;
+              }
+
+              text = fullText;
+              mediaUrl = thumb;
+              metadata = {
+                href,
+                title,
+                description,
+                thumb,
+              };
+              this.logger.log(`[Zalo Link/Share] Detected link message: title="${title}", href="${href}", thumb="${thumb ? 'yes' : 'no'}"`);
+            } else if (
               msgType.includes('share.contact') ||
-              msgType === '6' ||
-              (rawContent && typeof rawContent === 'object' && (rawContent.phone || rawContent.phoneNum || rawContent.userId || rawContent.uid || rawContent.contactUid || rawContent.action === 'recommened.user'))
+              msgType.includes('chat.contact') ||
+              (msgType.includes('contact') && !rawContent?.href) ||
+              ((msgType === '6' || msgType.includes('recommend')) && (rawContent?.action === 'recommened.user' || rawContent?.action === 'recommend.user')) ||
+              (rawContent && typeof rawContent === 'object' && (
+                rawContent.action === 'recommened.user' ||
+                rawContent.action === 'recommend.user' ||
+                ((rawContent.phone || rawContent.phoneNum || rawContent.contactUid || rawContent.qrCodeUrl) && !rawContent.href)
+              ))
             ) {
               contentType = 'contact';
 

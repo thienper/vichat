@@ -56,6 +56,7 @@ import { FileMessageBubble } from '@/components/inbox/FileMessageBubble';
 import { LocationMessageBubble } from '@/components/inbox/LocationMessageBubble';
 import { ContactMessageBubble } from '@/components/inbox/ContactMessageBubble';
 import { StickerMessageBubble } from '@/components/inbox/StickerMessageBubble';
+import { LinkMessageBubble, FormattedMessageText } from '@/components/inbox/LinkMessageBubble';
 import { SafeAvatarImg } from '@/components/common/SafeAvatarImg';
 import {
   FrontendInboxService,
@@ -400,6 +401,12 @@ export default function InboxPage() {
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
 
+  // Scroll to bottom & Viewport tracking state
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [newMessagesBelow, setNewMessagesBelow] = useState(0);
+  const isNearBottomRef = useRef(true);
+  const isPrependLoadingRef = useRef(false);
+
   // Web Client-Side In-Memory Cache (convId -> { messages, hasMore }) cho phản hồi 0ms khi chuyển chat
   const messagesCacheRef = useRef<Map<string, { messages: MessageItem[]; hasMore: boolean }>>(new Map());
   const activeConvIdRef = useRef<string | null>(null);
@@ -412,6 +419,9 @@ export default function InboxPage() {
 
   // Cuộn xuống dưới cùng của khung chat
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    isNearBottomRef.current = true;
+    setShowScrollBottom(false);
+    setNewMessagesBelow(0);
     if (messagesContainerRef.current) {
       messagesContainerRef.current.scrollTo({
         top: messagesContainerRef.current.scrollHeight,
@@ -458,6 +468,11 @@ export default function InboxPage() {
       setHasMoreMessages(false);
       setLoadingMessages(true);
     }
+
+    setShowScrollBottom(false);
+    setNewMessagesBelow(0);
+    isNearBottomRef.current = true;
+    isPrependLoadingRef.current = false;
 
     setConversations((prev) =>
       prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c)),
@@ -727,33 +742,78 @@ export default function InboxPage() {
   // Tải thêm tin nhắn cũ hơn khi cuộn lên đỉnh
   const loadMoreMessages = useCallback(async () => {
     if (!selectedConvId || loadingMore || !hasMoreMessages || !Array.isArray(messages) || messages.length === 0) return;
-    setLoadingMore(true);
-    const oldestMsgId = messages[0].id;
     const container = messagesContainerRef.current;
-    const previousScrollHeight = container ? container.scrollHeight : 0;
+    if (!container) return;
+
+    setLoadingMore(true);
+    isPrependLoadingRef.current = true;
+
+    const oldestMsgId = messages[0].id;
+    const previousScrollHeight = container.scrollHeight;
+    const previousScrollTop = container.scrollTop;
 
     try {
       const res = await FrontendInboxService.getMessages(selectedConvId, 20, oldestMsgId);
-      setMessages((prev) => {
-        const newArr = [...res.messages, ...prev];
-        if (selectedConvId) {
-          messagesCacheRef.current.set(selectedConvId, { messages: newArr, hasMore: res.hasMore });
-        }
-        return newArr;
-      });
-      setHasMoreMessages(res.hasMore);
+      if (res.messages && res.messages.length > 0) {
+        setMessages((prev) => {
+          const newArr = [...res.messages, ...prev];
+          if (selectedConvId) {
+            messagesCacheRef.current.set(selectedConvId, { messages: newArr, hasMore: res.hasMore });
+          }
+          return newArr;
+        });
+        setHasMoreMessages(res.hasMore);
 
-      requestAnimationFrame(() => {
-        if (container) {
-          container.scrollTop = container.scrollHeight - previousScrollHeight;
-        }
-      });
+        // Giữ nguyên chính xác vị trí cuộn, không bị nhảy xuống đáy
+        requestAnimationFrame(() => {
+          if (container) {
+            const heightDiff = container.scrollHeight - previousScrollHeight;
+            container.scrollTop = previousScrollTop + heightDiff;
+          }
+        });
+        setTimeout(() => {
+          if (container) {
+            const heightDiff = container.scrollHeight - previousScrollHeight;
+            if (container.scrollTop < previousScrollTop + heightDiff - 50) {
+              container.scrollTop = previousScrollTop + heightDiff;
+            }
+          }
+          isPrependLoadingRef.current = false;
+        }, 300);
+      } else {
+        setHasMoreMessages(false);
+        isPrependLoadingRef.current = false;
+      }
     } catch (err) {
       console.error('Lỗi khi tải thêm tin nhắn cũ:', err);
+      isPrependLoadingRef.current = false;
     } finally {
       setLoadingMore(false);
     }
   }, [selectedConvId, loadingMore, hasMoreMessages, messages]);
+
+  // Xử lý sự kiện cuộn tin nhắn & hiển thị nút "Cuộn xuống mới nhất"
+  const handleMessagesScroll = useCallback(
+    (e: React.UIEvent<HTMLDivElement>) => {
+      const target = e.currentTarget;
+      const distanceFromBottom = target.scrollHeight - target.scrollTop - target.clientHeight;
+      const isNear = distanceFromBottom <= 120;
+      isNearBottomRef.current = isNear;
+
+      if (isNear) {
+        setShowScrollBottom(false);
+        setNewMessagesBelow(0);
+      } else {
+        setShowScrollBottom(true);
+      }
+
+      // Cuộn lên gần đỉnh (<= 80px) để tải thêm tin nhắn cũ hơn
+      if (target.scrollTop <= 80 && hasMoreMessages && !loadingMore && !isPrependLoadingRef.current) {
+        loadMoreMessages();
+      }
+    },
+    [hasMoreMessages, loadingMore, loadMoreMessages],
+  );
 
   // Tải danh sách trả lời nhanh thực từ DB
   const loadQuickReplies = useCallback(async () => {
@@ -935,7 +995,12 @@ export default function InboxPage() {
           // 3. Tin nhắn mới → chèn cuối
           return [...prev, msg];
         });
-        setTimeout(() => scrollToBottom('smooth'), 100);
+
+        if (isNearBottomRef.current || msg.direction === 'outbound') {
+          setTimeout(() => scrollToBottom('smooth'), 100);
+        } else {
+          setNewMessagesBelow((prev) => prev + 1);
+        }
       }
 
       // Cập nhật conversation list IN-MEMORY lập tức
@@ -1143,7 +1208,7 @@ export default function InboxPage() {
         ...prev,
         [data.conversationId]: { isTyping: data.isTyping, sender: data.sender || 'ai' },
       }));
-      if (data.isTyping && data.conversationId === selectedConvId) {
+      if (data.isTyping && data.conversationId === selectedConvId && isNearBottomRef.current) {
         scrollToBottom();
       }
     };
@@ -1656,23 +1721,49 @@ export default function InboxPage() {
   });
 
   const extractedLinks = (Array.isArray(messages) ? messages : []).flatMap((m) => {
-    if (!m.content) return [];
-    const urlRegex = /(https?:\/\/[^\s]+)/g;
-    const matches = m.content.match(urlRegex);
-    if (!matches) return [];
-    return matches.map((url) => {
-      let domain = url;
+    const list: { id: string; url: string; domain: string; createdAt: string; senderName?: string }[] = [];
+
+    // 1. Trích xuất từ metadata.href / metadata.url
+    const metaHref = m.metadata?.href || m.metadata?.url || m.metadata?.link;
+    if (metaHref && typeof metaHref === 'string') {
+      const formattedUrl = metaHref.startsWith('http') ? metaHref : `https://${metaHref}`;
+      let domain = formattedUrl;
       try {
-        domain = new URL(url).hostname;
-      } catch (e) { }
-      return {
-        id: `${m.id}_${url}`,
-        url,
+        domain = new URL(formattedUrl).hostname.replace(/^www\./, '');
+      } catch { }
+      list.push({
+        id: `${m.id}_meta`,
+        url: formattedUrl,
         domain,
         createdAt: m.createdAt,
-        senderName: m.senderName,
-      };
-    });
+        senderName: m.senderName || undefined,
+      });
+    }
+
+    // 2. Trích xuất từ nội dung văn bản
+    if (m.content) {
+      const urlRegex = /(https?:\/\/[^\s]+|www\.[^\s]+)/gi;
+      const matches = m.content.match(urlRegex);
+      if (matches) {
+        matches.forEach((rawUrl) => {
+          const url = rawUrl.startsWith('www.') ? `https://${rawUrl}` : rawUrl;
+          if (!list.some((item) => item.url === url)) {
+            let domain = url;
+            try {
+              domain = new URL(url).hostname.replace(/^www\./, '');
+            } catch { }
+            list.push({
+              id: `${m.id}_${url}`,
+              url,
+              domain,
+              createdAt: m.createdAt,
+              senderName: m.senderName || undefined,
+            });
+          }
+        });
+      }
+    }
+    return list;
   });
 
   const handleSelectAccount = (accId: string) => {
@@ -2227,7 +2318,13 @@ export default function InboxPage() {
                                 ? 'text-slate-800 dark:text-slate-200 font-medium'
                                 : 'text-slate-500 dark:text-slate-400'
                           )}>
-                            {conv.lastMessageText || 'Chưa có tin nhắn'}
+                            {(() => {
+                              const rawText = conv.lastMessageText || 'Chưa có tin nhắn';
+                              if (rawText.startsWith('Danh thiếp: THÔNG BÁO') || rawText.startsWith('Danh thiếp: http') || rawText.startsWith('Danh thiếp: www.')) {
+                                return rawText.replace(/^Danh thiếp:\s*/, '');
+                              }
+                              return rawText;
+                            })()}
                           </p>
                         )}
 
@@ -2789,12 +2886,7 @@ export default function InboxPage() {
           {/* Messages Area — Modern Compact Chat Bubbles */}
           <div
             ref={messagesContainerRef}
-            onScroll={(e) => {
-              const target = e.currentTarget;
-              if (target.scrollTop <= 30 && hasMoreMessages && !loadingMore) {
-                loadMoreMessages();
-              }
-            }}
+            onScroll={handleMessagesScroll}
             className="flex-1 overflow-y-auto p-5 space-y-3"
           >
             {/* Indicator / Button tải thêm tin nhắn cũ */}
@@ -2982,28 +3074,52 @@ export default function InboxPage() {
                               metadata={msg.metadata}
                               isOutbound={msg.direction === 'outbound'}
                             />
+                          ) : msg.contentType === 'link' ||
+                            (msg.contentType === 'contact' &&
+                              (Boolean(msg.metadata?.href || msg.metadata?.url) ||
+                                Boolean(
+                                  msg.content &&
+                                    (msg.content.includes('http://') || msg.content.includes('https://') || msg.content.includes('www.')) &&
+                                    !msg.metadata?.phone &&
+                                    !msg.metadata?.qrCodeUrl,
+                                ))) ? (
+                            /* 3. Link Message & Rich Preview Card (hỗ trợ cả tin nhắn cũ từng bị phân loại nhầm thành contact) */
+                            <LinkMessageBubble
+                              content={msg.content}
+                              mediaUrl={msg.mediaUrl}
+                              metadata={msg.metadata}
+                              isOutbound={msg.direction === 'outbound'}
+                            />
                           ) : msg.contentType === 'contact' ? (
-                            /* 3. Business Card / Contact Sharing */
+                            /* 4. Business Card / Contact Sharing */
                             <ContactMessageBubble
                               content={msg.content}
                               metadata={msg.metadata}
                               isOutbound={msg.direction === 'outbound'}
                             />
                           ) : msg.contentType === 'sticker' ? (
-                            /* 4. Zalo Sticker */
+                            /* 5. Zalo Sticker */
                             <StickerMessageBubble
                               mediaUrl={msg.mediaUrl}
                               metadata={msg.metadata}
-                              onLoad={() => scrollToBottom('smooth')}
+                              onLoad={() => {
+                                if (isNearBottomRef.current && !isPrependLoadingRef.current) {
+                                  scrollToBottom('smooth');
+                                }
+                              }}
                             />
                           ) : (
-                            /* 5. Standard Media & Text */
+                            /* 6. Standard Media & Text */
                             <>
                               {msg.mediaUrl && (
                                 <img
                                   src={msg.mediaUrl}
                                   alt="Media Attachment"
-                                  onLoad={() => scrollToBottom('smooth')}
+                                  onLoad={() => {
+                                    if (isNearBottomRef.current && !isPrependLoadingRef.current) {
+                                      scrollToBottom('smooth');
+                                    }
+                                  }}
                                   className="max-w-xs max-h-60 rounded-2xl object-cover border border-slate-200 shadow-xs cursor-pointer hover:opacity-95 transition"
                                   onClick={() => setPreviewImage(msg.mediaUrl!)}
                                 />
@@ -3016,7 +3132,7 @@ export default function InboxPage() {
                                     : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200/80 dark:border-slate-700 rounded-bl-xs font-normal'
                                     }`}
                                 >
-                                  {msg.content}
+                                  <FormattedMessageText text={msg.content} isOutbound={msg.direction === 'outbound'} />
                                 </div>
                               )}
 
@@ -3130,7 +3246,27 @@ export default function InboxPage() {
           </div>
 
           {/* Message Input Box */}
-          <div className="px-5 py-3 bg-white border-t border-slate-200 relative">
+          <div className="px-5 py-3 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 relative">
+            {/* Floating Scroll-to-Bottom Button */}
+            {showScrollBottom && (
+              <div className="absolute -top-12 right-6 z-20 animate-in fade-in slide-in-from-bottom-2 duration-200 pointer-events-auto">
+                <button
+                  type="button"
+                  onClick={() => scrollToBottom('smooth')}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-slate-800 text-purple-600 dark:text-purple-400 border border-purple-200 dark:border-purple-800 shadow-md hover:shadow-lg hover:bg-purple-50 dark:hover:bg-slate-700 transition-all active:scale-95 text-xs font-semibold cursor-pointer group"
+                  title="Cuộn xuống tin nhắn mới nhất"
+                >
+                  <ChevronDown className="w-4 h-4 text-purple-600 dark:text-purple-400 group-hover:translate-y-0.5 transition-transform" />
+                  <span>Tin mới nhất</span>
+                  {newMessagesBelow > 0 && (
+                    <span className="ml-0.5 px-1.5 py-0.2 bg-purple-600 text-white text-[10px] font-bold rounded-full min-w-[18px] text-center shadow-xs">
+                      {newMessagesBelow}
+                    </span>
+                  )}
+                </button>
+              </div>
+            )}
+
             {/* AI Suggestion Banner (L1 One-Click Review & Send) */}
             {aiSuggestion && aiSuggestion.conversationId === selectedConvId && (
               <div className="mb-2.5 p-3 rounded-2xl bg-gradient-to-r from-blue-50/90 via-indigo-50/80 to-purple-50/90 border border-blue-200/90 shadow-sm animate-in fade-in slide-in-from-bottom-2 duration-150 space-y-2">
