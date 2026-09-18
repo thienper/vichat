@@ -83,30 +83,15 @@ self.addEventListener('push', function (e) {
   } catch (_) { }
 
   e.waitUntil(
-    (async function () {
-      // Kiểm tra nếu app đang mở foreground → socket notification đã xử lý → skip SW notification để tránh trùng lặp
-      try {
-        var visibleClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-        var anyVisible = visibleClients.some(function (c) { return c.visibilityState === 'visible'; });
-        if (anyVisible) {
-          // App đang mở → foreground socket + showDesktopNotification đã xử lý
-          return;
-        }
-      } catch (_) {
-        // Nếu lỗi khi check clients → vẫn show notification để đảm bảo không bỏ sót
-      }
-
-      // App đang ở background hoặc đã đóng → hiển thị push notification
-      return self.registration.showNotification(title, {
-        body: body,
-        tag: convId ? 'conv-' + convId : 'vichat-inbox',
-        renotify: true,
-        vibrate: [200, 100, 200],
-        icon: '/apple-touch-icon.png',
-        badge: '/apple-touch-icon.png',
-        data: { url: url, convId: convId },
-      });
-    })()
+    self.registration.showNotification(title, {
+      body: body,
+      tag: convId ? 'conv-' + convId : 'vichat-inbox',
+      renotify: true,
+      vibrate: [200, 100, 200],
+      icon: '/apple-touch-icon.png',
+      badge: '/apple-touch-icon.png',
+      data: { url: url, convId: convId },
+    })
   );
 });
 
