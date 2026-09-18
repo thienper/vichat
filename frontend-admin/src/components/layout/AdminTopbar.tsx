@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useRouter, usePathname } from 'next/navigation';
 import {
   Sun,
   Moon,
@@ -21,11 +21,42 @@ interface AdminTopbarProps {
   subtitle?: string;
 }
 
+const ROUTE_TITLE_MAP: Record<string, { title: string; subtitle: string }> = {
+  '/admin': { title: 'Tổng quan hệ thống', subtitle: 'Bảng điều hành SuperAdmin ViChat' },
+  '/admin/reports': { title: 'Báo cáo nền tảng', subtitle: 'Số liệu tăng trưởng và phân tích đa chiều toàn sàn' },
+  '/admin/tenants': { title: 'Doanh nghiệp (Tenants)', subtitle: 'Quản lý danh sách đối tác doanh nghiệp và gói cước' },
+  '/admin/billing': { title: 'Gói & Thanh toán', subtitle: 'Thiết lập bảng giá dịch vụ SaaS và lịch sử giao dịch' },
+  '/admin/accounts': { title: 'Tài khoản người dùng', subtitle: 'Quản lý tài khoản quản trị và phân quyền hệ thống' },
+  '/admin/banners': { title: 'Banner quảng cáo', subtitle: 'Điều phối banner và popup khuyến mãi theo thời gian thực' },
+  '/admin/blogs': { title: 'Quản lý Blog', subtitle: 'Đăng bài viết và cổng tin tức truyền thông' },
+  '/admin/demo-bookings': { title: 'Đặt lịch demo', subtitle: 'Tiếp nhận khách hàng đăng ký trải nghiệm giải pháp' },
+  '/admin/email-campaigns': { title: 'Chiến dịch Email', subtitle: 'Gửi email marketing và thông báo định kỳ' },
+  '/admin/notifications': { title: 'Thông báo hệ thống', subtitle: 'Phát cảnh báo khẩn cấp tới người dùng toàn sàn' },
+  '/admin/ai': { title: 'Quản lý AI Platform', subtitle: 'Kho mẫu ngữ cảnh chuẩn và kịch bản tư vấn tự động' },
+  '/admin/system': { title: 'Cấu hình hệ thống', subtitle: 'Giám sát sức khỏe máy chủ, database và thông số toàn cục' },
+  '/admin/audit-logs': { title: 'Lịch sử thao tác', subtitle: 'Nhật ký kiểm toán hoạt động của đội ngũ SuperAdmin' },
+  '/admin/tickets': { title: 'Tickets hỗ trợ', subtitle: 'Trung tâm tiếp nhận và xử lý sự cố kỹ thuật' },
+  '/admin/profile': { title: 'Hồ sơ cá nhân', subtitle: 'Thông tin tài khoản SuperAdmin' },
+};
+
 export default function AdminTopbar({
-  title = 'Tổng quan hệ thống',
+  title,
   subtitle,
 }: AdminTopbarProps) {
   const router = useRouter();
+  const pathname = usePathname();
+
+  const routeMeta = useMemo(() => {
+    if (!pathname) return null;
+    if (ROUTE_TITLE_MAP[pathname]) return ROUTE_TITLE_MAP[pathname];
+    const matched = Object.entries(ROUTE_TITLE_MAP).find(
+      ([path]) => path !== '/admin' && pathname.startsWith(path),
+    );
+    return matched ? matched[1] : null;
+  }, [pathname]);
+
+  const displayTitle = title || routeMeta?.title || 'Tổng quan hệ thống';
+  const displaySubtitle = subtitle || routeMeta?.subtitle;
   const [isDark, setIsDark] = useState(false);
   const [currentUser, setCurrentUser] = useState<{
     displayName: string;
@@ -85,11 +116,11 @@ export default function AdminTopbar({
       {/* ── Left Title ── */}
       <div>
         <h1 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
-          {title}
+          {displayTitle}
         </h1>
-        {subtitle && (
+        {displaySubtitle && (
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            {subtitle}
+            {displaySubtitle}
           </p>
         )}
       </div>

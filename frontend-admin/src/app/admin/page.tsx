@@ -102,7 +102,7 @@ export default function AdminDashboardPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 max-w-[1600px] mx-auto animate-in fade-in duration-200">
       {/* ── Banner Greeting ── */}
       <div className="relative overflow-hidden p-6 md:p-8 rounded-3xl bg-gradient-to-r from-violet-700 via-purple-700 to-indigo-800 text-white shadow-xl shadow-violet-900/20">
         <div className="absolute right-0 top-0 w-96 h-96 bg-white/10 rounded-full blur-3xl pointer-events-none" />

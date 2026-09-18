@@ -20,6 +20,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { AdminProfileService, AdminProfile } from '@/services/admin-profile.service';
+import { AdminPageHeader } from '@/components/common/AdminPageHeader';
 import toast from 'react-hot-toast';
 
 const ACCEPTED_AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
@@ -210,26 +211,22 @@ export default function AdminProfilePage() {
       />
 
       {/* ── Header ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-2">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-            <User className="w-6 h-6 text-violet-600 dark:text-violet-400" />
-            Hồ sơ SuperAdmin
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Quản lý thông tin định danh, ảnh đại diện và bảo mật tài khoản quản trị tối cao
-          </p>
-        </div>
-
+      <AdminPageHeader
+        icon={User}
+        title="Hồ Sơ SuperAdmin"
+        subtitle="Quản lý thông tin định danh, ảnh đại diện và bảo mật tài khoản quản trị tối cao"
+        badge={profile?.role?.toUpperCase() || 'SUPERADMIN'}
+        badgeVariant="purple"
+      >
         <button
           onClick={() => loadProfile(true)}
           disabled={refreshing}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer shadow-xs disabled:opacity-50"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer shadow-sm disabled:opacity-50 shrink-0"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-violet-600' : ''}`} />
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-purple-600' : ''}`} />
           <span>Làm mới</span>
         </button>
-      </div>
+      </AdminPageHeader>
 
       {/* ═══════════════════════════════════════════════════════════════ */}
       {/* ── 1. HERO PROFILE CARD (Clean SaaS Style, No ugly line) ──    */}

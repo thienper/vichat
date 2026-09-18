@@ -17,6 +17,7 @@ import {
   Layers,
 } from 'lucide-react';
 import PlatformLogo, { getPlatformMeta } from '@/components/common/PlatformLogo';
+import { AdminPageHeader } from '@/components/common/AdminPageHeader';
 import { AdminApiService } from '@/services/admin-api.service';
 import toast from 'react-hot-toast';
 
@@ -55,32 +56,23 @@ export default function AdminReportsPage() {
   const recognizedPlatforms = ['zalo', 'facebook', 'telegram', 'instagram', 'tiktok', 'shopee'];
 
   return (
-    <div className="space-y-8 max-w-[1600px] mx-auto animate-in fade-in-50 duration-300">
+    <div className="space-y-6 max-w-[1600px] mx-auto animate-in fade-in duration-200">
       {/* ── Header ── */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2.5">
-              <BarChart3 className="w-8 h-8 text-purple-600 dark:text-purple-400" />
-              Báo Cáo Tăng Trưởng & Phân Tích Đa Chiều
-            </h1>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-              Live Metrics
-            </span>
-          </div>
-          <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
-            Số liệu tăng trưởng doanh nghiệp mới, tỷ lệ phân bổ các gói cước và nền tảng kênh kết nối mạng xã hội toàn sàn.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-2xl border border-slate-200 dark:border-slate-700">
+      <AdminPageHeader
+        icon={BarChart3}
+        title="Báo Cáo Tăng Trưởng & Phân Tích Đa Chiều"
+        subtitle="Số liệu tăng trưởng doanh nghiệp mới, tỷ lệ phân bổ các gói cước và nền tảng kênh kết nối mạng xã hội toàn sàn."
+        badge="Live Metrics"
+        badgeVariant="purple"
+      >
+        <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
           {(['30d', '90d', 'all'] as const).map((range) => (
             <button
               key={range}
               onClick={() => setTimeRange(range)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
                 timeRange === range
-                  ? 'bg-white dark:bg-slate-900 text-purple-600 dark:text-purple-400 shadow-sm'
+                  ? 'bg-white dark:bg-slate-900 text-purple-600 dark:text-purple-400 shadow-xs'
                   : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
@@ -88,7 +80,7 @@ export default function AdminReportsPage() {
             </button>
           ))}
         </div>
-      </div>
+      </AdminPageHeader>
 
       {loading ? (
         <div className="p-16 text-center text-xs text-slate-400 flex flex-col items-center justify-center gap-3">

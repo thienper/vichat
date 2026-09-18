@@ -27,6 +27,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { AdminApiService } from '@/services/admin-api.service';
+import { AdminPageHeader } from '@/components/common/AdminPageHeader';
 import toast from 'react-hot-toast';
 
 interface DemoBookingItem {
@@ -220,35 +221,25 @@ export default function DemoBookingsAdminPage() {
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6 animate-in fade-in duration-200">
+    <div className="space-y-6 max-w-[1600px] mx-auto animate-in fade-in duration-200">
       {/* ── 1. Page Header ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-slate-900 dark:text-white">
-            <div className="p-2.5 rounded-2xl bg-gradient-to-tr from-purple-600 to-indigo-600 text-white shadow-lg shadow-purple-600/20">
-              <CalendarCheck className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-black tracking-tight">
-                Khách Hàng Đặt Lịch Demo
-              </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Tiếp nhận, liên hệ và chăm sóc khách hàng đăng ký trải nghiệm giải pháp ViChat
-              </p>
-            </div>
-          </div>
-        </div>
-
+      <AdminPageHeader
+        icon={CalendarCheck}
+        title="Khách Hàng Đặt Lịch Demo"
+        subtitle="Tiếp nhận, liên hệ và chăm sóc khách hàng đăng ký trải nghiệm giải pháp ViChat"
+        badge={stats ? `${stats.total} Lịch hẹn` : undefined}
+        badgeVariant="purple"
+      >
         <button
           type="button"
           onClick={() => fetchData()}
           disabled={loading}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800/80 transition shadow-xs cursor-pointer"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800/80 transition shadow-sm cursor-pointer shrink-0"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-purple-600' : ''}`} />
           <span>Làm mới dữ liệu</span>
         </button>
-      </div>
+      </AdminPageHeader>
 
       {/* ── 2. KPI Summary Cards ── */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">

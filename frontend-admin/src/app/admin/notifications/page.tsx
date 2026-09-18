@@ -11,6 +11,7 @@ import {
 import { AdminApiService } from '@/services/admin-api.service';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
 import { Pagination } from '@/components/common/Pagination';
+import { AdminPageHeader } from '@/components/common/AdminPageHeader';
 import { formatDate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -87,27 +88,23 @@ export default function AdminNotificationsPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-[1600px] mx-auto animate-in fade-in duration-200">
       {/* ── Header ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-            <Bell className="w-5 h-5 text-violet-600" />
-            Thông Báo Hệ Thống & Cảnh Báo Toàn Sàn
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Phát thông báo bảo trì, tính năng mới hoặc tin tức khẩn cấp tới thanh chuông thông báo của người dùng client.
-          </p>
-        </div>
-
+      <AdminPageHeader
+        icon={Bell}
+        title="Thông Báo Hệ Thống & Cảnh Báo Toàn Sàn"
+        subtitle="Phát thông báo bảo trì, tính năng mới hoặc tin tức khẩn cấp tới thanh chuông thông báo của người dùng client."
+        badge={`${total} Thông báo`}
+        badgeVariant="purple"
+      >
         <button
           onClick={() => setModalOpen(true)}
-          className="px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs shadow-lg shadow-violet-600/20 flex items-center gap-2 transition-all shrink-0"
+          className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-sm shadow-lg shadow-purple-500/25 flex items-center gap-2 transition-all shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           Phát Thông Báo Mới
         </button>
-      </div>
+      </AdminPageHeader>
 
       {/* ── List ── */}
       <div className="space-y-4">

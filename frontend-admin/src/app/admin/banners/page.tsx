@@ -23,6 +23,7 @@ import {
 import { AdminApiService } from '@/services/admin-api.service';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
 import { Pagination } from '@/components/common/Pagination';
+import { AdminPageHeader } from '@/components/common/AdminPageHeader';
 import toast from 'react-hot-toast';
 
 export interface AdminBanner {
@@ -165,25 +166,21 @@ export default function AdminBannersPage() {
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto animate-in fade-in duration-200">
       {/* ── Page Header ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-            <ImageIcon className="w-6 h-6 text-purple-600" />
-            Quản Lý Banner & Popup Quảng Cáo
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Điều phối thanh banner trên cùng (Top Header), popup modal khi vào web và banner trang tổng quan theo thời gian thực.
-          </p>
-        </div>
-
+      <AdminPageHeader
+        icon={ImageIcon}
+        title="Quản Lý Banner & Popup Quảng Cáo"
+        subtitle="Điều phối thanh banner trên cùng (Top Header), popup modal khi vào web và banner trang tổng quan theo thời gian thực."
+        badge={bannerStats ? `${bannerStats.total} Banner` : undefined}
+        badgeVariant="purple"
+      >
         <Link
           href="/admin/banners/new"
-          className="flex items-center gap-2 px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl shadow-md shadow-purple-600/20 transition-all shrink-0 cursor-pointer"
+          className="flex items-center gap-2 px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl shadow-lg shadow-purple-500/25 transition-all shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           Tạo Banner Mới (20+ Mẫu)
         </Link>
-      </div>
+      </AdminPageHeader>
 
       {/* ── KPI Stat Cards ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
