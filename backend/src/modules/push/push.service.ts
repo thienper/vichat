@@ -171,13 +171,14 @@ export class PushService implements OnModuleInit {
       timestamp: now,
     });
 
-    for (const sub of subscriptions) {
+    // Gửi push song song tới tất cả thiết bị (tránh chờ tuần tự gây chậm 15-20s)
+    const sendPromises = subscriptions.map(async (sub) => {
       // Kiểm tra nếu thiết bị vừa ping trong khoảng thresholdSec (đang mở tab chat) và bật skipIfRecentActive
       if (options?.skipIfRecentActive && sub.lastSeenAt) {
         const diffSeconds = (now - sub.lastSeenAt.getTime()) / 1000;
         if (diffSeconds <= thresholdSec) {
           this.logger.debug(`Skipping push for user ${userId} device because it was active ${diffSeconds.toFixed(1)}s ago`);
-          continue;
+          return 'skipped' as const;
         }
       }
 
@@ -190,13 +191,16 @@ export class PushService implements OnModuleInit {
       };
 
       try {
-        await webpush.sendNotification(pushSubConfig, formattedPayload, {
+        // Timeout 5 giây: tránh endpoint không reachable (máy TQ không có GMS) block cả flow
+        const sendPromise = webpush.sendNotification(pushSubConfig, formattedPayload, {
           urgency: 'high',
           TTL: 86400, // 24 hours
+          timeout: 5000, // 5 giây timeout cho mỗi thiết bị
         });
-        summary.sent++;
+
+        await sendPromise;
+        return 'sent' as const;
       } catch (err: unknown) {
-        summary.failed++;
         const statusCode = (err as { statusCode?: number })?.statusCode;
         this.logger.warn(`Push notification failed for endpoint [${sub.endpoint.slice(0, 30)}...]: ${statusCode || (err as Error).message}`);
 
@@ -206,13 +210,23 @@ export class PushService implements OnModuleInit {
             await this.prisma.pushSubscription.delete({
               where: { id: sub.id },
             });
-            summary.removed++;
             this.logger.log(`Deleted expired push subscription ${sub.id} (status: ${statusCode})`);
+            return 'removed' as const;
           } catch (delErr) {
             this.logger.error(`Error deleting dead push subscription ${sub.id}: ${(delErr as Error).message}`);
           }
         }
+        return 'failed' as const;
       }
+    });
+
+    const results = await Promise.allSettled(sendPromises);
+    for (const result of results) {
+      const value = result.status === 'fulfilled' ? result.value : 'failed';
+      if (value === 'sent') summary.sent++;
+      else if (value === 'removed') { summary.failed++; summary.removed++; }
+      else if (value === 'failed') summary.failed++;
+      // 'skipped' không đếm
     }
 
     return summary;
