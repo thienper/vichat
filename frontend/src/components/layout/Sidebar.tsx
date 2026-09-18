@@ -199,7 +199,15 @@ export default function Sidebar() {
   const fetchUnreadCount = useCallback(async () => {
     try {
       const conversations = await FrontendInboxService.getConversations('all', 'all');
-      const total = conversations.reduce((acc: number, conv: { unreadCount?: number }) => acc + (conv.unreadCount || 0), 0);
+      let activeConvId: string | null = null;
+      if (typeof window !== 'undefined' && window.location.pathname.startsWith('/dashboard/inbox')) {
+        const params = new URLSearchParams(window.location.search);
+        activeConvId = params.get('conversationId') || params.get('convId') || params.get('id');
+      }
+      const total = conversations.reduce((acc: number, conv: { id?: string; unreadCount?: number }) => {
+        if (activeConvId && conv.id === activeConvId) return acc;
+        return acc + (conv.unreadCount || 0);
+      }, 0);
       setUnreadCount(total);
     } catch {
       // Suppress error
@@ -226,10 +234,9 @@ export default function Sidebar() {
   useEffect(() => {
     const socket = getInboxSocket();
 
-    const handleNewMessage = (msg: { direction?: string }) => {
-      if (msg.direction === 'inbound') {
-        setUnreadCount((prev) => prev + 1);
-      }
+    const handleNewMessage = () => {
+      // Đồng bộ chính xác số lượng unread từ server thay vì +1 mù quáng
+      fetchUnreadCount();
     };
 
     const handleConversationUpdated = () => {

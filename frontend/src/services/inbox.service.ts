@@ -152,6 +152,17 @@ export class FrontendInboxService {
   }
 
   /**
+   * Đánh dấu cuộc hội thoại đã đọc và reset unreadCount = 0
+   */
+  static async markAsRead(conversationId: string): Promise<{ success: boolean }> {
+    try {
+      return await ApiService.patch<{ success: boolean }>(`/inbox/conversations/${conversationId}/read`, {});
+    } catch {
+      return { success: false };
+    }
+  }
+
+  /**
    * Cập nhật nhãn (tags) cho cuộc hội thoại — dùng endpoint production mới.
    *
    * Input là mảng Tag.id (number[]). Endpoint mới:

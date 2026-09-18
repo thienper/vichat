@@ -204,6 +204,20 @@ export class InboxController {
   }
 
   /**
+   * PATCH/PUT /api/v1/inbox/conversations/:id/read
+   * Đánh dấu cuộc hội thoại đã đọc (reset unreadCount = 0)
+   */
+  @Patch('conversations/:id/read')
+  @Put('conversations/:id/read')
+  async markAsRead(
+    @Req() req: Request,
+    @Param('id') conversationId: string,
+  ): Promise<{ success: boolean }> {
+    const tenantId = await this.getTenantId(req);
+    return this.inboxService.markAsRead(tenantId, conversationId);
+  }
+
+  /**
    * GET /api/v1/inbox/messages/:conversationId
    * Lấy lịch sử tin nhắn của cuộc hội thoại (phân trang 20 tin nhắn/lần)
    */
