@@ -1017,14 +1017,14 @@ function CreateStaffModal({
   return (
     <ModalShell onClose={onClose} title="Thêm nhân viên mới" icon={<UserPlus className="w-5 h-5" />}>
       {/* Tab switcher */}
-      <div className="px-6 pt-4 pb-2 border-b border-slate-100">
-        <div className="flex items-center gap-1.5 bg-slate-100/90 rounded-xl p-1">
+      <div className="px-6 pt-4 pb-2 border-b border-slate-100 dark:border-slate-800">
+        <div className="flex items-center gap-1.5 bg-slate-100/90 dark:bg-slate-800 rounded-xl p-1 border border-transparent dark:border-slate-700">
           <button
             type="button"
             onClick={() => setTab('direct')}
-            className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${tab === 'direct'
-              ? 'bg-white text-primary-600 shadow-xs'
-              : 'text-slate-600 hover:text-slate-800'
+            className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${tab === 'direct'
+              ? 'bg-white dark:bg-slate-900 text-primary-600 dark:text-primary-400 shadow-xs border border-transparent dark:border-slate-700'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
           >
             <UserPlus className="w-3.5 h-3.5" />
@@ -1033,9 +1033,9 @@ function CreateStaffModal({
           <button
             type="button"
             onClick={() => setTab('invite')}
-            className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${tab === 'invite'
-              ? 'bg-white text-primary-600 shadow-xs'
-              : 'text-slate-600 hover:text-slate-800'
+            className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${tab === 'invite'
+              ? 'bg-white dark:bg-slate-900 text-primary-600 dark:text-primary-400 shadow-xs border border-transparent dark:border-slate-700'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
           >
             <Mail className="w-3.5 h-3.5" />
@@ -1592,7 +1592,7 @@ function EditStaffModal({
               value={target.email}
               readOnly
               disabled
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-100/90 text-slate-500 text-xs font-medium outline-none cursor-not-allowed"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/90 dark:bg-slate-800/90 text-slate-500 dark:text-slate-400 text-xs font-medium outline-none cursor-not-allowed"
             />
             <p className="text-[10px] text-slate-400 mt-1">
               Email đăng nhập cố định, không thể thay đổi sau khi tạo.

@@ -17,6 +17,7 @@
   --color-primary-700: #5B21B6;
   --color-primary-800: #4C1D95;
   --color-primary-900: #3C0764;
+  --color-primary-950: #1E1B4B;
 
   /* ── High-Contrast Palette ── */
   --color-clay-bg: #F8FAFC;
@@ -113,8 +114,11 @@ html.dark .bg-slate-50\/70,
 html.dark .bg-slate-50\/80,
 html.dark .bg-slate-50\/90,
 html.dark .bg-slate-100,
+html.dark .bg-slate-100\/50,
+html.dark .bg-slate-100\/60,
 html.dark .bg-slate-100\/70,
 html.dark .bg-slate-100\/80,
+html.dark .bg-slate-100\/90,
 html.dark .bg-slate-200,
 html.dark .bg-slate-200\/70,
 html.dark .bg-slate-200\/80 {
@@ -141,18 +145,26 @@ html.dark .bg-violet-50\/40 {
 html.dark .bg-primary-50,
 html.dark .bg-primary-50\/50,
 html.dark .bg-primary-50\/70,
+html.dark .bg-primary-100,
+html.dark .bg-primary-100\/50,
+html.dark .bg-primary-100\/70,
+html.dark .bg-primary-100\/80,
 html.dark .bg-blue-50,
+html.dark .bg-blue-50\/60,
 html.dark .bg-blue-50\/70,
 html.dark .bg-blue-50\/80,
+html.dark .bg-blue-100,
 html.dark .bg-violet-50,
 html.dark .bg-violet-50\/80,
+html.dark .bg-violet-100,
 html.dark .bg-purple-50,
 html.dark .bg-purple-50\/30,
 html.dark .bg-purple-50\/40,
 html.dark .bg-purple-50\/50,
 html.dark .bg-purple-100,
 html.dark .bg-sky-50,
-html.dark .bg-indigo-50 {
+html.dark .bg-indigo-50,
+html.dark .bg-indigo-100 {
   background-color: #1E1B4B !important;
   border-color: #4C1D95 !important;
   color: #F8FAFC !important;
@@ -191,6 +203,8 @@ html.dark .text-amber-700 {
 html.dark .bg-emerald-50,
 html.dark .bg-emerald-50\/70,
 html.dark .bg-emerald-50\/80,
+html.dark .bg-emerald-100,
+html.dark .bg-emerald-100\/80,
 html.dark .bg-green-50,
 html.dark .bg-teal-50 {
   background-color: #062C24 !important;
@@ -200,6 +214,7 @@ html.dark .bg-teal-50 {
 
 html.dark .bg-emerald-50 *,
 html.dark .bg-emerald-50\/70 *,
+html.dark .bg-emerald-100 *,
 html.dark .bg-green-50 * {
   color: #A7F3D0 !important;
 }

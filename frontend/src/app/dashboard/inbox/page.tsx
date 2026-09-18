@@ -87,10 +87,10 @@ const quickReplyTemplates = [
 ];
 
 const platformLabel: Record<string, { bg: string; text: string; label: string; color: string }> = {
-  zalo: { bg: 'bg-emerald-100', text: 'text-emerald-700', label: 'Zalo', color: 'bg-emerald-500' },
-  telegram: { bg: 'bg-sky-100', text: 'text-sky-700', label: 'Telegram', color: 'bg-sky-500' },
-  facebook: { bg: 'bg-indigo-100', text: 'text-indigo-700', label: 'Facebook', color: 'bg-indigo-500' },
-  fb_official: { bg: 'bg-blue-100', text: 'text-blue-700', label: 'Facebook', color: 'bg-blue-500' },
+  zalo: { bg: 'bg-emerald-100 dark:bg-emerald-950/60', text: 'text-emerald-700 dark:text-emerald-300', label: 'Zalo', color: 'bg-emerald-500' },
+  telegram: { bg: 'bg-sky-100 dark:bg-sky-950/60', text: 'text-sky-700 dark:text-sky-300', label: 'Telegram', color: 'bg-sky-500' },
+  facebook: { bg: 'bg-indigo-100 dark:bg-indigo-950/60', text: 'text-indigo-700 dark:text-indigo-300', label: 'Facebook', color: 'bg-indigo-500' },
+  fb_official: { bg: 'bg-blue-100 dark:bg-blue-950/60', text: 'text-blue-700 dark:text-blue-300', label: 'Facebook', color: 'bg-blue-500' },
 };
 
 
@@ -236,6 +236,16 @@ export default function InboxPage() {
   const paramCustomerId = searchParams?.get('customerId') || null;
   const paramRemoteId = searchParams?.get('remoteId') || null;
 
+  const paramConvIdRef = useRef(paramConvId);
+  paramConvIdRef.current = paramConvId;
+  const paramCustomerIdRef = useRef(paramCustomerId);
+  paramCustomerIdRef.current = paramCustomerId;
+  const paramRemoteIdRef = useRef(paramRemoteId);
+  paramRemoteIdRef.current = paramRemoteId;
+
+  // Track param đã được xử lý từ URL để không bị loop khóa hội thoại khi user click chọn hội thoại khác
+  const handledExternalParamRef = useRef<string | null>(null);
+
   // Current user — dùng để ẩn/hiện nút "Nhận xử lý" theo role.
   // Mọi role trong tenant (staff/manager/orgadmin) đều được tự pick hội thoại
   // chưa có người giữ — phục vụ doanh nghiệp chỉ có 1 admin/manager.
@@ -294,6 +304,8 @@ export default function InboxPage() {
 
   // Conversations State
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
+  const conversationsRef = useRef<ConversationItem[]>([]);
+  conversationsRef.current = conversations;
   const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
   // Staff mặc định vào tab "Của tôi" — tránh fetch/hiện lẫn lộn cả hội thoại
   // chưa ai nhận (rối); muốn pick việc mới thì qua tab "Chưa ai nhận" riêng.
@@ -412,8 +424,23 @@ export default function InboxPage() {
 
   // Xử lý chọn hội thoại lập tức (0ms cached swap hoặc reset tin nhắn cũ & bật Skeleton Loader ngay lập tức)
   const handleSelectConv = useCallback((convId: string) => {
+    if (activeConvIdRef.current === convId) return;
+
     activeConvIdRef.current = convId;
     setSelectedConvId(convId);
+
+    // Cập nhật URL đồng bộ với conversationId đang chọn mà không gây reload trang (0ms, hoàn toàn không chớp nháy)
+    if (typeof window !== 'undefined') {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('conversationId', convId);
+        url.searchParams.delete('convId');
+        url.searchParams.delete('id');
+        url.searchParams.delete('customerId');
+        url.searchParams.delete('remoteId');
+        window.history.replaceState(null, '', url.pathname + url.search);
+      } catch { }
+    }
 
     // Trên màn hình nhỏ (< 1280px), không tự mở sidebar thông tin khi chọn hội thoại
     if (typeof window !== 'undefined' && window.innerWidth < 1280) {
@@ -611,22 +638,32 @@ export default function InboxPage() {
 
       // Tự chọn hội thoại phù hợp từ URL query params (convId / remoteId / customerId) hoặc hội thoại đầu tiên trên Desktop
       setSelectedConvId((prev) => {
+        // Nếu user đã có hội thoại đang chọn và vẫn tồn tại trong danh sách, giữ nguyên không bị ép về param cũ
+        if (prev && data.some((c) => c.id === prev)) {
+          return prev;
+        }
+
         let matched: ConversationItem | undefined;
-        if (paramConvId) {
-          matched = data.find((c) => c.id === paramConvId);
+        const currentParamConvId = paramConvIdRef.current;
+        const currentParamRemoteId = paramRemoteIdRef.current;
+        const currentParamCustomerId = paramCustomerIdRef.current;
+
+        if (currentParamConvId) {
+          matched = data.find((c) => c.id === currentParamConvId);
         }
-        if (!matched && paramRemoteId) {
-          matched = data.find((c) => c.remoteId === paramRemoteId);
+        if (!matched && currentParamRemoteId) {
+          matched = data.find((c) => c.remoteId === currentParamRemoteId);
         }
-        if (!matched && paramCustomerId) {
-          matched = data.find((c) => c.customerId === paramCustomerId || c.customer?.id === paramCustomerId);
+        if (!matched && currentParamCustomerId) {
+          matched = data.find((c) => c.customerId === currentParamCustomerId || c.customer?.id === currentParamCustomerId);
         }
 
         const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
         // Trên Mobile (<768px), không tự động chọn data[0] nếu không có URL param, để user thấy danh sách trước
-        const target = matched ? matched.id : (!isMobile && !prev && data.length > 0 ? data[0].id : prev);
+        const target = matched ? matched.id : (!isMobile && data.length > 0 ? data[0].id : prev);
         if (target && target !== prev) {
           activeConvIdRef.current = target;
+          handledExternalParamRef.current = currentParamConvId || currentParamCustomerId || currentParamRemoteId || target;
           const cached = messagesCacheRef.current.get(target);
           if (cached) {
             setMessages(cached.messages);
@@ -645,7 +682,7 @@ export default function InboxPage() {
     } finally {
       if (!isSilent) setLoadingConvs(false);
     }
-  }, [selectedAccountId, activeTab, searchQuery, paramConvId, paramRemoteId, paramCustomerId]);
+  }, [selectedAccountId, activeTab, searchQuery]);
 
   // Tải 20 tin nhắn mới nhất khi chọn hội thoại (Ưu tiên Cache Web 0ms -> Fetch ngầm nâng cấp)
   const loadMessages = useCallback(async (convId: string, isSilent = false) => {
@@ -737,20 +774,31 @@ export default function InboxPage() {
     loadConversations(false);
   }, [loadConversations]);
 
-  // Tự động mở đúng hội thoại khi URL có query params (convId / customerId / remoteId)
+  // Tự động mở đúng hội thoại khi URL có query params từ bên ngoài (convId / customerId / remoteId)
   useEffect(() => {
-    if (conversations.length > 0 && (paramConvId || paramCustomerId || paramRemoteId)) {
-      const matched = conversations.find(
-        (c) =>
-          (paramConvId && (c.id === paramConvId || c.customerId === paramConvId)) ||
-          (paramCustomerId && (c.customerId === paramCustomerId || c.customer?.id === paramCustomerId)) ||
-          (paramRemoteId && c.remoteId === paramRemoteId),
-      );
-      if (matched && matched.id !== selectedConvId) {
+    const externalParam = paramConvId || paramCustomerId || paramRemoteId;
+    if (!externalParam) return;
+
+    // Tránh re-trigger nếu param này đã được xử lý hoặc chọn rồi
+    if (handledExternalParamRef.current === externalParam) return;
+
+    const list = conversationsRef.current;
+    if (!list || list.length === 0) return;
+
+    const matched = list.find(
+      (c) =>
+        (paramConvId && (c.id === paramConvId || c.customerId === paramConvId)) ||
+        (paramCustomerId && (c.customerId === paramCustomerId || c.customer?.id === paramCustomerId)) ||
+        (paramRemoteId && c.remoteId === paramRemoteId),
+    );
+
+    if (matched) {
+      handledExternalParamRef.current = externalParam;
+      if (matched.id !== activeConvIdRef.current) {
         handleSelectConv(matched.id);
       }
     }
-  }, [paramConvId, paramCustomerId, paramRemoteId, conversations, selectedConvId, handleSelectConv]);
+  }, [paramConvId, paramCustomerId, paramRemoteId, handleSelectConv]);
 
 
 
@@ -1168,6 +1216,19 @@ export default function InboxPage() {
       setActionMenuConvId(null);
       if (selectedConvId === convId) {
         setSelectedConvId(null);
+        activeConvIdRef.current = null;
+        handledExternalParamRef.current = null;
+        if (typeof window !== 'undefined') {
+          try {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('conversationId');
+            url.searchParams.delete('convId');
+            url.searchParams.delete('id');
+            url.searchParams.delete('customerId');
+            url.searchParams.delete('remoteId');
+            window.history.replaceState(null, '', url.pathname + (url.searchParams.toString() ? url.search : ''));
+          } catch { }
+        }
       }
       loadConversations(true);
     } catch (err: any) {
@@ -1630,6 +1691,19 @@ export default function InboxPage() {
         } else {
           setSelectedConvId(null);
           setMessages([]);
+          activeConvIdRef.current = null;
+          handledExternalParamRef.current = null;
+          if (typeof window !== 'undefined') {
+            try {
+              const url = new URL(window.location.href);
+              url.searchParams.delete('conversationId');
+              url.searchParams.delete('convId');
+              url.searchParams.delete('id');
+              url.searchParams.delete('customerId');
+              url.searchParams.delete('remoteId');
+              window.history.replaceState(null, '', url.pathname + (url.searchParams.toString() ? url.search : ''));
+            } catch { }
+          }
         }
       }
     }
@@ -2016,7 +2090,7 @@ export default function InboxPage() {
                     className={cn(
                       'flex items-start gap-3 px-3.5 py-2.5 cursor-pointer transition-all group relative border-l-[4px] select-none',
                       isSelected
-                        ? 'bg-primary-100 dark:bg-primary-950/80 border-l-primary-600 shadow-2xs'
+                        ? 'bg-primary-100 dark:bg-primary-950/90 dark:bg-[#1E1B4B] border-l-primary-600 dark:border-l-primary-400 shadow-2xs'
                         : sla.level
                           ? sla.sidebarBorderClass
                           : 'border-l-transparent hover:bg-slate-100/90 dark:hover:bg-slate-800/60'
@@ -2078,7 +2152,7 @@ export default function InboxPage() {
                             {title}
                           </span>
                           {conv.isGroup && (
-                            <span className="px-1 py-0.2 rounded bg-violet-100 text-violet-700 text-[9px] font-bold shrink-0">
+                            <span className="px-1 py-0.2 rounded bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300 text-[9px] font-bold shrink-0">
                               Nhóm
                             </span>
                           )}
@@ -2099,12 +2173,12 @@ export default function InboxPage() {
                             </span>
                           )}
                           {!conv.assignee && activeTab !== 'unassigned' && (
-                            <span className="px-1 py-0.2 rounded bg-amber-100 text-amber-700 text-[9px] font-bold shrink-0">
+                            <span className="px-1 py-0.2 rounded bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 text-[9px] font-bold shrink-0">
                               Chưa nhận
                             </span>
                           )}
                           {newlyAssignedMap.has(conv.id) && (
-                            <span className="px-1 py-0.2 rounded bg-primary-100 text-primary-700 text-[9px] font-bold shrink-0 flex items-center gap-0.5">
+                            <span className="px-1 py-0.2 rounded bg-primary-100 text-primary-700 dark:bg-primary-950/60 dark:text-primary-300 text-[9px] font-bold shrink-0 flex items-center gap-0.5">
                               <ArrowRightLeft className="w-2 h-2" />
                               Mới
                             </span>
@@ -2198,7 +2272,7 @@ export default function InboxPage() {
                           </div>
 
                           {conv.isResolved && (
-                            <span className="bg-emerald-100 text-emerald-700 text-[8px] font-semibold px-1 py-0.2 rounded flex items-center gap-0.5 shrink-0" title="Đã hoàn tất hỗ trợ">
+                            <span className="bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 text-[8px] font-semibold px-1 py-0.2 rounded flex items-center gap-0.5 shrink-0" title="Đã hoàn tất hỗ trợ">
                               <Check className="w-2 h-2" /> Đã xử lý
                             </span>
                           )}
@@ -2389,7 +2463,20 @@ export default function InboxPage() {
                 <button
                   onClick={() => {
                     setSelectedConvId(null);
+                    activeConvIdRef.current = null;
                     setShowRightSidebar(false);
+                    handledExternalParamRef.current = null;
+                    if (typeof window !== 'undefined') {
+                      try {
+                        const url = new URL(window.location.href);
+                        url.searchParams.delete('conversationId');
+                        url.searchParams.delete('convId');
+                        url.searchParams.delete('id');
+                        url.searchParams.delete('customerId');
+                        url.searchParams.delete('remoteId');
+                        window.history.replaceState(null, '', url.pathname + (url.searchParams.toString() ? url.search : ''));
+                      } catch { }
+                    }
                   }}
                   aria-label="Quay lại danh sách hội thoại"
                   className="md:hidden p-1.5 -ml-1 text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg shrink-0 transition cursor-pointer"
@@ -2926,7 +3013,7 @@ export default function InboxPage() {
                                 <div
                                   className={`px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line break-words w-fit max-w-full shadow-2xs ${msg.direction === 'outbound'
                                     ? 'bg-primary-600 text-white rounded-br-xs font-normal'
-                                    : 'bg-white text-slate-800 border border-slate-200/80 rounded-bl-xs font-normal'
+                                    : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200/80 dark:border-slate-700 rounded-bl-xs font-normal'
                                     }`}
                                 >
                                   {msg.content}
@@ -3421,7 +3508,7 @@ export default function InboxPage() {
                       ? 'Nhập tin nhắn...'
                       : 'Chọn một cuộc hội thoại để chat'
                 }
-                className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:border-primary-400 focus:ring-2 focus:ring-primary-100 outline-none transition disabled:opacity-50 resize-none max-h-32 leading-relaxed"
+                className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 dark:text-white dark:placeholder:text-slate-500 text-xs focus:border-primary-400 focus:ring-2 focus:ring-primary-100 dark:focus:ring-primary-900/50 outline-none transition disabled:opacity-50 resize-none max-h-32 leading-relaxed"
               />
               <button
                 onClick={() => {

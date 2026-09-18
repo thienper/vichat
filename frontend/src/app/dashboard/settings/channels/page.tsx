@@ -747,26 +747,26 @@ export default function ChannelsPage() {
               : 'Tài khoản kênh kết nối'
         }
       />
-      <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-5 select-none bg-slate-50/50">
+      <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-5 select-none bg-slate-50/50 dark:bg-transparent">
 
         {/* ================= MAIN NAVIGATION TABS ================= */}
-        <div className="flex items-center gap-2 p-1.5 bg-slate-100/90 rounded-2xl border border-slate-200/80 w-fit overflow-x-auto scrollbar-none max-w-full shadow-2xs">
+        <div className="flex items-center gap-2 p-1.5 bg-slate-100/90 dark:bg-slate-800/80 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 w-fit overflow-x-auto scrollbar-none max-w-full shadow-2xs">
           <button
             onClick={() => setMainTab('channels')}
             className={`px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${mainTab === 'channels'
-                ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm border border-slate-200/80 dark:border-slate-700'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-700/50'
               }`}
           >
-            <Users className="w-4 h-4 text-primary-600" />
+            <Users className="w-4 h-4 text-primary-600 dark:text-primary-400" />
             <span>Danh sách kênh ({channels.length})</span>
           </button>
 
           <button
             onClick={() => setMainTab('facebook')}
             className={`px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${mainTab === 'facebook'
-                ? 'bg-white text-blue-700 shadow-sm border border-slate-200/80'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 shadow-sm border border-slate-200/80 dark:border-slate-700'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-700/50'
               }`}
           >
             <PlatformLogo platform="facebook" size="xs" />
@@ -776,8 +776,8 @@ export default function ChannelsPage() {
           <button
             onClick={() => setMainTab('instagram')}
             className={`px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${mainTab === 'instagram'
-                ? 'bg-white text-pink-700 shadow-sm border border-slate-200/80'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                ? 'bg-white dark:bg-slate-900 text-pink-700 dark:text-pink-400 shadow-sm border border-slate-200/80 dark:border-slate-700'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-700/50'
               }`}
           >
             <PlatformLogo platform="instagram" size="xs" />
@@ -867,7 +867,8 @@ export default function ChannelsPage() {
             </div>
 
             {/* 2. SEARCH & FILTER TOOLBAR */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-2.5 sm:p-3 shadow-2xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+            {/* 2. REFINED FILTER & SEARCH BAR */}
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-2.5 sm:p-3 shadow-2xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1 min-w-0">
                 <div className="relative min-w-[200px] sm:w-[260px] shrink-0">
                   <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -876,7 +877,7 @@ export default function ChannelsPage() {
                     placeholder="Tìm theo tên, SĐT, UID..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-sm outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100 transition bg-slate-50/50 hover:bg-white focus:bg-white h-9.5"
+                    className="w-full pl-9 pr-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100 dark:focus:ring-primary-900/50 transition bg-slate-50/50 dark:bg-slate-800/60 hover:bg-white dark:hover:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 dark:text-white dark:placeholder:text-slate-500 h-9.5"
                   />
                 </div>
                 <div className="flex gap-1.5 overflow-x-auto pb-0.5 sm:pb-0 scrollbar-none items-center">
@@ -885,8 +886,8 @@ export default function ChannelsPage() {
                       key={f.id}
                       onClick={() => setActiveFilter(f.id)}
                       className={`px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer transition-all border flex items-center gap-1.5 whitespace-nowrap shrink-0 h-9.5 ${activeFilter === f.id
-                          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                          : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                          ? 'bg-slate-900 dark:bg-primary-600 text-white border-slate-900 dark:border-primary-500 shadow-xs'
+                          : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700/60'
                         }`}
                     >
                       {f.platform ? (
@@ -895,7 +896,7 @@ export default function ChannelsPage() {
                         <Users className="w-3.5 h-3.5" />
                       )}
                       <span>{f.label}</span>
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${activeFilter === f.id ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                      <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${activeFilter === f.id ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
                         {f.count}
                       </span>
                     </button>
@@ -908,21 +909,21 @@ export default function ChannelsPage() {
                 <button
                   onClick={handleCheckAllManually}
                   disabled={isCheckingAll || loading || channels.length === 0}
-                  className="px-3.5 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs sm:text-sm font-bold transition cursor-pointer flex items-center gap-2 shadow-2xs whitespace-nowrap disabled:opacity-50 h-9.5"
+                  className="px-3.5 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-bold transition cursor-pointer flex items-center gap-2 shadow-2xs whitespace-nowrap disabled:opacity-50 h-9.5"
                   title="Kiểm tra đồng loạt phiên đăng nhập của tất cả các kênh"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isCheckingAll ? 'animate-spin text-primary-600' : 'text-slate-500'}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 ${isCheckingAll ? 'animate-spin text-primary-600' : 'text-slate-500 dark:text-slate-400'}`} />
                   <span>Kiểm tra ({channels.length})</span>
                 </button>
               </div>
             </div>
 
             {/* 3. REFINED TABLE */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-2xs">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 overflow-hidden shadow-2xs">
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse min-w-[900px]">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50/90 text-xs font-bold text-slate-600 uppercase tracking-wider">
+                    <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-800/80 text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                       <th className="w-10 px-4 py-3.5 text-center">#</th>
                       <th className="min-w-[220px] px-4 py-3.5">Tài khoản kênh</th>
                       <th className="min-w-[150px] px-4 py-3.5">UID / Page ID</th>
@@ -972,7 +973,7 @@ export default function ChannelsPage() {
                         const avatarLetter = ch.name ? ch.name.charAt(0).toUpperCase() : 'C';
 
                         return (
-                          <tr key={ch.id} className="border-b border-slate-100 hover:bg-slate-50/70 transition">
+                          <tr key={ch.id} className="border-b border-slate-100 dark:border-slate-800/80 hover:bg-slate-50/70 dark:hover:bg-slate-800/60 transition">
                             <td className="px-4 py-3.5 text-xs text-slate-400 font-bold text-center">{idx + 1}</td>
                             <td className="px-4 py-3.5">
                               <div className="flex items-center gap-3">
@@ -981,7 +982,7 @@ export default function ChannelsPage() {
                                     <img
                                       src={ch.avatarUrl}
                                       alt={ch.name}
-                                      className="w-9 h-9 rounded-full object-cover border border-slate-200 shadow-2xs"
+                                      className="w-9 h-9 rounded-full object-cover border border-slate-200 dark:border-slate-700 shadow-2xs"
                                     />
                                   ) : (
                                     <div
@@ -990,12 +991,12 @@ export default function ChannelsPage() {
                                       {avatarLetter}
                                     </div>
                                   )}
-                                  <div className="absolute -bottom-1 -right-1 ring-2 ring-white rounded-full bg-white shadow-2xs">
+                                  <div className="absolute -bottom-1 -right-1 ring-2 ring-white dark:ring-slate-900 rounded-full bg-white dark:bg-slate-900 shadow-2xs">
                                     <PlatformLogo platform={ch.platform} size="xs" />
                                   </div>
                                 </div>
                                 <div className="min-w-0">
-                                  <span className="font-bold text-sm text-slate-900 block truncate max-w-[190px] leading-snug">{ch.name}</span>
+                                  <span className="font-bold text-sm text-slate-900 dark:text-white block truncate max-w-[190px] leading-snug">{ch.name}</span>
                                   <div className="flex items-center gap-1.5 mt-0.5">
                                     <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap ${pf.bg} ${pf.text} border ${pf.border}`}>
                                       {pf.label}
@@ -1005,14 +1006,14 @@ export default function ChannelsPage() {
                               </div>
                             </td>
                             <td className="px-4 py-3.5 text-xs text-slate-600">
-                              <div className="flex items-center gap-1.5 font-mono text-xs text-slate-700 bg-slate-100/90 px-2.5 py-1 rounded-lg w-fit border border-slate-200/80">
+                              <div className="flex items-center gap-1.5 font-mono text-xs text-slate-700 dark:text-slate-300 bg-slate-100/90 dark:bg-slate-800/90 px-2.5 py-1 rounded-lg w-fit border border-slate-200/80 dark:border-slate-700">
                                 <span className="truncate max-w-[120px] font-medium">{ch.uid}</span>
                                 <button
                                   onClick={() => {
                                     navigator.clipboard.writeText(ch.uid);
                                     toast.success('Đã sao chép ID tài khoản!');
                                   }}
-                                  className="text-slate-400 hover:text-slate-700 transition cursor-pointer p-0.5"
+                                  className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer p-0.5"
                                   title="Sao chép UID / Page ID"
                                 >
                                   <Copy className="w-3.5 h-3.5" />
@@ -1034,7 +1035,7 @@ export default function ChannelsPage() {
                                 <button
                                   onClick={() => handleCheckStatus(ch.id)}
                                   disabled={checkingIds.has(ch.id)}
-                                  className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition cursor-pointer disabled:opacity-50"
+                                  className="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center transition cursor-pointer disabled:opacity-50"
                                   title="Kiểm tra phiên đăng nhập"
                                 >
                                   <RefreshCw className={`w-3.5 h-3.5 ${checkingIds.has(ch.id) ? 'animate-spin text-primary-500' : ''}`} />
@@ -1102,7 +1103,7 @@ export default function ChannelsPage() {
                             </td>
 
                             <td className="px-4 py-3.5 text-xs text-slate-600 font-medium whitespace-nowrap">
-                              <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold text-xs border border-slate-200/60">
+                              <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs border border-slate-200/60 dark:border-slate-700">
                                 Chính chủ
                               </span>
                             </td>
@@ -1164,12 +1165,12 @@ export default function ChannelsPage() {
         {mainTab === 'facebook' && (
           <div className="space-y-3.5 animate-in fade-in duration-150">
             {/* Sub-Tabs Navigation for Facebook */}
-            <div className="flex items-center gap-1.5 border-b border-slate-200/80 pb-2 flex-wrap">
+            <div className="flex items-center gap-1.5 border-b border-slate-200/80 dark:border-slate-800 pb-2 flex-wrap">
               <button
                 onClick={() => setFbSubTab('pages')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${fbSubTab === 'pages'
                     ? 'bg-blue-600 text-white shadow-2xs'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                    : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                   }`}
               >
                 <PlatformLogo platform="facebook" size="2xs" /> Pages (Fanpage kết nối)
@@ -1179,7 +1180,7 @@ export default function ChannelsPage() {
                 onClick={() => setFbSubTab('autoreply')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${fbSubTab === 'autoreply'
                     ? 'bg-blue-600 text-white shadow-2xs'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                    : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                   }`}
               >
                 <MessageSquare className="w-3.5 h-3.5" /> Auto-reply Comment
@@ -1189,9 +1190,9 @@ export default function ChannelsPage() {
             {/* FB SUB-TAB 1: PAGES */}
             {fbSubTab === 'pages' && (
               <div className="space-y-5 animate-in fade-in duration-150">
-                <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-3 flex-wrap gap-2">
-                    <h4 className="font-bold text-sm text-slate-800 flex items-center gap-2">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs space-y-5">
+                  <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 flex-wrap gap-2">
+                    <h4 className="font-bold text-sm text-slate-800 dark:text-slate-100 flex items-center gap-2">
                       <PlatformLogo platform="facebook" size="xs" /> Danh sách Fanpage Facebook kết nối
                     </h4>
                     <button
@@ -1202,12 +1203,12 @@ export default function ChannelsPage() {
                     </button>
                   </div>
 
-                  <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-100 flex items-center justify-between text-xs font-bold text-slate-700">
+                  <div className="p-4 rounded-xl bg-blue-50/60 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900/60 flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200">
                     <span className="flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-blue-600"></span>
-                      Đang kết nối <strong>{fbChannelsList.length} Fanpage Facebook</strong> trong hệ thống
+                      Đang kết nối <strong className="text-blue-900 dark:text-blue-300">{fbChannelsList.length} Fanpage Facebook</strong> trong hệ thống
                     </span>
-                    <span className="text-slate-400 font-normal">
+                    <span className="text-slate-400 dark:text-slate-400 font-normal">
                       Nhấn nút "Liên kết Facebook" ở trên để kết nối Fanpage mới
                     </span>
                   </div>
@@ -1217,22 +1218,22 @@ export default function ChannelsPage() {
                       <Loader2 className="w-4 h-4 animate-spin text-blue-600" /> Đang tải danh sách Fanpage...
                     </div>
                   ) : fbChannelsList.length === 0 ? (
-                    <div className="p-10 border border-dashed border-slate-200 rounded-2xl text-center space-y-3">
-                      <div className="w-12 h-12 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
+                    <div className="p-10 border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl text-center space-y-3">
+                      <div className="w-12 h-12 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto">
                         <Globe className="w-6 h-6" />
                       </div>
                       <div className="space-y-1">
-                        <p className="text-sm font-bold text-slate-800">Chưa có Fanpage Facebook nào được liên kết</p>
-                        <p className="text-xs text-slate-500 font-medium max-w-md mx-auto">
+                        <p className="text-sm font-bold text-slate-800 dark:text-slate-100">Chưa có Fanpage Facebook nào được liên kết</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium max-w-md mx-auto">
                           Hãy bấm nút <strong>"Liên kết Facebook"</strong> để đăng nhập và cấp quyền cho các Fanpage của bạn.
                         </p>
                       </div>
                     </div>
                   ) : (
-                    <div className="overflow-x-auto border border-slate-200/90 rounded-2xl shadow-2xs">
+                    <div className="overflow-x-auto border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-2xs">
                       <table className="w-full text-left border-collapse min-w-[750px]">
                         <thead>
-                          <tr className="bg-slate-50/90 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase tracking-wider">
+                          <tr className="bg-slate-50/90 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                             <th className="py-3.5 px-4">#</th>
                             <th className="py-3.5 px-4">TÊN FANPAGE</th>
                             <th className="py-3.5 px-4">PAGE ID</th>
@@ -1494,12 +1495,12 @@ export default function ChannelsPage() {
         {mainTab === 'instagram' && (
           <div className="space-y-5 animate-in fade-in duration-150">
             {/* Sub-Tabs Navigation for Instagram */}
-            <div className="flex items-center gap-2 border-b border-slate-200/80 pb-3 flex-wrap">
+            <div className="flex items-center gap-2 border-b border-slate-200/80 dark:border-slate-800 pb-3 flex-wrap">
               <button
                 onClick={() => setIgSubTab('accounts')}
                 className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${igSubTab === 'accounts'
                     ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white shadow-xs'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                    : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                   }`}
               >
                 <PlatformLogo platform="instagram" size="2xs" /> Tài khoản Instagram ({igChannelsList.length})
@@ -1509,7 +1510,7 @@ export default function ChannelsPage() {
                 onClick={() => setIgSubTab('autoreply')}
                 className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${igSubTab === 'autoreply'
                     ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white shadow-xs'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                    : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                   }`}
               >
                 <MessageSquare className="w-4 h-4" /> Auto-reply Comment
@@ -1519,13 +1520,13 @@ export default function ChannelsPage() {
             {/* IG SUB-TAB 1: TÀI KHOẢN INSTAGRAM */}
             {igSubTab === 'accounts' && (
               <div className="space-y-5 animate-in fade-in duration-150">
-                <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-4 flex-wrap gap-3">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs space-y-5">
+                  <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4 flex-wrap gap-3">
                     <div>
-                      <h4 className="font-bold text-sm text-slate-800 flex items-center gap-2">
+                      <h4 className="font-bold text-sm text-slate-800 dark:text-slate-100 flex items-center gap-2">
                         <PlatformLogo platform="instagram" size="xs" /> Tài khoản Instagram đã kết nối ({igChannelsList.length})
                       </h4>
-                      <p className="text-xs text-slate-500 mt-0.5">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                         Hỗ trợ đăng nhập trực tiếp qua Instagram hoặc tự dò từ Facebook Pages đã liên kết.
                       </p>
                     </div>
@@ -1572,12 +1573,12 @@ export default function ChannelsPage() {
                   {/* Danh sách IG Accounts đã kết nối */}
                   {igChannelsList.length === 0 ? (
                     <div className="text-center py-10 text-slate-400 space-y-4">
-                      <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-purple-500/10 to-pink-500/10 border border-pink-200/50 flex items-center justify-center mx-auto text-pink-600">
+                      <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-purple-500/10 to-pink-500/10 border border-pink-200/50 dark:border-pink-900/50 flex items-center justify-center mx-auto text-pink-600 dark:text-pink-400">
                         <InstagramIcon className="w-8 h-8 stroke-[1.75]" />
                       </div>
                       <div className="max-w-md mx-auto space-y-1">
-                        <p className="text-sm font-bold text-slate-700">Chưa có tài khoản Instagram nào được liên kết</p>
-                        <p className="text-xs text-slate-400 leading-relaxed font-medium">
+                        <p className="text-sm font-bold text-slate-700 dark:text-slate-200">Chưa có tài khoản Instagram nào được liên kết</p>
+                        <p className="text-xs text-slate-400 dark:text-slate-400 leading-relaxed font-medium">
                           Bạn có thể bấm <strong>"+ Đăng nhập trực tiếp Instagram"</strong> để đăng nhập bằng tài khoản Instagram của shop, hoặc bấm <strong>"Tự dò từ Fanpage FB"</strong> nếu Instagram đã liên kết với Page.
                         </p>
                       </div>
