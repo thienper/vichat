@@ -307,7 +307,7 @@ export function showDesktopNotification(
     clearTimeout(notificationBatchTimeout);
   }
 
-  notificationBatchTimeout = setTimeout(async () => {
+  notificationBatchTimeout = setTimeout(() => {
     try {
       const count = pendingNotificationCount;
       pendingNotificationCount = 0;
@@ -322,23 +322,13 @@ export function showDesktopNotification(
           : `Bạn có ${count} tin nhắn mới chưa đọc từ khách hàng`;
       }
 
-      const notifOptions: NotificationOptions & { vibrate?: number[] } = {
+      new Notification(displayTitle, {
         icon: '/favicon.ico',
         badge: '/favicon.ico',
-        tag: 'vichat-customer-messages-batch', // Gom vào 1 thẻ duy nhất trên thanh Notification Center
+        tag: 'vichat-customer-messages-batch', // Gom vào 1 thẻ duy nhất trên thanh Notification Center của Windows/macOS
         ...options,
         body: displayBody,
-        vibrate: [200, 100, 200],
-      };
-
-      // Ưu tiên Service Worker API (hoạt động cả khi tab bị background trên Android PWA)
-      if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
-        const reg = await navigator.serviceWorker.ready;
-        await reg.showNotification(displayTitle, notifOptions);
-      } else {
-        // Fallback cho desktop browser hoặc khi SW chưa sẵn sàng
-        new Notification(displayTitle, notifOptions);
-      }
+      });
     } catch {
       // ignore
     }
