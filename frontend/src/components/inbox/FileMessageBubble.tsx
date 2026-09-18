@@ -20,9 +20,13 @@ export const FileMessageBubble: React.FC<FileMessageBubbleProps> = ({
 }) => {
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
 
-  const fileName = metadata?.fileName || content || mediaUrl.split('/').pop()?.split('?')[0] || 'Tài liệu';
+  const rawUrl = mediaUrl?.split('?')[0].split('#')[0] || '';
+  const rawFileName = metadata?.fileName || (content && content.length < 100 && !content.includes('\n') ? content : '') || rawUrl.split('/').pop() || 'Tài liệu';
+  let fileName = rawFileName;
+  try { fileName = decodeURIComponent(rawFileName); } catch {}
+  const rawExt = metadata?.fileExt || (fileName.includes('.') ? fileName.split('.').pop() : '') || 'file';
+  const fileExt = (rawExt && rawExt.length <= 5 && /^[a-zA-Z0-9]+$/.test(rawExt) ? rawExt : 'file').toLowerCase();
   const rawSize = metadata?.fileSize || 0;
-  const fileExt = (metadata?.fileExt || fileName.split('.').pop() || 'file').toLowerCase();
 
   const formatFileSize = (bytes: number) => {
     if (!bytes || bytes <= 0) return '';

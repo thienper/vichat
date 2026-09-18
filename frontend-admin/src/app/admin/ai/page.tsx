@@ -27,6 +27,7 @@ import {
 import { AdminApiService } from '@/services/admin-api.service';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
 import { Pagination } from '@/components/common/Pagination';
+import { AdminPageHeader } from '@/components/common/AdminPageHeader';
 import toast from 'react-hot-toast';
 
 interface Category {
@@ -277,43 +278,30 @@ export default function AdminAiIndustryTemplatesPage() {
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-        <div className="flex items-start gap-4">
-          <div className="w-12 h-12 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center font-bold">
-            <Sparkles className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                Kho Mẫu Ngữ Cảnh Chuẩn Theo Ngành Nghề
-              </h1>
-              <span className="px-3 py-0.5 rounded-full text-xs font-semibold bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300">
-                {total} mẫu có sẵn
-              </span>
-            </div>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Quản lý kịch bản AI đóng vai được viết chuẩn chỉ, tối ưu sẵn quy trình tư vấn và chốt đơn cho từng lĩnh vực kinh doanh trên app Client.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 self-start md:self-auto">
+      <AdminPageHeader
+        icon={Sparkles}
+        title="Kho Mẫu Ngữ Cảnh Chuẩn Theo Ngành Nghề"
+        subtitle="Quản lý kịch bản AI đóng vai được viết chuẩn chỉ, tối ưu sẵn quy trình tư vấn và chốt đơn cho từng lĩnh vực kinh doanh trên app Client."
+        badge={`${total} mẫu có sẵn`}
+        badgeVariant="purple"
+      >
+        <div className="flex items-center gap-3 self-start md:self-auto shrink-0">
           <button
             onClick={() => setIsCategoryModalOpen(true)}
-            className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium transition flex items-center gap-2"
+            className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium transition flex items-center gap-2 cursor-pointer"
           >
             <FolderPlus className="w-4 h-4 text-slate-500" />
             Danh Mục Ngành Nghề ({categories.length})
           </button>
           <button
             onClick={handleOpenCreateTemplate}
-            className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold transition shadow-lg shadow-purple-500/25 flex items-center gap-2"
+            className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold transition shadow-lg shadow-purple-500/25 flex items-center gap-2 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             Thêm Mẫu Mới
           </button>
         </div>
-      </div>
+      </AdminPageHeader>
 
       {/* Search Bar */}
       <div className="relative">

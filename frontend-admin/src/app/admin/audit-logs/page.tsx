@@ -1,9 +1,10 @@
 'use client';
 
 import React from 'react';
-import { Shield, Loader2 } from 'lucide-react';
+import { Shield, Loader2, RefreshCw } from 'lucide-react';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
 import { Pagination } from '@/components/common/Pagination';
+import { AdminPageHeader } from '@/components/common/AdminPageHeader';
 import { formatDate } from '@/lib/utils';
 
 interface AuditLog {
@@ -18,24 +19,31 @@ interface AuditLog {
 }
 
 export default function AdminAuditLogsPage() {
-  const { items: logs, loading, page, totalPages, total, setPage } =
+  const { items: logs, loading, page, totalPages, total, setPage, refresh } =
     usePaginatedList<AuditLog>('/admin/audit-logs', {
       pageSize: 50,
       errorMessage: 'Lỗi tải nhật ký thao tác',
     });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-[1600px] mx-auto animate-in fade-in duration-200">
       {/* ── Header ── */}
-      <div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-          <Shield className="w-5 h-5 text-violet-600" />
-          Nhật Ký Thao Tác SuperAdmin (Audit Trail)
-        </h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Ghi lại toàn bộ các hành động thay đổi cấu hình, tạo banner, gửi email và phân quyền của đội ngũ quản trị.
-        </p>
-      </div>
+      <AdminPageHeader
+        icon={Shield}
+        title="Nhật Ký Thao Tác SuperAdmin (Audit Trail)"
+        subtitle="Ghi lại toàn bộ các hành động thay đổi cấu hình, tạo banner, gửi email và phân quyền của đội ngũ quản trị."
+        badge={`${total} Lượt thao tác`}
+        badgeVariant="purple"
+      >
+        <button
+          onClick={() => refresh()}
+          disabled={loading}
+          className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition shadow-sm flex items-center gap-2 cursor-pointer shrink-0"
+        >
+          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-purple-600' : ''}`} />
+          Làm mới
+        </button>
+      </AdminPageHeader>
 
       {/* ── Table ── */}
       <div className="rounded-3xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">

@@ -21,6 +21,7 @@ import {
 import { AdminApiService } from '@/services/admin-api.service';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
 import { Pagination } from '@/components/common/Pagination';
+import { AdminPageHeader } from '@/components/common/AdminPageHeader';
 import toast from 'react-hot-toast';
 
 interface EmailCampaign {
@@ -270,43 +271,35 @@ export default function AdminEmailCampaignsPage() {
 
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto animate-in fade-in-50 duration-300">
-      {/* Header Section matching Screenshot 4 */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-              Quản Lý Gửi Mail
-            </h1>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-              Hệ thống Email ViChat
-            </span>
-          </div>
-          <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
-            Thiết lập các chiến dịch email định kỳ và theo dõi chi tiết lịch sử gửi thư tới các shop khách hàng.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
+      {/* Header Section */}
+      <AdminPageHeader
+        icon={Mail}
+        title="Quản Lý Gửi Mail"
+        subtitle="Thiết lập các chiến dịch email định kỳ và theo dõi chi tiết lịch sử gửi thư tới các shop khách hàng."
+        badge="Hệ thống Email ViChat"
+        badgeVariant="purple"
+      >
+        <div className="flex items-center gap-3 shrink-0">
           <button
             onClick={() => {
               refreshCampaigns();
               loadLogs();
               toast.success('Đã làm mới dữ liệu');
             }}
-            className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition shadow-sm flex items-center gap-2"
+            className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition shadow-sm flex items-center gap-2 cursor-pointer"
           >
             <RefreshCw className="w-4 h-4" />
             Làm mới
           </button>
           <Link
             href="/admin/email-campaigns/new"
-            className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold transition shadow-lg shadow-purple-500/25 flex items-center gap-2"
+            className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold transition shadow-lg shadow-purple-500/25 flex items-center gap-2 shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             Tạo Chiến Dịch
           </Link>
         </div>
-      </div>
+      </AdminPageHeader>
 
       {/* Tabs Switcher */}
       <div className="flex items-center gap-2 p-1 bg-slate-200/60 dark:bg-slate-800/60 rounded-2xl w-fit border border-slate-300/40 dark:border-slate-700">

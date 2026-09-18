@@ -24,6 +24,7 @@ import { AdminApiService } from '@/services/admin-api.service';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
 import { Pagination } from '@/components/common/Pagination';
 import PlatformLogo from '@/components/common/PlatformLogo';
+import { AdminPageHeader } from '@/components/common/AdminPageHeader';
 import toast from 'react-hot-toast';
 
 
@@ -244,26 +245,13 @@ export default function AdminTenantsPage() {
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-        <div className="flex items-start gap-4">
-          <div className="w-12 h-12 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center font-bold">
-            <Building2 className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                Quản Lý Doanh Nghiệp (Tenants)
-              </h1>
-              <span className="px-3 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
-                {total} Doanh nghiệp
-              </span>
-            </div>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Quản lý danh sách đối tác doanh nghiệp, gói cước, số lượng thành viên, kênh kết nối và gia hạn dịch vụ thủ công.
-            </p>
-          </div>
-        </div>
-
+      <AdminPageHeader
+        icon={Building2}
+        title="Quản Lý Doanh Nghiệp (Tenants)"
+        subtitle="Quản lý danh sách đối tác doanh nghiệp, gói cước, số lượng thành viên, kênh kết nối và gia hạn dịch vụ thủ công."
+        badge={`${total} Doanh nghiệp`}
+        badgeVariant="emerald"
+      >
         <button
           onClick={() => {
             setCreateForm({
@@ -278,12 +266,12 @@ export default function AdminTenantsPage() {
             });
             setIsCreateModalOpen(true);
           }}
-          className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold transition shadow-lg shadow-purple-500/25 flex items-center gap-2"
+          className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold transition shadow-lg shadow-purple-500/25 flex items-center gap-2 shrink-0"
         >
           <Plus className="w-4 h-4" />
           Tạo Doanh Nghiệp Mới
         </button>
-      </div>
+      </AdminPageHeader>
 
       {/* Filters Bar */}
       <div className="flex flex-col md:flex-row gap-4">

@@ -29,14 +29,26 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
         });
 
       // Clear app badge when window is focused
-      const handleFocus = () => {
+      const handleFocus = (): void => {
         if (typeof navigator.clearAppBadge === 'function') {
           navigator.clearAppBadge().catch(() => {});
         }
       };
 
+      // Lắng nghe message từ Service Worker khi user click notification background
+      // SW gửi 'vichat-open-conv' → navigate tới conversation tương ứng
+      const handleSwMessage = (event: MessageEvent): void => {
+        if (event.data?.type === 'vichat-open-conv' && event.data?.url) {
+          window.location.href = event.data.url;
+        }
+      };
+
       window.addEventListener('focus', handleFocus);
-      return () => window.removeEventListener('focus', handleFocus);
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+      return () => {
+        window.removeEventListener('focus', handleFocus);
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      };
     }
   }, []);
 

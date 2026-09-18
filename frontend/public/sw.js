@@ -83,15 +83,30 @@ self.addEventListener('push', function (e) {
   } catch (_) { }
 
   e.waitUntil(
-    self.registration.showNotification(title, {
-      body: body,
-      tag: convId ? 'conv-' + convId : 'vichat-inbox',
-      renotify: true,
-      vibrate: [200, 100, 200],
-      icon: '/apple-touch-icon.png',
-      badge: '/apple-touch-icon.png',
-      data: { url: url, convId: convId },
-    })
+    (async function () {
+      // Kiểm tra nếu app đang mở foreground → socket notification đã xử lý → skip SW notification để tránh trùng lặp
+      try {
+        var visibleClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        var anyVisible = visibleClients.some(function (c) { return c.visibilityState === 'visible'; });
+        if (anyVisible) {
+          // App đang mở → foreground socket + showDesktopNotification đã xử lý
+          return;
+        }
+      } catch (_) {
+        // Nếu lỗi khi check clients → vẫn show notification để đảm bảo không bỏ sót
+      }
+
+      // App đang ở background hoặc đã đóng → hiển thị push notification
+      return self.registration.showNotification(title, {
+        body: body,
+        tag: convId ? 'conv-' + convId : 'vichat-inbox',
+        renotify: true,
+        vibrate: [200, 100, 200],
+        icon: '/apple-touch-icon.png',
+        badge: '/apple-touch-icon.png',
+        data: { url: url, convId: convId },
+      });
+    })()
   );
 });
 
@@ -144,3 +159,29 @@ self.addEventListener('message', function (event) {
     }
   }
 });
+
+// ──────────────────────────────────────────────
+// 6. Push Subscription Change Handler (Android Background Kill Recovery)
+// ──────────────────────────────────────────────
+// Khi Android OS kill browser process hoặc subscription bị thay đổi,
+// event này cho phép SW tự động re-subscribe với cùng applicationServerKey.
+
+self.addEventListener('pushsubscriptionchange', function (e) {
+  e.waitUntil((async function () {
+    try {
+      var oldSub = e.oldSubscription;
+
+      // Nếu subscription cũ có applicationServerKey → tự re-subscribe local
+      // Khi user mở lại app, usePushNotification hook sẽ tự đồng bộ lên backend
+      if (oldSub && oldSub.options && oldSub.options.applicationServerKey) {
+        await self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: oldSub.options.applicationServerKey,
+        });
+      }
+    } catch (_) {
+      // Silent fail — subscription recovery is best-effort
+    }
+  })());
+});
+

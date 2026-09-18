@@ -14,6 +14,7 @@ import {
 import { AdminApiService } from '@/services/admin-api.service';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
 import { Pagination } from '@/components/common/Pagination';
+import { AdminPageHeader } from '@/components/common/AdminPageHeader';
 import toast from 'react-hot-toast';
 
 interface UserAccount {
@@ -210,34 +211,21 @@ export default function AdminAccountsPage() {
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-        <div className="flex items-start gap-4">
-          <div className="w-12 h-12 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center font-bold">
-            <Users className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                Quản Lý Tài Khoản Toàn Sàn (Accounts)
-              </h1>
-              <span className="px-3 py-0.5 rounded-full text-xs font-semibold bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300">
-                {total} Tài khoản
-              </span>
-            </div>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Thêm mới người dùng, phân quyền vai trò (SuperAdmin, OrgAdmin, Manager, Staff), đổi doanh nghiệp trực thuộc và hỗ trợ đặt lại mật khẩu.
-            </p>
-          </div>
-        </div>
-
+      <AdminPageHeader
+        icon={Users}
+        title="Quản Lý Tài Khoản Toàn Sàn (Accounts)"
+        subtitle="Thêm mới người dùng, phân quyền vai trò (SuperAdmin, OrgAdmin, Manager, Staff), đổi doanh nghiệp trực thuộc và hỗ trợ đặt lại mật khẩu."
+        badge={`${total} Tài khoản`}
+        badgeVariant="purple"
+      >
         <button
           onClick={handleOpenCreate}
-          className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold transition shadow-lg shadow-purple-500/25 flex items-center gap-2"
+          className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold transition shadow-lg shadow-purple-500/25 flex items-center gap-2 shrink-0"
         >
           <Plus className="w-4 h-4" />
           Thêm Tài Khoản Mới
         </button>
-      </div>
+      </AdminPageHeader>
 
       {/* Filter and Search */}
       <div className="flex flex-col md:flex-row gap-4">

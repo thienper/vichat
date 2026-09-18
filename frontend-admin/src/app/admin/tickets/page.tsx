@@ -24,6 +24,7 @@ import {
 } from '@/services/admin-ticket.service';
 import { getAdminSocket } from '@/lib/socket';
 import { formatDate } from '@/lib/utils';
+import { AdminPageHeader } from '@/components/common/AdminPageHeader';
 import toast from 'react-hot-toast';
 
 const STATUS_TABS = [
@@ -272,47 +273,40 @@ export default function AdminTicketsPage() {
   return (
     <div className="flex flex-col h-[calc(100vh-6rem)] gap-4 select-none">
       {/* ── Page Header ── */}
-      <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3">
-          {/* Nút quay lại bảng khi đang ở dạng chia đôi xem chi tiết */}
+      <AdminPageHeader
+        icon={LifeBuoy}
+        title="Trung Tâm Hỗ Trợ Kỹ Thuật (Support Tickets)"
+        subtitle={
+          activeTicket
+            ? `Đang trao đổi trực tiếp với khách hàng #${activeTicket.id.slice(0, 8).toUpperCase()}`
+            : 'Tiếp nhận và xử lý các sự cố, yêu cầu tính năng từ khách hàng và doanh nghiệp.'
+        }
+        badge={`${tickets.length} ticket`}
+        badgeVariant="purple"
+        className="shrink-0"
+      >
+        <div className="flex items-center gap-2 shrink-0">
           {activeTicket && (
             <button
               onClick={() => setActiveTicket(null)}
-              className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs flex items-center gap-1.5 transition-all shadow-sm cursor-pointer"
+              className="h-10 px-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs sm:text-sm flex items-center gap-2 transition-all shadow-sm cursor-pointer"
               title="Quay lại danh sách bảng"
             >
-              <ArrowLeft className="w-4 h-4 text-violet-600" />
+              <ArrowLeft className="w-4 h-4 text-purple-600" />
               <span>Quay lại bảng</span>
             </button>
           )}
 
-          <div>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-              <LifeBuoy className="w-5 h-5 text-violet-600" />
-              Trung Tâm Hỗ Trợ Kỹ Thuật (Support Tickets)
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {activeTicket
-                ? `Đang trao đổi trực tiếp với khách hàng #${activeTicket.id.slice(0, 8).toUpperCase()}`
-                : 'Tiếp nhận và xử lý các sự cố, yêu cầu tính năng từ khách hàng và doanh nghiệp.'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-violet-50 dark:bg-violet-950/40 text-violet-600 dark:text-violet-400 border border-violet-200 dark:border-violet-800/60">
-            Tổng cộng: {tickets.length} ticket
-          </div>
-
           <button
             onClick={fetchTickets}
-            className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+            disabled={loading}
+            className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer shadow-sm transition"
             title="Làm mới"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-purple-600' : ''}`} />
           </button>
         </div>
-      </div>
+      </AdminPageHeader>
 
       {/* ── Filter & Search Bar (Chỉ hiển thị thanh filter độc lập khi ở dạng bảng) ── */}
       {!activeTicket && (

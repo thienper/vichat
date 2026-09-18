@@ -23,6 +23,7 @@ import {
   AdminBlogItem,
   AdminBlogStats,
 } from '@/services/admin-blog.service';
+import { AdminPageHeader } from '@/components/common/AdminPageHeader';
 import toast from 'react-hot-toast';
 
 const CLIENT_PUBLIC_URL = process.env.NEXT_PUBLIC_CLIENT_URL || 'http://localhost:3000';
@@ -138,31 +139,23 @@ export default function AdminBlogsPage() {
   const totalPages = Math.ceil(total / limit);
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-6 max-w-[1600px] mx-auto animate-in fade-in duration-200 pb-12">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-500/10 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 border border-blue-500/20">
-            <Newspaper className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-              Quản lý Blog &amp; Tin Tức
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-              Đăng bài viết, quản lý bài đăng ở trang giới thiệu và cổng tin tức
-            </p>
-          </div>
-        </div>
-
+      <AdminPageHeader
+        icon={Newspaper}
+        title="Quản Lý Blog & Tin Tức"
+        subtitle="Đăng bài viết, quản lý bài đăng ở trang giới thiệu và cổng tin tức"
+        badge={stats ? `${stats.total} Bài viết` : undefined}
+        badgeVariant="purple"
+      >
         <Link
           href="/admin/blogs/create"
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold shadow-md shadow-blue-600/20 transition-all hover:-translate-y-0.5 active:scale-[0.98] shrink-0"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-semibold shadow-lg shadow-purple-500/25 transition-all hover:-translate-y-0.5 active:scale-[0.98] shrink-0"
         >
           <Plus className="w-4 h-4" />
           <span>Viết Bài Mới</span>
         </Link>
-      </div>
+      </AdminPageHeader>
 
       {/* KPI Stats Ribbon */}
       {stats && (

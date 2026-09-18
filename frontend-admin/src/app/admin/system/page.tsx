@@ -13,6 +13,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { AdminApiService } from '@/services/admin-api.service';
+import { AdminPageHeader } from '@/components/common/AdminPageHeader';
 import toast from 'react-hot-toast';
 
 interface SystemHealth {
@@ -56,27 +57,24 @@ export default function AdminSystemPage() {
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6 max-w-[1600px] mx-auto animate-in fade-in duration-200">
       {/* ── Header ── */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-            <Settings className="w-5 h-5 text-violet-600" />
-            Cấu Hình Hệ Thống & Giám Sát Sức Khỏe Máy Chủ
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Theo dõi trạng thái kết nối Database, mức sử dụng RAM Node.js và thông số toàn cục.
-          </p>
-        </div>
-
+      <AdminPageHeader
+        icon={Settings}
+        title="Cấu Hình Hệ Thống & Giám Sát Sức Khỏe Máy Chủ"
+        subtitle="Theo dõi trạng thái kết nối Database, mức sử dụng RAM Node.js và thông số toàn cục."
+        badge={health?.status?.toUpperCase() || 'HEALTHY'}
+        badgeVariant="emerald"
+      >
         <button
           onClick={loadHealth}
-          className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold hover:bg-slate-200 transition-colors flex items-center gap-2"
+          disabled={loading}
+          className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition shadow-sm flex items-center gap-2 cursor-pointer shrink-0"
         >
-          <RefreshCw className="w-3.5 h-3.5" />
+          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-purple-600' : ''}`} />
           Làm mới
         </button>
-      </div>
+      </AdminPageHeader>
 
       {/* ── Health Status Cards ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

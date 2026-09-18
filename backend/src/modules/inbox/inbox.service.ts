@@ -567,6 +567,23 @@ export class InboxService {
   }
 
   /**
+   * Đánh dấu cuộc hội thoại đã đọc và reset unreadCount = 0
+   */
+  async markAsRead(tenantId: string, conversationId: string): Promise<{ success: boolean }> {
+    const updateResult = await this.prisma.conversation.updateMany({
+      where: { id: conversationId, tenantId, unreadCount: { gt: 0 } },
+      data: { unreadCount: 0 },
+    });
+    if (updateResult.count > 0) {
+      this.inboxGateway.emitConversationUpdated(tenantId, {
+        id: conversationId,
+        unreadCount: 0,
+      });
+    }
+    return { success: true };
+  }
+
+  /**
    * Upload file/ảnh lên Cloudflare R2
    *
    * URL trả về đã ký HMAC qua MediaSignService → frontend có thể embed

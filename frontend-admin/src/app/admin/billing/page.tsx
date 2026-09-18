@@ -34,6 +34,7 @@ import {
   BillingTimeRangeSelector,
   StatsPeriod,
 } from './_components/BillingTimeRangeSelector';
+import { AdminPageHeader } from '@/components/common/AdminPageHeader';
 
 type Tab = 'packages' | 'orders';
 type OrderMethodFilter = '' | 'sepay_vietqr' | 'bank_transfer' | 'momo';
@@ -183,18 +184,25 @@ export default function AdminBillingPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-[1600px] mx-auto animate-in fade-in duration-200">
       {/* ── Header ── */}
-      <div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-          <CreditCard className="w-5 h-5 text-violet-600" />
-          Quản Lý Gói Cước &amp; Giao Dịch Thanh Toán
-        </h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Thiết lập bảng giá dịch vụ SaaS và quản lý các giao dịch chuyển khoản
-          ngân hàng trên toàn sàn.
-        </p>
-      </div>
+      <AdminPageHeader
+        icon={CreditCard}
+        title="Quản Lý Gói Cước & Giao Dịch Thanh Toán"
+        subtitle="Thiết lập bảng giá dịch vụ SaaS và quản lý các giao dịch chuyển khoản ngân hàng trên toàn sàn."
+        badge={tab === 'packages' ? `${packages.length} gói cước` : `${ordersTotal} đơn hàng`}
+        badgeVariant="purple"
+      >
+        {tab === 'packages' && (
+          <button
+            onClick={() => setShowCreatePackage(true)}
+            className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold transition shadow-lg shadow-purple-500/25 flex items-center gap-2 shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            Tạo Gói Mới
+          </button>
+        )}
+      </AdminPageHeader>
 
       {/* ── Time Range Selector ── */}
       <BillingTimeRangeSelector
