@@ -231,5 +231,83 @@ describe('TranslationService', () => {
         }),
       );
     });
+
+    it('should set languageSource to AUTO_DETECTING on first non-VI detection', async () => {
+      prisma.customer.findUnique.mockResolvedValue({
+        id: 'cust1',
+        languageSource: 'UNKNOWN',
+        autoDetectedLanguage: null,
+        languageEvidenceCount: 0,
+      });
+
+      await service.updateCustomerLanguageEvidence('cust1', 'EN', 'What products do you have?');
+
+      expect(prisma.customer.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'cust1' },
+          data: expect.objectContaining({
+            autoDetectedLanguage: 'EN',
+            languageEvidenceCount: 1,
+            languageSource: 'AUTO_DETECTING',
+            languageConfidence: 0.5,
+          }),
+        }),
+      );
+    });
+
+    it('should NOT set AUTO_DETECTING when detected language is VI', async () => {
+      prisma.customer.findUnique.mockResolvedValue({
+        id: 'cust1',
+        languageSource: 'UNKNOWN',
+        autoDetectedLanguage: null,
+        languageEvidenceCount: 0,
+      });
+
+      await service.updateCustomerLanguageEvidence('cust1', 'VI', 'Chào shop, cho mình hỏi giá sản phẩm');
+
+      expect(prisma.customer.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'cust1' },
+          data: expect.objectContaining({
+            autoDetectedLanguage: 'VI',
+            languageEvidenceCount: 1,
+          }),
+        }),
+      );
+
+      // Verify languageSource is NOT set to AUTO_DETECTING for VI
+      const updateCallData = prisma.customer.update.mock.calls[0][0].data;
+      expect(updateCallData.languageSource).toBeUndefined();
+    });
+
+    it('should promote from AUTO_DETECTING to AUTO on 2nd consistent non-VI detection', async () => {
+      prisma.customer.findUnique.mockResolvedValue({
+        id: 'cust1',
+        languageSource: 'AUTO_DETECTING',
+        autoDetectedLanguage: 'EN',
+        languageEvidenceCount: 1,
+      });
+
+      await service.updateCustomerLanguageEvidence('cust1', 'EN', 'I want to order this product');
+
+      expect(prisma.customer.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'cust1' },
+          data: expect.objectContaining({
+            autoDetectedLanguage: 'EN',
+            languageEvidenceCount: 2,
+            preferredLanguage: 'EN',
+            languageSource: 'AUTO',
+            languageConfidence: 0.9,
+          }),
+        }),
+      );
+    });
+
+    it('should skip detection for short messages (< 8 chars)', async () => {
+      await service.updateCustomerLanguageEvidence('cust1', 'EN', 'OK');
+
+      expect(prisma.customer.findUnique).not.toHaveBeenCalled();
+    });
   });
 });

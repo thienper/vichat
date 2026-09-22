@@ -26,6 +26,8 @@ import { SlaService } from '../sla/sla.service';
 import { AiEngineService } from '../ai/engine/ai-engine.service';
 import { AiRateLimiterService } from '../ai/engine/ai-rate-limiter.service';
 import { PushService } from '../push/push.service';
+import { DeepLTranslationProvider } from '../translation/deepl-translation.provider';
+import { TranslationService } from '../translation/translation.service';
 import {
   OUTBOUND_SEND_QUEUE,
   OUTBOUND_JOB,
@@ -80,6 +82,10 @@ export class InboxService {
     private readonly aiRateLimiter: AiRateLimiterService,
     @Inject(forwardRef(() => PushService))
     private readonly pushService: PushService,
+    @Inject(forwardRef(() => DeepLTranslationProvider))
+    private readonly deeplProvider: DeepLTranslationProvider,
+    @Inject(forwardRef(() => TranslationService))
+    private readonly translationService: TranslationService,
   ) { }
 
   /**
@@ -1313,6 +1319,14 @@ export class InboxService {
     // Tự động kích hoạt Trợ lý AI (L1 Gợi ý / L2 Tự động trả lời) qua cơ chế Debounce gom tin nhắn
     if (direction === 'inbound' && !isGroup && content) {
       this.handleInboundAiDebounced(tenantId, channel, conversation, content);
+    }
+
+    // Auto-detect ngôn ngữ khách hàng khi nhận tin inbound text (chat 1-on-1)
+    // Fire-and-forget: không block flow nhận tin chính, lỗi chỉ log warning.
+    if (direction === 'inbound' && !isGroup && content && contentType === 'text' && conversation.customerId) {
+      this.autoDetectCustomerLanguage(tenantId, conversation.customerId, content).catch(
+        (err: Error) => this.logger.warn(`Auto language detection failed: ${err.message}`),
+      );
     }
 
     // Gửi Web Push Notification khi có tin nhắn mới từ khách hàng
@@ -2793,5 +2807,73 @@ export class InboxService {
     });
 
     return updated;
+  }
+
+  // ── Auto-detect ngôn ngữ khách hàng từ tin nhắn inbound ────────────────────
+
+  /**
+   * Tự động nhận diện ngôn ngữ khách hàng từ nội dung tin nhắn inbound.
+   * Gọi DeepL translate → VI (không truyền sourceLang) để lấy detectedSourceLanguage.
+   * Fire-and-forget — không block flow nhận tin chính.
+   *
+   * Chỉ chạy khi:
+   * - Customer chưa bị lock MANUAL và chưa được promote AUTO
+   * - Tin nhắn đủ dài (>= 8 ký tự) và có ngữ nghĩa thực
+   */
+  private async autoDetectCustomerLanguage(
+    tenantId: string,
+    customerId: string,
+    messageText: string,
+  ): Promise<void> {
+    const cleanText = messageText.trim();
+    // Bỏ qua tin quá ngắn hoặc không có ngữ nghĩa để detect chính xác
+    if (cleanText.length < 8) return;
+    if (/^(ok|yes|no|hi|hello|alo|bye|thanks|cảm ơn|dạ|vâng)$/i.test(cleanText)) return;
+    if (/^(http|https|www|\d+)/i.test(cleanText)) return;
+
+    // Chỉ detect khi customer chưa có ngôn ngữ xác nhận (UNKNOWN hoặc AUTO_DETECTING)
+    // MANUAL = nhân viên đã chốt, AUTO = đã promote đủ evidence → không ghi đè
+    const customer = await this.prisma.customer.findUnique({
+      where: { id: customerId },
+      select: { languageSource: true },
+    });
+    if (!customer) return;
+    if (customer.languageSource === 'MANUAL' || customer.languageSource === 'AUTO') return;
+
+    try {
+      // Gọi DeepL translate text → VI để nhận detectedSourceLanguage (không tốn thêm)
+      const result = await this.deeplProvider.translate([cleanText], 'VI');
+      const detected = result.translations[0]?.detectedSourceLanguage?.toUpperCase();
+      if (!detected) return;
+
+      // Delegate cho TranslationService để tích lũy evidence + promote khi đủ 2+ tin nhất quán
+      await this.translationService.updateCustomerLanguageEvidence(customerId, detected, cleanText);
+
+      // Đọc lại customer sau update để lấy trạng thái mới nhất
+      const updatedCustomer = await this.prisma.customer.findUnique({
+        where: { id: customerId },
+        select: {
+          preferredLanguage: true,
+          autoDetectedLanguage: true,
+          languageSource: true,
+          languageConfidence: true,
+        },
+      });
+
+      if (updatedCustomer) {
+        // Emit WebSocket event để frontend cập nhật nhãn ngôn ngữ realtime
+        this.inboxGateway.emitCustomerLanguageUpdated(tenantId, {
+          customerId,
+          autoDetectedLanguage: updatedCustomer.autoDetectedLanguage || detected,
+          preferredLanguage: updatedCustomer.preferredLanguage || null,
+          languageSource: updatedCustomer.languageSource,
+          languageConfidence: updatedCustomer.languageConfidence || null,
+        });
+      }
+
+      this.logger.log(`Auto-detected language for customer ${customerId}: ${detected} (source=${updatedCustomer?.languageSource})`);
+    } catch (err: any) {
+      this.logger.warn(`DeepL language detection failed for customer ${customerId}: ${err.message}`);
+    }
   }
 }

@@ -13,6 +13,7 @@ import { SlaModule } from '../sla/sla.module';
 import { AiModule } from '../ai/ai.module';
 import { RateLimitModule } from '../rate-limit/rate-limit.module';
 import { PushModule } from '../push/push.module';
+import { TranslationModule } from '../translation/translation.module';
 import { R2Service } from '../../infra/r2.service';
 import { MediaSignService } from '../../infra/media-sign.service';
 
@@ -38,6 +39,7 @@ import { MediaSignService } from '../../infra/media-sign.service';
     // (handleSendBroadcast throw RateLimitError khi checkCanSend denied).
     // Direct import OK vì RateLimitModule không import InboxModule (no circular).
     RateLimitModule,
+    forwardRef(() => TranslationModule),
   ],
   controllers: [InboxController],
   providers: [

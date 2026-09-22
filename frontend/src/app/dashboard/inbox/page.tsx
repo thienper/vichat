@@ -1318,6 +1318,31 @@ export default function InboxPage() {
       }
     };
 
+    // Xử lý cập nhật ngôn ngữ khách hàng realtime (auto-detected từ tin inbound)
+    const handleCustomerLanguageUpdated = (data: {
+      customerId: string;
+      autoDetectedLanguage: string;
+      preferredLanguage: string | null;
+      languageSource: string;
+      languageConfidence: number | null;
+    }) => {
+      setConversations((prev) =>
+        prev.map((conv) =>
+          conv.customer?.id === data.customerId
+            ? {
+                ...conv,
+                customer: {
+                  ...conv.customer,
+                  autoDetectedLanguage: data.autoDetectedLanguage,
+                  preferredLanguage: data.preferredLanguage ?? conv.customer.preferredLanguage,
+                  languageSource: data.languageSource,
+                },
+              }
+            : conv,
+        ),
+      );
+    };
+
     socket.on('new_message', handleNewMessage);
     socket.on('conversation_updated', handleConversationUpdated);
     socket.on('conversation_assigned', handleConversationAssigned);
@@ -1329,6 +1354,7 @@ export default function InboxPage() {
     socket.on('ai_suggestion', handleAiSuggestion);
     socket.on('conversation_typing', handleTyping);
     socket.on('message_translation_updated', handleMessageTranslationUpdated);
+    socket.on('customer_language_updated', handleCustomerLanguageUpdated);
 
     return () => {
       if (syncTimer) clearTimeout(syncTimer);
@@ -1343,6 +1369,7 @@ export default function InboxPage() {
       socket.off('ai_suggestion', handleAiSuggestion);
       socket.off('conversation_typing', handleTyping);
       socket.off('message_translation_updated', handleMessageTranslationUpdated);
+      socket.off('customer_language_updated', handleCustomerLanguageUpdated);
     };
   }, [selectedConvId, scrollToBottom, loadConversations, fetchScheduledMessages, currentRole]);
 

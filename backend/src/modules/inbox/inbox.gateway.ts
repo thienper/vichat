@@ -317,6 +317,23 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   /**
+   * Phát sự kiện cập nhật ngôn ngữ khách hàng (auto-detected từ tin nhắn inbound).
+   * FE lắng nghe để cập nhật nhãn ngôn ngữ realtime trên UI inbox.
+   */
+  emitCustomerLanguageUpdated(
+    tenantId: string,
+    data: {
+      customerId: string;
+      autoDetectedLanguage: string;
+      preferredLanguage: string | null;
+      languageSource: string;
+      languageConfidence: number | null;
+    },
+  ): void {
+    this.server.to(`tenant:${tenantId}`).emit('customer_language_updated', data);
+  }
+
+  /**
    * Phát sự kiện gợi ý câu trả lời AI (L1) hoặc thông báo AI Handover
    */
   emitAiSuggestion(tenantId: string, data: Record<string, unknown>): void {

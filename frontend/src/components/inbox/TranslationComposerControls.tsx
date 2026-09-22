@@ -37,9 +37,12 @@ export function TranslationComposerControls({
   // Khách hàng là người Việt hoặc chưa xác định ngôn ngữ ngoại quốc -> mặc định Tiếng Việt
   const isCustomerVietnamese = !rawTargetLang || rawTargetLang === 'VI';
   const effectiveTargetLang = isCustomerVietnamese ? 'VI' : rawTargetLang;
+  const isAutoDetecting = languageSource === 'AUTO_DETECTING';
   const targetLangName = isCustomerVietnamese
     ? 'Tiếng Việt (Mặc định)'
-    : getLanguageName(effectiveTargetLang);
+    : isAutoDetecting
+      ? `${getLanguageName(effectiveTargetLang)} (Đang xác nhận)`
+      : getLanguageName(effectiveTargetLang);
 
   // Tự động chuyển về 'original' nếu khách hàng là tiếng Việt
   React.useEffect(() => {

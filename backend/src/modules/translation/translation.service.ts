@@ -336,7 +336,15 @@ export class TranslationService {
                 languageSource: 'AUTO',
                 languageConfidence: 0.9,
               }
-            : {}),
+            : normalizedDetected !== 'VI'
+              ? {
+                  // Ngôn ngữ khác VI được phát hiện nhưng chưa đủ evidence (< 2 tin nhất quán)
+                  // → đánh dấu AUTO_DETECTING để frontend hiển thị trạng thái "Đang xác nhận"
+                  // và sử dụng autoDetectedLanguage thay vì mặc định Tiếng Việt.
+                  languageSource: 'AUTO_DETECTING',
+                  languageConfidence: 0.5,
+                }
+              : {}),
         },
       });
     } catch (err) {
