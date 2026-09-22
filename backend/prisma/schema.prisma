@@ -385,6 +385,13 @@ model Message {
   readAt           DateTime? // Lần đầu platform xác nhận read
   createdAt        DateTime      @default(now())
 
+  // Dịch tin nhắn đa ngôn ngữ (Phase 0-3)
+  translations             MessageTranslation[]
+  originalContent          String?           @db.Text
+  outboundTranslationMode  String?           // ORIGINAL | TRANSLATED
+  outboundTranslationStatus String?          // PENDING | COMPLETED | FAILED
+  targetLanguage           String?
+
   @@index([conversationId, createdAt])
   @@index([tenantId])
   @@index([tenantId, remoteId])
@@ -403,6 +410,44 @@ enum MessageStatus {
   delivered
   read
   failed
+}
+
+// ── Dịch tin nhắn đa ngôn ngữ (Translation) ──
+
+model MessageTranslation {
+  id                        String            @id @default(uuid())
+  tenantId                  String
+  messageId                 String
+  message                   Message           @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  provider                  String            @default("DEEPL")
+  targetLanguage            String            // e.g. VI, EN, JA
+  detectedSourceLanguage    String?
+  sourceContentHash         String            // sha256 of source content
+  translationProfileVersion Int               @default(1)
+  translatedContent         String?           @db.Text
+  status                    TranslationStatus @default(PENDING)
+  attemptCount              Int               @default(0)
+  retryAt                   DateTime?
+  errorCode                 String?
+  billedCharacters          Int?
+  modelTypeUsed             String?
+  translatedAt              DateTime?
+  createdAt                 DateTime          @default(now())
+  updatedAt                 DateTime          @updatedAt
+
+  @@unique([messageId, targetLanguage, sourceContentHash, translationProfileVersion])
+  @@index([tenantId, status, createdAt])
+  @@index([messageId])
+}
+
+enum TranslationStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  SKIPPED
+  RETRYABLE_FAILED
+  FINAL_FAILED
+  UNKNOWN
 }
 
 // ── Assignment History (P0 giao việc) ────────
@@ -483,6 +528,14 @@ model Customer {
   conversations      Conversation[]
   tasks              Task[]
   orders             Order[]
+  // Multi-language communication profile (Phase 2)
+  preferredLanguage    String?
+  autoDetectedLanguage String?
+  languageSource       String                @default("UNKNOWN") // UNKNOWN | AUTO | MANUAL
+  languageEvidenceCount Int                  @default(0)
+  languageConfidence   Float?
+  languageDetectedAt   DateTime?
+  countryCode          String?
 
   // Chặn duplicate Customer cho cùng 1 người trên cùng platform — cùng lý do với
   // Conversation ở trên (race condition trong receiveInboundMessage()).

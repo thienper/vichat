@@ -1,4 +1,9 @@
 import { ApiService } from './api.service';
+import type {
+  MessageTranslationItem,
+  CreateTranslationJobsResponse,
+  PreviewTranslationResponse,
+} from '@/types/translation';
 
 export interface CustomerItem {
   id: string;
@@ -10,6 +15,11 @@ export interface CustomerItem {
   pipelineStage?: string;
   /** P2 (Gộp khách hàng đa kênh) — số lần khách khác đã gộp vào khách này. */
   mergedCount?: number;
+  preferredLanguage?: string | null;
+  autoDetectedLanguage?: string | null;
+  languageSource?: string | null;
+  languageEvidenceCount?: number;
+  countryCode?: string | null;
 }
 
 export interface AssigneeInfo {
@@ -106,6 +116,13 @@ export interface MessageItem {
    * - 'failed': retry exhausted hoặc non-retryable error.
    */
   status?: 'sending' | 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
+  /**
+   * Bản dịch đa ngôn ngữ
+   */
+  translation?: MessageTranslationItem | null;
+  originalContent?: string | null;
+  outboundTranslationMode?: string | null;
+  outboundTranslationStatus?: string | null;
 }
 
 export class FrontendInboxService {
@@ -188,16 +205,18 @@ export class FrontendInboxService {
   }
 
   /**
-   * Lấy danh sách tin nhắn của 1 hội thoại (có phân trang limit & cursor before)
+   * Lấy danh sách tin nhắn của 1 hội thoại (có phân trang limit & cursor before, kèm translationTarget)
    */
   static async getMessages(
     conversationId: string,
     limit: number = 20,
     before?: string,
+    translationTarget: string = 'VI',
   ): Promise<{ messages: MessageItem[]; hasMore: boolean }> {
     try {
       const params = new URLSearchParams({ limit: String(limit) });
       if (before) params.append('before', before);
+      if (translationTarget) params.append('translationTarget', translationTarget);
       return await ApiService.get<{ messages: MessageItem[]; hasMore: boolean }>(
         `/inbox/messages/${conversationId}?${params.toString()}`,
       );
@@ -208,7 +227,40 @@ export class FrontendInboxService {
   }
 
   /**
-   * Gửi tin nhắn phản hồi tới khách hàng
+   * Gửi danh sách messageIds cần dịch theo viewport (batch 5-10 tin)
+   */
+  static async createTranslationJobs(
+    conversationId: string,
+    messageIds: string[],
+    targetLanguage: string = 'VI',
+  ): Promise<CreateTranslationJobsResponse> {
+    return ApiService.post<CreateTranslationJobsResponse>(
+      `/inbox/conversations/${conversationId}/translation-jobs`,
+      {
+        messageIds,
+        targetLanguage,
+        priority: 'viewport',
+      },
+    );
+  }
+
+  /**
+   * Xem trước bản dịch cho tin nhắn outbound đang soạn thảo
+   */
+  static async previewTranslation(
+    text: string,
+    targetLanguage: string,
+    sourceLanguage?: string,
+  ): Promise<PreviewTranslationResponse> {
+    return ApiService.post<PreviewTranslationResponse>('/inbox/translation/preview', {
+      text,
+      targetLanguage,
+      sourceLanguage,
+    });
+  }
+
+  /**
+   * Gửi tin nhắn phản hồi tới khách hàng (hỗ trợ sendMode 'original' | 'translated')
    */
   static async sendMessage(
     conversationId: string,
@@ -217,6 +269,8 @@ export class FrontendInboxService {
     contentType?: string,
     metadata?: Record<string, any>,
     isAiGenerated?: boolean,
+    sendMode?: 'original' | 'translated',
+    targetLanguage?: string,
   ): Promise<MessageItem> {
     return ApiService.post<MessageItem>('/inbox/messages/send', {
       conversationId,
@@ -225,6 +279,8 @@ export class FrontendInboxService {
       contentType,
       metadata,
       isAiGenerated,
+      sendMode: sendMode || 'original',
+      targetLanguage,
     });
   }
 

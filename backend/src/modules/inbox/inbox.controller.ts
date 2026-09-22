@@ -227,6 +227,7 @@ export class InboxController {
     @Param('conversationId') conversationId: string,
     @Query('limit') limit?: string,
     @Query('before') before?: string,
+    @Query('translationTarget') translationTarget?: string,
   ): Promise<{ messages: MessageResponseDto[]; hasMore: boolean }> {
     const tenantId = await this.getTenantId(req);
     const accessibleChannelIds = await this.getAccessibleChannelIds(req);
@@ -238,6 +239,7 @@ export class InboxController {
       accessibleChannelIds ?? undefined,
       take,
       before,
+      translationTarget || 'VI',
     );
   }
 

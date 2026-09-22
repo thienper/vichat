@@ -37,6 +37,7 @@ import { ReminderModule } from './modules/reminder/reminder.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { TicketModule } from './modules/ticket/ticket.module';
 import { PushModule } from './modules/push/push.module';
+import { TranslationModule } from './modules/translation/translation.module';
 
 import { ScheduleModule } from '@nestjs/schedule';
 import { ScheduledMessageModule } from './modules/scheduled-message/scheduled-message.module';
@@ -88,6 +89,8 @@ import { QueueModule } from './infra/queue/queue.module';
     TicketModule,
     AdminModule,
     PushModule,
+    // Dịch tin nhắn đa ngôn ngữ (DeepL & BullMQ)
+    TranslationModule,
     // BullMQ wiring (webhook-ingest,
     // outbound-send queues). Feature flag BULLMQ_ENABLED=false để fallback cũ.
     QueueModule.forRootAsync(),

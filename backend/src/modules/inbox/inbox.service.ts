@@ -26,7 +26,12 @@ import { SlaService } from '../sla/sla.service';
 import { AiEngineService } from '../ai/engine/ai-engine.service';
 import { AiRateLimiterService } from '../ai/engine/ai-rate-limiter.service';
 import { PushService } from '../push/push.service';
-import { OUTBOUND_SEND_QUEUE, OUTBOUND_JOB } from '../../infra/queue/queue.constants';
+import {
+  OUTBOUND_SEND_QUEUE,
+  OUTBOUND_JOB,
+  MESSAGE_TRANSLATION_QUEUE,
+  TRANSLATION_JOB,
+} from '../../infra/queue/queue.constants';
 
 // Giao việc: quá ngưỡng này trong khoảng thời gian ngắn → coi là "đá việc",
 // staff phải nhờ Manager/OrgAdmin xử lý thay vì tiếp tục tự chuyển.
@@ -59,6 +64,7 @@ export class InboxService {
      * (fallback về fire-and-forget inline cũ).
      */
     @InjectQueue(OUTBOUND_SEND_QUEUE) private readonly outboundQueue: Queue | undefined,
+    @InjectQueue(MESSAGE_TRANSLATION_QUEUE) private readonly translationQueue: Queue | undefined,
     @Inject(forwardRef(() => TagAssignService))
     private readonly tagAssignService: TagAssignService,
     @Inject(forwardRef(() => TagService))
@@ -469,6 +475,7 @@ export class InboxService {
     accessibleChannelIds?: AccessibleChannelIds,
     limit: number = 20,
     before?: string,
+    translationTarget: string = 'VI',
   ): Promise<{ messages: MessageResponseDto[]; hasMore: boolean }> {
     let where: any = { id: conversationId, tenantId };
     if (actor) {
@@ -533,6 +540,13 @@ export class InboxService {
       where: messageWhere,
       orderBy: { createdAt: 'desc' },
       take: limit + 1,
+      include: {
+        translations: {
+          where: { targetLanguage: translationTarget },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+      },
     });
 
     const hasMore = rawMessages.length > limit;
@@ -541,7 +555,7 @@ export class InboxService {
     // Đảo ngược lại theo thứ tự thời gian tăng dần (cũ đến mới) để render khung chat
     pageMessages.reverse();
 
-    const mappedMessages = pageMessages.map((m) => ({
+    const mappedMessages: MessageResponseDto[] = pageMessages.map((m) => ({
       id: m.id,
       tenantId: m.tenantId,
       conversationId: m.conversationId,
@@ -560,6 +574,21 @@ export class InboxService {
       reactions: m.reactions,
       replyToId: m.replyToId,
       forwardedFromId: m.forwardedFromId,
+      status: m.status,
+      error: m.error,
+      translation: m.translations?.[0]
+        ? {
+            id: m.translations[0].id,
+            targetLanguage: m.translations[0].targetLanguage,
+            detectedSourceLanguage: m.translations[0].detectedSourceLanguage,
+            translatedContent: m.translations[0].translatedContent,
+            status: m.translations[0].status,
+            errorCode: m.translations[0].errorCode,
+          }
+        : null,
+      originalContent: m.originalContent,
+      outboundTranslationMode: m.outboundTranslationMode,
+      outboundTranslationStatus: m.outboundTranslationStatus,
       createdAt: m.createdAt,
     }));
 
@@ -653,6 +682,18 @@ export class InboxService {
       }
     }
 
+    // Xác định target language nếu gửi bản dịch
+    let targetLang = dto.targetLanguage;
+    const isTranslatedMode = dto.sendMode === 'translated' && Boolean(dto.content);
+    if (isTranslatedMode && !targetLang && conversation.customerId) {
+      const cust = await this.prisma.customer.findUnique({
+        where: { id: conversation.customerId },
+        select: { preferredLanguage: true, autoDetectedLanguage: true },
+      });
+      targetLang = cust?.preferredLanguage || cust?.autoDetectedLanguage || 'EN';
+    }
+    if (isTranslatedMode && !targetLang) targetLang = 'EN';
+
     // Tạo message + cập nhật conversation trong 1 transaction — tránh trường hợp 1 trong 2
     // bước lỗi giữa chừng khiến Message và Conversation.lastMessageText/lastMessageAt lệch nhau.
     //
@@ -668,6 +709,10 @@ export class InboxService {
           contentType,
           content: dto.content || null,
           mediaUrl: dto.mediaUrl || null,
+          originalContent: isTranslatedMode ? dto.content : null,
+          outboundTranslationMode: isTranslatedMode ? 'TRANSLATED' : 'ORIGINAL',
+          outboundTranslationStatus: isTranslatedMode ? 'PENDING' : null,
+          targetLanguage: isTranslatedMode ? targetLang : null,
           metadata: dto.metadata ?? undefined,
           isAiGenerated: dto.isAiGenerated ?? false,
           aiPersonaVersion: dto.aiPersonaVersion ?? null,
@@ -707,6 +752,9 @@ export class InboxService {
       senderName: message.senderName,
       senderAvatar: message.senderAvatar,
       status: message.status,
+      originalContent: message.originalContent,
+      outboundTranslationMode: message.outboundTranslationMode,
+      outboundTranslationStatus: message.outboundTranslationStatus,
       error: (message as any).error ?? null,
       createdAt: message.createdAt,
     };
@@ -722,8 +770,29 @@ export class InboxService {
       unreadCount: 0,
     });
 
-    // Enqueue job để worker gửi qua platform API.
-    if (this.bullmqEnabled && this.outboundQueue) {
+    // Enqueue job xử lý: Nếu gửi bản dịch -> enqueue MESSAGE_TRANSLATION_QUEUE trước; nếu không -> gửi thẳng
+    if (isTranslatedMode) {
+      if (this.bullmqEnabled && this.translationQueue) {
+        await this.translationQueue.add(
+          TRANSLATION_JOB.TRANSLATE_OUTBOUND,
+          {
+            tenantId,
+            conversationId: conversation.id,
+            messageId: message.id,
+            originalContent: dto.content!,
+            targetLanguage: targetLang!,
+          },
+          {
+            jobId: `outbound-trans-${message.id}`,
+            attempts: 3,
+            backoff: { type: 'exponential', delay: 2000 },
+          },
+        );
+        this.logger.debug(
+          `[sendMessage] messageId=${message.id} enqueued to translation queue. Target: ${targetLang}`,
+        );
+      }
+    } else if (this.bullmqEnabled && this.outboundQueue) {
       await this.outboundQueue.add(
         OUTBOUND_JOB.SEND_MESSAGE,
         {

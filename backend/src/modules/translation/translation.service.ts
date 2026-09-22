@@ -1,0 +1,313 @@
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  ForbiddenException,
+  Inject,
+  forwardRef,
+} from '@nestjs/common';
+import * as crypto from 'crypto';
+import { Queue } from 'bull';
+import { InjectQueue } from '@nestjs/bull';
+import { PrismaService } from '../../infra/prisma.service';
+import { DeepLTranslationProvider } from './deepl-translation.provider';
+import {
+  MESSAGE_TRANSLATION_QUEUE,
+  TRANSLATION_JOB,
+} from '../../infra/queue/queue.constants';
+import {
+  CreateTranslationJobsDto,
+} from './dto/create-translation-jobs.dto';
+import {
+  CreateTranslationJobsResponseDto,
+  TranslationJobItemResultDto,
+} from './dto/translation-response.dto';
+import { PreviewTranslationDto } from './dto/preview-translation.dto';
+import { TranslationStatus } from '@prisma/client';
+
+export interface ActorScope {
+  id: string;
+  tenantId: string;
+  role: 'orgadmin' | 'manager' | 'staff';
+}
+
+export type AccessibleChannelIds = string[] | null;
+
+@Injectable()
+export class TranslationService {
+  private readonly logger = new Logger(TranslationService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly deeplProvider: DeepLTranslationProvider,
+    @InjectQueue(MESSAGE_TRANSLATION_QUEUE)
+    private readonly translationQueue: Queue,
+  ) {}
+
+  /**
+   * Tính SHA256 hash của nội dung tin nhắn để làm sourceContentHash.
+   */
+  computeContentHash(content: string): string {
+    return crypto.createHash('sha256').update(content.trim()).digest('hex');
+  }
+
+  /**
+   * Tạo batch translation jobs cho các tin nhắn trong viewport.
+   * Client chỉ gửi messageIds; backend tự phân quyền và lấy text từ DB để tránh lạm dụng.
+   */
+  async createTranslationJobs(
+    tenantId: string,
+    conversationId: string,
+    dto: CreateTranslationJobsDto,
+    actor?: ActorScope,
+    accessibleChannelIds?: AccessibleChannelIds,
+  ): Promise<CreateTranslationJobsResponseDto> {
+    const { messageIds, targetLanguage } = dto;
+
+    if (!messageIds || messageIds.length === 0) {
+      return { results: [] };
+    }
+
+    // 1. Phân quyền truy cập hội thoại
+    const conversation = await this.prisma.conversation.findFirst({
+      where: { id: conversationId, tenantId, isDeleted: false },
+      include: {
+        customer: {
+          select: {
+            id: true,
+            preferredLanguage: true,
+            languageSource: true,
+          },
+        },
+      },
+    });
+
+    if (!conversation) {
+      throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+    }
+
+    if (actor && actor.role === 'staff' && conversation.assignedUserId && conversation.assignedUserId !== actor.id) {
+      throw new ForbiddenException('Bạn không được phân công phụ trách cuộc hội thoại này');
+    }
+
+    if (accessibleChannelIds && accessibleChannelIds.length > 0 && !accessibleChannelIds.includes(conversation.channelId)) {
+      throw new ForbiddenException('Bạn không có quyền truy cập kênh này');
+    }
+
+    // 2. Lấy các Message hợp lệ từ DB theo messageIds
+    const messages = await this.prisma.message.findMany({
+      where: {
+        id: { in: messageIds },
+        conversationId,
+        tenantId,
+        direction: 'inbound',
+        contentType: 'text',
+        isRevoked: false,
+      },
+      include: {
+        translations: {
+          where: { targetLanguage },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+      },
+    });
+
+    const results: TranslationJobItemResultDto[] = [];
+    const customerPrefLang = conversation.customer?.preferredLanguage?.toUpperCase();
+    const isCustomerAlreadyVietnamese = customerPrefLang === 'VI' && targetLanguage.toUpperCase() === 'VI';
+
+    for (const msg of messages) {
+      const content = msg.content?.trim();
+      if (!content) {
+        results.push({ messageId: msg.id, status: 'SKIPPED', translation: null });
+        continue;
+      }
+
+      const existingTranslation = msg.translations[0];
+      const sourceHash = this.computeContentHash(content);
+
+      // Nếu đã có bản dịch COMPLETED với cùng sourceHash -> cache hit!
+      if (
+        existingTranslation &&
+        existingTranslation.sourceContentHash === sourceHash &&
+        existingTranslation.status === TranslationStatus.COMPLETED
+      ) {
+        results.push({
+          messageId: msg.id,
+          status: 'COMPLETED',
+          translation: {
+            id: existingTranslation.id,
+            messageId: msg.id,
+            targetLanguage: existingTranslation.targetLanguage,
+            detectedSourceLanguage: existingTranslation.detectedSourceLanguage,
+            translatedContent: existingTranslation.translatedContent,
+            status: existingTranslation.status,
+            errorCode: existingTranslation.errorCode,
+            createdAt: existingTranslation.createdAt,
+          },
+        });
+        continue;
+      }
+
+      // Khách đã xác nhận tiếng Việt -> không cần dịch sang tiếng Việt (tiết kiệm chi phí)
+      if (isCustomerAlreadyVietnamese) {
+        results.push({ messageId: msg.id, status: 'SKIPPED', translation: null });
+        continue;
+      }
+
+      // Upsert record MessageTranslation sang trạng thái PENDING
+      const translation = await this.prisma.messageTranslation.upsert({
+        where: {
+          messageId_targetLanguage_sourceContentHash_translationProfileVersion: {
+            messageId: msg.id,
+            targetLanguage,
+            sourceContentHash: sourceHash,
+            translationProfileVersion: 1,
+          },
+        },
+        create: {
+          tenantId,
+          messageId: msg.id,
+          targetLanguage,
+          sourceContentHash: sourceHash,
+          translationProfileVersion: 1,
+          status: TranslationStatus.PENDING,
+        },
+        update: {
+          status: TranslationStatus.PENDING,
+          errorCode: null,
+          attemptCount: 0,
+        },
+      });
+
+      // Enqueue job vào BullMQ với jobId idempotent
+      const jobId = `translation:${msg.id}:${targetLanguage}:${sourceHash}:1`;
+      await this.translationQueue.add(
+        TRANSLATION_JOB.TRANSLATE_INBOUND_BATCH,
+        {
+          tenantId,
+          conversationId,
+          customerId: conversation.customerId,
+          messageId: msg.id,
+          targetLanguage,
+          text: content,
+          sourceContentHash: sourceHash,
+          profileVersion: 1,
+        },
+        {
+          jobId,
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 2000 },
+          removeOnComplete: 1000,
+          removeOnFail: 5000,
+        },
+      );
+
+      results.push({
+        messageId: msg.id,
+        status: 'PENDING',
+        translation: {
+          id: translation.id,
+          messageId: msg.id,
+          targetLanguage: translation.targetLanguage,
+          detectedSourceLanguage: translation.detectedSourceLanguage,
+          translatedContent: translation.translatedContent,
+          status: translation.status,
+          errorCode: translation.errorCode,
+          createdAt: translation.createdAt,
+        },
+      });
+    }
+
+    return { results };
+  }
+
+  /**
+   * Xem trước bản dịch cho tin outbound mà nhân viên đang soạn.
+   */
+  async previewTranslation(dto: PreviewTranslationDto): Promise<{
+    translatedText: string;
+    detectedSourceLanguage?: string;
+  }> {
+    const result = await this.deeplProvider.translate(
+      [dto.text],
+      dto.targetLanguage,
+      dto.sourceLanguage,
+    );
+
+    const first = result.translations[0];
+    return {
+      translatedText: first?.text || dto.text,
+      detectedSourceLanguage: first?.detectedSourceLanguage,
+    };
+  }
+
+  /**
+   * Cập nhật hồ sơ ngôn ngữ tự động (Phase 2):
+   * - Chỉ nâng preferredLanguage AUTO sau ít nhất 2–3 tin đủ dài cho cùng kết quả.
+   * - Không tính 'ok', 'hi', emoji, URL, mã đơn, số điện thoại là bằng chứng.
+   * - MANUAL có ưu tiên tuyệt đối; auto detection không được ghi đè.
+   */
+  async updateCustomerLanguageEvidence(
+    customerId: string,
+    detectedLang: string,
+    messageText: string,
+  ): Promise<void> {
+    if (!customerId || !detectedLang) return;
+
+    // Lọc tin quá ngắn hoặc không có ngữ nghĩa
+    const cleanText = messageText.trim();
+    if (cleanText.length < 8) return;
+    if (/^(ok|yes|no|hi|hello|alo|bye|thanks|cảm ơn|dạ|vâng)$/i.test(cleanText)) return;
+    if (/^(http|https|www|\d+)/i.test(cleanText)) return;
+
+    try {
+      const customer = await this.prisma.customer.findUnique({
+        where: { id: customerId },
+        select: {
+          id: true,
+          preferredLanguage: true,
+          autoDetectedLanguage: true,
+          languageSource: true,
+          languageEvidenceCount: true,
+        },
+      });
+
+      if (!customer) return;
+
+      // Không ghi đè nếu nhân viên đã chốt MANUAL
+      if (customer.languageSource === 'MANUAL') {
+        return;
+      }
+
+      const normalizedDetected = detectedLang.toUpperCase();
+      const currentEvidenceCount = (customer.languageEvidenceCount || 0) + 1;
+
+      // Cùng ngôn ngữ đã nhận diện lần trước
+      const isConsistent = customer.autoDetectedLanguage === normalizedDetected;
+      const newEvidenceCount = isConsistent ? currentEvidenceCount : 1;
+
+      // Nâng preferredLanguage nếu có ít nhất 2 tin nhắn nhất quán
+      const shouldPromoteToPreferred = newEvidenceCount >= 2;
+
+      await this.prisma.customer.update({
+        where: { id: customerId },
+        data: {
+          autoDetectedLanguage: normalizedDetected,
+          languageEvidenceCount: newEvidenceCount,
+          languageDetectedAt: new Date(),
+          ...(shouldPromoteToPreferred
+            ? {
+                preferredLanguage: normalizedDetected,
+                languageSource: 'AUTO',
+                languageConfidence: 0.9,
+              }
+            : {}),
+        },
+      });
+    } catch (err) {
+      this.logger.warn(`Failed to update customer language evidence for ${customerId}:`, err);
+    }
+  }
+}

@@ -1,16 +1,13 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ZaloListenerService } from '../zalo-bridge/zalo-listener.service';
+import { ZaloListenerService, isImageUrl } from '../zalo-bridge/zalo-listener.service';
 import { PrismaService } from '../../../infra/prisma.service';
 import { R2Service } from '../../../infra/r2.service';
 import { MediaSignService } from '../../../infra/media-sign.service';
 import { ConfigService } from '@nestjs/config';
 import { InboxService } from '../../inbox/inbox.service';
-import { getQueueToken } from '@nestjs/bull';
-import { WEBHOOK_INGEST_QUEUE } from '../../../infra/queue/queue.constants';
-
 import { InboxGateway } from '../../inbox/inbox.gateway';
 
-describe('ZaloListenerService — Link vs Contact Message Disambiguation', () => {
+describe('ZaloListenerService — Link vs Contact vs Photo Disambiguation', () => {
   let service: ZaloListenerService;
   let mockInboxService: any;
   let mockInboxGateway: any;
@@ -57,15 +54,53 @@ describe('ZaloListenerService — Link vs Contact Message Disambiguation', () =>
     service = module.get<ZaloListenerService>(ZaloListenerService);
   });
 
-  it('phân loại đúng tin nhắn chia sẻ bài viết / link Facebook thành contentType = "link"', async () => {
-    const channel = {
-      id: 'ch-zalo-1',
-      tenantId: 'tenant-1',
-      name: 'ViChat Shop',
-      uid: 'zalo_shop_uid',
-      avatarUrl: 'https://avatar.talk.zdn.vn/shop.jpg',
+  it('phân loại đúng tin nhắn hình ảnh Zalo (chat.photo / cdn *.zdn.vn) thành contentType = "image" và KHÔNG bị lẫn sang link', () => {
+    const photoPayload = {
+      msgType: 'chat.photo',
+      content: {
+        href: 'https://f120-zpc.zdn.vn/6907003088108083069/5cb5a313bbe43bba62f5.jpg',
+        thumb: 'https://f120-zpc.zdn.vn/6907003088108083069/5cb5a313bbe43bba62f5_thumb.jpg',
+        title: '[Hình ảnh]',
+        description: '',
+      },
     };
 
+    const msgType = String(photoPayload.msgType).toLowerCase();
+    const rawContent: Record<string, any> = photoPayload.content;
+
+    const isPhoto = Boolean(
+      msgType.includes('photo') ||
+      msgType.includes('image') ||
+      msgType === '2' ||
+      (rawContent && typeof rawContent === 'object' && (
+        isImageUrl(rawContent?.href) ||
+        isImageUrl(rawContent?.url) ||
+        isImageUrl(rawContent?.thumb)
+      )) ||
+      (typeof rawContent === 'string' && isImageUrl(rawContent))
+    );
+
+    const isLink = Boolean(
+      rawContent?.action === 'recommened.link' ||
+      rawContent?.action === 'recommend.link' ||
+      msgType.includes('link') ||
+      msgType.includes('share.link') ||
+      (rawContent &&
+        typeof rawContent === 'object' &&
+        (rawContent.href || (rawContent.url && !rawContent.phone && !rawContent.qrCodeUrl && !rawContent.stickerId && !rawContent.fileSize)) &&
+        rawContent.action !== 'recommened.user' &&
+        rawContent.action !== 'recommend.user' &&
+        !rawContent.phone &&
+        !rawContent.phoneNum &&
+        !isImageUrl(rawContent.href || rawContent.url))
+    );
+
+    expect(isImageUrl(rawContent.href)).toBe(true);
+    expect(isPhoto).toBe(true);
+    expect(isLink).toBe(false);
+  });
+
+  it('phân loại đúng tin nhắn chia sẻ bài viết / link Facebook thành contentType = "link"', async () => {
     const zaloLinkPayload = {
       msgType: 'chat.recommended',
       content: JSON.stringify({
@@ -78,20 +113,23 @@ describe('ZaloListenerService — Link vs Contact Message Disambiguation', () =>
       }),
     };
 
-    const msg = {
-      data: zaloLinkPayload,
-      threadId: '987654321',
-      isSelf: false,
-    };
-
-    // Trigger private helper logic via mock simulation
     let rawContent: any = zaloLinkPayload.content;
     if (typeof rawContent === 'string' && rawContent.trim().startsWith('{')) {
       rawContent = JSON.parse(rawContent);
     }
 
     const msgType = String(zaloLinkPayload.msgType).toLowerCase();
-    const isLink =
+    const isPhoto = Boolean(
+      msgType.includes('photo') ||
+      msgType.includes('image') ||
+      msgType === '2' ||
+      (rawContent && typeof rawContent === 'object' && (
+        isImageUrl(rawContent?.href) ||
+        isImageUrl(rawContent?.url)
+      ))
+    );
+
+    const isLink = Boolean(
       rawContent?.action === 'recommened.link' ||
       rawContent?.action === 'recommend.link' ||
       msgType.includes('link') ||
@@ -102,8 +140,11 @@ describe('ZaloListenerService — Link vs Contact Message Disambiguation', () =>
         rawContent.action !== 'recommened.user' &&
         rawContent.action !== 'recommend.user' &&
         !rawContent.phone &&
-        !rawContent.phoneNum);
+        !rawContent.phoneNum &&
+        !isImageUrl(rawContent.href || rawContent.url))
+    );
 
+    expect(isPhoto).toBe(false);
     expect(isLink).toBe(true);
     expect(rawContent.href).toBe('https://www.facebook.com/share/p/19TZcZpdiC/');
   });
@@ -137,7 +178,8 @@ describe('ZaloListenerService — Link vs Contact Message Disambiguation', () =>
         rawContent.action !== 'recommened.user' &&
         rawContent.action !== 'recommend.user' &&
         !rawContent.phone &&
-        !rawContent.phoneNum),
+        !rawContent.phoneNum &&
+        !isImageUrl(rawContent.href || rawContent.url)),
     );
 
     const isContact = Boolean(
@@ -156,5 +198,22 @@ describe('ZaloListenerService — Link vs Contact Message Disambiguation', () =>
     expect(isLink).toBe(false);
     expect(isContact).toBe(true);
     expect(rawContent.phone).toBe('0987654321');
+  });
+
+  it('nhận diện và bỏ qua echo media khi VieChat vừa gửi media qua bridge', () => {
+    const channelId = 'ch-1';
+    const threadId = 'user_123456';
+    const r2Url = 'https://api.vichat.vn/api/v1/inbox/media/inbox/17260000_photo.jpg';
+
+    // 1. Ghi nhận VieChat vừa gửi media
+    service.markViechatSent(channelId, threadId, '', r2Url);
+
+    // 2. Kiểm tra echo cho media tại thread đó
+    const isEcho = service.isViechatEchoForMedia(channelId, threadId);
+    expect(isEcho).toBe(true);
+
+    // 3. Lần thứ 2 gọi lại (đã consume) -> không còn là echo nữa
+    const isSecondEcho = service.isViechatEchoForMedia(channelId, threadId);
+    expect(isSecondEcho).toBe(false);
   });
 });

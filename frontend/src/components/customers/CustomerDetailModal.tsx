@@ -30,6 +30,8 @@ import {
   Save,
   MessageCircle,
   Cake,
+  Globe,
+  Lock,
 } from 'lucide-react';
 import {
   CustomerService,
@@ -37,6 +39,7 @@ import {
   CustomerNoteItem,
   MergeLogItem,
 } from '@/services/customer.service';
+import { SUPPORTED_LANGUAGES } from '@/types/translation';
 import { useTagCache } from '@/components/tags/useTagCache';
 import type { TagSummary } from '@/types/tag';
 import { cn } from '@/lib/utils';
@@ -152,6 +155,11 @@ export function CustomerDetailModal({
   const [merging, setMerging] = useState<string | null>(null);
   const [undoingLogId, setUndoingLogId] = useState<string | null>(null);
 
+  // Multi-language profile state
+  const [editPreferredLanguage, setEditPreferredLanguage] = useState<string>('');
+  const [languageSource, setLanguageSource] = useState<string>('UNKNOWN');
+  const [autoDetectedLanguage, setAutoDetectedLanguage] = useState<string>('');
+
   // Nạp dữ liệu chi tiết khi mở modal
   useEffect(() => {
     if (!isOpen || !customer) {
@@ -163,6 +171,9 @@ export function CustomerDetailModal({
       setNewNoteText('');
       setDuplicateCandidates([]);
       setMergeHistory([]);
+      setEditPreferredLanguage('');
+      setLanguageSource('UNKNOWN');
+      setAutoDetectedLanguage('');
       return;
     }
 
@@ -172,6 +183,9 @@ export function CustomerDetailModal({
     setEditTags(customer.tagIds || []);
     setDetailNotes(customer.notes || []);
     setNewNoteText('');
+    setEditPreferredLanguage(customer.preferredLanguage || '');
+    setLanguageSource(customer.languageSource || 'UNKNOWN');
+    setAutoDetectedLanguage(customer.autoDetectedLanguage || '');
 
     if (customer.id) {
       let cancelled = false;
@@ -185,6 +199,9 @@ export function CustomerDetailModal({
             }
             if (detail.tagIds) setEditTags(detail.tagIds);
             if (detail.notes) setDetailNotes(detail.notes);
+            if (detail.preferredLanguage !== undefined) setEditPreferredLanguage(detail.preferredLanguage || '');
+            if (detail.languageSource !== undefined) setLanguageSource(detail.languageSource || 'UNKNOWN');
+            if (detail.autoDetectedLanguage !== undefined) setAutoDetectedLanguage(detail.autoDetectedLanguage || '');
           }
         })
         .catch(() => undefined);
@@ -296,6 +313,8 @@ export function CustomerDetailModal({
           dateOfBirth: editDateOfBirth || null,
           tagIds: editTags,
           tags: editTags,
+          preferredLanguage: editPreferredLanguage || null,
+          languageSource: editPreferredLanguage ? 'MANUAL' : 'UNKNOWN',
         });
       }
 
@@ -308,6 +327,8 @@ export function CustomerDetailModal({
           dateOfBirth: editDateOfBirth || null,
           tagIds: editTags,
           notes: detailNotes,
+          preferredLanguage: editPreferredLanguage || null,
+          languageSource: editPreferredLanguage ? 'MANUAL' : 'UNKNOWN',
         },
         editTags,
       );
@@ -394,6 +415,41 @@ export function CustomerDetailModal({
                 onChange={(e) => setEditDateOfBirth(e.target.value)}
                 className="text-xs h-9"
               />
+            </div>
+          </div>
+
+          {/* Form Row: Language & Communication Profile */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <Globe className="w-3.5 h-3.5 text-primary-500" /> Ngôn ngữ giao tiếp ưa thích:
+                </span>
+                {languageSource === 'MANUAL' ? (
+                  <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
+                    <Lock className="w-2.5 h-2.5" /> Đã xác nhận thủ công
+                  </span>
+                ) : autoDetectedLanguage ? (
+                  <span className="text-[10px] text-slate-500 italic bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full">
+                    Tự nhận diện ({autoDetectedLanguage})
+                  </span>
+                ) : null}
+              </Label>
+              <select
+                value={editPreferredLanguage}
+                onChange={(e) => {
+                  setEditPreferredLanguage(e.target.value);
+                  setLanguageSource('MANUAL');
+                }}
+                className="w-full text-xs h-9 px-3 rounded-md border border-input bg-background font-medium focus:ring-1 focus:ring-primary-500 outline-none cursor-pointer"
+              >
+                <option value="">-- Mặc định (Tự nhận diện theo tin nhắn) --</option>
+                {SUPPORTED_LANGUAGES.map((lang) => (
+                  <option key={lang.code} value={lang.code}>
+                    {lang.flag} {lang.label}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 

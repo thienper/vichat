@@ -473,6 +473,12 @@ export class CustomerService {
         ...(dto.dateOfBirth !== undefined && {
           dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : null,
         }),
+        ...(dto.preferredLanguage !== undefined && {
+          preferredLanguage: dto.preferredLanguage,
+          languageSource: dto.languageSource || 'MANUAL',
+        }),
+        ...(dto.languageSource !== undefined && { languageSource: dto.languageSource }),
+        ...(dto.countryCode !== undefined && { countryCode: dto.countryCode }),
       },
       include: {
         tags: { include: { tag: true } },
