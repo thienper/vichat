@@ -48,6 +48,11 @@ export interface Customer {
   groups?: { id: string; name: string }[];
   /** P2 (Gộp khách hàng đa kênh) — số lần khách khác đã gộp vào khách này. */
   mergedCount?: number;
+  preferredLanguage?: string | null;
+  autoDetectedLanguage?: string | null;
+  languageSource?: string | null;
+  languageEvidenceCount?: number;
+  countryCode?: string | null;
 }
 
 export interface GetCustomersResponse {
@@ -135,6 +140,9 @@ export class CustomerService {
       estimatedValue?: number;
       tags?: number[] | string[];
       tagIds?: number[];
+      preferredLanguage?: string | null;
+      languageSource?: string | null;
+      countryCode?: string | null;
     },
   ): Promise<Customer> {
     return ApiService.patch<Customer>(`/customer/${id}`, dto);

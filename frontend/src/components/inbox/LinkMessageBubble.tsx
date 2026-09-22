@@ -53,6 +53,19 @@ export const FormattedMessageText: React.FC<{
   );
 };
 
+/**
+ * Helper nhận diện URL có phải là hình ảnh hay không
+ */
+export const isImageUrl = (url?: string | null): boolean => {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return false;
+  const cleanUrl = trimmed.split('?')[0].split('#')[0].toLowerCase();
+  if (/\.(jpg|jpeg|png|gif|webp|bmp|heic|heif|svg)$/i.test(cleanUrl)) return true;
+  if (/zpc\.zdn\.vn/i.test(trimmed) || /photo.*\.zdn\.vn/i.test(trimmed) || /avatar.*\.zdn\.vn/i.test(trimmed)) return true;
+  return false;
+};
+
 export const LinkMessageBubble: React.FC<LinkMessageBubbleProps> = ({
   content,
   mediaUrl,
@@ -72,6 +85,37 @@ export const LinkMessageBubble: React.FC<LinkMessageBubbleProps> = ({
     if (urlMatch) {
       href = urlMatch[0].startsWith('www.') ? `https://${urlMatch[0]}` : urlMatch[0];
     }
+  }
+
+  // Fallback an toàn: Nếu link hoặc content trỏ tới ảnh trực tiếp (tin nhắn ảnh cũ bị parse nhầm thành link),
+  // render dưới dạng Ảnh chuẩn mực để không bị bung Rich Preview Card rác
+  const targetImageUrl = (isImageUrl(href) ? href : null) || (isImageUrl(cleanContent) ? cleanContent : null) || (isImageUrl(mediaUrl) ? mediaUrl : null);
+  if (targetImageUrl) {
+    return (
+      <div className="flex flex-col gap-1.5 max-w-sm w-fit select-none">
+        <img
+          src={targetImageUrl}
+          alt="Hình ảnh"
+          className="max-w-xs max-h-60 rounded-2xl object-cover border border-slate-200 dark:border-slate-700 shadow-xs cursor-pointer hover:opacity-95 transition"
+          onClick={() => {
+            if (typeof window !== 'undefined') {
+              window.open(targetImageUrl, '_blank');
+            }
+          }}
+        />
+        {cleanContent && !isImageUrl(cleanContent) && cleanContent !== targetImageUrl && (
+          <div
+            className={`px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line break-words w-fit max-w-full shadow-2xs ${
+              isOutbound
+                ? 'bg-primary-600 text-white rounded-br-xs font-normal'
+                : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200/80 dark:border-slate-700 rounded-bl-xs font-normal'
+            }`}
+          >
+            <FormattedMessageText text={cleanContent} isOutbound={isOutbound} />
+          </div>
+        )}
+      </div>
+    );
   }
 
   const title = metadata?.title || '';

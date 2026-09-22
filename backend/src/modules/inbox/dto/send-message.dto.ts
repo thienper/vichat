@@ -27,5 +27,19 @@ export class SendMessageDto {
   @IsString()
   @IsOptional()
   aiPersonaVersion?: string;
+
+  /**
+   * Chế độ gửi: 'original' (nguyên văn tiếng Việt) hoặc 'translated' (dịch sang ngôn ngữ của khách)
+   */
+  @IsString()
+  @IsOptional()
+  sendMode?: 'original' | 'translated';
+
+  /**
+   * Ngôn ngữ đích tùy chọn khi gửi bản dịch (nếu không có sẽ lấy theo Customer.preferredLanguage)
+   */
+  @IsString()
+  @IsOptional()
+  targetLanguage?: string;
 }
 

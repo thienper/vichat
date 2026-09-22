@@ -38,4 +38,16 @@ export class UpdateCustomerDto {
   @IsOptional()
   @IsArray()
   tags?: any[];
+
+  @IsOptional()
+  @IsString()
+  preferredLanguage?: string;
+
+  @IsOptional()
+  @IsString()
+  languageSource?: string;
+
+  @IsOptional()
+  @IsString()
+  countryCode?: string;
 }

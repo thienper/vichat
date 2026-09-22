@@ -243,6 +243,27 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   /**
+   * Phát sự kiện bản dịch tin nhắn được cập nhật (COMPLETED, PROCESSING, FAILED)
+   */
+  emitMessageTranslationUpdated(
+    tenantId: string,
+    data: {
+      conversationId: string;
+      messageId: string;
+      translation: {
+        id?: string;
+        targetLanguage: string;
+        detectedSourceLanguage?: string | null;
+        translatedContent?: string | null;
+        status: string;
+        errorCode?: string | null;
+      };
+    },
+  ): void {
+    this.server.to(`tenant:${tenantId}`).emit('message_translation_updated', data);
+  }
+
+  /**
    * Phát sự kiện status update khi outbound message đổi trạng thái
    * (pending → sent → delivered → read, hoặc → failed). Frontend subscribe để
    * update icon trên message bubble (clock → check → double-check xám →

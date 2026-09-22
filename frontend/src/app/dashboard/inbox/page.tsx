@@ -56,8 +56,11 @@ import { FileMessageBubble } from '@/components/inbox/FileMessageBubble';
 import { LocationMessageBubble } from '@/components/inbox/LocationMessageBubble';
 import { ContactMessageBubble } from '@/components/inbox/ContactMessageBubble';
 import { StickerMessageBubble } from '@/components/inbox/StickerMessageBubble';
-import { LinkMessageBubble, FormattedMessageText } from '@/components/inbox/LinkMessageBubble';
+import { LinkMessageBubble, FormattedMessageText, isImageUrl } from '@/components/inbox/LinkMessageBubble';
 import { SafeAvatarImg } from '@/components/common/SafeAvatarImg';
+import { useViewportMessageTranslations } from '@/hooks/useViewportMessageTranslations';
+import { MessageTranslationCard } from '@/components/inbox/MessageTranslationCard';
+import { TranslationComposerControls } from '@/components/inbox/TranslationComposerControls';
 import {
   FrontendInboxService,
   ConversationItem,
@@ -334,6 +337,9 @@ export default function InboxPage() {
     model?: string;
   } | null>(null);
   const [typingMap, setTypingMap] = useState<Record<string, { isTyping: boolean; sender?: string }>>({});
+
+  // Multi-language translation state
+  const [sendMode, setSendMode] = useState<'original' | 'translated'>('original');
 
   // UI Sidebar & Accordion State
   const [showRightSidebar, setShowRightSidebar] = useState(false);
@@ -629,6 +635,15 @@ export default function InboxPage() {
   const moreToolsRef = useRef<HTMLDivElement>(null);
   const messageInputRef = useRef<HTMLTextAreaElement>(null);
   const sendingRef = useRef(false);
+
+  // Viewport-based lazy message translation
+  const { triggerManualRetry } = useViewportMessageTranslations({
+    conversationId: selectedConvId,
+    messages,
+    containerRef: messagesContainerRef,
+    targetLanguage: 'VI',
+    enabled: Boolean(selectedConvId),
+  });
 
   // Tải danh sách kênh chat đã kết nối
   const loadChannels = useCallback(async () => {
@@ -1234,6 +1249,64 @@ export default function InboxPage() {
       }
     };
 
+    const handleMessageTranslationUpdated = (data: {
+      conversationId: string;
+      messageId: string;
+      translation: {
+        id?: string;
+        targetLanguage: string;
+        detectedSourceLanguage?: string | null;
+        translatedContent?: string | null;
+        status: string;
+        errorCode?: string | null;
+      };
+    }) => {
+      if (!data?.messageId) return;
+
+      // Cập nhật messages của cuộc trò chuyện đang xem
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === data.messageId
+            ? {
+                ...m,
+                translation: {
+                  ...(m.translation || {}),
+                  ...data.translation,
+                },
+                ...(data.translation.translatedContent && m.outboundTranslationMode === 'TRANSLATED'
+                  ? { content: data.translation.translatedContent, outboundTranslationStatus: 'COMPLETED' }
+                  : {}),
+              }
+            : m,
+        ),
+      );
+
+      // Đồng bộ vào cache RAM (messagesCacheRef)
+      if (data.conversationId) {
+        const cached = messagesCacheRef.current.get(data.conversationId);
+        if (cached) {
+          const updated = cached.messages.map((m) =>
+            m.id === data.messageId
+              ? {
+                  ...m,
+                  translation: {
+                    ...(m.translation || {}),
+                    ...data.translation,
+                  },
+                  ...(data.translation.translatedContent && m.outboundTranslationMode === 'TRANSLATED'
+                    ? { content: data.translation.translatedContent, outboundTranslationStatus: 'COMPLETED' }
+                    : {}),
+                }
+              : m,
+          );
+          messagesCacheRef.current.set(data.conversationId, {
+            ...cached,
+            messages: updated,
+          });
+        }
+      }
+    };
+
     socket.on('new_message', handleNewMessage);
     socket.on('conversation_updated', handleConversationUpdated);
     socket.on('conversation_assigned', handleConversationAssigned);
@@ -1244,6 +1317,7 @@ export default function InboxPage() {
     socket.on('message_status', handleMessageStatus);
     socket.on('ai_suggestion', handleAiSuggestion);
     socket.on('conversation_typing', handleTyping);
+    socket.on('message_translation_updated', handleMessageTranslationUpdated);
 
     return () => {
       if (syncTimer) clearTimeout(syncTimer);
@@ -1257,6 +1331,7 @@ export default function InboxPage() {
       socket.off('message_status', handleMessageStatus);
       socket.off('ai_suggestion', handleAiSuggestion);
       socket.off('conversation_typing', handleTyping);
+      socket.off('message_translation_updated', handleMessageTranslationUpdated);
     };
   }, [selectedConvId, scrollToBottom, loadConversations, fetchScheduledMessages, currentRole]);
 
@@ -1402,6 +1477,9 @@ export default function InboxPage() {
       isAiGenerated: false,
       createdAt: new Date().toISOString(),
       status: 'sending',
+      originalContent: sendMode === 'translated' ? targetContent : undefined,
+      outboundTranslationMode: sendMode === 'translated' ? 'TRANSLATED' : 'ORIGINAL',
+      outboundTranslationStatus: sendMode === 'translated' ? 'PENDING' : undefined,
       replyToId: replyToMessage?.id || undefined,
     };
 
@@ -1438,6 +1516,9 @@ export default function InboxPage() {
         targetMediaUrl,
         determinedType,
         tempMsg.metadata || undefined,
+        undefined,
+        sendMode,
+        selectedConvData?.customer?.preferredLanguage || selectedConvData?.customer?.autoDetectedLanguage || undefined,
       );
 
       // 3. Cập nhật trạng thái thành công (Đã gửi)
@@ -1742,23 +1823,30 @@ export default function InboxPage() {
   });
 
   const extractedLinks = (Array.isArray(messages) ? messages : []).flatMap((m) => {
+    // Không trích xuất link từ tin nhắn thuần ảnh, file, sticker
+    if (m.contentType === 'image' || m.contentType === 'file' || m.contentType === 'sticker') {
+      return [];
+    }
     const list: { id: string; url: string; domain: string; createdAt: string; senderName?: string }[] = [];
 
     // 1. Trích xuất từ metadata.href / metadata.url
     const metaHref = m.metadata?.href || m.metadata?.url || m.metadata?.link;
     if (metaHref && typeof metaHref === 'string') {
       const formattedUrl = metaHref.startsWith('http') ? metaHref : `https://${metaHref}`;
-      let domain = formattedUrl;
-      try {
-        domain = new URL(formattedUrl).hostname.replace(/^www\./, '');
-      } catch { }
-      list.push({
-        id: `${m.id}_meta`,
-        url: formattedUrl,
-        domain,
-        createdAt: m.createdAt,
-        senderName: m.senderName || undefined,
-      });
+      // Bỏ qua nếu là URL hình ảnh hoặc CDN ảnh
+      if (!isImageUrl(formattedUrl)) {
+        let domain = formattedUrl;
+        try {
+          domain = new URL(formattedUrl).hostname.replace(/^www\./, '');
+        } catch { }
+        list.push({
+          id: `${m.id}_meta`,
+          url: formattedUrl,
+          domain,
+          createdAt: m.createdAt,
+          senderName: m.senderName || undefined,
+        });
+      }
     }
 
     // 2. Trích xuất từ nội dung văn bản
@@ -1768,7 +1856,7 @@ export default function InboxPage() {
       if (matches) {
         matches.forEach((rawUrl) => {
           const url = rawUrl.startsWith('www.') ? `https://${rawUrl}` : rawUrl;
-          if (!list.some((item) => item.url === url)) {
+          if (!isImageUrl(url) && !list.some((item) => item.url === url)) {
             let domain = url;
             try {
               domain = new URL(url).hostname.replace(/^www\./, '');
@@ -2343,6 +2431,9 @@ export default function InboxPage() {
                               const rawText = conv.lastMessageText || 'Chưa có tin nhắn';
                               if (rawText.startsWith('Danh thiếp: THÔNG BÁO') || rawText.startsWith('Danh thiếp: http') || rawText.startsWith('Danh thiếp: www.')) {
                                 return rawText.replace(/^Danh thiếp:\s*/, '');
+                              }
+                              if (isImageUrl(rawText) || /zpc\.zdn\.vn/i.test(rawText)) {
+                                return '[Hình ảnh]';
                               }
                               return rawText;
                             })()}
@@ -3146,7 +3237,13 @@ export default function InboxPage() {
                                 />
                               )}
 
-                              {msg.content && msg.content.trim() !== '' && msg.content !== '[File/Hình ảnh]' && msg.content !== '[Hình ảnh/File]' && msg.content !== '[Sticker Zalo]' && !msg.content.startsWith('Danh thiếp:') && (
+                              {msg.content &&
+                                msg.content.trim() !== '' &&
+                                msg.content !== '[File/Hình ảnh]' &&
+                                msg.content !== '[Hình ảnh/File]' &&
+                                msg.content !== '[Sticker Zalo]' &&
+                                !msg.content.startsWith('Danh thiếp:') &&
+                                (!msg.mediaUrl || (msg.content !== msg.mediaUrl && !isImageUrl(msg.content))) && (
                                 <div
                                   className={`px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line break-words w-fit max-w-full shadow-2xs ${msg.direction === 'outbound'
                                     ? 'bg-primary-600 text-white rounded-br-xs font-normal'
@@ -3156,6 +3253,27 @@ export default function InboxPage() {
                                   <FormattedMessageText text={msg.content} isOutbound={msg.direction === 'outbound'} />
                                 </div>
                               )}
+
+                              {/* Inbound Message Translation Card */}
+                              {msg.direction === 'inbound' &&
+                                msg.contentType === 'text' &&
+                                msg.content &&
+                                (!msg.mediaUrl || msg.content !== msg.mediaUrl) && (
+                                  <MessageTranslationCard
+                                    message={msg}
+                                    onRetry={(id) => triggerManualRetry(id)}
+                                    onChangeLanguage={handleOpenCustomerModal}
+                                  />
+                                )}
+
+                              {/* Outbound Translation Audit Info */}
+                              {msg.direction === 'outbound' &&
+                                msg.outboundTranslationMode === 'TRANSLATED' &&
+                                msg.originalContent && (
+                                  <div className="text-[10px] text-slate-400 dark:text-slate-500 italic mt-0.5 px-1 select-none flex items-center gap-1">
+                                    <span>Bản gốc (Tiếng Việt): &ldquo;{msg.originalContent}&rdquo;</span>
+                                  </div>
+                                )}
 
                               {/* AI Generated Badge */}
                               {msg.isAiGenerated && (
@@ -3626,6 +3744,22 @@ export default function InboxPage() {
                 )}
               </div>
             </div>
+
+            {/* Điều khiển dịch thuật tin nhắn đi (Outbound Translation Controls) */}
+            {selectedConvData && !selectedConvData.isGroup && (
+              <div className="pb-1.5 border-b border-slate-100 dark:border-slate-800/80">
+                <TranslationComposerControls
+                  customerPreferredLanguage={selectedConvData.customer?.preferredLanguage}
+                  customerAutoLanguage={selectedConvData.customer?.autoDetectedLanguage}
+                  languageSource={selectedConvData.customer?.languageSource}
+                  messageText={messageInput}
+                  sendMode={sendMode}
+                  onChangeSendMode={setSendMode}
+                  onOpenCustomerLanguageModal={handleOpenCustomerModal}
+                  disabled={!selectedConvId || sending || isSelectedConvDisconnected}
+                />
+              </div>
+            )}
 
             <div className="flex gap-2 items-center">
               <textarea
@@ -4324,6 +4458,9 @@ export default function InboxPage() {
                     phone: updatedCust.phone,
                     tagIds,
                     notes: updatedCust.notes,
+                    preferredLanguage: updatedCust.preferredLanguage,
+                    languageSource: updatedCust.languageSource,
+                    countryCode: updatedCust.countryCode,
                   },
                 }
                 : c,

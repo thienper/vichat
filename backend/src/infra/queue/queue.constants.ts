@@ -41,6 +41,21 @@ export const WEBHOOK_JOB = {
 } as const;
 
 /**
+ * Queue xử lý dịch tin nhắn đa ngôn ngữ qua DeepL API.
+ * Worker: TranslationProcessor (xử lý micro-batch, rate limit retry, outbox handoff).
+ * Trigger: Viewport lazy load (inbound) & Outbound translated send.
+ */
+export const MESSAGE_TRANSLATION_QUEUE = 'message-translation';
+
+/**
+ * Job names cho MESSAGE_TRANSLATION_QUEUE.
+ */
+export const TRANSLATION_JOB = {
+  TRANSLATE_INBOUND_BATCH: 'translate-inbound-batch',
+  TRANSLATE_OUTBOUND: 'translate-outbound',
+} as const;
+
+/**
  * Retry policy chuẩn cho mọi queue. Có thể override per-job nếu cần.
  *
  * 5 attempts với exponential backoff: 2s → 4s → 8s → 16s → 32s.

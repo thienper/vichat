@@ -5,6 +5,7 @@ import type { Queue } from 'bull';
 import {
   WEBHOOK_INGEST_QUEUE,
   OUTBOUND_SEND_QUEUE,
+  MESSAGE_TRANSLATION_QUEUE,
   DEFAULT_JOB_OPTIONS,
 } from './queue.constants';
 
@@ -12,7 +13,7 @@ import {
  * QueueModule.
  *
  * Cấu hình BullMQ với Redis dùng chung (REDIS_URL env). Cho phép:
- * - Wire 2 queues: webhook-ingest, outbound-send.
+ * - Wire queues: webhook-ingest, outbound-send, message-translation.
  * - Export Queue tokens để các module khác inject.
  *
  * Feature flag `BULLMQ_ENABLED` (default true) là "soft kill switch":
@@ -67,6 +68,7 @@ export class QueueModule {
         BullModule.registerQueue(
           { name: WEBHOOK_INGEST_QUEUE },
           { name: OUTBOUND_SEND_QUEUE },
+          { name: MESSAGE_TRANSLATION_QUEUE },
         ),
       ],
       exports: [BullModule],
@@ -78,6 +80,6 @@ export class QueueModule {
  * Re-export queue tokens để các module khác inject qua DI mà không cần import @nestjs/bull.
  * Dùng: constructor(@InjectQueue(WEBHOOK_INGEST_QUEUE) private queue: Queue) {...}
  */
-export { WEBHOOK_INGEST_QUEUE, OUTBOUND_SEND_QUEUE };
+export { WEBHOOK_INGEST_QUEUE, OUTBOUND_SEND_QUEUE, MESSAGE_TRANSLATION_QUEUE };
 export { InjectQueue };
-export type { Queue };
+export type { Queue };

@@ -32,5 +32,22 @@ export class MessageResponseDto {
    */
   status?: 'pending' | 'sent' | 'delivered' | 'read' | 'failed' | string;
   error?: string | null;
+  /**
+   * Bản dịch tin nhắn (nếu có, theo translationTarget được yêu cầu)
+   */
+  translation?: {
+    id?: string;
+    targetLanguage: string;
+    detectedSourceLanguage?: string | null;
+    translatedContent?: string | null;
+    status: string;
+    errorCode?: string | null;
+  } | null;
+  /**
+   * Dữ liệu dịch outbound (audit)
+   */
+  originalContent?: string | null;
+  outboundTranslationMode?: string | null; // 'ORIGINAL' | 'TRANSLATED'
+  outboundTranslationStatus?: string | null; // 'PENDING' | 'COMPLETED' | 'FAILED'
   createdAt: Date | string;
 }
