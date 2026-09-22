@@ -16,7 +16,7 @@ describe('TranslationService', () => {
     customer: { findUnique: jest.Mock; update: jest.Mock };
   };
   let deeplProvider: { translate: jest.Mock };
-  let queue: { add: jest.Mock };
+  let queue: { add: jest.Mock; getJob: jest.Mock };
 
   beforeEach(async () => {
     prisma = {
@@ -32,6 +32,7 @@ describe('TranslationService', () => {
 
     queue = {
       add: jest.fn().mockResolvedValue({ id: 'job-1' }),
+      getJob: jest.fn().mockResolvedValue(null),
     };
 
     const module: TestingModule = await Test.createTestingModule({

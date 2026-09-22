@@ -205,6 +205,17 @@ export class TranslationService {
 
       // Enqueue job vào BullMQ với jobId idempotent
       const jobId = `translation:${msg.id}:${targetLanguage}:${sourceHash}:1`;
+      try {
+        const existingJob = await this.translationQueue.getJob(jobId);
+        if (existingJob) {
+          const state = await existingJob.getState();
+          if (state === 'failed' || state === 'completed') {
+            await existingJob.remove();
+          }
+        }
+      } catch (err: any) {
+        this.logger.warn(`Could not clean existing job ${jobId}: ${err?.message}`);
+      }
       await this.translationQueue.add(
         TRANSLATION_JOB.TRANSLATE_INBOUND_BATCH,
         {
