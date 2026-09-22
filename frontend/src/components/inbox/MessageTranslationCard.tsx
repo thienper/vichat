@@ -26,6 +26,21 @@ export function MessageTranslationCard({
     return null;
   }
 
+  // Nếu ngôn ngữ phát hiện là tiếng Việt (VI) hoặc trùng với target language -> KHÔNG render (giữ nguyên gốc)
+  const detectedSource = translation.detectedSourceLanguage?.toUpperCase();
+  const targetLang = (translation.targetLanguage || 'VI').toUpperCase();
+  if (detectedSource === 'VI' || (detectedSource && detectedSource === targetLang)) {
+    return null;
+  }
+
+  // Nếu bản dịch trống hoặc giống hệt tin nhắn gốc -> không render
+  if (
+    translation.status === 'COMPLETED' &&
+    (!translation.translatedContent || translation.translatedContent.trim() === message.content?.trim())
+  ) {
+    return null;
+  }
+
   // 1. Trạng thái ĐANG XỬ LÝ (PENDING / PROCESSING)
   if (translation.status === 'PENDING' || translation.status === 'PROCESSING') {
     return (

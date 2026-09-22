@@ -636,13 +636,24 @@ export default function InboxPage() {
   const messageInputRef = useRef<HTMLTextAreaElement>(null);
   const sendingRef = useRef(false);
 
+  // Xác định xem hội thoại đang chọn có phải là khách hàng ngoại quốc đã xác định hay không
+  const currentSelectedConv = conversations.find((c) => c.id === selectedConvId);
+  const currentCustomerLang = (
+    currentSelectedConv?.customer?.preferredLanguage ||
+    (currentSelectedConv?.customer?.languageSource !== 'UNKNOWN'
+      ? currentSelectedConv?.customer?.autoDetectedLanguage
+      : null)
+  )?.toUpperCase();
+  const isForeignCustomer = Boolean(currentCustomerLang && currentCustomerLang !== 'VI');
+
   // Viewport-based lazy message translation
+  // CHỈ DỊCH khi khách hàng đã xác định được ngôn ngữ VÀ không phải tiếng Việt (VI)
   const { triggerManualRetry } = useViewportMessageTranslations({
     conversationId: selectedConvId,
     messages,
     containerRef: messagesContainerRef,
     targetLanguage: 'VI',
-    enabled: Boolean(selectedConvId),
+    enabled: Boolean(selectedConvId && isForeignCustomer),
   });
 
   // Tải danh sách kênh chat đã kết nối
@@ -3254,8 +3265,9 @@ export default function InboxPage() {
                                 </div>
                               )}
 
-                              {/* Inbound Message Translation Card */}
-                              {msg.direction === 'inbound' &&
+                              {/* Inbound Message Translation Card — CHỈ render nếu khách hàng là người nước ngoài đã xác định */}
+                              {isForeignCustomer &&
+                                msg.direction === 'inbound' &&
                                 msg.contentType === 'text' &&
                                 msg.content &&
                                 (!msg.mediaUrl || msg.content !== msg.mediaUrl) && (

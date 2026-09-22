@@ -102,6 +102,52 @@ export class TranslationProcessor {
         throw new Error('DeepL returned empty translation');
       }
 
+      const detectedSource = (translated.detectedSourceLanguage || '').toUpperCase();
+      const isSourceVietnamese = detectedSource === 'VI' || detectedSource === targetLanguage.toUpperCase();
+
+      if (isSourceVietnamese) {
+        // Tin nhắn vốn là tiếng Việt hoặc trùng ngôn ngữ đích -> Đánh dấu SKIPPED để UI giữ nguyên
+        const updated = await this.prisma.messageTranslation.update({
+          where: {
+            messageId_targetLanguage_sourceContentHash_translationProfileVersion: {
+              messageId,
+              targetLanguage,
+              sourceContentHash,
+              translationProfileVersion: profileVersion || 1,
+            },
+          },
+          data: {
+            status: TranslationStatus.SKIPPED,
+            detectedSourceLanguage: detectedSource,
+            translatedContent: null,
+            translatedAt: new Date(),
+            errorCode: null,
+          },
+        });
+
+        this.inboxGateway.emitMessageTranslationUpdated(tenantId, {
+          conversationId,
+          messageId,
+          translation: {
+            id: updated.id,
+            targetLanguage: updated.targetLanguage,
+            detectedSourceLanguage: detectedSource,
+            translatedContent: null,
+            status: updated.status,
+            errorCode: null,
+          },
+        });
+
+        if (customerId) {
+          await this.translationService.updateCustomerLanguageEvidence(
+            customerId,
+            'VI',
+            text,
+          );
+        }
+        return;
+      }
+
       // 4. Lưu bản dịch COMPLETED vào DB
       const updated = await this.prisma.messageTranslation.update({
         where: {

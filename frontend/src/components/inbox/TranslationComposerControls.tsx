@@ -29,13 +29,27 @@ export function TranslationComposerControls({
   const [previewing, setPreviewing] = useState(false);
   const [previewText, setPreviewText] = useState<string | null>(null);
 
-  const effectiveTargetLang =
-    customerPreferredLanguage || customerAutoLanguage || 'EN';
-  const targetLangName = getLanguageName(effectiveTargetLang);
-  const isCustomerVietnamese = effectiveTargetLang.toUpperCase() === 'VI';
+  const rawTargetLang = (
+    customerPreferredLanguage ||
+    (languageSource !== 'UNKNOWN' ? customerAutoLanguage : null)
+  )?.toUpperCase();
+
+  // Khách hàng là người Việt hoặc chưa xác định ngôn ngữ ngoại quốc -> mặc định Tiếng Việt
+  const isCustomerVietnamese = !rawTargetLang || rawTargetLang === 'VI';
+  const effectiveTargetLang = isCustomerVietnamese ? 'VI' : rawTargetLang;
+  const targetLangName = isCustomerVietnamese
+    ? 'Tiếng Việt (Mặc định)'
+    : getLanguageName(effectiveTargetLang);
+
+  // Tự động chuyển về 'original' nếu khách hàng là tiếng Việt
+  React.useEffect(() => {
+    if (isCustomerVietnamese && sendMode === 'translated') {
+      onChangeSendMode('original');
+    }
+  }, [isCustomerVietnamese, sendMode, onChangeSendMode]);
 
   const handlePreview = async () => {
-    if (!messageText.trim() || previewing) return;
+    if (!messageText.trim() || previewing || isCustomerVietnamese) return;
     setPreviewing(true);
     try {
       const res = await FrontendInboxService.previewTranslation(
@@ -106,12 +120,16 @@ export function TranslationComposerControls({
             } ${isCustomerVietnamese ? 'opacity-50 cursor-not-allowed' : ''}`}
             title={
               isCustomerVietnamese
-                ? 'Khách hàng sử dụng Tiếng Việt, không cần dịch'
+                ? 'Khách hàng sử dụng Tiếng Việt (hoặc chưa chọn ngôn ngữ nước ngoài)'
                 : `Gửi bản dịch sang ${targetLangName}`
             }
           >
             <Languages className="w-3 h-3" />
-            <span>Gửi bản dịch (VI → {effectiveTargetLang})</span>
+            <span>
+              {isCustomerVietnamese
+                ? 'Gửi bản dịch'
+                : `Gửi bản dịch (VI → ${effectiveTargetLang})`}
+            </span>
           </button>
         </div>
 

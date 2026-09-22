@@ -184,6 +184,10 @@ export class InboxService {
             avatarUrl: true,
             platform: true,
             remoteId: true,
+            preferredLanguage: true,
+            autoDetectedLanguage: true,
+            languageSource: true,
+            countryCode: true,
           },
         },
         assignedUser: {
@@ -228,6 +232,10 @@ export class InboxService {
             avatarUrl: true,
             platform: true,
             remoteId: true,
+            preferredLanguage: true,
+            autoDetectedLanguage: true,
+            languageSource: true,
+            countryCode: true,
           },
         })
       : [];
@@ -300,6 +308,10 @@ export class InboxService {
               avatarUrl: cust.avatarUrl,
               platform: cust.platform,
               remoteId: cust.remoteId,
+              preferredLanguage: cust.preferredLanguage,
+              autoDetectedLanguage: cust.autoDetectedLanguage,
+              languageSource: cust.languageSource,
+              countryCode: cust.countryCode,
               mergedCount: mergeCountMap.get(cust.id) || 0,
             }
           : undefined,

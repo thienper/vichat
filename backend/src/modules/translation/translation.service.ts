@@ -76,6 +76,7 @@ export class TranslationService {
           select: {
             id: true,
             preferredLanguage: true,
+            autoDetectedLanguage: true,
             languageSource: true,
           },
         },
@@ -113,9 +114,30 @@ export class TranslationService {
       },
     });
 
+    // QUY TẮC:
+    // 1. Khách hàng chưa xác định được ngôn ngữ chính -> GIỮ NGUYÊN, KHÔNG DỊCH
+    // 2. Khách hàng sử dụng hoặc tự nhận diện là tiếng Việt (VI) -> GIỮ NGUYÊN, KHÔNG DỊCH
+    const customerLang = (
+      conversation.customer?.preferredLanguage ||
+      (conversation.customer?.languageSource !== 'UNKNOWN'
+        ? conversation.customer?.autoDetectedLanguage
+        : null)
+    )?.toUpperCase();
+
+    const isIdentifiedForeignCustomer = Boolean(customerLang && customerLang !== 'VI');
+
+    if (!isIdentifiedForeignCustomer) {
+      return {
+        results: messages.map((m) => ({
+          messageId: m.id,
+          status: 'SKIPPED',
+          translation: null,
+        })),
+      };
+    }
+
     const results: TranslationJobItemResultDto[] = [];
-    const customerPrefLang = conversation.customer?.preferredLanguage?.toUpperCase();
-    const isCustomerAlreadyVietnamese = customerPrefLang === 'VI' && targetLanguage.toUpperCase() === 'VI';
+    const isCustomerAlreadyVietnamese = customerLang === 'VI' && targetLanguage.toUpperCase() === 'VI';
 
     for (const msg of messages) {
       const content = msg.content?.trim();

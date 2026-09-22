@@ -6,6 +6,10 @@ export class CustomerDto {
   platform?: string | null;
   remoteId?: string | null;
   pipelineStage?: string;
+  preferredLanguage?: string | null;
+  autoDetectedLanguage?: string | null;
+  languageSource?: string | null;
+  countryCode?: string | null;
   /**
    * Số lần khách khác đã được gộp VÀO khách này (chưa bị tách lại). > 0 nghĩa là
    * khách này đang đại diện cho nhiều định danh/kênh gộp lại — FE hiển thị badge
