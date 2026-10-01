@@ -1,19 +1,20 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import {
   Sun,
   Moon,
-  RotateCcw,
-  Search,
+  RefreshCw,
   User,
   LogOut,
   ChevronDown,
+  Menu,
   ShieldCheck,
   Settings,
 } from 'lucide-react';
 import { AdminApiService } from '@/services/admin-api.service';
+import { useMobileNav } from '@/components/layout/MobileNavContext';
 import toast from 'react-hot-toast';
 
 interface AdminTopbarProps {
@@ -45,6 +46,8 @@ export default function AdminTopbar({
 }: AdminTopbarProps) {
   const router = useRouter();
   const pathname = usePathname();
+  const { toggle } = useMobileNav();
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
   const routeMeta = useMemo(() => {
     if (!pathname) return null;
@@ -67,7 +70,6 @@ export default function AdminTopbar({
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
-    // Default theme is Light unless explicitly set to 'dark'
     const savedTheme = localStorage.getItem('admin_theme');
     const isDarkMode = savedTheme === 'dark';
     setIsDark(isDarkMode);
@@ -77,7 +79,6 @@ export default function AdminTopbar({
       document.documentElement.classList.remove('dark');
     }
 
-    // Load current admin user and listen for updates
     const loadUser = () => {
       const user = AdminApiService.getCurrentUser();
       if (user) {
@@ -92,6 +93,16 @@ export default function AdminTopbar({
     };
   }, []);
 
+  // Close dropdown on click outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const toggleTheme = () => {
     const next = !isDark;
@@ -111,45 +122,40 @@ export default function AdminTopbar({
     router.replace('/login');
   };
 
+  const initialLetter = (currentUser?.displayName || 'A').charAt(0).toUpperCase();
+
   return (
-    <header className="h-16 border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-[#0F172A]/80 backdrop-blur-md px-6 flex items-center justify-between sticky top-0 z-20 transition-colors">
-      {/* ── Left Title ── */}
-      <div>
-        <h1 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
-          {displayTitle}
-        </h1>
-        {displaySubtitle && (
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {displaySubtitle}
-          </p>
-        )}
+    <header className="h-14 sm:h-16 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between px-3 sm:px-6 shrink-0 sticky top-0 z-20 select-none transition-colors duration-200">
+      {/* ── Left Title with Mobile Menu Drawer Trigger ── */}
+      <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+        <button
+          onClick={toggle}
+          aria-label="Mở menu điều hướng"
+          className="md:hidden h-8 w-8 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+
+        <div className="min-w-0">
+          <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 tracking-normal truncate max-w-[180px] sm:max-w-none">
+            {displayTitle}
+          </h1>
+          {displaySubtitle && (
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-sm hidden sm:block">
+              {displaySubtitle}
+            </p>
+          )}
+        </div>
       </div>
 
       {/* ── Right Actions ── */}
-      <div className="flex items-center gap-3">
-        {/* Search Bar */}
-        <div className="relative hidden md:block">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Tìm kiếm doanh nghiệp, user..."
-            className="pl-9 pr-4 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-transparent focus:border-violet-500 dark:focus:border-violet-500 focus:bg-white dark:focus:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder-slate-400 outline-none w-56 transition-all"
-          />
-        </div>
-
-        {/* Refresh Button */}
-        <button
-          onClick={() => window.location.reload()}
-          className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-          title="Tải lại dữ liệu"
-        >
-          <RotateCcw className="w-4 h-4" />
-        </button>
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* Search Bar (Desktop) */}
 
         {/* Theme Toggle Button */}
         <button
           onClick={toggleTheme}
-          className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          className="h-9 w-9 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer transition-colors"
           title={isDark ? 'Chuyển sang Giao diện Sáng' : 'Chuyển sang Giao diện Tối'}
         >
           {isDark ? (
@@ -159,53 +165,70 @@ export default function AdminTopbar({
           )}
         </button>
 
-        {/* ── Admin User Profile ── */}
-        <div className="relative">
+        {/* Refresh Button */}
+        <button
+          onClick={() => window.location.reload()}
+          className="h-9 w-9 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer transition-colors"
+          title="Tải lại dữ liệu"
+        >
+          <RefreshCw className="w-4 h-4" />
+        </button>
+
+        {/* ── User Profile Pill Button ── */}
+        <div className="relative" ref={dropdownRef}>
           <button
             onClick={() => setMenuOpen(!menuOpen)}
-            className="flex items-center gap-2.5 pl-2 pr-3 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/70 border border-slate-200 dark:border-slate-800 transition-colors"
+            className="h-8 sm:h-9 pl-1 pr-1.5 sm:pr-2.5 rounded-full border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1 sm:gap-2 ml-0.5 sm:ml-1 cursor-pointer transition-all"
           >
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-violet-600 to-indigo-600 flex items-center justify-center text-white text-xs font-bold shadow-sm overflow-hidden shrink-0">
+            <div className="h-6 w-6 sm:h-7 sm:w-7 rounded-full bg-gradient-to-tr from-violet-600 to-indigo-600 flex items-center justify-center text-white text-[11px] sm:text-xs font-bold shadow-xs overflow-hidden shrink-0">
               {currentUser?.avatarUrl ? (
                 <img src={currentUser.avatarUrl} alt="" className="w-full h-full object-cover" />
               ) : (
-                currentUser?.displayName ? currentUser.displayName.charAt(0).toUpperCase() : 'A'
+                initialLetter
               )}
             </div>
-            <div className="text-left hidden sm:block">
-              <div className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate max-w-[130px]">
+            <div className="hidden sm:flex flex-col text-left leading-tight min-w-0 max-w-[130px]">
+              <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
                 {currentUser?.displayName || 'SuperAdmin'}
-              </div>
-              <div className="text-[10px] text-violet-600 dark:text-violet-400 font-semibold flex items-center gap-1">
-                <ShieldCheck className="w-3 h-3" />
-                FOUNDER / DEV
-              </div>
+              </span>
+              <span className="text-[9px] font-bold text-primary dark:text-primary-300 uppercase tracking-wider">
+                SUPERADMIN
+              </span>
             </div>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+            <ChevronDown className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-slate-400 shrink-0" />
           </button>
 
           {/* Profile Dropdown Menu */}
           {menuOpen && (
-            <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-xl py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
-              <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800">
-                <p className="text-xs font-bold text-slate-900 dark:text-white">
-                  {currentUser?.displayName || 'Super Admin'}
-                </p>
-                <p className="text-[11px] text-slate-400 truncate">
-                  {currentUser?.email || 'superadmin@vichat.vn'}
-                </p>
+            <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+              <div className="flex items-center gap-2.5 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 mb-1 border border-slate-100 dark:border-slate-800/80">
+                <div className="h-8 w-8 rounded-full bg-gradient-to-tr from-violet-600 to-indigo-600 flex items-center justify-center text-white text-xs font-bold shrink-0">
+                  {currentUser?.avatarUrl ? (
+                    <img src={currentUser.avatarUrl} alt="" className="w-full h-full object-cover rounded-full" />
+                  ) : (
+                    initialLetter
+                  )}
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                    {currentUser?.displayName || 'SuperAdmin'}
+                  </span>
+                  <span className="text-[10px] text-slate-400 truncate">
+                    {currentUser?.email || 'superadmin@vichat.vn'}
+                  </span>
+                </div>
               </div>
 
-              <div className="p-1">
+              <div className="space-y-0.5">
                 <button
                   onClick={() => {
                     setMenuOpen(false);
                     router.push('/admin/profile');
                   }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
                 >
                   <User className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                  Thông tin cá nhân
+                  <span>Hồ sơ cá nhân</span>
                 </button>
 
                 <button
@@ -213,18 +236,20 @@ export default function AdminTopbar({
                     setMenuOpen(false);
                     router.push('/admin/system');
                   }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
                 >
                   <Settings className="w-4 h-4 text-slate-400" />
-                  Cấu hình SuperAdmin
+                  <span>Cấu hình SuperAdmin</span>
                 </button>
+
+                <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
 
                 <button
                   onClick={handleLogout}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl transition-colors"
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl transition-colors cursor-pointer"
                 >
                   <LogOut className="w-4 h-4 text-rose-500" />
-                  Đăng xuất
+                  <span>Đăng xuất</span>
                 </button>
               </div>
             </div>
