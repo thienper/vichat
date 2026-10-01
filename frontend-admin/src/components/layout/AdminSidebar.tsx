@@ -20,7 +20,9 @@ import {
   PanelLeftOpen,
   CalendarCheck,
   Newspaper,
+  X,
 } from 'lucide-react';
+import { useMobileNav } from '@/components/layout/MobileNavContext';
 import { cn } from '@/lib/utils';
 
 interface MenuItem {
@@ -80,12 +82,15 @@ const menuGroups: MenuGroup[] = [
 export default function AdminSidebar() {
   const pathname = usePathname();
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
+  const { isOpen, close } = useMobileNav();
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem('admin_sidebar_collapsed');
       if (saved !== null) {
         setIsCollapsed(saved === 'true');
+      } else if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+        setIsCollapsed(true);
       }
     } catch {
       // Ignore storage errors
@@ -104,151 +109,252 @@ export default function AdminSidebar() {
     });
   };
 
+  const isActive = (href: string) => {
+    if (href === '/admin') return pathname === '/admin';
+    return pathname.startsWith(href);
+  };
+
+  const renderNavList = (collapsed: boolean, onItemClick?: () => void) => (
+    <nav className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-3">
+      {menuGroups.map((group, groupIdx) => (
+        <div key={groupIdx} className="space-y-0.5">
+          {group.title && (
+            collapsed ? (
+              <div className="my-2 mx-2 border-t border-slate-800/80" />
+            ) : (
+              <div className="px-3 pt-2 pb-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                {group.title}
+              </div>
+            )
+          )}
+
+          {group.items.map((item) => {
+            const Icon = item.icon;
+            const active = isActive(item.href);
+
+            return (
+              <div key={item.href} className="relative group">
+                <Link
+                  href={item.href}
+                  onClick={onItemClick}
+                  className={cn(
+                    'flex items-center gap-3 rounded-xl text-xs font-medium transition-all duration-150 no-underline mb-1 group relative',
+                    collapsed ? 'justify-center p-2.5' : 'px-3 py-2.5',
+                    active
+                      ? 'bg-primary text-white font-semibold shadow-xs'
+                      : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100',
+                  )}
+                >
+                  <Icon
+                    className={cn(
+                      'w-4 h-4 shrink-0 transition-colors',
+                      active
+                        ? 'text-white'
+                        : 'text-slate-400 group-hover:text-slate-200',
+                    )}
+                    strokeWidth={active ? 2.25 : 1.75}
+                  />
+
+                  {!collapsed && (
+                    <span className="flex-1 truncate leading-snug">
+                      {item.label}
+                    </span>
+                  )}
+
+                  {!collapsed && item.badge !== undefined && (
+                    <span
+                      className={cn(
+                        'ml-auto min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-extrabold flex items-center justify-center tracking-normal shadow-xs transition-colors',
+                        active
+                          ? 'bg-white text-primary font-bold'
+                          : 'bg-violet-600 text-white font-bold',
+                      )}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+
+                  {collapsed && item.badge !== undefined && (
+                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-extrabold flex items-center justify-center border-2 border-slate-950 bg-violet-600 text-white shadow-xs">
+                      {item.badge}
+                    </span>
+                  )}
+                </Link>
+
+                {/* Collapsed Tooltip */}
+                {collapsed && (
+                  <div className="absolute left-full top-1/2 -translate-y-1/2 ml-2 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white text-xs font-medium whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50 shadow-xl">
+                    {item.label}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </nav>
+  );
+
   return (
-    <aside
-      className={cn(
-        'relative flex flex-col h-screen border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] transition-all duration-300 z-30 select-none shadow-sm',
-        isCollapsed ? 'w-[72px]' : 'w-[260px]',
-      )}
-    >
-      {/* ── Brand / Header ── */}
-      <div
-        className={cn(
-          'flex items-center h-16 border-b border-slate-100 dark:border-slate-800 transition-all',
-          isCollapsed ? 'justify-center px-2' : 'justify-between px-4',
-        )}
-      >
-        {!isCollapsed ? (
-          <>
-            <Link href="/admin" className="flex items-center gap-2.5 min-w-0">
-              <img
-                src="/images/logo-vichat-Photoroom.png"
-                alt="ViChat Admin"
-                className="w-10 h-10 object-contain shrink-0 transition-transform duration-200 hover:scale-105"
-              />
-              <div className="min-w-0">
-                <div className="font-extrabold text-base tracking-tight text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <span>ViChat</span>
-                  <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-950/80 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800">
-                    Admin
+    <>
+      {/* ── Mobile Navigation Drawer ── */}
+      {isOpen && (
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          {/* Backdrop overlay */}
+          <div
+            className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs transition-opacity animate-in fade-in"
+            onClick={close}
+          />
+
+          {/* Drawer content */}
+          <aside className="relative w-[280px] bg-slate-950 border-r border-slate-800 text-slate-100 flex flex-col h-full z-10 shadow-2xl animate-in slide-in-from-left duration-200">
+            {/* Header */}
+            <div className="h-16 flex items-center justify-between px-4 border-b border-slate-800/80 shrink-0 bg-slate-950/80">
+              <Link
+                href="/admin"
+                onClick={close}
+                className="flex items-center gap-3 no-underline group min-w-0 overflow-hidden"
+              >
+                <img
+                  src="/images/logo-vichat-Photoroom.png"
+                  alt="ViChat SuperAdmin"
+                  className="w-8 h-8 object-contain shrink-0 rounded-lg"
+                />
+                <div className="flex flex-col min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-bold text-slate-100 tracking-normal truncate leading-tight">
+                      ViChat
+                    </span>
+                    <span className="text-[9px] uppercase font-bold tracking-wider px-1.5 py-0.2 rounded bg-violet-950 text-violet-300 border border-violet-800">
+                      Admin
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-medium text-slate-400 mt-0.5 tracking-wider uppercase truncate">
+                    Platform SuperAdmin
                   </span>
                 </div>
-                <p className="text-[10px] font-medium text-slate-400 dark:text-slate-500 truncate">
-                  SuperAdmin Platform Panel
-                </p>
-              </div>
-            </Link>
+              </Link>
+              <button
+                onClick={close}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
 
-            <button
-              onClick={toggleCollapse}
-              className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
-              title="Thu gọn sidebar"
-            >
-              <PanelLeftClose className="w-4 h-4" />
-            </button>
-          </>
-        ) : (
-          /* Collapsed State: Large centered logo with hover expand action */
-          <button
-            onClick={toggleCollapse}
-            className="relative group flex items-center justify-center w-12 h-12 rounded-2xl hover:bg-violet-50 dark:hover:bg-violet-950/40 transition-all cursor-pointer"
-            title="Nhấn để mở rộng thanh bên"
+            {/* Nav Links */}
+            {renderNavList(false, close)}
+
+            {/* Footer */}
+            <div className="shrink-0 border-t border-slate-800/80 bg-slate-950/80 p-3">
+              <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800/80 text-xs text-slate-300 shadow-xs">
+                <div className="flex items-center justify-between mb-1">
+                  <div className="flex items-center gap-2">
+                    <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                    <span className="font-semibold text-slate-200 text-xs">
+                      Hệ thống ViChat Live
+                    </span>
+                  </div>
+                  <span className="text-[9px] font-bold text-violet-400 bg-violet-950/60 px-1.5 py-0.5 rounded border border-violet-800/60">
+                    PROD
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-400">SuperAdmin v1 · 2026 SaaS</p>
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* ── Desktop & Tablet Sidebar ── */}
+      <aside
+        className={cn(
+          'hidden md:flex h-screen bg-slate-950 border-r border-slate-800/80 flex-col shrink-0 relative z-30 select-none transition-all duration-300 ease-in-out',
+          isCollapsed ? 'w-[72px]' : 'w-[260px]',
+        )}
+      >
+        {/* Header Logo & Collapse Toggle */}
+        <div className="h-16 flex items-center justify-between px-3.5 border-b border-slate-800/80 shrink-0 bg-slate-950/80">
+          <Link
+            href="/admin"
+            className="flex items-center gap-3 no-underline group min-w-0 overflow-hidden"
           >
             <img
               src="/images/logo-vichat-Photoroom.png"
-              alt="ViChat Admin"
-              className="w-9 h-9 object-contain transition-transform duration-200 group-hover:scale-110"
+              alt="ViChat Admin Logo"
+              className="w-8 h-8 object-contain shrink-0 rounded-lg"
             />
-            {/* Hover overlay showing expand icon */}
-            <div className="absolute inset-0 bg-violet-600 rounded-2xl flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-all duration-200 shadow-md shadow-violet-600/30 scale-90 group-hover:scale-100">
-              <PanelLeftOpen className="w-5 h-5" />
-            </div>
-          </button>
-        )}
-      </div>
-
-      {/* ── Navigation Menu List ── */}
-      <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
-        {menuGroups.map((group, groupIdx) => (
-          <div key={groupIdx} className="space-y-1">
             {!isCollapsed && (
-              <h3 className="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-2">
-                {group.title}
-              </h3>
+              <div className="flex flex-col min-w-0 transition-opacity duration-200">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-sm font-bold text-slate-100 tracking-normal truncate leading-tight">
+                    ViChat
+                  </span>
+                  <span className="text-[9px] uppercase font-bold tracking-wider px-1.5 py-0.2 rounded bg-violet-950 text-violet-300 border border-violet-800">
+                    Admin
+                  </span>
+                </div>
+                <span className="text-[10px] font-medium text-slate-400 mt-0.5 tracking-wider uppercase truncate">
+                  Platform SuperAdmin
+                </span>
+              </div>
             )}
-            <div className="space-y-0.5">
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const isActive =
-                  pathname === item.href ||
-                  (item.href !== '/admin' && pathname.startsWith(item.href));
+          </Link>
 
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    title={isCollapsed ? item.label : undefined}
-                    className={cn(
-                      'flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-all duration-150 group',
-                      isActive
-                        ? 'bg-violet-600 text-white shadow-sm shadow-violet-600/30 font-semibold'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white',
-                      isCollapsed && 'justify-center px-0 py-2.5',
-                    )}
-                  >
-                    <Icon
-                      className={cn(
-                        'w-4 h-4 shrink-0 transition-colors',
-                        isActive
-                          ? 'text-white'
-                          : 'text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200',
-                      )}
-                    />
-                    {!isCollapsed && (
-                      <span className="truncate flex-1">{item.label}</span>
-                    )}
-                    {!isCollapsed && item.badge && (
-                      <span
-                        className={cn(
-                          'text-[10px] font-bold px-1.5 py-0.5 rounded-full',
-                          isActive
-                            ? 'bg-white/20 text-white'
-                            : 'bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300',
-                        )}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* ── Footer / Platform Status & Bottom Expand Toggle ── */}
-      <div className="p-3 border-t border-slate-100 dark:border-slate-800">
-        {!isCollapsed ? (
-          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800/80 text-xs">
-            <div className="flex items-center gap-2 mb-1">
-              <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="font-semibold text-slate-700 dark:text-slate-200">
-                Hệ thống ViChat Live
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400">Node API v1 · 2026 SaaS</p>
-          </div>
-        ) : (
+          {/* Toggle Button */}
           <button
             onClick={toggleCollapse}
-            className="w-full flex items-center justify-center p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition"
-            title="Mở rộng sidebar"
+            aria-label={isCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+            title={isCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+            className="h-8 w-8 shrink-0 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
           >
-            <PanelLeftOpen className="w-4 h-4" />
+            {isCollapsed ? (
+              <PanelLeftOpen className="w-4 h-4" />
+            ) : (
+              <PanelLeftClose className="w-4 h-4" />
+            )}
           </button>
-        )}
-      </div>
-    </aside>
+        </div>
+
+        {/* Navigation List */}
+        {renderNavList(isCollapsed)}
+
+        {/* Footer Status Widget */}
+        <div
+          className={cn(
+            'shrink-0 border-t border-slate-800/80 bg-slate-950/80',
+            isCollapsed ? 'p-2' : 'p-3',
+          )}
+        >
+          {!isCollapsed ? (
+            <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800/80 text-xs text-slate-300 shadow-xs">
+              <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center gap-2">
+                  <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="font-semibold text-slate-200 text-xs">
+                    Hệ thống ViChat Live
+                  </span>
+                </div>
+                <span className="text-[9px] font-bold text-violet-400 bg-violet-950/60 px-1.5 py-0.5 rounded border border-violet-800/60">
+                  PROD
+                </span>
+              </div>
+              <p className="text-[10px] text-slate-400">SuperAdmin v1 · 2026 SaaS</p>
+            </div>
+          ) : (
+            <button
+              onClick={toggleCollapse}
+              className="w-full flex items-center justify-center p-2 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-slate-100 transition cursor-pointer"
+              title="Mở rộng thanh bên"
+            >
+              <div className="relative">
+                <PanelLeftOpen className="w-4 h-4" />
+                <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              </div>
+            </button>
+          )}
+        </div>
+      </aside>
+    </>
   );
 }

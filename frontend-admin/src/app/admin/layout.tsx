@@ -9,6 +9,8 @@ import AdminTopbar from '@/components/layout/AdminTopbar';
 import CampaignProgressWidget from '@/components/CampaignProgressWidget';
 import { AdminApiService } from '@/services/admin-api.service';
 
+import { MobileNavProvider } from '@/components/layout/MobileNavContext';
+
 export default function AdminLayout({
   children,
 }: {
@@ -37,23 +39,25 @@ export default function AdminLayout({
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100 transition-colors duration-200 font-sans">
-      <Toaster
-        position="top-right"
-        toastOptions={{
-          className: '!bg-slate-900 !text-white !border !border-slate-800 !rounded-2xl !text-xs !shadow-2xl',
-          duration: 3500,
-        }}
-      />
-      <AdminSidebar />
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-slate-50 dark:bg-[#090D16]">
-        <AdminTopbar />
-        <main className="flex-1 overflow-y-auto p-6 md:p-8 space-y-8">
-          {children}
-        </main>
+    <MobileNavProvider>
+      <div className="flex h-screen overflow-hidden bg-slate-50/50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100 transition-colors duration-200">
+        <Toaster
+          position="top-right"
+          toastOptions={{
+            className: '!bg-slate-900 !text-white !border !border-slate-800 !rounded-2xl !text-xs !shadow-2xl',
+            duration: 3500,
+          }}
+        />
+        <AdminSidebar />
+        <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-slate-50/50 dark:bg-[#090D16]">
+          <AdminTopbar />
+          <main className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 space-y-6 md:space-y-8 max-w-[1600px] w-full mx-auto">
+            {children}
+          </main>
+        </div>
+        <CampaignProgressWidget />
       </div>
-      <CampaignProgressWidget />
-    </div>
+    </MobileNavProvider>
   );
 }
 
