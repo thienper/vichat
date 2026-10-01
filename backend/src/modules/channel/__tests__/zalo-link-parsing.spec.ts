@@ -212,8 +212,14 @@ describe('ZaloListenerService — Link vs Contact vs Photo Disambiguation', () =
     const isEcho = service.isViechatEchoForMedia(channelId, threadId);
     expect(isEcho).toBe(true);
 
-    // 3. Lần thứ 2 gọi lại (đã consume) -> không còn là echo nữa
+    // 3. Trong cửa sổ ECHO_WINDOW_MS, tiếp tục giữ echo để chặn nhân bản sự kiện Zalo lặp lại
     const isSecondEcho = service.isViechatEchoForMedia(channelId, threadId);
-    expect(isSecondEcho).toBe(false);
+    expect(isSecondEcho).toBe(true);
+
+    // 4. Sau khi quá hạn ECHO_WINDOW_MS -> hết hiệu lực echo
+    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 60000);
+    const isExpiredEcho = service.isViechatEchoForMedia(channelId, threadId);
+    expect(isExpiredEcho).toBe(false);
+    jest.restoreAllMocks();
   });
 });

@@ -222,6 +222,7 @@ export class TelegramBridgeService {
     content?: string,
     mediaUrl?: string,
     channelId?: string,
+    replyToRemoteId?: string,
   ): Promise<{ success: boolean; remoteId?: string }> {
     try {
       if (!sessionString) return { success: false };
@@ -255,7 +256,10 @@ export class TelegramBridgeService {
       // Tuy nhiên sendMessage với peerId là chuỗi số GramJS tự resolve được qua InputPeer cache.
       const resolvedPeer = cleanId;
 
-      this.logger.log(`[TG-SEND] peerId="${peerId}" → cleanId="${cleanId}" isGroup=${isGroup}`);
+      const replyToMsgId = replyToRemoteId ? parseInt(replyToRemoteId, 10) : undefined;
+      const replyOptions = replyToMsgId && !isNaN(replyToMsgId) ? { replyTo: replyToMsgId } : {};
+
+      this.logger.log(`[TG-SEND] peerId="${peerId}" → cleanId="${cleanId}" isGroup=${isGroup} replyTo=${replyToMsgId ?? 'none'}`);
 
       let lastMessageId: string | undefined;
 
@@ -263,7 +267,7 @@ export class TelegramBridgeService {
         // Gửi ảnh media
         // Throw classified errors để outer catch propagate tới
         // OutboundProcessor. Unknown → giữ null (current behavior) cho UX cũ.
-        const mediaMsg = await client.sendFile(resolvedPeer, { file: mediaUrl, caption: content || '' }).catch((err) => {
+        const mediaMsg = await client.sendFile(resolvedPeer, { file: mediaUrl, caption: content || '', ...replyOptions }).catch((err) => {
           this.logger.warn(`[TG-SEND] sendFile error: ${err?.message || err}`);
           const classified = this.classifyTelegramError(err);
           if (classified) throw classified;
@@ -273,7 +277,7 @@ export class TelegramBridgeService {
 
         // Nếu có văn bản đi kèm, luôn gửi thêm tin nhắn văn bản độc lập để đảm bảo Telegram luôn nhận đủ 100% nội dung sản phẩm
         if (content && content.trim()) {
-          const textMsg = await client.sendMessage(resolvedPeer, { message: content }).catch((err) => {
+          const textMsg = await client.sendMessage(resolvedPeer, { message: content, ...replyOptions }).catch((err) => {
             this.logger.warn(`[TG-SEND] sendMessage content error: ${err?.message || err}`);
             const classified = this.classifyTelegramError(err);
             if (classified) throw classified;
@@ -283,7 +287,7 @@ export class TelegramBridgeService {
           if (textMsg && textMsg.id != null) lastMessageId = String(textMsg.id);
         }
       } else if (content) {
-        const textMsg = await client.sendMessage(resolvedPeer, { message: content });
+        const textMsg = await client.sendMessage(resolvedPeer, { message: content, ...replyOptions });
         if (textMsg && textMsg.id != null) lastMessageId = String(textMsg.id);
       }
 

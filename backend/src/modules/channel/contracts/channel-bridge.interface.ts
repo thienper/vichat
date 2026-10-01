@@ -9,6 +9,14 @@ import { InitQrSessionResponseDto, QrSessionStatusResponseDto } from '../dto/qr-
 export interface OutboundMessagePayload {
   content?: string;
   mediaUrl?: string;
+  /** Remote message ID trên nền tảng (Zalo msgId/cliMsgId, FB mid, Telegram message.id, IG mid) của tin được reply */
+  replyToRemoteId?: string;
+  /** Thông tin bổ sung của tin nhắn được trích dẫn (dành cho platform như Zalo quote API) */
+  replyToMessage?: {
+    content?: string;
+    senderUid?: string;
+    ts?: number;
+  };
 }
 
 /**

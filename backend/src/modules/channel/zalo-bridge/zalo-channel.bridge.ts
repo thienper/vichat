@@ -64,6 +64,9 @@ export class ZaloChannelBridge
       payload.content,
       payload.mediaUrl,
       channel.id,
+      payload.replyToRemoteId,
+      payload.replyToMessage,
+      (payload as any).zaloQuoteData,
     );
   }
 

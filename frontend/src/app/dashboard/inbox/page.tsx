@@ -1557,6 +1557,7 @@ export default function InboxPage() {
         undefined,
         sendMode,
         selectedConvData?.customer?.preferredLanguage || selectedConvData?.customer?.autoDetectedLanguage || undefined,
+        tempMsg.replyToId || undefined,
       );
 
       // 3. Cập nhật trạng thái thành công (Đã gửi)
@@ -3185,16 +3186,59 @@ export default function InboxPage() {
                       </div>
 
                       {/* Reply-to Reference */}
-                      {msg.replyToId && (() => {
-                        const replyMsg = Array.isArray(messages) ? messages.find((m) => m.id === msg.replyToId) : undefined;
-                        return replyMsg ? (
-                          <div className={`text-[10px] px-2.5 py-1 rounded-xl border max-w-full truncate ${msg.direction === 'outbound'
-                            ? 'bg-primary-500/20 border-primary-400/30 text-primary-100'
-                            : 'bg-slate-100 border-slate-200 text-slate-500'
-                            }`}>
-                            ↩ {replyMsg.senderName || 'Bạn'}: {replyMsg.content?.slice(0, 60) || '[Hình ảnh]'}
-                          </div>
-                        ) : null;
+                      {Boolean(msg.replyToId || (msg.metadata as any)?.replySnippet?.text) && (() => {
+                        const replyMsg = Array.isArray(messages) && msg.replyToId ? messages.find((m) => m.id === msg.replyToId) : undefined;
+                        const snippet = (msg.metadata as any)?.replySnippet;
+                        if (!replyMsg && !snippet?.text) return null;
+
+                        const isOutbound = msg.direction === 'outbound';
+                        const replySenderLabel = replyMsg
+                          ? (replyMsg.senderName || (replyMsg.direction === 'outbound' ? 'Bạn' : 'Khách'))
+                          : (snippet?.senderName || 'Tin nhắn gốc');
+                        const replyContentPreview = replyMsg
+                          ? (replyMsg.content?.slice(0, 80) || (replyMsg.mediaUrl ? '📷 Hình ảnh' : ''))
+                          : snippet?.text?.slice(0, 80);
+
+                        return (
+                          <button
+                            type="button"
+                            className={cn(
+                              'w-full text-left rounded-lg px-3 py-2 mb-1.5 cursor-pointer transition-all',
+                              'border-l-[3px] shadow-2xs',
+                              isOutbound
+                                ? 'bg-primary-50/90 dark:bg-primary-950/40 border-l-primary-500 dark:border-l-primary-400 hover:bg-primary-100 dark:hover:bg-primary-900/50'
+                                : 'bg-slate-100/90 dark:bg-slate-700/60 border-l-blue-500 dark:border-l-blue-400 hover:bg-slate-200/80 dark:hover:bg-slate-700',
+                            )}
+                            onClick={() => {
+                              if (msg.replyToId) {
+                                const el = document.getElementById(`msg-${msg.replyToId}`);
+                                if (el) {
+                                  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                  el.classList.add('ring-2', 'ring-primary-400', 'ring-offset-1');
+                                  setTimeout(() => el.classList.remove('ring-2', 'ring-primary-400', 'ring-offset-1'), 2000);
+                                }
+                              }
+                            }}
+                          >
+                            <div className={cn(
+                              'text-[11px] font-bold truncate flex items-center gap-1',
+                              isOutbound
+                                ? 'text-primary-700 dark:text-primary-300'
+                                : 'text-blue-700 dark:text-blue-300',
+                            )}>
+                              <Reply className="w-3 h-3 shrink-0" />
+                              {replySenderLabel}
+                            </div>
+                            <div className={cn(
+                              'text-[11px] truncate leading-snug mt-0.5',
+                              isOutbound
+                                ? 'text-primary-800/80 dark:text-primary-200/80'
+                                : 'text-slate-600 dark:text-slate-300',
+                            )}>
+                              {replyContentPreview || '...'}
+                            </div>
+                          </button>
+                        );
                       })()}
 
                       {/* Revoked State */}

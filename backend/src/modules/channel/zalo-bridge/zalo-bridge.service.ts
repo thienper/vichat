@@ -270,6 +270,9 @@ export class ZaloBridgeService {
     content?: string,
     mediaUrl?: string,
     channelId?: string,
+    replyToRemoteId?: string,
+    replyToDetails?: { content?: string; senderUid?: string; ts?: number },
+    zaloQuoteData?: Record<string, any>,
   ): Promise<{ success: boolean; remoteId?: string }> {
     try {
       if (!encryptedCookie) return { success: false };
@@ -304,6 +307,27 @@ export class ZaloBridgeService {
       const cleanThreadId = threadId.replace(/^group_|^user_|^g_/, '');
       const threadType = isGroup ? ThreadType.Group : ThreadType.User;
       let lastMsgId: string | undefined;
+
+      // Ưu tiên raw zaloQuoteData đã lưu nguyên bản từ event gốc (giống TELE_ZALO_TOOL).
+      // Zalo API yêu cầu quote object chứa đầy đủ field nguyên bản (content dạng raw,
+      // propertyExt, properties...) — tự construct lại sẽ thiếu field và API reject.
+      let quoteParam: Record<string, any> | undefined;
+      if (zaloQuoteData && zaloQuoteData.cliMsgId) {
+        quoteParam = zaloQuoteData;
+        this.logger.log(`[Zalo-QUOTE] Using stored raw zaloQuoteData for thread=${cleanThreadId}: msgId=${quoteParam.msgId}, cliMsgId=${quoteParam.cliMsgId}, uidFrom=${quoteParam.uidFrom}`);
+      } else if (replyToRemoteId) {
+        // Fallback: construct thủ công (cho tin nhắn cũ chưa có stored data)
+        quoteParam = {
+          msgId: replyToRemoteId,
+          cliMsgId: replyToRemoteId,
+          content: replyToDetails?.content || '',
+          uidFrom: replyToDetails?.senderUid || cleanThreadId,
+          ts: replyToDetails?.ts || Date.now(),
+          msgType: 'chat.message',
+          ttl: 0,
+        };
+        this.logger.log(`[Zalo-QUOTE] Fallback manual quote for thread=${cleanThreadId}: msgId=${quoteParam.msgId}, uidFrom=${quoteParam.uidFrom}`);
+      }
 
       if (mediaUrl) {
         this.logger.log(`Preparing media attachment for Zalo (Thread: ${cleanThreadId}): ${mediaUrl}`);
@@ -343,6 +367,7 @@ export class ZaloBridgeService {
           {
             msg: content || '',
             attachments: [attachmentSource],
+            ...(quoteParam ? { quote: quoteParam } : {}),
           },
           cleanThreadId,
           threadType,
@@ -352,6 +377,20 @@ export class ZaloBridgeService {
           if (classified) {
             // Bubble classified error lên outer catch để propagate nguyên xi.
             throw classified;
+          }
+          // Chỉ retry không quote khi Zalo trả error code 114 (quote invalid/expired)
+          // — giống TELE_ZALO_TOOL. Retry mù gây gửi trùng nếu lần 1 đã send thành công.
+          if (quoteParam && e?.code === 114) {
+            this.logger.warn(`[Zalo] code 114 with quote, retrying attachment without quote`);
+            const retryRes = await api.sendMessage(
+              {
+                msg: content || '',
+                attachments: [attachmentSource],
+              },
+              cleanThreadId,
+              threadType,
+            ).catch(() => null);
+            if (retryRes) return retryRes;
           }
           // Unknown → fallback text-only (giữ UX cũ).
           if (content && typeof api.sendMessage === 'function') {
@@ -367,7 +406,7 @@ export class ZaloBridgeService {
           sendRes?.msgId,
           sendRes?.cliMsgId,
         ].filter(Boolean);
-        lastMsgId = idsToRegister[0];
+        lastMsgId = idsToRegister[0] != null ? String(idsToRegister[0]) : undefined;
 
         if (channelId && idsToRegister.length > 0) {
           idsToRegister.forEach((id) => this.zaloListenerService.registerSentZaloMsg(id));
@@ -380,7 +419,28 @@ export class ZaloBridgeService {
           this.zaloListenerService.markViechatSent(channelId, cleanThreadId, content, mediaUrl);
         }
       } else if (content && typeof api.sendMessage === 'function') {
-        const sendRes = await api.sendMessage({ msg: content }, cleanThreadId, threadType);
+        let sendRes: any = null;
+        try {
+          sendRes = await api.sendMessage(
+            {
+              msg: content,
+              ...(quoteParam ? { quote: quoteParam } : {}),
+            },
+            cleanThreadId,
+            threadType,
+          );
+        } catch (quoteErr: any) {
+          // Chỉ retry không quote khi Zalo trả error code 114 (quote data invalid/expired).
+          // Giống TELE_ZALO_TOOL: `.catch(err => { if (err.code === 114 && msgOptions.quote) ... })`
+          // QUAN TRỌNG: không retry mù vì lần gửi đầu có thể đã thành công (tin nhắn đã đến Zalo)
+          // nhưng response bị lỗi parse → retry sẽ gửi trùng.
+          if (quoteParam && quoteErr?.code === 114) {
+            this.logger.warn(`[Zalo] code 114 with quote, retrying text without quote`);
+            sendRes = await api.sendMessage({ msg: content }, cleanThreadId, threadType);
+          } else {
+            throw quoteErr;
+          }
+        }
         this.logger.log(`[Zalo-SEND-DEBUG] Text sendRes keys: ${sendRes ? JSON.stringify(Object.keys(sendRes)) : 'null'}, full: ${JSON.stringify(sendRes)?.substring(0, 500)}`);
         // Register msgId & cliMsgId để listener bỏ qua echo VieChat (fallback cho tin media-only)
         const idsToRegister = [
@@ -390,7 +450,7 @@ export class ZaloBridgeService {
           sendRes?.msgId,
           sendRes?.cliMsgId,
         ].filter(Boolean);
-        lastMsgId = idsToRegister[0];
+        lastMsgId = idsToRegister[0] != null ? String(idsToRegister[0]) : undefined;
 
         if (channelId && idsToRegister.length > 0) {
           idsToRegister.forEach((id) => this.zaloListenerService.registerSentZaloMsg(id));
@@ -404,7 +464,7 @@ export class ZaloBridgeService {
         }
       }
 
-      return { success: true, remoteId: lastMsgId };
+      return { success: true, remoteId: lastMsgId != null ? String(lastMsgId) : undefined };
     } catch (err: any) {
       // Classified errors (RateLimitError / NonRetryableError) đã được
       // bubble từ inner .catch. Propagate nguyên xi để OutboundProcessor phân loại

@@ -44,7 +44,13 @@ export class FbChannelBridge implements ChannelBridge, OAuthCapable, AvatarBackf
   sendMessage(channel: Channel, threadId: string, payload: OutboundMessagePayload): Promise<SendMessageResult> {
     if (!channel.encryptedToken) return Promise.resolve({ success: false });
     const recipientPsid = threadId.replace(/^(group_|user_)/, '');
-    return this.fbBridgeService.sendMessage(channel.encryptedToken, recipientPsid, payload.content, payload.mediaUrl);
+    return this.fbBridgeService.sendMessage(
+      channel.encryptedToken,
+      recipientPsid,
+      payload.content,
+      payload.mediaUrl,
+      payload.replyToRemoteId,
+    );
   }
 
   getAuthUrl(tenantId: string, displayName?: string, purpose?: string, note?: string): Promise<string> {

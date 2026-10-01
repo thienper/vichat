@@ -3,7 +3,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { getQueueToken } from '@nestjs/bull';
 import { InboxService } from '../inbox.service';
-import { OUTBOUND_SEND_QUEUE } from '../../../infra/queue/queue.constants';
+import { OUTBOUND_SEND_QUEUE, MESSAGE_TRANSLATION_QUEUE } from '../../../infra/queue/queue.constants';
 import { InboxGateway } from '../inbox.gateway';
 import { PrismaService } from '../../../infra/prisma.service';
 import { R2Service } from '../../../infra/r2.service';
@@ -17,6 +17,8 @@ import { SlaService } from '../../sla/sla.service';
 import { AiEngineService } from '../../ai/engine/ai-engine.service';
 import { AiRateLimiterService } from '../../ai/engine/ai-rate-limiter.service';
 import { PushService } from '../../push/push.service';
+import { DeepLTranslationProvider } from '../../translation/deepl-translation.provider';
+import { TranslationService } from '../../translation/translation.service';
 import { ActorScope } from '../../staff/staff-scope';
 
 describe('InboxService - receiveGroupMessages Logic', () => {
@@ -153,6 +155,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         { provide: BridgeRegistry, useValue: mockBridgeRegistry },
         { provide: InboxGateway, useValue: mockInboxGateway },
         { provide: getQueueToken(OUTBOUND_SEND_QUEUE), useValue: mockOutboundQueue },
+        { provide: getQueueToken(MESSAGE_TRANSLATION_QUEUE), useValue: { add: jest.fn() } },
         { provide: TagAssignService, useValue: mockTagAssignService },
         { provide: TagService, useValue: mockTagService },
         { provide: NotificationService, useValue: mockNotificationService },
@@ -161,6 +164,8 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         { provide: AiEngineService, useValue: mockAiEngineService },
         { provide: AiRateLimiterService, useValue: mockAiRateLimiterService },
         { provide: PushService, useValue: mockPushService },
+        { provide: DeepLTranslationProvider, useValue: { translate: jest.fn() } },
+        { provide: TranslationService, useValue: { translateMessage: jest.fn() } },
       ],
     }).compile();
 
@@ -367,6 +372,94 @@ describe('InboxService - receiveGroupMessages Logic', () => {
           data: expect.objectContaining({ unreadCount: 0 }),
         }),
       );
+    });
+
+    it('resolves replyToId and saves remoteMessageId when receiving replied inbound message', async () => {
+      mockPrismaService.channel.findFirst.mockResolvedValue({
+        id: 'channel-1',
+        receiveMessages: true,
+        receiveGroupMessages: true,
+        platform: 'zalo',
+      });
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        tenantId: 'tenant-1',
+        channelId: 'channel-1',
+        remoteId: 'user-123',
+      });
+      mockPrismaService.conversation.update.mockResolvedValue({ id: 'conv-1' });
+      mockPrismaService.message.findFirst.mockResolvedValue({
+        id: 'target-db-msg-id',
+      });
+      mockPrismaService.message.create.mockResolvedValue({
+        id: 'new-inbound-msg',
+        replyToId: 'target-db-msg-id',
+        remoteId: 'incoming-remote-id-123',
+      });
+
+      await service.receiveInboundMessage({
+        tenantId: 'tenant-1',
+        channelId: 'channel-1',
+        platform: 'zalo',
+        remoteCustomerUid: 'user-123',
+        customerName: 'Khách hàng',
+        content: 'Tin trả lời',
+        remoteMessageId: 'incoming-remote-id-123',
+        replyToRemoteId: 'quoted-remote-id-456',
+      });
+
+      expect(mockPrismaService.message.findFirst).toHaveBeenCalledWith({
+        where: {
+          conversationId: 'conv-1',
+          remoteId: { in: ['quoted-remote-id-456'] },
+        },
+        select: { id: true },
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(mockPrismaService.message.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          remoteId: 'incoming-remote-id-123',
+          replyToId: 'target-db-msg-id',
+        }),
+      });
+    });
+
+    it('resolves replyToId from candidate IDs (e.g. globalMsgId and cliMsgId) and saves replySnippet', async () => {
+      mockPrismaService.message.findFirst.mockResolvedValueOnce({ id: 'target-cli-msg-id' });
+
+      await service.receiveInboundMessage({
+        tenantId: 'tenant-1',
+        channelId: 'channel-1',
+        platform: 'zalo',
+        remoteCustomerUid: 'user-123',
+        customerName: 'Khách hàng',
+        content: 'Tin trả lời',
+        remoteMessageId: 'incoming-remote-id-124',
+        replyToRemoteId: '8325789409943',
+        replyToCliMsgId: '1790845801625',
+        replyQuoteText: 'Nội dung tin gốc',
+        replyQuoteSender: 'Trader Nhập Môn',
+      });
+
+      expect(mockPrismaService.message.findFirst).toHaveBeenCalledWith({
+        where: {
+          conversationId: 'conv-1',
+          remoteId: { in: ['8325789409943', '1790845801625'] },
+        },
+        select: { id: true },
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(mockPrismaService.message.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          replyToId: 'target-cli-msg-id',
+          metadata: expect.objectContaining({
+            replySnippet: expect.objectContaining({
+              text: 'Nội dung tin gốc',
+              senderName: 'Trader Nhập Môn',
+            }),
+          }),
+        }),
+      });
     });
   });
 
@@ -744,6 +837,44 @@ describe('InboxService - receiveGroupMessages Logic', () => {
 
       const call = mockPrismaService.conversation.update.mock.calls[0][0];
       expect(call.data.firstRespondedAt).toBeUndefined();
+    });
+
+    it('saves replyToId when provided and returns it in messageResponse', async () => {
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        tenantId: 'tenant-1',
+        channelId: 'channel-1',
+        remoteId: 'user-123',
+        platform: 'zalo',
+      });
+      mockPrismaService.channel.findFirst.mockResolvedValue({
+        id: 'channel-1', tenantId: 'tenant-1', platform: 'zalo', name: 'Zalo Account',
+      });
+      mockPrismaService.message.create.mockResolvedValue({
+        id: 'msg-reply-out',
+        tenantId: 'tenant-1',
+        conversationId: 'conv-1',
+        platform: 'zalo',
+        direction: 'outbound',
+        contentType: 'text',
+        content: 'Trả lời tin nhắn',
+        replyToId: 'target-original-msg-1',
+        createdAt: new Date(),
+      });
+      mockPrismaService.conversation.update.mockResolvedValue({ id: 'conv-1' });
+
+      const result = await service.sendMessage('tenant-1', {
+        conversationId: 'conv-1',
+        content: 'Trả lời tin nhắn',
+        replyToId: 'target-original-msg-1',
+      });
+
+      expect(mockPrismaService.message.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          replyToId: 'target-original-msg-1',
+        }),
+      });
+      expect(result.replyToId).toBe('target-original-msg-1');
     });
   });
 

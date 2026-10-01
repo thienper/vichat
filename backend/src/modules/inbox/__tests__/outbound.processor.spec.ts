@@ -137,6 +137,59 @@ describe('OutboundProcessor', () => {
         },
       });
     });
+
+    it('coerces numeric remoteId từ bridge (như Zalo integer msgId) thành String cho Prisma', async () => {
+      mockBridge.sendMessage.mockResolvedValue({
+        success: true,
+        remoteId: 8325737015974 as any,
+      });
+
+      await processor.handleSendMessage(baseJob);
+
+      expect(mockPrisma.message.update).toHaveBeenCalledWith({
+        where: { id: 'msg-1' },
+        data: {
+          status: 'sent',
+          error: null,
+          remoteId: '8325737015974',
+        },
+      });
+    });
+
+    it('resolves replyToRemoteId from replied message and passes to bridge', async () => {
+      mockPrisma.message.findUnique
+        .mockResolvedValueOnce({
+          ...fakeMessage,
+          replyToId: 'replied-msg-1',
+        })
+        .mockResolvedValueOnce({
+          id: 'replied-msg-1',
+          remoteId: 'remote-reply-target',
+          content: 'Nội dung tin gốc',
+          createdAt: new Date(1700000000000),
+          senderName: 'Khách hàng',
+        });
+
+      mockBridge.sendMessage.mockResolvedValue({
+        success: true,
+        remoteId: 'new-remote-id',
+      });
+
+      await processor.handleSendMessage(baseJob);
+
+      expect(mockBridge.sendMessage).toHaveBeenCalledWith(
+        fakeChannel,
+        'user_123',
+        expect.objectContaining({
+          content: 'hello',
+          replyToRemoteId: 'remote-reply-target',
+          replyToMessage: expect.objectContaining({
+            content: 'Nội dung tin gốc',
+            ts: 1700000000000,
+          }),
+        }),
+      );
+    });
   });
 
   // ── Idempotency + skip cases ──────────────────────────────────

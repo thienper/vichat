@@ -170,8 +170,7 @@ export class ZaloListenerService {
       this.recentViechatSentMedia.delete(mediaPendingKey);
       return false;
     }
-    // Match — consume one-time
-    this.recentViechatSentMedia.delete(mediaPendingKey);
+    // Match — KHÔNG xóa key (giữ cho tới khi setTimeout cleanup)
     return true;
   }
 
@@ -199,8 +198,10 @@ export class ZaloListenerService {
       this.recentViechatSentContent.delete(key);
       return false;
     }
-    // Match — consume one-time
-    this.recentViechatSentContent.delete(key);
+    // Match — KHÔNG xóa key (giữ cho tới khi setTimeout cleanup).
+    // Zalo có thể gửi nhiều echo events cho cùng 1 tin (vd: tin có quote
+    // sinh 2+ events) → nếu consume one-time, echo thứ 2 sẽ lọt qua
+    // tạo nhân bản tin nhắn liên tục.
     return true;
   }
 
@@ -1101,6 +1102,47 @@ export class ZaloListenerService {
               groupTitle,
               groupAvatar,
               direction: msg.isSelf ? ('outbound' as const) : ('inbound' as const),
+              remoteMessageId: incomingMsgId || incomingCliMsgId || undefined,
+              replyToRemoteId: (() => {
+                const q = (data as any)?.quote || (msg as any)?.quote;
+                if (!q) return undefined;
+                // Ưu tiên globalMsgId vì đây là server msgId trên Zalo (khớp với remoteId lưu trong DB Message)
+                if (q.globalMsgId && String(q.globalMsgId) !== '0') return String(q.globalMsgId);
+                if (q.msgId && String(q.msgId) !== '0') return String(q.msgId);
+                if (q.cliMsgId && String(q.cliMsgId) !== '0') return String(q.cliMsgId);
+                return undefined;
+              })(),
+              replyToCliMsgId: (() => {
+                const q = (data as any)?.quote || (msg as any)?.quote;
+                if (q?.cliMsgId && String(q.cliMsgId) !== '0') return String(q.cliMsgId);
+                return undefined;
+              })(),
+              replyQuoteText: (() => {
+                const q = (data as any)?.quote || (msg as any)?.quote;
+                if (typeof q?.msg === 'string') return q.msg;
+                if (typeof q?.content === 'string') return q.content;
+                return undefined;
+              })(),
+              replyQuoteSender: (() => {
+                const q = (data as any)?.quote || (msg as any)?.quote;
+                return q?.ownerId ? String(q.ownerId) : q?.fromUid ? String(q.fromUid) : undefined;
+              })(),
+              // Raw Zalo event data cho tính năng reply/quote — lưu nguyên bản vào metadata
+              // để khi gửi reply từ VieChat, pass trực tiếp vào Zalo API (api.sendMessage({quote: ...}))
+              // thay vì tự construct lại (Zalo API yêu cầu nguyên bản data từ event gốc).
+              zaloQuoteData: data.msgId ? {
+                msgId: data.msgId,
+                cliMsgId: data.cliMsgId || '',
+                uidFrom: data.uidFrom,
+                ts: data.ts,
+                msgType: data.msgType || 'webchat',
+                content: data.content,
+                propertyExt: data.propertyExt,
+                properties: data.properties,
+                ttl: data.ttl || 0,
+                zaloId: String(msg.threadId),
+                threadType: isGroup ? 1 : 0,
+              } : undefined,
             };
 
             // Enqueue vào webhook-ingest queue. Worker

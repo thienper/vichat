@@ -54,6 +54,7 @@ export class TelegramChannelBridge implements ChannelBridge, QrLoginCapable, Ava
       payload.content,
       payload.mediaUrl,
       channel.id,
+      payload.replyToRemoteId,
     );
   }
 
