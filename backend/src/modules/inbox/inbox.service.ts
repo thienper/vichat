@@ -736,6 +736,7 @@ export class InboxService {
           aiPersonaVersion: dto.aiPersonaVersion ?? null,
           senderName: channel.name,
           senderAvatar: channel.avatarUrl,
+          replyToId: dto.replyToId || null,
           status: 'pending', // ← Outbox pattern: pending → sent/failed
         },
       }),
@@ -769,6 +770,7 @@ export class InboxService {
       isAiGenerated: message.isAiGenerated,
       senderName: message.senderName,
       senderAvatar: message.senderAvatar,
+      replyToId: message.replyToId,
       status: message.status,
       originalContent: message.originalContent,
       outboundTranslationMode: message.outboundTranslationMode,
@@ -840,21 +842,64 @@ export class InboxService {
       );
       const bridge = this.bridgeRegistry.tryGet(channel.platform);
       if (bridge) {
+        let replyToRemoteId: string | undefined;
+        let replyToMessage: { content?: string; senderUid?: string; ts?: number } | undefined;
+        let legacyZaloQuoteData: Record<string, any> | undefined;
+        if (dto.replyToId) {
+          const replied = await this.prisma.message.findUnique({
+            where: { id: dto.replyToId },
+            select: { remoteId: true, content: true, createdAt: true, senderName: true, direction: true, metadata: true },
+          });
+          if (replied?.remoteId) {
+            replyToRemoteId = replied.remoteId;
+
+            // Ưu tiên raw zaloQuoteData đã lưu từ event gốc
+            const meta = replied.metadata as Record<string, any> | null;
+            if (channel.platform === 'zalo' && meta?.zaloQuoteData) {
+              legacyZaloQuoteData = meta.zaloQuoteData;
+            }
+
+            if (!legacyZaloQuoteData) {
+              // Fallback: resolve senderUid cho Zalo quote API
+              let senderUid: string | undefined;
+              if (channel.platform === 'zalo') {
+                if (replied.direction === 'inbound') {
+                  senderUid = conversation.remoteId || undefined;
+                } else {
+                  senderUid = channel.uid || undefined;
+                }
+              }
+              replyToMessage = {
+                content: replied.content || '',
+                senderUid,
+                ts: replied.createdAt.getTime(),
+              };
+            }
+          }
+        }
         bridge
           .sendMessage(channel, bridgeRecipientId, {
             content: dto.content,
             mediaUrl: dto.mediaUrl,
-          })
+            replyToRemoteId,
+            replyToMessage,
+            zaloQuoteData: legacyZaloQuoteData,
+          } as any)
           .then(async (result) => {
             // Result là { success, remoteId } thay vì boolean — remoteId dùng để
             // map delivery/read receipt từ platform về message row.
             if (result.success) {
+              const sanitizedRemoteId =
+                result.remoteId != null && String(result.remoteId).trim() !== ''
+                  ? String(result.remoteId)
+                  : null;
+
               await this.prisma.message.update({
                 where: { id: message.id },
                 data: {
                   status: 'sent',
                   error: null,
-                  ...(result.remoteId ? { remoteId: result.remoteId } : {}),
+                  ...(sanitizedRemoteId ? { remoteId: sanitizedRemoteId } : {}),
                 },
               });
               this.inboxGateway.emitMessageStatus(tenantId, {
@@ -984,6 +1029,13 @@ export class InboxService {
     groupTitle?: string;
     groupAvatar?: string;
     direction?: 'inbound' | 'outbound'; // outbound khi user tự nhắn từ Zalo/Telegram app
+    remoteMessageId?: string;
+    replyToRemoteId?: string;
+    replyToCliMsgId?: string;
+    replyQuoteText?: string;
+    replyQuoteSender?: string;
+    /** Raw Zalo event data — lưu nguyên bản để pass lại cho Zalo quote API khi reply */
+    zaloQuoteData?: Record<string, any>;
   }) {
     const {
       tenantId,
@@ -1002,6 +1054,12 @@ export class InboxService {
       groupTitle,
       groupAvatar,
       direction = 'inbound',
+      remoteMessageId,
+      replyToRemoteId,
+      replyToCliMsgId,
+      replyQuoteText,
+      replyQuoteSender,
+      zaloQuoteData,
     } = params;
 
     // 1. Kiểm tra kênh có tồn tại, còn kết nối và có mở nhận tin nhắn không
@@ -1237,6 +1295,61 @@ export class InboxService {
         }
       }
 
+      let replyToId: string | null = null;
+      const candidateRemoteIds = [
+        replyToRemoteId,
+        replyToCliMsgId,
+      ].filter(Boolean).map(String);
+
+      if (candidateRemoteIds.length > 0) {
+        // 1. Tìm theo remoteId trên conversation
+        let replied = await tx.message.findFirst({
+          where: {
+            conversationId: conv.id,
+            remoteId: { in: candidateRemoteIds },
+          },
+          select: { id: true },
+          orderBy: { createdAt: 'desc' },
+        });
+
+        // 2. Nếu chưa thấy, tìm trong metadata (zaloQuoteData.cliMsgId hoặc zaloQuoteData.msgId)
+        if (!replied && candidateRemoteIds.length > 0) {
+          const recentMsgs = await tx.message.findMany({
+            where: { conversationId: conv.id },
+            select: { id: true, metadata: true },
+            orderBy: { createdAt: 'desc' },
+            take: 50,
+          });
+          for (const m of recentMsgs) {
+            const meta = m.metadata as Record<string, any> | null;
+            const q = meta?.zaloQuoteData;
+            if (q) {
+              const metaMsgId = String(q.msgId || '');
+              const metaCliId = String(q.cliMsgId || '');
+              if (
+                (metaMsgId && candidateRemoteIds.includes(metaMsgId)) ||
+                (metaCliId && candidateRemoteIds.includes(metaCliId))
+              ) {
+                replied = { id: m.id };
+                break;
+              }
+            }
+          }
+        }
+
+        if (replied) {
+          replyToId = replied.id;
+        }
+      }
+
+      // Lưu replySnippet vào metadata để nếu replied message không tìm thấy trong DB (tin cũ hoặc trước kết nối),
+      // giao diện frontend vẫn hiển thị được trích dẫn nội dung tin gốc
+      const replySnippet = (replyQuoteText || replyToRemoteId) ? {
+        text: replyQuoteText || '',
+        senderName: replyQuoteSender || '',
+        remoteId: replyToRemoteId || '',
+      } : undefined;
+
       const msg = await tx.message.create({
         data: {
           tenantId,
@@ -1246,9 +1359,15 @@ export class InboxService {
           contentType,
           content: content || null,
           mediaUrl: mediaUrl || null,
-          metadata: metadata ? (metadata as any) : undefined,
+          metadata: {
+            ...(metadata || {}),
+            ...(zaloQuoteData ? { zaloQuoteData } : {}),
+            ...(replySnippet ? { replySnippet } : {}),
+          } as any,
           senderName: customerName,
           senderAvatar: customerAvatar,
+          remoteId: remoteMessageId || (metadata as any)?.remoteId || null,
+          replyToId,
         },
       });
 
@@ -1304,6 +1423,7 @@ export class InboxService {
       metadata: message.metadata,
       senderName: message.senderName,
       senderAvatar: message.senderAvatar,
+      replyToId: message.replyToId,
       status: 'delivered',
       createdAt: message.createdAt instanceof Date ? message.createdAt.toISOString() : message.createdAt,
     });

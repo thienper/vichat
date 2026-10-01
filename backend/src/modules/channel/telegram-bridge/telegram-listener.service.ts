@@ -650,6 +650,12 @@ export class TelegramListenerService implements OnModuleInit {
             // Enqueue prepared payload vào webhook-ingest queue.
             // Worker (WebhookProcessor.handleTelegramEvent) sẽ gọi
             // inboxService.receiveInboundMessage với payload đã chuẩn bị.
+            const tgReplyToRemoteId = (message as any)?.replyTo?.replyToMsgId
+              ? String((message as any).replyTo.replyToMsgId)
+              : (message as any)?.replyToMsgId
+                ? String((message as any).replyToMsgId)
+                : undefined;
+
             const mainPayload = {
               tenantId: channel.tenantId,
               channelId: channel.id,
@@ -664,6 +670,8 @@ export class TelegramListenerService implements OnModuleInit {
               groupTitle,
               groupAvatar: groupAvatarUrl,
               direction,
+              remoteMessageId: message.id != null ? String(message.id) : undefined,
+              replyToRemoteId: tgReplyToRemoteId,
             };
 
             if (this.bullmqEnabled && this.webhookQueue) {

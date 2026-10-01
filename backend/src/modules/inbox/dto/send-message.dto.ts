@@ -41,5 +41,12 @@ export class SendMessageDto {
   @IsString()
   @IsOptional()
   targetLanguage?: string;
+
+  /**
+   * ID tin nhắn cục bộ (Message.id) được trích dẫn để trả lời (reply/quote)
+   */
+  @IsString()
+  @IsOptional()
+  replyToId?: string;
 }
 

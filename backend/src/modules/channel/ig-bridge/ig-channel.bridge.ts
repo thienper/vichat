@@ -50,7 +50,13 @@ export class IgChannelBridge implements ChannelBridge, OAuthCapable, AvatarBackf
   sendMessage(channel: Channel, threadId: string, payload: OutboundMessagePayload): Promise<SendMessageResult> {
     if (!channel.encryptedToken) return Promise.resolve({ success: false });
     const recipientIgsid = threadId.replace(/^(group_|user_)/, '');
-    return this.igBridgeService.sendMessage(channel.encryptedToken, recipientIgsid, payload.content, payload.mediaUrl);
+    return this.igBridgeService.sendMessage(
+      channel.encryptedToken,
+      recipientIgsid,
+      payload.content,
+      payload.mediaUrl,
+      payload.replyToRemoteId,
+    );
   }
 
   getAuthUrl(tenantId: string, displayName?: string): Promise<string> {

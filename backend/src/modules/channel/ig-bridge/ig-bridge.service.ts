@@ -450,6 +450,7 @@ export class IgBridgeService {
     recipientIgsid: string,
     text?: string,
     mediaUrl?: string,
+    replyToRemoteId?: string,
   ): Promise<{ success: boolean; remoteId?: string }> {
     try {
       const isIgUserToken =
@@ -460,6 +461,8 @@ export class IgBridgeService {
       const url = `${host}/v20.0/me/messages?access_token=${pageAccessToken}`;
       this.logger.log(`IG Send (${host}): recipientIgsid=${recipientIgsid}, text="${text?.substring(0, 50)}", mediaUrl=${!!mediaUrl}`);
       let lastRemoteId: string | undefined;
+
+      const replyParam = replyToRemoteId ? { reply_to: { mid: replyToRemoteId } } : {};
 
       // Instagram Send API cũng không hỗ trợ text + attachment cùng 1 payload → gửi riêng
       if (mediaUrl) {
@@ -476,6 +479,7 @@ export class IgBridgeService {
                 payload: { url: mediaUrl, is_reusable: true },
               },
             },
+            ...replyParam,
           },
           timeoutMs: PLATFORM_TIMEOUTS_MS.INSTAGRAM_GRAPH,
         });
@@ -492,7 +496,10 @@ export class IgBridgeService {
             method: 'POST',
             body: {
               recipient: { id: recipientIgsid },
-              message: { text },
+              message: {
+                text,
+              },
+              ...replyParam,
             },
             timeoutMs: PLATFORM_TIMEOUTS_MS.INSTAGRAM_GRAPH,
           });
@@ -502,24 +509,43 @@ export class IgBridgeService {
           if (textResult.data?.message_id) lastRemoteId = textResult.data.message_id;
         }
       } else {
-        const body = JSON.stringify({
-          recipient: { id: recipientIgsid },
-          message: { text: text || '' },
-        });
-        this.logger.log(`IG Send API request body: ${body}`);
-
-        const res = await platformFetch<{ message_id?: string }>({
+        let res = await platformFetch<{ message_id?: string }>({
           url,
           platform: 'instagram',
           endpoint: 'send-message',
           method: 'POST',
           body: {
             recipient: { id: recipientIgsid },
-            message: { text: text || '' },
+            message: {
+              text: text || '',
+            },
+            ...replyParam,
           },
           timeoutMs: PLATFORM_TIMEOUTS_MS.INSTAGRAM_GRAPH,
         });
         this.logger.log(`IG Send API response: ${JSON.stringify(res.ok ? res.data : res.errorBody)}`);
+
+        // Fallback: nếu lỗi do reply_to (vd mid không hợp lệ / hết hạn), retry gửi không reply_to để không rớt tin
+        if (!res.ok && replyToRemoteId) {
+          const errBody = JSON.stringify(res.errorBody || '');
+          if (errBody.includes('reply_to') || res.status === 400) {
+            this.logger.warn(`[IG] Send with reply_to failed (${errBody}), retrying without reply_to...`);
+            res = await platformFetch<{ message_id?: string }>({
+              url,
+              platform: 'instagram',
+              endpoint: 'send-message',
+              method: 'POST',
+              body: {
+                recipient: { id: recipientIgsid },
+                message: {
+                  text: text || '',
+                },
+              },
+              timeoutMs: PLATFORM_TIMEOUTS_MS.INSTAGRAM_GRAPH,
+            });
+          }
+        }
+
         if (!res.ok) {
           throwForFetchError(res, 'IG send message');
         }
@@ -722,6 +748,9 @@ export class IgBridgeService {
       `IG Webhook → Inbox [${direction}]: customer=${customerName} (${customerUid}), content=${messageText}`,
     );
 
+    const incomingMid = messagingItem.message?.mid;
+    const incomingReplyToMid = messagingItem.message?.reply_to?.mid;
+
     await this.inboxService.receiveInboundMessage({
       tenantId: channel.tenantId,
       channelId: channel.id,
@@ -733,6 +762,8 @@ export class IgBridgeService {
       mediaUrl,
       contentType: mediaUrl ? 'image' : 'text',
       direction,
+      remoteMessageId: incomingMid,
+      replyToRemoteId: incomingReplyToMid,
     });
   }
 

@@ -83,12 +83,63 @@ export class OutboundProcessor {
       );
     }
 
-    // 3. Gọi bridge.sendMessage(). Bridge trả về { success, remoteId } thay vì
+    // 3. Resolve reply info nếu tin nhắn có trích dẫn (replyToId)
+    let replyToRemoteId = (payload as any)?.replyToRemoteId;
+    let replyToMessage = (payload as any)?.replyToMessage;
+    let zaloQuoteData: Record<string, any> | undefined;
+
+    if (!replyToRemoteId && message.replyToId) {
+      const replied = await this.prisma.message.findUnique({
+        where: { id: message.replyToId },
+        select: { remoteId: true, content: true, createdAt: true, senderName: true, direction: true, metadata: true },
+      });
+      if (replied?.remoteId) {
+        replyToRemoteId = replied.remoteId;
+
+        // Zalo: ưu tiên lấy raw zaloQuoteData đã lưu từ event gốc (nguyên bản)
+        // — pass trực tiếp vào Zalo API thay vì tự construct lại.
+        const meta = replied.metadata as Record<string, any> | null;
+        if (channel.platform === 'zalo' && meta?.zaloQuoteData) {
+          zaloQuoteData = meta.zaloQuoteData;
+          this.logger.debug(`[outbound-send] Found stored zaloQuoteData for replied msg ${message.replyToId}`);
+        }
+
+        // Fallback replyToMessage cho platforms khác (FB, Telegram, IG) hoặc Zalo không có stored data
+        if (!zaloQuoteData) {
+          let senderUid: string | undefined;
+          if (channel.platform === 'zalo') {
+            if (replied.direction === 'inbound') {
+              const conv = await this.prisma.conversation.findFirst({
+                where: { id: message.conversationId },
+                select: { remoteId: true },
+              });
+              senderUid = conv?.remoteId || undefined;
+            } else {
+              senderUid = (channel as any).uid || undefined;
+            }
+          }
+          replyToMessage = {
+            content: replied.content || '',
+            senderUid,
+            ts: replied.createdAt.getTime(),
+          };
+        }
+      }
+    }
+
+    const outboundPayload = {
+      ...payload,
+      ...(replyToRemoteId ? { replyToRemoteId } : {}),
+      ...(replyToMessage ? { replyToMessage } : {}),
+      ...(zaloQuoteData ? { zaloQuoteData } : {}),
+    };
+
+    // 4. Gọi bridge.sendMessage(). Bridge trả về { success, remoteId } thay vì
     //    boolean. remoteId được lưu vào Message.remoteId để dùng cho revokeMessage
     //    và dedup sau này.
     let sendResult: { success: boolean; remoteId?: string };
     try {
-      sendResult = await bridge.sendMessage(channel, bridgeRecipientId, payload);
+      sendResult = await bridge.sendMessage(channel, bridgeRecipientId, outboundPayload);
     } catch (err) {
       // Phân loại error để quyết định retry strategy.
       if (err instanceof RateLimitError) {
@@ -112,13 +163,18 @@ export class OutboundProcessor {
 
     // 4. Update status + emit WebSocket.
     if (sendResult.success) {
+      const sanitizedRemoteId =
+        sendResult.remoteId != null && String(sendResult.remoteId).trim() !== ''
+          ? String(sendResult.remoteId)
+          : null;
+
       await this.prisma.message.update({
         where: { id: messageId },
         data: {
           status: 'sent',
           error: null,
-          // Lưu remoteId nếu bridge trả về — null nếu platform không trả.
-          ...(sendResult.remoteId ? { remoteId: sendResult.remoteId } : {}),
+          // Lưu remoteId nếu bridge trả về — null nếu platform không trả. Ép String để an toàn với Prisma schema.
+          ...(sanitizedRemoteId ? { remoteId: sanitizedRemoteId } : {}),
         },
       });
       this.inboxGateway.emitMessageStatus(message.tenantId, {

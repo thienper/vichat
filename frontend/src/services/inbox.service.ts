@@ -271,6 +271,7 @@ export class FrontendInboxService {
     isAiGenerated?: boolean,
     sendMode?: 'original' | 'translated',
     targetLanguage?: string,
+    replyToId?: string | null,
   ): Promise<MessageItem> {
     return ApiService.post<MessageItem>('/inbox/messages/send', {
       conversationId,
@@ -281,6 +282,7 @@ export class FrontendInboxService {
       isAiGenerated,
       sendMode: sendMode || 'original',
       targetLanguage,
+      replyToId: replyToId || undefined,
     });
   }
 

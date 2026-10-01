@@ -420,10 +420,13 @@ export class FbBridgeService {
     recipientPsid: string,
     text?: string,
     mediaUrl?: string,
+    replyToRemoteId?: string,
   ): Promise<{ success: boolean; remoteId?: string }> {
     try {
       const url = `https://graph.facebook.com/v20.0/me/messages?access_token=${pageAccessToken}`;
       let lastRemoteId: string | undefined;
+
+      const replyParam = replyToRemoteId ? { reply_to: { mid: replyToRemoteId } } : {};
 
       // Facebook Send API không hỗ trợ text + attachment cùng 1 payload
       // → gửi ảnh trước, sau đó gửi text riêng
@@ -445,6 +448,7 @@ export class FbBridgeService {
                 },
               },
             },
+            ...replyParam,
           },
           timeoutMs: PLATFORM_TIMEOUTS_MS.FACEBOOK_GRAPH,
         });
@@ -463,7 +467,10 @@ export class FbBridgeService {
             body: {
               recipient: { id: recipientPsid },
               messaging_type: 'RESPONSE',
-              message: { text },
+              message: {
+                text,
+              },
+              ...replyParam,
             },
             timeoutMs: PLATFORM_TIMEOUTS_MS.FACEBOOK_GRAPH,
           });
@@ -474,7 +481,7 @@ export class FbBridgeService {
           if (textResult.data?.message_id) lastRemoteId = textResult.data.message_id;
         }
       } else {
-        const res = await platformFetch<{ message_id?: string }>({
+        let res = await platformFetch<{ message_id?: string }>({
           url,
           platform: 'facebook',
           endpoint: 'send-message',
@@ -482,10 +489,36 @@ export class FbBridgeService {
           body: {
             recipient: { id: recipientPsid },
             messaging_type: 'RESPONSE',
-            message: { text: text || '' },
+            message: {
+              text: text || '',
+            },
+            ...replyParam,
           },
           timeoutMs: PLATFORM_TIMEOUTS_MS.FACEBOOK_GRAPH,
         });
+
+        // Fallback: nếu lỗi do reply_to (vd mid không hợp lệ / hết hạn), retry gửi không reply_to để không rớt tin
+        if (!res.ok && replyToRemoteId) {
+          const errBody = JSON.stringify(res.errorBody || '');
+          if (errBody.includes('reply_to') || res.status === 400) {
+            this.logger.warn(`[FB] Send with reply_to failed (${errBody}), retrying without reply_to...`);
+            res = await platformFetch<{ message_id?: string }>({
+              url,
+              platform: 'facebook',
+              endpoint: 'send-message',
+              method: 'POST',
+              body: {
+                recipient: { id: recipientPsid },
+                messaging_type: 'RESPONSE',
+                message: {
+                  text: text || '',
+                },
+              },
+              timeoutMs: PLATFORM_TIMEOUTS_MS.FACEBOOK_GRAPH,
+            });
+          }
+        }
+
         if (!res.ok) {
           throwForFetchError(res, 'FB send message');
         }
@@ -706,6 +739,9 @@ export class FbBridgeService {
       `FB Webhook → Inbox [${direction}]: customer=${customerName} (${customerUid}), content=${messageText}`,
     );
 
+    const incomingMid = messagingItem.message?.mid;
+    const incomingReplyToMid = messagingItem.message?.reply_to?.mid;
+
     await this.inboxService.receiveInboundMessage({
       tenantId: channel.tenantId,
       channelId: channel.id,
@@ -717,6 +753,8 @@ export class FbBridgeService {
       mediaUrl,
       contentType: mediaUrl ? 'image' : 'text',
       direction,
+      remoteMessageId: incomingMid,
+      replyToRemoteId: incomingReplyToMid,
     });
   }
 
