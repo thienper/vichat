@@ -2946,8 +2946,12 @@ export class InboxService {
     messageText: string,
   ): Promise<void> {
     const cleanText = messageText.trim();
-    // Bỏ qua tin quá ngắn hoặc không có ngữ nghĩa để detect chính xác
-    if (cleanText.length < 8) return;
+    // Bỏ qua tin quá ngắn hoặc không có ngữ nghĩa để detect chính xác.
+    // CJK (Trung/Nhật/Hàn): 1 ký tự = 1 từ có nghĩa → ngưỡng thấp hơn (>= 2 ký tự).
+    // Latin/Cyrillic: cần >= 8 ký tự để detect đáng tin cậy.
+    const hasCJK = /[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(cleanText);
+    const minLength = hasCJK ? 2 : 8;
+    if (cleanText.length < minLength) return;
     if (/^(ok|yes|no|hi|hello|alo|bye|thanks|cảm ơn|dạ|vâng)$/i.test(cleanText)) return;
     if (/^(http|https|www|\d+)/i.test(cleanText)) return;
 

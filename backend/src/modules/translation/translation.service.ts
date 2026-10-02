@@ -276,11 +276,14 @@ export class TranslationService {
     };
   }
 
+
   /**
    * Cập nhật hồ sơ ngôn ngữ tự động (Phase 2):
    * - Chỉ nâng preferredLanguage AUTO sau ít nhất 2–3 tin đủ dài cho cùng kết quả.
-   * - Không tính 'ok', 'hi', emoji, URL, mã đơn, số điện thoại là bằng chứng.
    * - MANUAL có ưu tiên tuyệt đối; auto detection không được ghi đè.
+   *
+   * Lưu ý: Caller (autoDetectCustomerLanguage) đã filter tin quá ngắn / không ngữ nghĩa.
+   * Method này không cần filter lại.
    */
   async updateCustomerLanguageEvidence(
     customerId: string,
@@ -288,12 +291,6 @@ export class TranslationService {
     messageText: string,
   ): Promise<void> {
     if (!customerId || !detectedLang) return;
-
-    // Lọc tin quá ngắn hoặc không có ngữ nghĩa
-    const cleanText = messageText.trim();
-    if (cleanText.length < 8) return;
-    if (/^(ok|yes|no|hi|hello|alo|bye|thanks|cảm ơn|dạ|vâng)$/i.test(cleanText)) return;
-    if (/^(http|https|www|\d+)/i.test(cleanText)) return;
 
     try {
       const customer = await this.prisma.customer.findUnique({
@@ -338,13 +335,19 @@ export class TranslationService {
               }
             : normalizedDetected !== 'VI'
               ? {
-                  // Ngôn ngữ khác VI được phát hiện nhưng chưa đủ evidence (< 2 tin nhất quán)
-                  // → đánh dấu AUTO_DETECTING để frontend hiển thị trạng thái "Đang xác nhận"
-                  // và sử dụng autoDetectedLanguage thay vì mặc định Tiếng Việt.
+                  // Ngôn ngữ nước ngoài chưa đủ evidence (< 2 tin nhất quán)
+                  // → đánh dấu AUTO_DETECTING để frontend hiển thị trạng thái phù hợp
+                  // và hệ thống biết cần tiếp tục nhận diện thêm.
                   languageSource: 'AUTO_DETECTING',
                   languageConfidence: 0.5,
                 }
-              : {}),
+              : {
+                  // Tiếng Việt (ngôn ngữ mặc định/nội địa): KHÔNG đánh dấu AUTO_DETECTING.
+                  // Giữ nguyên languageSource hiện tại (UNKNOWN) để:
+                  //   - Tránh hiển thị trạng thái "Đang xác nhận" cho khách Việt
+                  //   - autoDetectCustomerLanguage() vẫn tiếp tục chạy trên tin tiếp theo
+                  //     (UNKNOWN không bị short-circuit) cho đến khi promote sang AUTO.
+                }),
         },
       });
     } catch (err) {

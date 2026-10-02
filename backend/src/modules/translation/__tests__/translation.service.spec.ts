@@ -304,8 +304,8 @@ describe('TranslationService', () => {
       );
     });
 
-    it('should skip detection for short messages (< 8 chars)', async () => {
-      await service.updateCustomerLanguageEvidence('cust1', 'EN', 'OK');
+    it('should skip when detectedLang is empty (caller already filtered short messages)', async () => {
+      await service.updateCustomerLanguageEvidence('cust1', '', 'OK');
 
       expect(prisma.customer.findUnique).not.toHaveBeenCalled();
     });
