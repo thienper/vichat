@@ -43,7 +43,6 @@ async function main() {
         advancedStaff: false,
         products: false,
         inventory: false,
-        scanDocument: false,
         contentStudio: false,
         watermark: false,
         googleBusiness: false,

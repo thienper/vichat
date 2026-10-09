@@ -118,20 +118,12 @@ export const ALL_PERMISSIONS: PermissionDefinition[] = [
     order: 8,
   },
   {
-    key: 'scan',
-    label: 'Scan tài liệu & QR',
-    description: 'Sử dụng công cụ nhận diện hình ảnh, OCR văn bản và quét mã',
-    category: 'sales_tools',
-    defaultForStaff: false,
-    order: 9,
-  },
-  {
     key: 'watermark',
     label: 'Đóng dấu Watermark',
     description: 'Đóng dấu bản quyền lên ảnh sản phẩm và tài liệu',
     category: 'sales_tools',
     defaultForStaff: false,
-    order: 10,
+    order: 9,
   },
   {
     key: 'guides',
@@ -139,7 +131,7 @@ export const ALL_PERMISSIONS: PermissionDefinition[] = [
     description: 'Truy cập thư viện hướng dẫn quy trình làm việc và thao tác',
     category: 'sales_tools',
     defaultForStaff: true,
-    order: 11,
+    order: 10,
   },
 
   // ── Nhóm 3: Quản lý & Vận hành ──

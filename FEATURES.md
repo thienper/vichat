@@ -208,36 +208,27 @@ Dưới đây là danh mục chi tiết 100% tất cả các trang, đường d�
 
 ---
 
-### 14. 📄 AI Scan Tài Liệu & OCR (Document Scanner - `/dashboard/scan`)
+### 14. 🖼️ Đóng Dấu Bản Quyền Ảnh Hàng Loạt (Watermark Engine - `/dashboard/watermark`)
 
-19. **Trích Xuất Thông Tin Bằng Trí Tuệ Nhân Tạo (`/dashboard/scan`)**:
-    - OCR Bill chuyển khoản ngân hàng: Nhận diện ảnh chụp biên lai Vietcombank, MB, Techcombank, MoMo... đọc mã giao dịch, số tiền, trạng thái đối soát.
-    - Trích xuất danh sách đơn hàng viết tay của khách hàng trong đoạn chat để tự động tạo giỏ hàng.
-    - Quét giấy tờ tùy thân & định danh khách hàng chuẩn eKYC phục vụ lưu hồ sơ CRM.
-
----
-
-### 15. 🖼️ Đóng Dấu Bản Quyền Ảnh Hàng Loạt (Watermark Engine - `/dashboard/watermark`)
-
-20. **Công Cụ Đóng Dấu Logo & Khung Ảnh Sản Phẩm (`/dashboard/watermark`)**:
+19. **Công Cụ Đóng Dấu Logo & Khung Ảnh Sản Phẩm (`/dashboard/watermark`)**:
     - Tải lên ảnh sản phẩm cần bảo vệ thương hiệu và logo bản quyền của shop.
     - Tùy chỉnh vị trí đóng dấu: 9 góc màn hình, kích thước, độ mờ (opacity) và khoảng cách lề.
     - Xử lý đóng dấu hàng loạt ảnh tốc độ cao trực tiếp trên trình duyệt bằng Canvas API và tải về file ZIP.
 
 ---
 
-### 16. 🗑️ Thùng Rác & Phục Hồi Dữ Liệu (Trash / Recycle Bin - `/dashboard/trash`)
+### 15. 🗑️ Thùng Rác & Phục Hồi Dữ Liệu (Trash / Recycle Bin - `/dashboard/trash`)
 
-21. **Quản Lý Dữ Liệu Đã Xóa Tạm (`/dashboard/trash`)**:
+20. **Quản Lý Dữ Liệu Đã Xóa Tạm (`/dashboard/trash`)**:
     - Lưu trữ danh sách các cuộc hội thoại hoặc khách hàng đã bị xóa mềm (Soft Delete).
     - Cho phép Khôi phục (Restore) lại trạng thái hoạt động mà không làm mất lịch sử chat cũ.
     - Cho phép Quản trị viên xóa vĩnh viễn (Hard Delete) để làm sạch dung lượng.
 
 ---
 
-### 17. 📖 Trung Tâm Hướng Dẫn Sử Dụng (User Guides - `/dashboard/guides`)
+### 16. 📖 Trung Tâm Hướng Dẫn Sử Dụng (User Guides - `/dashboard/guides`)
 
-22. **Hệ Thống Hướng Dẫn & Tài Liệu Vận Hành (`/dashboard/guides`)**:
+21. **Hệ Thống Hướng Dẫn & Tài Liệu Vận Hành (`/dashboard/guides`)**:
     - Tổng hợp các bài viết hướng dẫn từng bước: Kết nối Zalo chống khóa, Tạo app Facebook nhận webhook, Thiết lập Prompt cho AI Chatbot, Hướng dẫn phân quyền nhân viên.
     - Tích hợp video walkthrough hướng dẫn trực quan cho chủ shop mới bắt đầu.
 

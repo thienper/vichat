@@ -415,16 +415,6 @@ export const FEATURES: readonly FeatureDefinition[] = [
     menuPath: '/dashboard/settings/orders',
   },
   {
-    key: 'scanDocument',
-    label: 'Scan tài liệu (OCR)',
-    description:
-      'Quét và trích xuất văn bản từ hóa đơn, chứng từ, CCCD bằng AI OCR.',
-    group: 'content',
-    type: 'boolean',
-    defaultValue: false,
-    menuPath: '/dashboard/scan',
-  },
-  {
     key: 'contentStudio',
     label: 'Đăng Facebook (Content Studio)',
     description:

@@ -13,7 +13,6 @@ import {
   Link2,
   Zap,
   Package,
-  ScanLine,
   Droplets,
   BookOpen,
   Tag,
@@ -89,7 +88,6 @@ const initialMenuGroups: MenuGroup[] = [
     items: [
       { icon: Zap, label: 'Trả lời nhanh', href: '/dashboard/quick-replies', featureKey: 'quickReplies', permissionKey: 'quick_replies' },
       { icon: Package, label: 'Sản phẩm', href: '/dashboard/products', featureKey: 'products', permissionKey: 'products' },
-      { icon: ScanLine, label: 'Scan tài liệu', href: '/dashboard/scan', featureKey: 'scanDocument', permissionKey: 'scan' },
       { icon: Droplets, label: 'Watermark', href: '/dashboard/watermark', featureKey: 'watermark', permissionKey: 'watermark' },
     ],
   },
@@ -324,7 +322,6 @@ export default function Sidebar() {
       'tasks',
       'quick_replies',
       'products',
-      'scan',
       'watermark',
       'guides',
       'tags',
