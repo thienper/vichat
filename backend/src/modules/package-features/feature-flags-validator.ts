@@ -30,6 +30,7 @@ const LEGACY_FLAG_KEYS = new Set<string>([
   'custom',
   'order',
   'inventory_sync',
+  'scanDocument',
 ]);
 
 export interface FeatureFlagsValidationOptions {

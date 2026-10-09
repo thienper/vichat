@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Topbar from '@/components/layout/Topbar';
 import {
-  BookOpen, Sparkles, Camera, Users, MessageSquare, Phone, Bell, Zap,
+  BookOpen, Sparkles, Users, MessageSquare, Phone, Bell, Zap,
   CheckCircle2, Shield, Bot, Key, Globe, Package, Inbox, BarChart3,
   Search, ChevronRight, HelpCircle, AlertCircle, FileText, ArrowRight,
 } from 'lucide-react';
@@ -37,7 +37,6 @@ const tocSections = [
       { id: 'customers-guide', label: '8. Khách hàng' },
       { id: 'pipeline-guide', label: '9. Pipeline bán hàng' },
       { id: 'quick-replies-guide', label: '10. Trả lời nhanh, Nhãn, Lịch hẹn' },
-      { id: 'scan-guide', label: '📷 Scan tài liệu' },
       { id: 'zalo-groups', label: '👥 Nhóm Zalo & thành viên' },
       { id: 'notifications-guide', label: '🔔 Thông báo' },
       { id: 'personal-settings', label: '15. Cài đặt cá nhân' },
@@ -49,14 +48,6 @@ const tocSections = [
 ];
 
 const featureCards = [
-  {
-    icon: Camera,
-    iconBg: 'bg-blue-500/10 text-blue-600 dark:text-blue-400',
-    badge: 'NEW',
-    title: 'Scan tài liệu gửi khách',
-    description:
-      'Chụp giấy tờ bằng camera ➔ tự nhận mép, ép phẳng, lọc nền trắng như máy scan (giữ dấu đỏ) ➔ ghép nhiều trang thành 1 file PDF gửi thẳng cho khách. File lưu trong thư viện Scan của tổ chức, xem lại/gửi lại bất cứ lúc nào.',
-  },
   {
     icon: Users,
     iconBg: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
