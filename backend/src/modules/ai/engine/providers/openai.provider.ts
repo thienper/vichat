@@ -144,7 +144,21 @@ export class OpenAIProvider implements ILlmProvider {
       const latencyMs = Date.now() - startTime;
       if (!res.ok) {
         const errorText = await res.text();
-        return { success: false, latencyMs, error: errorText };
+        let message = errorText;
+        let code = '';
+        try {
+          const parsed = JSON.parse(errorText) as { error?: { message?: string; code?: string } };
+          message = parsed.error?.message || errorText;
+          code = parsed.error?.code || '';
+        } catch {
+          // keep raw text
+        }
+        if (code === 'insufficient_quota' || code === 'credit_balance_exhausted') {
+          message = 'Tài khoản OpenAI đã hết credit/quota. Vui lòng nạp thêm tại platform.openai.com/settings/organization/billing.';
+        } else if (res.status === 401) {
+          message = 'API Key OpenAI không hợp lệ hoặc đã bị thu hồi.';
+        }
+        return { success: false, latencyMs, error: message };
       }
 
       return { success: true, latencyMs };

@@ -139,13 +139,8 @@ export class ClaudeProvider implements ILlmProvider {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         'anthropic-version': '2023-06-01',
+        'x-api-key': apiKey,
       };
-      if (apiKey.startsWith('sk-ant-')) {
-        headers['x-api-key'] = apiKey;
-      } else {
-        headers['Authorization'] = `Bearer ${apiKey}`;
-        headers['x-api-key'] = apiKey;
-      }
 
       const res = await fetch(url, {
         method: 'POST',
@@ -160,7 +155,19 @@ export class ClaudeProvider implements ILlmProvider {
       const latencyMs = Date.now() - startTime;
       if (!res.ok) {
         const errorText = await res.text();
-        return { success: false, latencyMs, error: errorText };
+        let message = errorText;
+        try {
+          const parsed = JSON.parse(errorText) as { error?: { message?: string } };
+          message = parsed.error?.message || errorText;
+        } catch {
+          // keep raw text
+        }
+        if (res.status === 401) {
+          message = 'API Key Claude không hợp lệ hoặc đã bị thu hồi. ' + message;
+        } else if (res.status === 400 && /credit balance/i.test(message)) {
+          message = 'Tài khoản Anthropic đã hết credit. Vui lòng nạp thêm tại console.anthropic.com.';
+        }
+        return { success: false, latencyMs, error: message };
       }
 
       return { success: true, latencyMs };
