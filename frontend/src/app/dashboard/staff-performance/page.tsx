@@ -1,8 +1,8 @@
-﻿'use client';
+'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, Award, Banknote, Download, RefreshCw, ShoppingBag, Target, Users } from 'lucide-react';
+import { AlertCircle, Award, Banknote, Download, RefreshCw, ShoppingBag, Target, TrendingUp, Users } from 'lucide-react';
 import Topbar from '@/components/layout/Topbar';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -200,15 +200,16 @@ export default function StaffPerformancePage(): React.JSX.Element {
 
         {/* KPI */}
         {loading && !data ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[74px] rounded-xl" />)}
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            {[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-[74px] rounded-xl" />)}
           </div>
         ) : (
           data && (
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
               <KpiCard icon={Users} label="Khách đang chăm sóc" value={String(data.totals.caredCustomers)} />
               <KpiCard icon={Target} label="Khách đã ra đơn" value={String(data.totals.orderedCustomers)} accent="text-emerald-600 bg-emerald-500/10" />
               <KpiCard icon={ShoppingBag} label="Đơn tính công" value={String(data.totals.orders)} accent="text-sky-600 bg-sky-500/10" />
+              <KpiCard icon={TrendingUp} label="Tổng doanh thu" value={formatVnd(data.totals.revenue)} accent="text-violet-600 bg-violet-500/10" />
               <KpiCard icon={Banknote} label={`Hoa hồng tạm tính (${commissionRate}%)`} value={formatVnd(totalCommission)} accent="text-amber-600 bg-amber-500/10" />
             </div>
           )
