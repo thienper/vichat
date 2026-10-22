@@ -33,6 +33,7 @@ import {
   Sparkles,
   LifeBuoy,
   ShoppingBag,
+  Award,
 } from 'lucide-react';
 import { FrontendInboxService } from '@/services/inbox.service';
 import { OrderService } from '@/services/order.service';
@@ -45,6 +46,7 @@ import { useMobileNav } from '@/components/layout/MobileNavContext';
 import { cn } from '@/lib/utils';
 import { usePackageFeatures } from '@/components/providers/PackageFeaturesProvider';
 import { AuthService, UserProfile, USER_PROFILE_UPDATED_EVENT } from '@/services/auth.service';
+import { isOrgOwner } from '@/lib/staff-performance';
 
 interface MenuItem {
   icon: React.ElementType;
@@ -53,6 +55,8 @@ interface MenuItem {
   badge?: number;
   featureKey?: string;
   permissionKey?: string;
+  /** Chỉ chủ doanh nghiệp (orgadmin) thấy — manager/staff bị ẩn dù có quyền */
+  ownerOnly?: boolean;
 }
 
 interface MenuGroup {
@@ -77,6 +81,7 @@ const initialMenuGroups: MenuGroup[] = [
     items: [
       { icon: Users, label: 'Khách hàng', href: '/dashboard/customers', featureKey: 'customers', permissionKey: 'customers' },
       { icon: ClipboardList, label: 'Giao việc', href: '/dashboard/tasks', featureKey: 'taskAssignment', permissionKey: 'tasks' },
+      { icon: Award, label: 'Hiệu suất nhân viên', href: '/dashboard/staff-performance', ownerOnly: true },
       { icon: Clock, label: 'Giờ hành chính', href: '/dashboard/settings/business-hours', featureKey: 'businessHours', permissionKey: 'business_hours' },
       { icon: Timer, label: 'SLA phản hồi', href: '/dashboard/settings/sla', featureKey: 'sla', permissionKey: 'sla' },
       { icon: Link2, label: 'Tài khoản kênh', href: '/dashboard/settings/channels', featureKey: 'channels', permissionKey: 'channels' },
@@ -299,6 +304,7 @@ export default function Sidebar() {
   }, []);
 
   const hasPermission = useCallback((item: MenuItem): boolean => {
+    if (item.ownerOnly) return isOrgOwner(currentUser);
     if (!item.permissionKey) return true;
     if (!currentUser) return true;
     const role = (currentUser.role || '').toLowerCase();

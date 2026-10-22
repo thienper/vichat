@@ -7,6 +7,12 @@ import { usePackageFeatures } from '@/components/providers/PackageFeaturesProvid
 import { FeatureGate } from '@/components/common/FeatureGate';
 import { Loader2, ShieldAlert } from 'lucide-react';
 import { AuthService, UserProfile, USER_PROFILE_UPDATED_EVENT } from '@/services/auth.service';
+import { isOrgOwner } from '@/lib/staff-performance';
+
+/** Route chỉ dành cho chủ doanh nghiệp (orgadmin) — manager/staff bị chặn. */
+const OWNER_ONLY_ROUTES: { path: string; title: string }[] = [
+  { path: '/dashboard/staff-performance', title: 'Hiệu suất nhân viên' },
+];
 
 interface FeatureRouteMap {
   path: string;
@@ -167,6 +173,34 @@ export function DashboardRouteGuard({ children }: { children: React.ReactNode })
         <span className="text-xs font-semibold text-muted-foreground">
           Đang xác thực quyền truy cập tính năng...
         </span>
+      </div>
+    );
+  }
+
+  // 0. Route chỉ dành cho chủ doanh nghiệp
+  const ownerOnlyRoute = pathname
+    ? OWNER_ONLY_ROUTES.find((r) => pathname === r.path || pathname.startsWith(r.path + '/'))
+    : undefined;
+  if (ownerOnlyRoute && currentUser && !isOrgOwner(currentUser)) {
+    return (
+      <div className="flex-1 h-full min-h-0 overflow-y-auto p-4 sm:p-8 flex items-center justify-center bg-slate-50/50">
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-8 max-w-md w-full text-center shadow-xs">
+          <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 border border-amber-200/60 flex items-center justify-center mx-auto mb-4">
+            <ShieldAlert className="w-7 h-7" />
+          </div>
+          <h3 className="text-base font-bold text-slate-800">Không có quyền truy cập</h3>
+          <p className="text-xs text-slate-500 mt-2 leading-relaxed">
+            Trang <strong className="text-slate-800 font-semibold">{ownerOnlyRoute.title}</strong> chỉ dành cho Chủ doanh nghiệp.
+          </p>
+          <div className="mt-6 flex items-center justify-center gap-2">
+            <Link
+              href="/dashboard/inbox"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-primary/90 transition shadow-xs"
+            >
+              <span>Về Hộp thư</span>
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }

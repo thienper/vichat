@@ -31,6 +31,7 @@ import { WatermarkModule } from './modules/watermark/watermark.module';
 import { LandingModule } from './modules/landing/landing.module';
 import { ArticleModule } from './modules/article/article.module';
 import { StaffModule } from './modules/staff/staff.module';
+import { StaffPerformanceModule } from './modules/staff-performance/staff-performance.module';
 import { BusinessHoursModule } from './modules/business-hours/business-hours.module';
 import { SlaModule } from './modules/sla/sla.module';
 import { ReminderModule } from './modules/reminder/reminder.module';
@@ -65,6 +66,7 @@ import { QueueModule } from './infra/queue/queue.module';
     CustomerModule,
     AiModule,
     StaffModule,
+    StaffPerformanceModule,
     BusinessHoursModule,
     SlaModule,
     ReminderModule,
