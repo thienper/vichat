@@ -143,3 +143,36 @@ describe('sortCustomers / paginate / buildCustomersCsv', () => {
     expect(csv).toContain('Có,DH-AB12,100');
   });
 });
+
+import { buildCommissionRows, buildCustomersRows, buildXlsxArrayBuffer } from '../staff-performance';
+
+describe('xuất Excel', () => {
+  it('buildCommissionRows: tiêu đề + dòng dữ liệu dạng số', () => {
+    const rows = buildCommissionRows([staffItem()], 5);
+    expect(rows).toHaveLength(2);
+    expect(rows[0][7]).toBe('Hoa hồng (5%)');
+    expect(rows[1]).toEqual(['An', 10, 4, 40, 5, 5000000, 4000000, 200000]);
+  });
+
+  it('buildCustomersRows: giữ SĐT dạng chuỗi', () => {
+    const rows = buildCustomersRows([cust({ customerPhone: '0912345678' })]);
+    expect(rows[1][1]).toBe('0912345678');
+    expect(rows[0]).toHaveLength(rows[1].length);
+  });
+
+  it('buildXlsxArrayBuffer: file đọc lại được, số vẫn là số', async () => {
+    const XLSX = await import('xlsx');
+    const buf = await buildXlsxArrayBuffer(buildCommissionRows([staffItem()], 5), 'Hieu suat');
+    const wb = XLSX.read(buf, { type: 'array' });
+    expect(wb.SheetNames).toEqual(['Hieu suat']);
+    const data = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets['Hieu suat'], { header: 1 });
+    expect(data[0][0]).toBe('Nhân viên');
+    expect(data[1][5]).toBe(5000000);
+  });
+
+  it('cắt tên sheet tối đa 31 ký tự', async () => {
+    const XLSX = await import('xlsx');
+    const buf = await buildXlsxArrayBuffer([['a']], 'x'.repeat(50));
+    expect(XLSX.read(buf, { type: 'array' }).SheetNames[0]).toHaveLength(31);
+  });
+});

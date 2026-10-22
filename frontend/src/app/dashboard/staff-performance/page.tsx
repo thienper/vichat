@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, Award, Banknote, Download, RefreshCw, ShoppingBag, Target, TrendingUp, Users } from 'lucide-react';
+import { AlertCircle, Award, Banknote, Download, FileSpreadsheet, RefreshCw, ShoppingBag, Target, TrendingUp, Users } from 'lucide-react';
 import Topbar from '@/components/layout/Topbar';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -17,7 +17,7 @@ import {
   type PerformanceQuery,
   type StaffPerformanceSummary,
 } from '@/services/staff-performance.service';
-import { buildCommissionCsv, calcCommission, formatVnd, isOrgOwner } from '@/lib/staff-performance';
+import { buildCommissionCsv, buildCommissionRows, calcCommission, downloadXlsx, formatVnd, isOrgOwner } from '@/lib/staff-performance';
 
 const PRESETS: { value: PerformancePreset; label: string }[] = [
   { value: 'today', label: 'Hôm nay' },
@@ -123,6 +123,19 @@ export default function StaffPerformancePage(): React.JSX.Element {
     URL.revokeObjectURL(url);
   };
 
+  const exportXlsx = async (): Promise<void> => {
+    if (!data) return;
+    try {
+      await downloadXlsx(
+        buildCommissionRows(data.staff, commissionRate),
+        'Hieu suat nhan vien',
+        `hieu-suat-nhan-vien-${preset === 'custom' ? `${startDate}_${endDate}` : preset}.xlsx`,
+      );
+    } catch {
+      setError('Không xuất được file Excel');
+    }
+  };
+
   if (isOwner === false) {
     return (
       <>
@@ -191,8 +204,11 @@ export default function StaffPerformancePage(): React.JSX.Element {
             <Button size="sm" variant="outline" className="h-9 gap-1.5" onClick={() => void load()} disabled={loading || customInvalid}>
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             </Button>
-            <Button size="sm" className="h-9 gap-1.5" onClick={exportCsv} disabled={!data || data.staff.length === 0}>
-              <Download className="w-3.5 h-3.5" /> Xuất CSV
+            <Button size="sm" variant="outline" className="h-9 gap-1.5" onClick={exportCsv} disabled={!data || data.staff.length === 0}>
+              <Download className="w-3.5 h-3.5" /> CSV
+            </Button>
+            <Button size="sm" className="h-9 gap-1.5" onClick={() => void exportXlsx()} disabled={!data || data.staff.length === 0}>
+              <FileSpreadsheet className="w-3.5 h-3.5" /> Xuất Excel
             </Button>
           </div>
         </div>

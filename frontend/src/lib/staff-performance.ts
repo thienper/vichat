@@ -23,8 +23,10 @@ function csvCell(value: string | number): string {
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-/** CSV (kèm BOM để Excel đọc đúng tiếng Việt) phục vụ chốt công/hoa hồng cuối tháng. */
-export function buildCommissionCsv(staff: StaffPerformanceSummaryItem[], ratePercent: number): string {
+export type SheetRows = (string | number)[][];
+
+/** Dữ liệu bảng chốt công/hoa hồng (dòng đầu là tiêu đề) — dùng chung cho CSV & Excel. */
+export function buildCommissionRows(staff: StaffPerformanceSummaryItem[], ratePercent: number): SheetRows {
   const header = [
     'Nhân viên',
     'Khách chăm sóc',
@@ -45,7 +47,42 @@ export function buildCommissionCsv(staff: StaffPerformanceSummaryItem[], ratePer
     s.completedRevenue,
     calcCommission(s.completedRevenue, ratePercent),
   ]);
-  return '\uFEFF' + [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
+  return [header, ...rows];
+}
+
+function rowsToCsv(rows: SheetRows): string {
+  return '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
+}
+
+/** CSV (kèm BOM để Excel đọc đúng tiếng Việt) phục vụ chốt công/hoa hồng cuối tháng. */
+export function buildCommissionCsv(staff: StaffPerformanceSummaryItem[], ratePercent: number): string {
+  return rowsToCsv(buildCommissionRows(staff, ratePercent));
+}
+
+/** Tạo file .xlsx (ArrayBuffer) từ các dòng dữ liệu; số được giữ dạng số để Excel tính toán được. */
+export async function buildXlsxArrayBuffer(rows: SheetRows, sheetName: string): Promise<ArrayBuffer> {
+  const XLSX = await import('xlsx');
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = (rows[0] ?? []).map((_, col) => ({
+    wch: Math.min(40, Math.max(10, ...rows.map((r) => String(r[col] ?? '').length + 2))),
+  }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
+  return XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
+}
+
+/** Tải xuống file .xlsx trên trình duyệt. */
+export async function downloadXlsx(rows: SheetRows, sheetName: string, fileName: string): Promise<void> {
+  const buffer = await buildXlsxArrayBuffer(rows, sheetName);
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 /** Link mở nhanh cuộc trò chuyện trong Hộp thư. */
@@ -114,19 +151,28 @@ export function paginate<T>(list: T[], page: number, pageSize: number): { items:
   return { items: list.slice((safePage - 1) * pageSize, safePage * pageSize), totalPages, page: safePage };
 }
 
-/** CSV danh sách khách của 1 nhân viên. */
-export function buildCustomersCsv(list: StaffCustomerItem[]): string {
+function formatExportDate(iso: string | null): string {
+  return iso ? new Date(iso).toLocaleString('vi-VN', { hour12: false }) : '';
+}
+
+/** Dữ liệu bảng khách của 1 nhân viên (dòng đầu là tiêu đề) — dùng chung cho CSV & Excel. */
+export function buildCustomersRows(list: StaffCustomerItem[]): SheetRows {
   const header = ['Khách hàng', 'SĐT', 'Kênh', 'Nhận lúc', 'Hoạt động cuối', 'Tin NV gửi', 'Đã ra đơn', 'Mã đơn', 'Doanh thu tính công'];
   const rows = list.map((c) => [
     c.customerName,
     c.customerPhone ?? '',
     c.platform ?? '',
-    c.firstAssignedAt ?? '',
-    c.lastActivityAt ?? '',
+    formatExportDate(c.firstAssignedAt),
+    formatExportDate(c.lastActivityAt),
     c.outboundCount,
     c.hasOrder ? 'Có' : 'Không',
     c.orders.map((o) => o.orderCode).join(' '),
     c.orderRevenue,
   ]);
-  return '\uFEFF' + [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
+  return [header, ...rows];
+}
+
+/** CSV danh sách khách của 1 nhân viên. */
+export function buildCustomersCsv(list: StaffCustomerItem[]): string {
+  return rowsToCsv(buildCustomersRows(list));
 }

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertCircle, ArrowLeft, Award, Banknote, CheckCircle2, ChevronLeft, ChevronRight, Download,
-  ExternalLink, MessageCircle, RefreshCw, Search, ShoppingBag, Target, UserRound, Users, X,
+  ExternalLink, FileSpreadsheet, MessageCircle, RefreshCw, Search, ShoppingBag, Target, UserRound, Users, X,
 } from 'lucide-react';
 import Topbar from '@/components/layout/Topbar';
 import { Card, CardContent } from '@/components/ui/card';
@@ -25,7 +25,9 @@ import {
 import {
   DEFAULT_CUSTOMER_FILTERS,
   buildCustomersCsv,
+  buildCustomersRows,
   calcCommission,
+  downloadXlsx,
   filterCustomers,
   formatVnd,
   inboxLink,
@@ -163,6 +165,18 @@ function StaffDetailContent(): React.JSX.Element {
     URL.revokeObjectURL(url);
   };
 
+  const exportXlsx = async (): Promise<void> => {
+    try {
+      await downloadXlsx(
+        buildCustomersRows(filtered),
+        'Khach hang',
+        `khach-hang-${data?.staff.name ?? 'nhan-vien'}.xlsx`,
+      );
+    } catch {
+      setError('Không xuất được file Excel');
+    }
+  };
+
   if (isOwner === false) {
     return (
       <>
@@ -214,8 +228,11 @@ function StaffDetailContent(): React.JSX.Element {
             <Button size="sm" variant="outline" className="h-9" onClick={() => void load()} disabled={loading || customInvalid}>
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             </Button>
-            <Button size="sm" className="h-9 gap-1.5" onClick={exportCsv} disabled={filtered.length === 0}>
-              <Download className="w-3.5 h-3.5" /> Xuất CSV
+            <Button size="sm" variant="outline" className="h-9 gap-1.5" onClick={exportCsv} disabled={filtered.length === 0}>
+              <Download className="w-3.5 h-3.5" /> CSV
+            </Button>
+            <Button size="sm" className="h-9 gap-1.5" onClick={() => void exportXlsx()} disabled={filtered.length === 0}>
+              <FileSpreadsheet className="w-3.5 h-3.5" /> Xuất Excel
             </Button>
           </div>
         </div>
