@@ -943,7 +943,13 @@ export default function AiAssistantSettingsPage() {
                   </label>
                   <div className="relative max-w-[650px]">
                     <input
-                      type={showApiKey ? 'text' : 'password'}
+                      type="text"
+                      name="ai-provider-api-key"
+                      autoComplete="off"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      spellCheck={false}
+                      style={showApiKey ? undefined : ({ WebkitTextSecurity: 'disc' } as React.CSSProperties)}
                       value={apiKeys[provider]}
                       onChange={(e) => setApiKeys({ ...apiKeys, [provider]: e.target.value })}
                       placeholder={
