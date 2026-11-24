@@ -156,6 +156,7 @@ export class DeepSeekProvider implements ILlmProvider {
           Authorization: `Bearer ${params.apiKey}`,
         },
         body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(20_000),
       });
 
       if (!res.ok) {

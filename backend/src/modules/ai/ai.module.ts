@@ -12,12 +12,15 @@ import { ShopAIKeyEmbeddingService } from './vector-store/shopaikey-embedding.se
 import { VectorStoreService } from './vector-store/vector-store.service';
 import { DocumentParserService } from './vector-store/document-parser.service';
 import { TextSplitterService } from './vector-store/text-splitter.service';
+import { RerankerService } from './vector-store/reranker.service';
+import { HybridRetrievalService } from './vector-store/hybrid-retrieval.service';
 
 import { OrderModule } from '../order/order.module';
 import { OrderCreationTool } from './engine/tools/order-creation.tool';
+import { OrderStatusTool } from './engine/tools/order-status.tool';
 
 /**
- * AI Assistant Engine Module (Auto-reply, Persona, Product Grounding, Scenarios, pgvector RAG)
+ * AI Assistant Engine Module (Auto-reply, Persona, Product Grounding, Scenarios, ARCH-D Hybrid RAG)
  */
 @Module({
   imports: [OrderModule],
@@ -28,7 +31,10 @@ import { OrderCreationTool } from './engine/tools/order-creation.tool';
     AiRateLimiterService,
     ProductSearchTool,
     OrderCreationTool,
+    OrderStatusTool,
     ShopAIKeyEmbeddingService,
+    RerankerService,
+    HybridRetrievalService,
     VectorStoreService,
     DocumentParserService,
     TextSplitterService,
@@ -43,7 +49,10 @@ import { OrderCreationTool } from './engine/tools/order-creation.tool';
     AiRateLimiterService,
     ProductSearchTool,
     OrderCreationTool,
+    OrderStatusTool,
     ShopAIKeyEmbeddingService,
+    RerankerService,
+    HybridRetrievalService,
     VectorStoreService,
     DocumentParserService,
     TextSplitterService,

@@ -64,4 +64,24 @@ describe('TextSplitterService', () => {
     expect(combinedContent).toContain('Đoạn hai');
     expect(combinedContent).toContain('Đoạn ba');
   });
+
+  it('should preserve documentTitle and section headings for ARCH-D unified context', () => {
+    const doc = [
+      '# Chính sách bảo hành',
+      'Bảo hành 12 tháng cho lỗi nhà sản xuất.',
+      '## Điều khoản loại trừ',
+      'Không áp dụng 1 đổi 1 với lỗi rơi vỡ hoặc vào nước do người dùng.',
+    ].join('\n');
+
+    const chunks = service.splitText(doc, {
+      chunkSize: 160,
+      chunkOverlap: 20,
+      documentTitle: 'Sổ tay CSKH ViChat',
+      preserveHeadings: true,
+    });
+
+    expect(chunks.length).toBeGreaterThanOrEqual(2);
+    expect(chunks[0].content).toContain('[Tài liệu: Sổ tay CSKH ViChat | Mục: Chính sách bảo hành]');
+    expect(chunks[1].content).toContain('[Tài liệu: Sổ tay CSKH ViChat | Mục: Điều khoản loại trừ]');
+  });
 });

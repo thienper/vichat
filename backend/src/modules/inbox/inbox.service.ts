@@ -48,10 +48,11 @@ const BUSINESS_HOURS_AUTO_REPLY_DEBOUNCE_MS = 4 * 60 * 60 * 1000;
 export class InboxService {
   private readonly logger = new Logger(InboxService.name);
 
-  // AI Debounce In-memory buffer per conversation
+  // AI Debounce In-memory buffer per conversation + per-tenant debounce config cache (30s TTL)
   private readonly aiDebounceTimers = new Map<string, NodeJS.Timeout>();
   private readonly aiDebounceBuffers = new Map<string, string[]>();
   private readonly aiDebounceFirstArrival = new Map<string, number>();
+  private readonly aiDebounceConfigCache = new Map<string, { ms: number; fetchedAt: number }>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -366,6 +367,11 @@ export class InboxService {
     const updated = await this.prisma.conversation.update({
       where: { id: conversationId },
       data: { isPinned: !conversation.isPinned },
+    });
+
+    this.inboxGateway.emitConversationUpdated(tenantId, {
+      id: updated.id,
+      isPinned: updated.isPinned,
     });
 
     const [res] = await this.getConversations(tenantId, undefined, undefined, undefined, undefined, undefined, undefined, undefined, updated.id);
@@ -2184,11 +2190,16 @@ export class InboxService {
       id: r.id,
       action: r.action,
       fromUserId: r.fromUserId,
-      fromUserName: r.fromUserId ? userMap.get(r.fromUserId) ?? null : null,
+      fromUserName:
+        r.action === 'AI_HANDOVER'
+          ? 'Trợ lý AI'
+          : r.fromUserId
+            ? userMap.get(r.fromUserId) ?? null
+            : null,
       toUserId: r.toUserId,
       toUserName: r.toUserId ? userMap.get(r.toUserId) ?? null : null,
       actorId: r.actorId,
-      actorName: userMap.get(r.actorId) ?? null,
+      actorName: r.actorId === 'AI_ASSISTANT' ? 'Trợ lý AI' : userMap.get(r.actorId) ?? null,
       reason: r.reason,
       createdAt: r.createdAt.toISOString(),
     }));
@@ -2549,8 +2560,24 @@ export class InboxService {
       return;
     }
 
-    // Debounce wait (5s)
-    const debounceWaitMs = 5000;
+    // Đọc thời gian debounce theo cấu hình AiConfig của tenant (cache 30s, fallback 5s)
+    const cachedDebounce = this.aiDebounceConfigCache.get(tenantId);
+    let debounceWaitMs = cachedDebounce?.ms ?? 5000;
+    if (!cachedDebounce || now - cachedDebounce.fetchedAt > 30_000) {
+      this.prisma.aiConfig
+        .findUnique({
+          where: { tenantId },
+          select: { messageDebounceSeconds: true },
+        })
+        .then((cfg) => {
+          const sec = cfg?.messageDebounceSeconds;
+          const resolvedMs =
+            typeof sec === 'number' && sec >= 1 && sec <= 15 ? sec * 1000 : 5000;
+          this.aiDebounceConfigCache.set(tenantId, { ms: resolvedMs, fetchedAt: Date.now() });
+        })
+        .catch(() => undefined);
+    }
+
     const timer = setTimeout(() => {
       this.fireAiDebounceBatch(tenantId, channel, conversation);
     }, debounceWaitMs);
@@ -2647,18 +2674,26 @@ export class InboxService {
       ? channel.aiLevel
       : (aiConfig.autoReplyLevel || 'L1');
 
-    // 5. Kiểm tra Anti-Spam Rate Limit trước khi gọi AI (L2 Auto-send)
+    // Đồng bộ cache debounce theo cấu hình thực tế của tenant
+    if (typeof aiConfig.messageDebounceSeconds === 'number') {
+      const clampedSec = Math.min(Math.max(aiConfig.messageDebounceSeconds, 1), 15);
+      this.aiDebounceConfigCache.set(tenantId, {
+        ms: clampedSec * 1000,
+        fetchedAt: Date.now(),
+      });
+    }
+
+    // 5. Kiểm tra Anti-Spam Rate Limit trước khi gọi AI (L2 Auto-send, hỗ trợ Redis)
     if (aiLevel === 'L2') {
-      const rateLimitCheck = this.aiRateLimiter.canReply(
-        tenantId,
-        channel?.id,
-        conversation.id,
-        {
-          aiCooldownSeconds: aiConfig.aiCooldownSeconds,
-          aiMaxPerHourPerChannel: aiConfig.aiMaxPerHourPerChannel,
-          aiMaxPerDayPerTenant: aiConfig.aiMaxPerDayPerTenant,
-        },
-      );
+      const rlConfig = {
+        aiCooldownSeconds: aiConfig.aiCooldownSeconds,
+        aiMaxPerHourPerChannel: aiConfig.aiMaxPerHourPerChannel,
+        aiMaxPerDayPerTenant: aiConfig.aiMaxPerDayPerTenant,
+      };
+      const rateLimitCheck =
+        typeof this.aiRateLimiter.canReplyAsync === 'function'
+          ? await this.aiRateLimiter.canReplyAsync(tenantId, channel?.id, conversation.id, rlConfig)
+          : this.aiRateLimiter.canReply(tenantId, channel?.id, conversation.id, rlConfig);
 
       if (!rateLimitCheck.allowed) {
         this.logger.warn(`[Anti-Spam] AI Auto-Reply blocked for conv ${conversation.id}: ${rateLimitCheck.reason}`);
@@ -2676,7 +2711,7 @@ export class InboxService {
 
     if (!aiResult || !aiResult.reply) return;
 
-    // Ghi Audit Log vào CSDL
+    // Ghi Audit Log (kèm ARCH-D Retrieval Telemetry) vào CSDL
     await this.prisma.aiAuditLog.create({
       data: {
         tenantId,
@@ -2691,11 +2726,78 @@ export class InboxService {
         totalCostUsd: aiResult.totalCostUsd,
         latencyMs: aiResult.latencyMs,
         toolCalls: aiResult.toolCallsExecuted as any,
+        retrievalTelemetry: (aiResult.retrievalTelemetry as any) ?? undefined,
         matchedScenarioId: aiResult.matchedScenarioId,
         generatedReply: aiResult.reply,
-        status: aiLevel === 'L2' && !aiResult.isHandoverTriggered ? 'sent' : 'suggested',
+        status: aiResult.isHandoverTriggered ? 'handover' : aiLevel === 'L2' ? 'sent' : 'suggested',
       },
     });
+
+    if (aiResult.isHandoverTriggered) {
+      const handoverReason = aiResult.handoverReason || 'AI chuyển nhân viên phụ trách hỗ trợ trực tiếp';
+      const customerName = conversation.customer?.name || conversation.title || 'Khách hàng';
+      const assignedUserId: string | null = conversation.assignedUserId || null;
+
+      // 1. Tạm tắt AI trên hội thoại này để tránh AI chen ngang khi nhân viên vào xử lý, đồng thời ghi vào Lịch sử bàn giao
+      try {
+        await this.prisma.conversation.update({
+          where: { id: conversation.id },
+          data: { aiEnabled: false },
+        });
+        await this.prisma.assignmentHistory.create({
+          data: {
+            tenantId,
+            conversationId: conversation.id,
+            fromUserId: null,
+            toUserId: assignedUserId,
+            action: 'AI_HANDOVER',
+            reason: handoverReason,
+            actorId: 'AI_ASSISTANT',
+          },
+        });
+        this.inboxGateway.emitConversationUpdated(tenantId, {
+          id: conversation.id,
+          aiEnabled: false,
+        });
+      } catch (handoverDbErr: unknown) {
+        const msg = handoverDbErr instanceof Error ? handoverDbErr.message : String(handoverDbErr);
+        this.logger.warn(`Failed to persist AI handover state for conv ${conversation.id}: ${msg}`);
+      }
+
+      // 2. Ở chế độ L2: vẫn gửi câu thông báo đã chuyển nhân viên cho khách để khách không bị im lặng
+      if (aiLevel === 'L2') {
+        await this.sendMessage(tenantId, {
+          conversationId: conversation.id,
+          content: aiResult.reply,
+          isAiGenerated: true,
+        });
+      }
+
+      // 3. Phát cảnh báo realtime `ai_handover` (Chuông thông báo + Toast + Âm thanh + Banner đỏ/vàng trong Inbox)
+      if (typeof this.inboxGateway.emitAiHandover === 'function') {
+        this.inboxGateway.emitAiHandover(tenantId, {
+          conversationId: conversation.id,
+          customerName,
+          assignedUserId,
+          reason: handoverReason,
+          customerMessage: incomingContent,
+          aiReply: aiResult.reply,
+          createdAt: new Date().toISOString(),
+        });
+      }
+
+      // 4. Giữ tương thích ngược với banner L1 trên hội thoại đang mở
+      this.inboxGateway.emitAiSuggestion(tenantId, {
+        conversationId: conversation.id,
+        suggestion: aiResult.reply,
+        productCards: [],
+        isHandover: true,
+        handoverReason,
+        provider: aiResult.provider,
+        model: aiResult.model,
+      });
+      return;
+    }
 
     if (aiLevel === 'L2' && !aiResult.isHandoverTriggered) {
       // 1. Tính toán độ trễ gõ phím theo độ dài tin nhắn (Tin nhắn càng dài thì gõ càng lâu)
@@ -2758,8 +2860,17 @@ export class InboxService {
             isAiGenerated: true,
           });
 
-          // Ghi nhận phản hồi thành công vào Rate Limiter
-          this.aiRateLimiter.recordReply(tenantId, channel?.id, conversation.id);
+          // Ghi nhận phản hồi thành công vào Rate Limiter (Redis + fallback in-memory)
+          if (typeof this.aiRateLimiter.recordReplyAsync === 'function') {
+            await this.aiRateLimiter.recordReplyAsync(
+              tenantId,
+              channel?.id,
+              conversation.id,
+              aiConfig.aiCooldownSeconds ?? 30,
+            );
+          } else {
+            this.aiRateLimiter.recordReply(tenantId, channel?.id, conversation.id);
+          }
 
           // 2. Nếu AI có gợi ý sản phẩm cụ thể từ kho, tự động gửi ảnh + thông tin sản phẩm chuẩn (chuẩn giao diện & gửi ra Zalo/FB)
           if (aiResult.productCards && aiResult.productCards.length > 0) {
@@ -2884,6 +2995,7 @@ export class InboxService {
         totalCostUsd: aiResult.totalCostUsd,
         latencyMs: aiResult.latencyMs,
         toolCalls: aiResult.toolCallsExecuted as any,
+        retrievalTelemetry: (aiResult.retrievalTelemetry as any) ?? undefined,
         matchedScenarioId: aiResult.matchedScenarioId,
         generatedReply: aiResult.reply,
         status: 'suggested',

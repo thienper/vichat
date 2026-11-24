@@ -79,6 +79,23 @@ export interface ConversationItem {
   updatedAt: string;
 }
 
+/**
+ * Sắp xếp danh sách hội thoại đồng bộ với backend:
+ * 1. Hội thoại đã ghim (`isPinned = true`) luôn nằm trên cùng.
+ * 2. Trong cùng nhóm, sắp theo `lastMessageAt` mới nhất giảm dần (fallback `updatedAt`).
+ */
+export function sortConversations(list: ConversationItem[]): ConversationItem[] {
+  return [...list].sort((a, b) => {
+    const aPinned = Boolean(a.isPinned);
+    const bPinned = Boolean(b.isPinned);
+    if (aPinned !== bPinned) return aPinned ? -1 : 1;
+
+    const timeA = new Date(a.lastMessageAt || a.updatedAt || 0).getTime();
+    const timeB = new Date(b.lastMessageAt || b.updatedAt || 0).getTime();
+    return timeB - timeA;
+  });
+}
+
 export interface ReactionItem {
   emoji: string;
   userId: string;

@@ -3,6 +3,7 @@ import {
   Logger,
   NotFoundException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../infra/prisma.service';
 import { AiEngineService } from './engine/ai-engine.service';
@@ -18,6 +19,8 @@ import { OpenAIProvider } from './engine/providers/openai.provider';
 import { ClaudeProvider } from './engine/providers/claude.provider';
 import { DeepSeekProvider } from './engine/providers/deepseek.provider';
 import { VectorStoreService } from './vector-store/vector-store.service';
+import { ArchMode, HybridSearchResponse } from './vector-store/hybrid-retrieval.service';
+import { RerankerService, RerankerStatus } from './vector-store/reranker.service';
 
 export interface KnowledgeUploadFile {
   originalname: string;
@@ -38,6 +41,7 @@ export class AiService {
     private readonly openAiProvider: OpenAIProvider,
     private readonly claudeProvider: ClaudeProvider,
     private readonly deepseekProvider: DeepSeekProvider,
+    @Optional() private readonly rerankerService?: RerankerService,
   ) {}
 
   /**
@@ -368,7 +372,7 @@ export class AiService {
   }
 
   /**
-   * Sandbox chat simulation with live LLM & Tool Calling
+   * Sandbox chat simulation with live LLM, Tool Calling & ARCH-D Hybrid Retrieval
    */
   async sandboxChat(tenantId: string, dto: SandboxChatDto) {
     return this.aiEngineService.generateReply({
@@ -378,6 +382,7 @@ export class AiService {
       channelId: dto.channelId,
       overrideProvider: dto.overrideProvider,
       overrideModel: dto.overrideModel,
+      archMode: dto.archMode,
       customHistory: dto.history || [],
     });
   }
@@ -408,10 +413,53 @@ export class AiService {
   }
 
   /**
-   * Thử nghiệm tìm kiếm ngữ nghĩa trên pgvector store (sandbox/debug)
+   * Thử nghiệm tìm kiếm (tương thích ngược trả về mảng kết quả, nâng cấp dùng ARCH-D)
    */
-  async testVectorSearch(tenantId: string, query: string, topK?: number) {
-    return this.vectorStoreService.semanticSearch(tenantId, query, topK || 5);
+  async testVectorSearch(
+    tenantId: string,
+    query: string,
+    topK?: number,
+    archMode?: ArchMode,
+    sourceType?: string,
+  ) {
+    if (typeof this.vectorStoreService.hybridSearch === 'function') {
+      const res = await this.vectorStoreService.hybridSearch(tenantId, query, {
+        topK: topK || 5,
+        archMode,
+        sourceType,
+        bypassChitchatGuard: true,
+      });
+      return res.results;
+    }
+    return this.vectorStoreService.semanticSearch(tenantId, query, topK || 5, sourceType);
+  }
+
+  /**
+   * Thử nghiệm truy xuất lai 4 tầng ARCH-D kèm Telemetry chi tiết từng tầng (cho Debug & Benchmark)
+   */
+  async testHybridSearch(
+    tenantId: string,
+    query: string,
+    topK?: number,
+    archMode?: ArchMode,
+    sourceType?: string,
+  ): Promise<HybridSearchResponse> {
+    return this.vectorStoreService.hybridSearch(tenantId, query, {
+      topK: topK || 5,
+      archMode,
+      sourceType,
+      bypassChitchatGuard: true,
+    });
+  }
+
+  /**
+   * Trạng thái cấu hình Cross-Encoder Reranker (Tầng 4 ARCH-D)
+   */
+  getRerankerStatus(): RerankerStatus {
+    if (this.rerankerService) {
+      return this.rerankerService.getStatus();
+    }
+    return { provider: 'none', model: 'none', configured: false, timeoutMs: 1500 };
   }
 
   /**

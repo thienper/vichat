@@ -4,7 +4,7 @@ export interface NotificationItem {
   id: string;
   title: string;
   content: string;
-  type: 'ticket' | 'campaign' | 'message' | 'system' | 'assignment';
+  type: 'ticket' | 'campaign' | 'message' | 'system' | 'assignment' | 'handover';
   linkUrl: string | null;
   createdAt: string;
   meta?: Record<string, unknown>;

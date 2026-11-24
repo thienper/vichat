@@ -82,6 +82,7 @@ export class ClaudeProvider implements ILlmProvider {
         method: 'POST',
         headers,
         body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(20_000),
       });
 
       if (!res.ok) {

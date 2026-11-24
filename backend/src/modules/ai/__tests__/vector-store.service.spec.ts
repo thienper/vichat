@@ -108,7 +108,9 @@ describe('VectorStoreService', () => {
         expect.any(String),
         'doc-1',
         tenantId,
+        0,
         'Product Text Representation',
+        expect.any(String),
         expect.any(Number),
         expect.stringContaining('['),
       );
@@ -151,7 +153,10 @@ describe('VectorStoreService', () => {
 
       const result = await service.createDocumentFromText(tenantId, dto);
 
-      expect(mockTextSplitter.splitText).toHaveBeenCalledWith(dto.content);
+      expect(mockTextSplitter.splitText).toHaveBeenCalledWith(dto.content, {
+        documentTitle: dto.title,
+        preserveHeadings: true,
+      });
       expect(mockEmbeddingService.embedBatch).toHaveBeenCalledWith([
         'Đoạn 1 chính sách đổi trả',
         'Đoạn 2 điều kiện áp dụng',
@@ -166,7 +171,8 @@ describe('VectorStoreService', () => {
           }),
         }),
       );
-      expect(mockPrismaService.$executeRawUnsafe).toHaveBeenCalledTimes(2);
+      // Batch insert toàn bộ chunks trong đúng 1 SQL query (chống N+1)
+      expect(mockPrismaService.$executeRawUnsafe).toHaveBeenCalledTimes(1);
       expect(result.id).toBe('doc-policy-1');
     });
   });
@@ -202,7 +208,10 @@ describe('VectorStoreService', () => {
       const result = await service.createDocumentFromFile(tenantId, fileBuffer, fileName, mimeType);
 
       expect(mockDocumentParser.parseBuffer).toHaveBeenCalledWith(fileBuffer, fileName, mimeType);
-      expect(mockTextSplitter.splitText).toHaveBeenCalledWith('Báo giá thiết bị smart home 2026');
+      expect(mockTextSplitter.splitText).toHaveBeenCalledWith('Báo giá thiết bị smart home 2026', {
+        documentTitle: 'BaoGia2026.pdf',
+        preserveHeadings: true,
+      });
       expect(mockEmbeddingService.embedBatch).toHaveBeenCalledWith(['Báo giá thiết bị smart home 2026']);
       expect(result.id).toBe('doc-file-1');
     });
@@ -311,6 +320,116 @@ describe('VectorStoreService', () => {
         expect.any(String),
         'tenant-1',
         5,
+      );
+    });
+  });
+
+  describe('searchProducts', () => {
+    it('should prune conflicting 20000mAh product when keyword specifies 10k mah and include customAttributes in summary', async () => {
+      const mockVector = new Array(1536).fill(0.02);
+      mockEmbeddingService.embedText.mockResolvedValue(mockVector);
+      mockPrismaService.$queryRawUnsafe.mockResolvedValue([
+        {
+          id: 'chunk-1',
+          documentId: 'doc-1',
+          content: 'PowerBank P10 10000mAh',
+          sourceType: 'product',
+          sourceId: 'prod-p10',
+          title: 'PowerBank P10 10000',
+          metadata: { code: 'TP-PB-001' },
+          similarity: '0.91',
+        },
+        {
+          id: 'chunk-2',
+          documentId: 'doc-2',
+          content: 'PowerBank P20 20000mAh 65W',
+          sourceType: 'product',
+          sourceId: 'prod-p20',
+          title: 'PowerBank P20 20000 65W',
+          metadata: { code: 'TP-PB-002' },
+          similarity: '0.84',
+        },
+      ]);
+
+      mockPrismaService.product.findMany.mockResolvedValue([
+        {
+          id: 'prod-p10',
+          code: 'TP-PB-001',
+          name: 'PowerBank P10 10000',
+          description: 'Pin dự phòng nhỏ gọn',
+          price: 690000,
+          originalPrice: 790000,
+          categoryGroup: 'Pin dự phòng',
+          imageUrls: ['https://img.test/p10.jpg'],
+          isFeatured: true,
+          unlockFeatures: ['USB-C hai chiều'],
+          customAttributes: [
+            { name: 'Dung lượng', value: '10000mAh' },
+            { name: 'Công suất', value: '22.5W' },
+          ],
+        },
+        {
+          id: 'prod-p20',
+          code: 'TP-PB-002',
+          name: 'PowerBank P20 20000 65W',
+          description: 'Pin dự phòng sạc laptop',
+          price: 1290000,
+          originalPrice: 1490000,
+          categoryGroup: 'Pin dự phòng',
+          imageUrls: ['https://img.test/p20.jpg'],
+          isFeatured: false,
+          unlockFeatures: ['PD/PPS'],
+          customAttributes: [
+            { name: 'Dung lượng', value: '20000mAh' },
+            { name: 'Công suất', value: '65W' },
+          ],
+        },
+      ]);
+
+      const res = await service.searchProducts('tenant-1', {
+        keyword: 'pin dự phòng 10k mah nhỏ gọn',
+        categoryGroup: 'Pin dự phòng',
+        limit: 5,
+      });
+
+      expect(res.products).toHaveLength(1);
+      expect(res.products[0].code).toBe('TP-PB-001');
+      expect(res.summaryForLLM).toContain('Dung lượng: 10000mAh');
+      expect(res.summaryForLLM).toContain('[SEND_CARDS:');
+    });
+
+    it('should return empty list instead of random featured products when keyword has 0 relevant matches', async () => {
+      const mockVector = new Array(1536).fill(0.02);
+      mockEmbeddingService.embedText.mockResolvedValue(mockVector);
+      mockPrismaService.$queryRawUnsafe.mockResolvedValue([
+        {
+          id: 'chunk-low',
+          documentId: 'doc-1',
+          content: 'PowerBank P10',
+          sourceType: 'product',
+          sourceId: 'prod-p10',
+          title: 'PowerBank P10',
+          metadata: { code: 'TP-PB-001' },
+          similarity: '0.12',
+        },
+      ]);
+      mockPrismaService.product.findMany.mockResolvedValue([]);
+
+      const res = await service.searchProducts('tenant-1', {
+        keyword: 'tủ lạnh',
+        limit: 5,
+      });
+
+      expect(res.products).toEqual([]);
+      expect(res.totalFound).toBe(0);
+      expect(mockPrismaService.product.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            OR: expect.arrayContaining([
+              { name: { contains: 'tủ lạnh', mode: 'insensitive' } },
+            ]),
+          }),
+        }),
       );
     });
   });

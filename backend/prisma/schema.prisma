@@ -992,8 +992,9 @@ model AiAuditLog {
   completionTokens  Int      @default(0)
   totalCostUsd      Float    @default(0)
   latencyMs         Int      @default(0)
-  toolCalls         Json? // Chi tiết câu lệnh query SP và tham số
-  matchedScenarioId String?
+  toolCalls          Json? // Chi tiết câu lệnh query SP và tham số
+  retrievalTelemetry Json? // ARCH-D telemetry (archMode, denseMs, sparseMs, rrfMs, rerankMs, weights, topChunks)
+  matchedScenarioId  String?
   generatedReply    String   @db.Text
   status            String   @default("sent") // "suggested", "sent", "rejected", "edited", "failed"
   errorMessage      String?
@@ -1023,20 +1024,23 @@ model KnowledgeDocument {
   @@index([tenantId, sourceType, isActive])
 }
 
-/// Chunk đã embedding — lưu vector pgvector native (1536 dimensions)
+/// Chunk đã embedding — lưu vector pgvector native (1536 dimensions) + FTS tiếng Việt (ARCH-D)
 model DocumentChunk {
-  id         String                       @id @default(uuid())
-  documentId String
-  document   KnowledgeDocument            @relation(fields: [documentId], references: [id], onDelete: Cascade)
-  tenantId   String
-  chunkIndex Int                          @default(0)
-  content    String                       @db.Text
-  tokenCount Int                          @default(0)
-  embedding  Unsupported("vector(1536)")?
-  createdAt  DateTime                     @default(now())
+  id                String                       @id @default(uuid())
+  documentId        String
+  document          KnowledgeDocument            @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  tenantId          String
+  chunkIndex        Int                          @default(0)
+  content           String                       @db.Text
+  normalizedContent String?                      @db.Text
+  tsv               Unsupported("tsvector")?
+  tokenCount        Int                          @default(0)
+  embedding         Unsupported("vector(1536)")?
+  createdAt         DateTime                     @default(now())
 
   @@index([tenantId])
   @@index([documentId])
+  @@index([tenantId, documentId])
 }
 
 // ── Anti-Ban Configuration ──────────────────────

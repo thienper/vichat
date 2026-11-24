@@ -54,6 +54,55 @@ export interface ScenarioItem {
   isActive: boolean;
 }
 
+export type ArchMode = 'ARCH-D' | 'ARCH-C' | 'ARCH-B' | 'ARCH-A';
+
+export interface RetrievalTelemetryChunkSummary {
+  id: string;
+  title: string;
+  sourceType: string;
+  sourceId: string | null;
+  denseRank?: number;
+  sparseRank?: number;
+  denseScore?: number;
+  sparseScore?: number;
+  rrfScore?: number;
+  rerankScore?: number;
+}
+
+export interface RetrievalTelemetry {
+  archMode: ArchMode;
+  queryCategory: 'exact_sku' | 'spec_constraint' | 'multi_source' | 'semantic' | 'chitchat';
+  rawQuery: string;
+  normalizedQuery: string;
+  skuTokens: string[];
+  specTokens: string[];
+  weights: { dense: number; sparse: number };
+  rrfAlpha: number;
+  filterMs: number;
+  denseMs: number;
+  sparseMs: number;
+  rrfMs: number;
+  rerankMs: number;
+  totalMs: number;
+  denseCount: number;
+  sparseCount: number;
+  fusedCount: number;
+  finalCount: number;
+  rerankApplied: boolean;
+  rerankProvider: 'jina' | 'siliconflow' | 'cohere' | 'local' | 'none';
+  rerankModel: string;
+  rerankSkippedReason?: string;
+  rerankTokensUsed?: number;
+  topChunks: RetrievalTelemetryChunkSummary[];
+}
+
+export interface RerankerStatus {
+  provider: 'jina' | 'siliconflow' | 'cohere' | 'local' | 'none';
+  model: string;
+  configured: boolean;
+  timeoutMs: number;
+}
+
 export interface SandboxChatResponse {
   reply: string;
   level: 'L1' | 'L2';
@@ -77,7 +126,10 @@ export interface SandboxChatResponse {
   completionTokens: number;
   totalCostUsd: number;
   latencyMs: number;
-  toolCallsExecuted: Array<{ name: string; args: any }>;
+  toolCallsExecuted: Array<{ name: string; args: Record<string, unknown> }>;
+  matchedScenarioId?: string | null;
+  retrievalTelemetry?: RetrievalTelemetry;
+  rewrittenQuery?: string;
   promptDebug?: string;
 }
 
@@ -261,8 +313,35 @@ export class AiService {
   static async testVectorSearch(
     query: string,
     topK = 5,
+    archMode?: ArchMode,
   ): Promise<VectorSearchResultItem[]> {
-    return ApiService.post<VectorSearchResultItem[]>('/ai/vector/search-test', { query, topK });
+    return ApiService.post<VectorSearchResultItem[]>('/ai/vector/search-test', {
+      query,
+      topK,
+      ...(archMode ? { archMode } : {}),
+    });
+  }
+
+  static async testHybridSearch(
+    query: string,
+    topK = 5,
+    archMode: ArchMode = 'ARCH-D',
+    sourceType?: string,
+  ): Promise<{ results: VectorSearchResultItem[]; telemetry: RetrievalTelemetry }> {
+    return ApiService.post('/ai/vector/hybrid-search-test', {
+      query,
+      topK,
+      archMode,
+      ...(sourceType ? { sourceType } : {}),
+    });
+  }
+
+  static async getRerankerStatus(): Promise<RerankerStatus> {
+    try {
+      return await ApiService.get<RerankerStatus>('/ai/reranker/status');
+    } catch {
+      return { provider: 'none', model: 'none', configured: false, timeoutMs: 1500 };
+    }
   }
 }
 

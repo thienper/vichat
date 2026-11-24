@@ -341,6 +341,24 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   /**
+   * Phát cảnh báo realtime khi AI bàn giao hội thoại sang nhân viên thật xử lý
+   */
+  emitAiHandover(
+    tenantId: string,
+    data: {
+      conversationId: string;
+      customerName: string;
+      assignedUserId: string | null;
+      reason: string;
+      customerMessage: string;
+      aiReply: string;
+      createdAt: string;
+    },
+  ): void {
+    this.server.to(`tenant:${tenantId}`).emit('ai_handover', data);
+  }
+
+  /**
    * Phát sự kiện đang nhập tin nhắn (Typing Indicator)
    */
   emitTyping(tenantId: string, data: { conversationId: string; isTyping: boolean; sender?: string }): void {

@@ -65,6 +65,7 @@ import {
   FrontendInboxService,
   ConversationItem,
   MessageItem,
+  sortConversations,
 } from '@/services/inbox.service';
 import { StaffService } from '@/services/staff.service';
 import { TagService } from '@/services/tag.service';
@@ -333,9 +334,13 @@ export default function InboxPage() {
     suggestion: string;
     productCards?: any[];
     isHandover?: boolean;
+    handoverReason?: string;
     provider?: string;
     model?: string;
   } | null>(null);
+  const [handoverAlerts, setHandoverAlerts] = useState<
+    Record<string, { reason: string; customerName: string; createdAt: string }>
+  >({});
   const [typingMap, setTypingMap] = useState<Record<string, { isTyping: boolean; sender?: string }>>({});
 
   // Multi-language translation state
@@ -676,8 +681,10 @@ export default function InboxPage() {
         searchQuery,
         activeTab,
       );
-      const sanitizedData = data.map((c) =>
-        c.id === activeConvIdRef.current ? { ...c, unreadCount: 0 } : c,
+      const sanitizedData = sortConversations(
+        data.map((c) =>
+          c.id === activeConvIdRef.current ? { ...c, unreadCount: 0 } : c,
+        ),
       );
       setConversations(sanitizedData);
 
@@ -1080,10 +1087,7 @@ export default function InboxPage() {
         }
 
         // Sắp xếp: pinned trước, lastMessageAt mới nhất lên đầu
-        return updated.sort((a, b) => {
-          if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
-          return new Date(b.lastMessageAt || 0).getTime() - new Date(a.lastMessageAt || 0).getTime();
-        });
+        return sortConversations(updated);
       });
     };
 
@@ -1092,6 +1096,7 @@ export default function InboxPage() {
       lastMessageAt?: string;
       lastMessageText?: string;
       unreadCount?: number;
+      isPinned?: boolean;
       isLocked?: boolean;
       firstResponseDueAt?: string | null;
       firstRespondedAt?: string | null;
@@ -1102,9 +1107,9 @@ export default function InboxPage() {
         FrontendInboxService.markAsRead(data.id).catch(() => {});
       }
 
-      // Patch in-memory lập tức
-      setConversations((prev) =>
-        prev.map((conv) => {
+      // Patch in-memory lập tức và sắp xếp lại nếu đổi trạng thái ghim hoặc thời gian tin nhắn
+      setConversations((prev) => {
+        const next = prev.map((conv) => {
           if (conv.id === data.id) {
             return {
               ...conv,
@@ -1112,6 +1117,7 @@ export default function InboxPage() {
               ...(data.lastMessageAt !== undefined && { lastMessageAt: data.lastMessageAt }),
               // Nếu user đang xem conversation này → giữ unreadCount = 0
               ...(data.unreadCount !== undefined && { unreadCount: isThisConvActive ? 0 : data.unreadCount }),
+              ...(data.isPinned !== undefined && { isPinned: data.isPinned }),
               // P2 (Khóa hội thoại VIP): người khác khóa/mở khóa cũng phải thấy realtime.
               ...(data.isLocked !== undefined && { isLocked: data.isLocked }),
               ...(data.firstResponseDueAt !== undefined && { firstResponseDueAt: data.firstResponseDueAt }),
@@ -1120,8 +1126,12 @@ export default function InboxPage() {
             };
           }
           return conv;
-        }),
-      );
+        });
+
+        return data.isPinned !== undefined || data.lastMessageAt !== undefined
+          ? sortConversations(next)
+          : next;
+      });
     };
 
     // Khi mình vừa được giao 1 hội thoại mới (bắn riêng qua room user:{userId},
@@ -1249,6 +1259,31 @@ export default function InboxPage() {
       }
     };
 
+    const handleAiHandover = (data: {
+      conversationId: string;
+      customerName?: string;
+      reason?: string;
+      createdAt?: string;
+    }) => {
+      if (!data?.conversationId) return;
+      setHandoverAlerts((prev) => ({
+        ...prev,
+        [data.conversationId]: {
+          reason: data.reason || 'AI đã chuyển hội thoại sang nhân viên phụ trách xử lý.',
+          customerName: data.customerName || 'Khách hàng',
+          createdAt: data.createdAt || new Date().toISOString(),
+        },
+      }));
+      setConversations((prev) =>
+        prev.map((c) => (c.id === data.conversationId ? { ...c, aiEnabled: false } : c)),
+      );
+      if (data.conversationId === activeConvIdRef.current) {
+        FrontendInboxService.getAssignmentHistory(data.conversationId)
+          .then((history) => setConvHistory(history))
+          .catch(() => undefined);
+      }
+    };
+
     const handleTyping = (data: { conversationId: string; isTyping: boolean; sender?: string }) => {
       if (!data?.conversationId) return;
       setTypingMap((prev) => ({
@@ -1352,6 +1387,7 @@ export default function InboxPage() {
     socket.on('message_deleted', handleMessageDeleted);
     socket.on('message_status', handleMessageStatus);
     socket.on('ai_suggestion', handleAiSuggestion);
+    socket.on('ai_handover', handleAiHandover);
     socket.on('conversation_typing', handleTyping);
     socket.on('message_translation_updated', handleMessageTranslationUpdated);
     socket.on('customer_language_updated', handleCustomerLanguageUpdated);
@@ -1367,6 +1403,7 @@ export default function InboxPage() {
       socket.off('message_deleted', handleMessageDeleted);
       socket.off('message_status', handleMessageStatus);
       socket.off('ai_suggestion', handleAiSuggestion);
+      socket.off('ai_handover', handleAiHandover);
       socket.off('conversation_typing', handleTyping);
       socket.off('message_translation_updated', handleMessageTranslationUpdated);
       socket.off('customer_language_updated', handleCustomerLanguageUpdated);
@@ -1611,7 +1648,9 @@ export default function InboxPage() {
     if (e) e.stopPropagation();
     try {
       const updated = await FrontendInboxService.togglePin(convId);
-      setConversations((prev) => prev.map((c) => (c.id === convId ? updated : c)));
+      setConversations((prev) =>
+        sortConversations(prev.map((c) => (c.id === convId ? updated : c))),
+      );
       setActionMenuConvId(null);
       toast.success(updated.isPinned ? 'Đã ghim hội thoại lên đầu' : 'Đã bỏ ghim hội thoại');
     } catch (err: any) {
@@ -3489,6 +3528,39 @@ export default function InboxPage() {
               </div>
             )}
 
+            {/* AI Handover Alert Banner (hiện nổi bật khi AI bàn giao hội thoại sang nhân viên) */}
+            {selectedConvId && handoverAlerts[selectedConvId] && (
+              <div className="mb-2.5 p-3 rounded-2xl bg-gradient-to-r from-amber-50 via-rose-50 to-amber-50 border border-amber-300 shadow-sm flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <div className="w-7 h-7 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center shrink-0 mt-0.5">
+                    <AlertTriangle className="w-4 h-4" />
+                  </div>
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-rose-900">
+                      Trợ lý AI đã bàn giao hội thoại này cho nhân viên phụ trách (AI đã tạm tắt)
+                    </div>
+                    <div className="text-[11px] text-amber-900 leading-relaxed">
+                      Lý do: {handoverAlerts[selectedConvId].reason}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setHandoverAlerts((prev) => {
+                      const next = { ...prev };
+                      delete next[selectedConvId];
+                      return next;
+                    })
+                  }
+                  className="text-amber-600 hover:text-amber-900 transition cursor-pointer p-0.5 shrink-0"
+                  title="Đóng cảnh báo"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
             {/* AI Suggestion Banner (L1 One-Click Review & Send) */}
             {aiSuggestion && aiSuggestion.conversationId === selectedConvId && (
               <div className="mb-2.5 p-3 rounded-2xl bg-gradient-to-r from-blue-50/90 via-indigo-50/80 to-purple-50/90 border border-blue-200/90 shadow-sm animate-in fade-in slide-in-from-bottom-2 duration-150 space-y-2">
@@ -4021,18 +4093,28 @@ export default function InboxPage() {
                                     ? 'Tự nhận'
                                     : item.action === 'UNASSIGN'
                                       ? 'Bỏ gán'
-                                      : item.action;
+                                      : item.action === 'AI_HANDOVER'
+                                        ? 'AI bàn giao'
+                                        : item.action;
                             return (
                               <div
                                 key={item.id || idx}
-                                className="p-2.5 rounded-xl bg-white border border-slate-200/80 shadow-2xs space-y-1 text-left"
+                                className={`p-2.5 rounded-xl bg-white border shadow-2xs space-y-1 text-left ${
+                                  item.action === 'AI_HANDOVER' ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200/80'
+                                }`}
                               >
                                 <div className="flex items-center justify-between gap-1 text-[11px]">
                                   <span className="font-bold text-slate-800 truncate">
                                     {item.fromUserName ? `${item.fromUserName} ➔ ` : ''}
                                     {item.toUserName || (item.toUserId ? 'Nhân viên' : 'Chưa gán')}
                                   </span>
-                                  <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-bold text-[9px] shrink-0">
+                                  <span
+                                    className={`px-1.5 py-0.2 rounded font-bold text-[9px] shrink-0 ${
+                                      item.action === 'AI_HANDOVER'
+                                        ? 'bg-rose-100 text-rose-700'
+                                        : 'bg-slate-100 text-slate-600'
+                                    }`}
+                                  >
                                     {actionLabel}
                                   </span>
                                 </div>

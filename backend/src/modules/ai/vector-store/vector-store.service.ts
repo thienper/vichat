@@ -1,8 +1,19 @@
-import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../infra/prisma.service';
 import { ShopAIKeyEmbeddingService } from './shopaikey-embedding.service';
 import { DocumentParserService } from './document-parser.service';
 import { TextSplitterService } from './text-splitter.service';
+import {
+  HybridRetrievalService,
+  HybridSearchOptions,
+  HybridSearchResponse,
+} from './hybrid-retrieval.service';
+import {
+  buildProductSpecText,
+  formatCustomAttributesText,
+  normalizeVietnamese,
+  pruneConflictingSpecProducts,
+} from './vietnamese-query.util';
 import { v4 as uuidv4 } from 'uuid';
 
 export interface ProductEmbeddingInput {
@@ -80,7 +91,104 @@ export class VectorStoreService {
     private readonly embeddingService: ShopAIKeyEmbeddingService,
     private readonly documentParserService: DocumentParserService,
     private readonly textSplitterService: TextSplitterService,
+    @Optional() private readonly hybridRetrievalService?: HybridRetrievalService,
   ) {}
+
+  /**
+   * Batch insert nhiều DocumentChunk trong 1 câu lệnh SQL duy nhất (chống N+1),
+   * đồng bộ cùng lúc embedding (pgvector), normalizedContent (pg_trgm) và tsv (PostgreSQL FTS).
+   */
+  private async batchInsertChunks(
+    tenantId: string,
+    documentId: string,
+    items: Array<{ chunkIndex: number; content: string; tokenCount: number; vector: number[] }>,
+  ): Promise<void> {
+    if (items.length === 0) return;
+
+    const valueClauses: string[] = [];
+    const params: unknown[] = [];
+    let pIdx = 1;
+
+    for (const item of items) {
+      const chunkId = uuidv4();
+      const normalized = normalizeVietnamese(item.content);
+      const vectorStr = `[${item.vector.join(',')}]`;
+
+      valueClauses.push(
+        `($${pIdx}, $${pIdx + 1}, $${pIdx + 2}, $${pIdx + 3}, $${pIdx + 4}, $${pIdx + 5}, to_tsvector('simple', $${pIdx + 5}), $${pIdx + 6}, $${pIdx + 7}::vector, NOW())`,
+      );
+      params.push(
+        chunkId,
+        documentId,
+        tenantId,
+        item.chunkIndex,
+        item.content,
+        normalized,
+        item.tokenCount,
+        vectorStr,
+      );
+      pIdx += 8;
+    }
+
+    const sql = `
+      INSERT INTO "DocumentChunk" (
+        "id", "documentId", "tenantId", "chunkIndex",
+        "content", "normalizedContent", "tsv", "tokenCount", "embedding", "createdAt"
+      )
+      VALUES ${valueClauses.join(', ')};
+    `;
+
+    await this.prisma.$executeRawUnsafe(sql, ...params);
+  }
+
+  /**
+   * Truy xuất lai 4 tầng ARCH-D (SQL Pre-filter + Song song Dense/Sparse + Adaptive RRF + Cross-Encoder Rerank).
+   */
+  async hybridSearch(
+    tenantId: string,
+    query: string,
+    options: HybridSearchOptions = {},
+  ): Promise<HybridSearchResponse> {
+    if (this.hybridRetrievalService) {
+      return this.hybridRetrievalService.search(tenantId, query, options);
+    }
+
+    const start = Date.now();
+    const fallback = await this.semanticSearch(tenantId, query, options.topK ?? 5, options.sourceType);
+    const totalMs = Date.now() - start;
+    return {
+      results: fallback.map((r, idx) => ({
+        ...r,
+        denseScore: r.similarity,
+        denseRank: idx + 1,
+      })),
+      telemetry: {
+        archMode: 'ARCH-A',
+        queryCategory: 'semantic',
+        rawQuery: query,
+        normalizedQuery: normalizeVietnamese(query),
+        skuTokens: [],
+        specTokens: [],
+        weights: { dense: 1, sparse: 0 },
+        rrfAlpha: 60,
+        filterMs: 0,
+        denseMs: totalMs,
+        sparseMs: 0,
+        rrfMs: 0,
+        rerankMs: 0,
+        totalMs,
+        denseCount: fallback.length,
+        sparseCount: 0,
+        fusedCount: fallback.length,
+        finalCount: fallback.length,
+        rerankApplied: false,
+        rerankProvider: 'none',
+        rerankModel: 'none',
+        rerankSkippedReason: 'hybrid_service_unavailable',
+        topChunks: [],
+      },
+    };
+  }
 
   /**
    * Tạo hoặc cập nhật vector embedding trong pgvector cho 1 sản phẩm
@@ -142,25 +250,15 @@ export class VectorStoreService {
         },
       });
 
-      // 2. Cập nhật DocumentChunk trong pgvector bằng raw SQL
+      // 2. Cập nhật DocumentChunk trong pgvector + FTS tiếng Việt (ARCH-D)
       await this.prisma.documentChunk.deleteMany({
         where: { documentId: doc.id },
       });
 
-      const chunkId = uuidv4();
       const tokenCount = Math.ceil(text.length / 4);
-      const vectorStr = `[${vector.join(',')}]`;
-
-      await this.prisma.$executeRawUnsafe(
-        `INSERT INTO "DocumentChunk" ("id", "documentId", "tenantId", "chunkIndex", "content", "tokenCount", "embedding", "createdAt")
-         VALUES ($1, $2, $3, 0, $4, $5, $6::vector, NOW());`,
-        chunkId,
-        doc.id,
-        tenantId,
-        text,
-        tokenCount,
-        vectorStr,
-      );
+      await this.batchInsertChunks(tenantId, doc.id, [
+        { chunkIndex: 0, content: text, tokenCount, vector },
+      ]);
 
       // 3. Đánh dấu sản phẩm đã có vector
       await this.prisma.product.update({
@@ -386,20 +484,43 @@ export class VectorStoreService {
       whereClause.unlockFeatures = { hasSome: unlockFeatures };
     }
 
-    // 2. Nếu có keyword, thực hiện pgvector similarity search
+    // 2. Nếu có keyword, ưu tiên dùng kiến trúc truy xuất lai ARCH-D (SQL Pre-filter + Dense/Sparse + RRF + Rerank)
     const similarityMap = new Map<string, number>();
 
     if (keyword && keyword.trim()) {
-      const semanticMatches = await this.semanticSearch(
-        tenantId,
-        keyword.trim(),
-        30,
-        'product',
-      );
+      if (this.hybridRetrievalService) {
+        const hybridRes = await this.hybridRetrievalService.search(tenantId, keyword.trim(), {
+          topK: Math.max(takeLimit * 2, 10),
+          sourceType: 'product',
+          minPrice,
+          maxPrice,
+          categoryGroup,
+          allowedCategories,
+          excludeProductCodes,
+          onlyFeatured,
+          bypassChitchatGuard: true,
+          enforceMultiSourceDiversity: false,
+        });
+        for (const match of hybridRes.results) {
+          const isRelevant = hybridRes.telemetry.rerankApplied
+            ? (match.rerankScore ?? 0) >= 0.12
+            : match.similarity >= 0.25;
+          if (match.sourceId && isRelevant) {
+            similarityMap.set(match.sourceId, match.similarity);
+          }
+        }
+      } else {
+        const semanticMatches = await this.semanticSearch(
+          tenantId,
+          keyword.trim(),
+          30,
+          'product',
+        );
 
-      for (const match of semanticMatches) {
-        if (match.sourceId) {
-          similarityMap.set(match.sourceId, match.similarity);
+        for (const match of semanticMatches) {
+          if (match.sourceId && match.similarity >= 0.25) {
+            similarityMap.set(match.sourceId, match.similarity);
+          }
         }
       }
     }
@@ -450,10 +571,24 @@ export class VectorStoreService {
       });
     }
 
-    // Nếu không có kết quả từ vector hoặc không có keyword, fallback tìm kiếm tiêu chuẩn
+    // Nếu không có kết quả từ vector:
+    // - Khi có keyword cụ thể: thử khớp trực tiếp tên/mã/danh mục trong SQL (không xả bừa SP nổi bật không liên quan!)
+    // - Khi không có keyword (khách xem chung): fallback danh sách SP nổi bật
     if (products.length === 0) {
+      const trimmedKeyword = keyword?.trim();
+      const fallbackWhere: Record<string, unknown> = trimmedKeyword
+        ? {
+            ...whereClause,
+            OR: [
+              { name: { contains: trimmedKeyword, mode: 'insensitive' } },
+              { code: { contains: trimmedKeyword, mode: 'insensitive' } },
+              { categoryGroup: { contains: trimmedKeyword, mode: 'insensitive' } },
+            ],
+          }
+        : whereClause;
+
       products = await this.prisma.product.findMany({
-        where: whereClause,
+        where: fallbackWhere,
         orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
         take: takeLimit,
         select: {
@@ -470,6 +605,21 @@ export class VectorStoreService {
           customAttributes: true,
         },
       });
+    }
+
+    // Loại bỏ ứng viên có thông số mâu thuẫn trực tiếp với từ khóa tìm kiếm (ví dụ khách hỏi 10k mAh, loại mẫu 20000mAh)
+    if (keyword && keyword.trim() && products.length > 1) {
+      const beforeCount = products.length;
+      products = pruneConflictingSpecProducts(
+        products,
+        (p) => buildProductSpecText(p),
+        keyword.trim(),
+      );
+      if (products.length < beforeCount) {
+        this.logger.log(
+          `[Spec-Prune] Pruned ${beforeCount - products.length} spec-conflicting product(s) for keyword="${keyword.trim()}" (remaining: ${products.length})`,
+        );
+      }
     }
 
     // Giới hạn số lượng theo takeLimit
@@ -541,6 +691,8 @@ export class VectorStoreService {
       const textsOnly = productTexts.map((item) => item.text);
       const vectors = await this.embeddingService.embedBatch(textsOnly);
 
+      const embeddedProductIds: string[] = [];
+
       for (let i = 0; i < products.length; i++) {
         const prod = products[i];
         const vector = vectors[i];
@@ -591,32 +743,25 @@ export class VectorStoreService {
             where: { documentId: doc.id },
           });
 
-          const chunkId = uuidv4();
-          const tokenCount = Math.ceil(text.length / 4);
-          const vectorStr = `[${vector.join(',')}]`;
+          await this.batchInsertChunks(tenantId, doc.id, [
+            { chunkIndex: 0, content: text, tokenCount: Math.ceil(text.length / 4), vector },
+          ]);
 
-          await this.prisma.$executeRawUnsafe(
-            `INSERT INTO "DocumentChunk" ("id", "documentId", "tenantId", "chunkIndex", "content", "tokenCount", "embedding", "createdAt")
-             VALUES ($1, $2, $3, 0, $4, $5, $6::vector, NOW());`,
-            chunkId,
-            doc.id,
-            tenantId,
-            text,
-            tokenCount,
-            vectorStr,
-          );
-
-          await this.prisma.product.update({
-            where: { id: prod.id },
-            data: { isEmbedded: true },
-          });
-
+          embeddedProductIds.push(prod.id);
           success++;
         } catch (itemErr: unknown) {
           const msg = itemErr instanceof Error ? itemErr.message : String(itemErr);
           this.logger.warn(`Failed to store vector for product ${prod.code}: ${msg}`);
           failed++;
         }
+      }
+
+      // Batch update cờ isEmbedded bằng 1 SQL query thay vì N queries
+      if (embeddedProductIds.length > 0) {
+        await this.prisma.product.updateMany({
+          where: { tenantId, id: { in: embeddedProductIds } },
+          data: { isEmbedded: true },
+        });
       }
     } catch (batchErr: unknown) {
       const msg = batchErr instanceof Error ? batchErr.message : String(batchErr);
@@ -670,6 +815,10 @@ export class VectorStoreService {
       if (p.categoryGroup) {
         details += ` | Danh mục: ${p.categoryGroup}`;
       }
+      const attrsText = formatCustomAttributesText(p.customAttributes);
+      if (attrsText) {
+        details += ` | Thông số: ${attrsText}`;
+      }
       if (p.description && p.description.trim()) {
         details += ` | Mô tả: ${p.description.trim()}`;
       }
@@ -682,7 +831,10 @@ export class VectorStoreService {
       return details;
     });
 
-    return `Dưới đây là các sản phẩm thực tế phù hợp nhất trong kho:\n${lines.join('\n')}`;
+    return (
+      `Dưới đây là danh sách sản phẩm ỨNG VIÊN trong kho:\n${lines.join('\n')}\n` +
+      `[LƯU Ý CHỌN THẺ]: Chỉ chọn gửi thẻ cho sản phẩm THỰC SỰ KHỚP tiêu chí khách yêu cầu bằng thẻ ẩn ở dòng cuối: [SEND_CARDS: MÃ_1, MÃ_2] hoặc [SEND_CARDS: NONE].`
+    );
   }
 
   // ════════════════════════════════════════════════════════════════════
@@ -706,8 +858,11 @@ export class VectorStoreService {
       throw new BadRequestException('Nội dung tài liệu không được để trống.');
     }
 
-    // 1. Chia chunk ngữ nghĩa
-    const chunks = this.textSplitterService.splitText(content);
+    // 1. Chia chunk ngữ nghĩa có bảo toàn tiêu đề tài liệu & mục (ARCH-D Mục 3.1.1)
+    const chunks = this.textSplitterService.splitText(content, {
+      documentTitle: title.trim(),
+      preserveHeadings: true,
+    });
     if (chunks.length === 0) {
       throw new BadRequestException('Không thể phân tách nội dung tài liệu thành các đoạn.');
     }
@@ -728,27 +883,17 @@ export class VectorStoreService {
       },
     });
 
-    // 4. Lưu từng chunk vào pgvector bằng raw SQL
-    for (let i = 0; i < chunks.length; i++) {
-      const chunk = chunks[i];
-      const vector = vectors[i];
-      if (!vector || vector.length === 0) continue;
+    // 4. Batch insert toàn bộ chunks vào pgvector + FTS tiếng Việt trong 1 SQL query
+    const chunkRows = chunks
+      .map((chunk, i) => ({
+        chunkIndex: chunk.index,
+        content: chunk.content,
+        tokenCount: chunk.tokenCount,
+        vector: vectors[i],
+      }))
+      .filter((item) => Array.isArray(item.vector) && item.vector.length > 0);
 
-      const chunkId = uuidv4();
-      const vectorStr = `[${vector.join(',')}]`;
-
-      await this.prisma.$executeRawUnsafe(
-        `INSERT INTO "DocumentChunk" ("id", "documentId", "tenantId", "chunkIndex", "content", "tokenCount", "embedding", "createdAt")
-         VALUES ($1, $2, $3, $4, $5, $6, $7::vector, NOW());`,
-        chunkId,
-        doc.id,
-        tenantId,
-        chunk.index,
-        chunk.content,
-        chunk.tokenCount,
-        vectorStr,
-      );
-    }
+    await this.batchInsertChunks(tenantId, doc.id, chunkRows);
 
     this.logger.log(`Created knowledge document "${doc.title}" with ${chunks.length} chunks (tenant: ${tenantId})`);
     return {
@@ -914,31 +1059,24 @@ export class VectorStoreService {
       where: { documentId: doc.id },
     });
 
-    // Chia lại chunk và sinh lại vector
-    const chunks = this.textSplitterService.splitText(doc.content);
+    // Chia lại chunk giữ tiêu đề ngữ cảnh và sinh lại vector + FTS
+    const chunks = this.textSplitterService.splitText(doc.content, {
+      documentTitle: doc.title,
+      preserveHeadings: true,
+    });
     const chunkTexts = chunks.map((c) => c.content);
     const vectors = await this.embeddingService.embedBatch(chunkTexts);
 
-    for (let i = 0; i < chunks.length; i++) {
-      const chunk = chunks[i];
-      const vector = vectors[i];
-      if (!vector || vector.length === 0) continue;
+    const chunkRows = chunks
+      .map((chunk, i) => ({
+        chunkIndex: chunk.index,
+        content: chunk.content,
+        tokenCount: chunk.tokenCount,
+        vector: vectors[i],
+      }))
+      .filter((item) => Array.isArray(item.vector) && item.vector.length > 0);
 
-      const chunkId = uuidv4();
-      const vectorStr = `[${vector.join(',')}]`;
-
-      await this.prisma.$executeRawUnsafe(
-        `INSERT INTO "DocumentChunk" ("id", "documentId", "tenantId", "chunkIndex", "content", "tokenCount", "embedding", "createdAt")
-         VALUES ($1, $2, $3, $4, $5, $6, $7::vector, NOW());`,
-        chunkId,
-        doc.id,
-        tenantId,
-        chunk.index,
-        chunk.content,
-        chunk.tokenCount,
-        vectorStr,
-      );
-    }
+    await this.batchInsertChunks(tenantId, doc.id, chunkRows);
 
     await this.prisma.knowledgeDocument.update({
       where: { id },

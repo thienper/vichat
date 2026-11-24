@@ -138,13 +138,28 @@ export class AiController {
     return this.aiService.getVectorStats(tenantId);
   }
 
-  /** Thử nghiệm Semantic Search qua pgvector */
+  /** Thử nghiệm tìm kiếm ARCH-D (tương thích ngược trả về mảng kết quả) */
   @Post('vector/search-test')
   async testVectorSearch(
     @CurrentUser('tenantId') tenantId: string,
     @Body() dto: VectorSearchTestDto,
   ) {
-    return this.aiService.testVectorSearch(tenantId, dto.query, dto.topK);
+    return this.aiService.testVectorSearch(tenantId, dto.query, dto.topK, dto.archMode, dto.sourceType);
+  }
+
+  /** Thử nghiệm truy xuất lai 4 tầng ARCH-D kèm Telemetry chi tiết từng tầng */
+  @Post('vector/hybrid-search-test')
+  async testHybridSearch(
+    @CurrentUser('tenantId') tenantId: string,
+    @Body() dto: VectorSearchTestDto,
+  ) {
+    return this.aiService.testHybridSearch(tenantId, dto.query, dto.topK, dto.archMode, dto.sourceType);
+  }
+
+  /** Xem trạng thái Cross-Encoder Reranker (Tầng 4 ARCH-D) */
+  @Get('reranker/status')
+  getRerankerStatus() {
+    return this.aiService.getRerankerStatus();
   }
 
   /** Tải lên file tài liệu cho Knowledge Base (PDF, DOCX, TXT, MD, CSV) */

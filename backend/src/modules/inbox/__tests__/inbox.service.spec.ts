@@ -1482,5 +1482,46 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         resolvedBy: 'user-1',
       });
     });
+
+    it('togglePin should flip isPinned and emit conversation_updated realtime event', async () => {
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-pin',
+        tenantId: 'tenant-1',
+        isPinned: false,
+      });
+      mockPrismaService.conversation.update.mockResolvedValue({
+        id: 'conv-pin',
+        tenantId: 'tenant-1',
+        isPinned: true,
+      });
+      mockPrismaService.conversation.findMany.mockResolvedValue([
+        {
+          id: 'conv-pin',
+          tenantId: 'tenant-1',
+          channelId: 'ch-1',
+          platform: 'zalo',
+          remoteId: null,
+          isPinned: true,
+          isArchived: false,
+          isMuted: false,
+          isGroup: false,
+          unreadCount: 0,
+          tags: [],
+          tagIds: [],
+          customer: null,
+          assignedUser: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ]);
+
+      const res = await service.togglePin('tenant-1', 'conv-pin');
+
+      expect(res.isPinned).toBe(true);
+      expect(mockInboxGateway.emitConversationUpdated).toHaveBeenCalledWith('tenant-1', {
+        id: 'conv-pin',
+        isPinned: true,
+      });
+    });
   });
 });

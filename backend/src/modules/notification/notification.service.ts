@@ -6,7 +6,7 @@ export interface NotificationItem {
   id: string;
   title: string;
   content: string;
-  type: 'ticket' | 'campaign' | 'message' | 'system' | 'assignment';
+  type: 'ticket' | 'campaign' | 'message' | 'system' | 'assignment' | 'handover';
   linkUrl: string | null;
   createdAt: Date;
   meta?: Record<string, unknown>;
@@ -49,7 +49,7 @@ export class NotificationService {
   async getNotificationFeed(tenantId: string, userId: string): Promise<NotificationItem[]> {
     const now = new Date();
 
-    const [systemNotifs, ticketReplies, campaigns, unreadConversations] = await Promise.all([
+    const [systemNotifs, ticketReplies, campaigns, unreadConversations, aiHandovers] = await Promise.all([
       // 1. Thông báo hệ thống từ SuperAdmin
       this.prisma.systemNotification.findMany({
         where: {
@@ -99,6 +99,27 @@ export class NotificationService {
           },
         },
         orderBy: { lastMessageAt: 'desc' },
+        take: 10,
+      }),
+
+      // 5. Cảnh báo AI bàn giao hội thoại cho nhân viên hỗ trợ trực tiếp (7 ngày gần nhất)
+      this.prisma.assignmentHistory.findMany({
+        where: {
+          tenantId,
+          action: 'AI_HANDOVER',
+          createdAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) },
+        },
+        include: {
+          conversation: {
+            select: {
+              id: true,
+              title: true,
+              assignedUserId: true,
+              customer: { select: { name: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
         take: 10,
       }),
     ]);
@@ -174,6 +195,23 @@ export class NotificationService {
         linkUrl: `/dashboard/inbox?conversationId=${conv.id}`,
         createdAt: conv.lastMessageAt || conv.updatedAt,
         meta: { conversationId: conv.id, unreadCount: conv.unreadCount },
+      });
+    }
+
+    // Format AI Handover alerts
+    for (const h of aiHandovers) {
+      const customerName = h.conversation?.customer?.name || h.conversation?.title || 'Khách hàng';
+      feed.push({
+        id: `handover-${h.id}`,
+        title: `AI cần nhân viên hỗ trợ: ${customerName}`,
+        content: h.reason || 'AI đã bàn giao hội thoại này để nhân viên tiếp quản trực tiếp.',
+        type: 'handover',
+        linkUrl: `/dashboard/inbox?conversationId=${h.conversationId}`,
+        createdAt: h.createdAt,
+        meta: {
+          conversationId: h.conversationId,
+          assignedUserId: h.toUserId || h.conversation?.assignedUserId || null,
+        },
       });
     }
 

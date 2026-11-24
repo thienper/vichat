@@ -235,6 +235,74 @@ export function ChatSandboxTab({
                 </div>
               </div>
 
+              {/* ARCH-D 4-Layer Hybrid Retrieval Telemetry */}
+              {lastDebugInfo.retrievalTelemetry && (
+                <div className="p-3 rounded-xl bg-slate-800/80 border border-indigo-500/40 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-indigo-300">
+                      ARCH-D ({lastDebugInfo.retrievalTelemetry.archMode})
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-400/30">
+                      {lastDebugInfo.retrievalTelemetry.queryCategory}
+                    </span>
+                  </div>
+
+                  {lastDebugInfo.rewrittenQuery && (
+                    <div className="text-[10px] text-sky-300 bg-slate-900/70 p-2 rounded-lg">
+                      Query viết lại: <span className="text-slate-200">{lastDebugInfo.rewrittenQuery}</span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+                    <div className="p-1.5 rounded-lg bg-slate-900/70">
+                      Dense: <strong className="text-cyan-400">{lastDebugInfo.retrievalTelemetry.denseCount}</strong> ({lastDebugInfo.retrievalTelemetry.denseMs}ms)
+                    </div>
+                    <div className="p-1.5 rounded-lg bg-slate-900/70">
+                      Sparse: <strong className="text-amber-400">{lastDebugInfo.retrievalTelemetry.sparseCount}</strong> ({lastDebugInfo.retrievalTelemetry.sparseMs}ms)
+                    </div>
+                    <div className="p-1.5 rounded-lg bg-slate-900/70">
+                      RRF: <strong className="text-violet-400">{lastDebugInfo.retrievalTelemetry.fusedCount}</strong> ({lastDebugInfo.retrievalTelemetry.rrfMs}ms)
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-300">
+                    <span>
+                      Trọng số: D={lastDebugInfo.retrievalTelemetry.weights.dense} / S={lastDebugInfo.retrievalTelemetry.weights.sparse}
+                    </span>
+                    <span>
+                      Rerank ({lastDebugInfo.retrievalTelemetry.rerankProvider}):{' '}
+                      <strong className={lastDebugInfo.retrievalTelemetry.rerankApplied ? 'text-emerald-400' : 'text-slate-400'}>
+                        {lastDebugInfo.retrievalTelemetry.rerankApplied
+                          ? `ON (${lastDebugInfo.retrievalTelemetry.rerankMs}ms)`
+                          : lastDebugInfo.retrievalTelemetry.rerankSkippedReason || 'OFF'}
+                      </strong>
+                    </span>
+                  </div>
+
+                  {lastDebugInfo.retrievalTelemetry.topChunks.length > 0 && (
+                    <div className="space-y-1 pt-1 border-t border-slate-700/70">
+                      <span className="text-[10px] text-slate-400 block">
+                        Top {lastDebugInfo.retrievalTelemetry.topChunks.length} ngữ cảnh chọn lọc:
+                      </span>
+                      {lastDebugInfo.retrievalTelemetry.topChunks.map((c, idx) => (
+                        <div key={c.id} className="text-[10px] p-1.5 rounded-lg bg-slate-900/70 flex items-center justify-between gap-2">
+                          <span className="truncate text-slate-200">
+                            #{idx + 1} [{c.sourceType}] {c.title}
+                          </span>
+                          <span className="shrink-0 text-emerald-400">
+                            {c.rerankScore !== undefined
+                              ? `CE:${c.rerankScore.toFixed(2)}`
+                              : c.rrfScore !== undefined
+                              ? `RRF:${c.rrfScore.toFixed(4)}`
+                              : c.denseScore?.toFixed(2)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {lastDebugInfo.toolCallsExecuted?.length > 0 && (
                 <div className="space-y-2">
                   <span className="text-[11px] font-bold text-amber-400 block">Công cụ đã gọi</span>

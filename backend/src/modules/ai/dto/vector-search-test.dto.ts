@@ -1,4 +1,5 @@
-import { IsString, IsNotEmpty, IsOptional, IsNumber, Min, Max } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsNumber, IsIn, Min, Max } from 'class-validator';
+import type { ArchMode } from '../vector-store/hybrid-retrieval.service';
 
 export class VectorSearchTestDto {
   @IsString()
@@ -10,4 +11,12 @@ export class VectorSearchTestDto {
   @Min(1)
   @Max(20)
   topK?: number;
+
+  @IsOptional()
+  @IsIn(['ARCH-D', 'ARCH-C', 'ARCH-B', 'ARCH-A'])
+  archMode?: ArchMode;
+
+  @IsOptional()
+  @IsString()
+  sourceType?: string;
 }

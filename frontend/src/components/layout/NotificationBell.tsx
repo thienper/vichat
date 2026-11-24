@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  AlertTriangle,
   Bell,
   CheckCheck,
   LifeBuoy,
@@ -58,6 +59,15 @@ interface SocketCustomerMessagePayload {
   direction?: 'inbound' | 'outbound';
   content?: string;
   conversationId?: string;
+}
+
+interface SocketAiHandoverPayload {
+  conversationId: string;
+  customerName?: string;
+  assignedUserId?: string | null;
+  reason?: string;
+  customerMessage?: string;
+  createdAt?: string;
 }
 
 export default function NotificationBell() {
@@ -153,16 +163,48 @@ export default function NotificationBell() {
       playNotificationSound('system');
     };
 
+    // 5. Cảnh báo AI bàn giao hội thoại cho nhân viên hỗ trợ trực tiếp
+    const handleAiHandover = (data: SocketAiHandoverPayload) => {
+      if (!data?.conversationId) return;
+      const customerLabel = data.customerName || 'Khách hàng';
+      const reasonText = data.reason || 'AI cần nhân viên hỗ trợ trực tiếp cho khách hàng này.';
+      const newNotif: NotificationItem = {
+        id: `handover-live-${data.conversationId}-${Date.now()}`,
+        title: `AI cần nhân viên hỗ trợ: ${customerLabel}`,
+        content: reasonText,
+        type: 'handover',
+        linkUrl: `/dashboard/inbox?conversationId=${data.conversationId}`,
+        createdAt: data.createdAt || new Date().toISOString(),
+        meta: {
+          conversationId: data.conversationId,
+          assignedUserId: data.assignedUserId ?? null,
+        },
+      };
+
+      setNotifications((prev) => [newNotif, ...prev]);
+      setUnreadIds((prev) => new Set([newNotif.id, ...prev]));
+      playNotificationSound('system');
+      toast(`AI cần nhân viên hỗ trợ khách ${customerLabel}: ${reasonText}`, {
+        icon: '🚨',
+        duration: 8000,
+      });
+      showDesktopNotification(`AI bàn giao khách: ${customerLabel}`, {
+        body: reasonText,
+      });
+    };
+
     socket.on('ticket_reply_notification', handleTicketReply);
     socket.on('system_notification', handleSystemNotif);
     socket.on('new_message', handleNewCustomerMessage);
     socket.on('conversation_assigned', handleConversationAssigned);
+    socket.on('ai_handover', handleAiHandover);
 
     return () => {
       socket.off('ticket_reply_notification', handleTicketReply);
       socket.off('system_notification', handleSystemNotif);
       socket.off('new_message', handleNewCustomerMessage);
       socket.off('conversation_assigned', handleConversationAssigned);
+      socket.off('ai_handover', handleAiHandover);
     };
   }, []);
 
@@ -225,6 +267,12 @@ export default function NotificationBell() {
         return (
           <div className="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
             <MessageSquare className="w-4 h-4" />
+          </div>
+        );
+      case 'handover':
+        return (
+          <div className="w-8 h-8 rounded-full bg-rose-100 dark:bg-rose-950/60 flex items-center justify-center text-rose-600 dark:text-rose-400 shrink-0">
+            <AlertTriangle className="w-4 h-4" />
           </div>
         );
       case 'campaign':
