@@ -133,6 +133,50 @@ export class CommentAutoReplyService {
       `FB Comment: "${senderName}" commented "${commentMessage?.substring(0, 50)}" on post (commentId=${commentId})`,
     );
 
+    // Tận dụng tên thật từ webhook comment (value.from.name) để backfill Customer/Conversation
+    // nếu trước đó bị lưu tên placeholder 'Khách hàng Facebook' (do Meta chặn GET /{psid}).
+    if (senderId && senderName && senderName !== 'Khách hàng' && senderName !== 'Khách hàng Facebook') {
+      try {
+        if (this.prisma.customer?.updateMany) {
+          await this.prisma.customer.updateMany({
+            where: {
+              tenantId: channel.tenantId,
+              remoteId: String(senderId),
+              platform: { in: ['facebook', 'fb_official'] },
+              OR: [
+                { name: null },
+                { name: '' },
+                { name: 'Khách hàng' },
+                { name: 'Khách hàng Facebook' },
+              ],
+            },
+            data: { name: senderName },
+          });
+        }
+        if (this.prisma.conversation?.updateMany) {
+          await this.prisma.conversation.updateMany({
+            where: {
+              tenantId: channel.tenantId,
+              channelId: channel.id,
+              remoteId: `user_${senderId}`,
+              isGroup: false,
+              OR: [
+                { title: null },
+                { title: '' },
+                { title: 'Khách hàng' },
+                { title: 'Khách hàng Facebook' },
+              ],
+            },
+            data: { title: senderName },
+          });
+        }
+      } catch (syncErr: unknown) {
+        this.logger.warn(
+          `FB Comment: không backfill được tên khách ${senderId}: ${syncErr instanceof Error ? syncErr.message : String(syncErr)}`,
+        );
+      }
+    }
+
     // Lấy config
     const config = await this.prisma.commentAutoReplyConfig.findUnique({
       where: { channelId: channel.id },

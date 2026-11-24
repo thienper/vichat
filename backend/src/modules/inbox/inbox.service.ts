@@ -97,6 +97,17 @@ export class InboxService {
     return this.configService.get<string>('BULLMQ_ENABLED', 'true') === 'true';
   }
 
+  private isPlaceholderCustomerName(name?: string | null): boolean {
+    if (!name || !name.trim()) return true;
+    const trimmed = name.trim();
+    return (
+      trimmed === 'Khách hàng' ||
+      trimmed === 'Khách hàng Facebook' ||
+      trimmed === 'Khách hàng Instagram' ||
+      /^Khách (Zalo|Telegram|Facebook|Instagram)\s/.test(trimmed)
+    );
+  }
+
   /**
    * Lấy danh sách hội thoại của tenant
    * BR-04: Staff chỉ thấy hội thoại gán cho mình hoặc chưa ai nhận.
@@ -272,6 +283,10 @@ export class InboxService {
     return conversations.map((c: any) => {
       const cust = c.customer || (c.remoteId ? customerMapByRemote.get(c.remoteId) : null);
       const assignee = c.assignedUser;
+      const resolvedTitle =
+        !c.isGroup && this.isPlaceholderCustomerName(c.title) && cust?.name && !this.isPlaceholderCustomerName(cust.name)
+          ? cust.name
+          : (c.title || cust?.name || (c.isGroup ? 'Nhóm Chat' : 'Khách hàng'));
       return {
         id: c.id,
         tenantId: c.tenantId,
@@ -279,7 +294,7 @@ export class InboxService {
         customerId: c.customerId || cust?.id || null,
         platform: c.platform,
         remoteId: c.remoteId,
-        title: c.title || cust?.name || (c.isGroup ? 'Nhóm Chat' : 'Khách hàng'),
+        title: resolvedTitle,
         // Chat nhóm: avatar nhóm (c.avatarUrl). Chat riêng: avatar khách (cust.avatarUrl).
         avatarUrl: c.avatarUrl || cust?.avatarUrl || null,
         isGroup: !!c.isGroup,
@@ -996,10 +1011,14 @@ export class InboxService {
     remoteId: string,
   ): Promise<{ id: string; conversationId: string; status: string } | null> {
     if (!remoteId) return null;
+    const platformFilter =
+      platform === 'facebook' || platform === 'fb_official'
+        ? { in: ['facebook', 'fb_official'] }
+        : platform;
     const msg = await this.prisma.message.findFirst({
       where: {
         tenantId,
-        platform,
+        platform: platformFilter,
         remoteId,
         direction: 'outbound',
       },
@@ -1148,12 +1167,9 @@ export class InboxService {
 
         if (!customerJustCreated) {
           // Cập nhật nếu tên đổi, hoặc có avatar mới (backfill avatar cho khách cũ thiếu ảnh).
-          // Lưu ý: KHÔNG ghi đè tên thật bằng placeholder fallback ("Khách Zalo <UID>" / "Khách Telegram <ID>" / "Khách hàng")
-          // khi upstream listener không fetch được tên thật (getUserInfo timeout, stranger không phải bạn bè, v.v.)
-          const isPlaceholder = !!customerName && (
-            customerName === 'Khách hàng' ||
-            /^Khách (Zalo|Telegram|Facebook)\s/.test(customerName)
-          );
+          // Lưu ý: KHÔNG ghi đè tên thật bằng placeholder fallback ("Khách Zalo <UID>" / "Khách Telegram <ID>" / "Khách hàng" / "Khách hàng Facebook")
+          // khi upstream listener không fetch được tên thật (getUserInfo timeout, stranger không phải bạn bè, Meta chặn GET /{psid}, v.v.)
+          const isPlaceholder = this.isPlaceholderCustomerName(customerName);
           const nameChanged = !!customerName && customer.name !== customerName && !isPlaceholder;
           const avatarChanged = !!customerAvatar && customer.avatarUrl !== customerAvatar;
           // Backfill SĐT cho khách cũ chưa có (vd tạo trước khi listener biết lấy SĐT từ
@@ -1246,6 +1262,12 @@ export class InboxService {
       }
 
       if (!conversationJustCreated) {
+        const shouldUpdatePrivateTitle =
+          !isGroup &&
+          !!customerName &&
+          !this.isPlaceholderCustomerName(customerName) &&
+          conv.title !== customerName;
+
         conv = await tx.conversation.update({
           where: { id: conv.id },
           data: {
@@ -1261,12 +1283,15 @@ export class InboxService {
                 }
               : {}),
             // Chat nhóm: cập nhật tên/avatar nhóm nếu có giá trị mới (đề phòng đổi tên/đổi ảnh)
+            // Chat riêng: cập nhật title khi đã lấy được tên thật (vd backfill từ 'Khách hàng Facebook' → tên thật)
             ...(isGroup
               ? {
                 ...(groupTitle ? { title: groupTitle } : {}),
                 ...(groupAvatar ? { avatarUrl: groupAvatar } : {}),
               }
-              : {}),
+              : shouldUpdatePrivateTitle
+                ? { title: customerName }
+                : {}),
           },
         });
       }
@@ -1350,6 +1375,7 @@ export class InboxService {
         remoteId: replyToRemoteId || '',
       } : undefined;
 
+      const persistedStatus = direction === 'outbound' ? 'sent' : 'delivered';
       const msg = await tx.message.create({
         data: {
           tenantId,
@@ -1364,10 +1390,13 @@ export class InboxService {
             ...(zaloQuoteData ? { zaloQuoteData } : {}),
             ...(replySnippet ? { replySnippet } : {}),
           } as any,
-          senderName: customerName,
-          senderAvatar: customerAvatar,
+          senderName: direction === 'outbound' ? (channel.name || customerName) : customerName,
+          senderAvatar: direction === 'outbound' ? (channel.avatarUrl ?? null) : customerAvatar,
           remoteId: remoteMessageId || (metadata as any)?.remoteId || null,
           replyToId,
+          // Tin đã có mặt trên nền tảng gốc (inbound từ khách hoặc outbound echo từ app gốc / auto-reply)
+          // KHÔNG được để default 'pending' vì không có outbound worker nào xử lý lại → tránh spinner quay mãi.
+          status: persistedStatus,
         },
       });
 
@@ -1424,7 +1453,7 @@ export class InboxService {
       senderName: message.senderName,
       senderAvatar: message.senderAvatar,
       replyToId: message.replyToId,
-      status: 'delivered',
+      status: message.status || (direction === 'outbound' ? 'sent' : 'delivered'),
       createdAt: message.createdAt instanceof Date ? message.createdAt.toISOString() : message.createdAt,
     });
     this.inboxGateway.emitConversationUpdated(tenantId, {
@@ -1739,6 +1768,8 @@ export class InboxService {
         metadata: { isBusinessHoursAutoReply: true },
         senderName: channel.name,
         senderAvatar: channel.avatarUrl,
+        remoteId: (sent as any)?.remoteId ? String((sent as any).remoteId) : null,
+        status: 'sent',
       },
     });
 
@@ -1759,7 +1790,7 @@ export class InboxService {
       metadata: msg.metadata,
       senderName: msg.senderName,
       senderAvatar: msg.senderAvatar,
-      status: 'delivered',
+      status: 'sent',
       createdAt: msg.createdAt instanceof Date ? msg.createdAt.toISOString() : msg.createdAt,
     });
     this.inboxGateway.emitConversationUpdated(tenantId, {

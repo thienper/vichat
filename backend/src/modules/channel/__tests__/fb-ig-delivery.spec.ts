@@ -109,6 +109,17 @@ describe('FB/IG delivery receipt handlers', () => {
       expect(mockPrisma.message.update).not.toHaveBeenCalled();
     });
 
+    it('dùng channel.platform (fb_official) khi có trên channel', async () => {
+      mockInboxService.findOutboundMessageByRemoteId.mockResolvedValue({
+        id: 'm-fb-1', conversationId: 'conv-1', status: 'sent',
+      });
+
+      await fbService.handleFbDeliveryReceipts({ ...channel, platform: 'fb_official' }, ['mid-FB']);
+
+      expect(mockInboxService.findOutboundMessageByRemoteId).toHaveBeenCalledWith('t-1', 'fb_official', 'mid-FB');
+      expect(mockPrisma.message.update).toHaveBeenCalledTimes(1);
+    });
+
     it('error trong 1 receipt không break batch', async () => {
       mockInboxService.findOutboundMessageByRemoteId
         .mockRejectedValueOnce(new Error('DB blip'))
@@ -145,6 +156,55 @@ describe('FB/IG delivery receipt handlers', () => {
       await igService.handleIgDeliveryReceipts(channel, ['mid-IG']);
 
       expect(mockPrisma.message.update).not.toHaveBeenCalled();
+    });
+  });
+
+  // ─── Facebook Profile Fallback ───
+  describe('FbBridgeService profile resolution fallback', () => {
+    const origFetch = global.fetch;
+
+    afterEach(() => {
+      global.fetch = origFetch;
+    });
+
+    it('fallback sang /me/conversations khi GET /{psid} bị Meta chặn code 100 subcode 33', async () => {
+      global.fetch = jest.fn()
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 400,
+          json: async () => ({
+            error: {
+              message: "Unsupported get request. Object with ID '30096325243304148' does not exist",
+              code: 100,
+              error_subcode: 33,
+            },
+          }),
+        } as any)
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: [
+              {
+                id: 't_123',
+                participants: {
+                  data: [
+                    { id: '30096325243304148', name: 'Đại Nguyên' },
+                    { id: '1302988486235209', name: 'Web Nhanh' },
+                  ],
+                },
+              },
+            ],
+          }),
+        } as any);
+
+      const profile = await (fbService as any).resolveFbCustomerProfile(
+        { id: 'ch-fb', encryptedToken: 'page-token' },
+        '30096325243304148',
+      );
+
+      expect(profile).toEqual({ name: 'Đại Nguyên', avatar: undefined });
+      expect(global.fetch).toHaveBeenCalledTimes(2);
     });
   });
 });

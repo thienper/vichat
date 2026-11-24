@@ -461,6 +461,89 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         }),
       });
     });
+
+    it('persists status="sent" and channel sender info for outbound echo messages (no stuck spinner)', async () => {
+      mockPrismaService.channel.findFirst.mockResolvedValue({
+        id: 'channel-1',
+        name: 'AAA - Web Nhanh',
+        avatarUrl: 'https://cdn.example.com/page.jpg',
+        platform: 'fb_official',
+        receiveMessages: true,
+        receiveGroupMessages: true,
+      });
+      mockPrismaService.customer.findFirst.mockResolvedValue({
+        id: 'cust-fb-1',
+        name: 'Khách hàng Facebook',
+        avatarUrl: null,
+      });
+      mockPrismaService.customer.update.mockResolvedValue({
+        id: 'cust-fb-1',
+        name: 'Đại Nguyên',
+        avatarUrl: null,
+      });
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-fb-1',
+        tenantId: 'tenant-1',
+        channelId: 'channel-1',
+        remoteId: 'user_30096325243304148',
+        title: 'Khách hàng Facebook',
+        isGroup: false,
+      });
+      mockPrismaService.conversation.update.mockResolvedValue({
+        id: 'conv-fb-1',
+        title: 'Đại Nguyên',
+        lastMessageText: 'Xin chào',
+        unreadCount: 0,
+      });
+      mockPrismaService.message.findFirst.mockResolvedValue(null);
+      mockPrismaService.message.create.mockResolvedValue({
+        id: 'msg-echo-1',
+        tenantId: 'tenant-1',
+        conversationId: 'conv-fb-1',
+        platform: 'fb_official',
+        direction: 'outbound',
+        content: 'Xin chào',
+        senderName: 'AAA - Web Nhanh',
+        senderAvatar: 'https://cdn.example.com/page.jpg',
+        status: 'sent',
+        createdAt: new Date(),
+      });
+
+      await service.receiveInboundMessage({
+        tenantId: 'tenant-1',
+        channelId: 'channel-1',
+        platform: 'fb_official',
+        remoteCustomerUid: '30096325243304148',
+        customerName: 'Đại Nguyên',
+        content: 'Xin chào',
+        direction: 'outbound',
+        remoteMessageId: 'm_echo_123',
+      });
+
+      expect(mockPrismaService.message.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          direction: 'outbound',
+          status: 'sent',
+          senderName: 'AAA - Web Nhanh',
+          senderAvatar: 'https://cdn.example.com/page.jpg',
+          remoteId: 'm_echo_123',
+        }),
+      });
+      expect(mockPrismaService.conversation.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            title: 'Đại Nguyên',
+          }),
+        }),
+      );
+      expect(mockInboxGateway.emitNewMessage).toHaveBeenCalledWith(
+        'tenant-1',
+        expect.objectContaining({
+          id: 'msg-echo-1',
+          status: 'sent',
+        }),
+      );
+    });
   });
 
   describe('Auto-assignment cho hội thoại mới (giao việc)', () => {

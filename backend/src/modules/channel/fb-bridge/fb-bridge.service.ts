@@ -9,6 +9,12 @@ import { PLATFORM_TIMEOUTS_MS } from '../../../infra/queue/queue.constants';
 @Injectable()
 export class FbBridgeService {
   private readonly logger = new Logger(FbBridgeService.name);
+  /**
+   * Cache tạm thời các PSID bị Meta trả code 100 / subcode 33 (thiếu Business Asset User Profile Access)
+   * để tránh gọi lặp lại GET /{psid} mỗi tin nhắn. Tự động thử lại sau 10 phút.
+   */
+  private readonly psidProfileDeniedUntil = new Map<string, number>();
+  private static readonly PSID_DENIED_TTL_MS = 10 * 60 * 1000;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -37,48 +43,86 @@ export class FbBridgeService {
     return { appId, appSecret, redirectUri };
   }
 
+  private isPlaceholderFbName(name?: string | null): boolean {
+    if (!name || !name.trim()) return true;
+    const trimmed = name.trim();
+    return (
+      trimmed === 'Khách hàng' ||
+      trimmed === 'Khách hàng Facebook' ||
+      /^Khách Facebook\s/.test(trimmed)
+    );
+  }
+
   /**
-   * Backfill avatar Facebook qua Graph API profile_pic (token của channel).
-   * Di dời nguyên văn từ ChannelListenerService (Stage B) — logic không đổi.
+   * Backfill tên thật + avatar Facebook qua Graph API (token của channel).
+   * - Ưu tiên GET /{psid}?fields=name,first_name,last_name,profile_pic
+   * - Fallback tên qua GET /me/conversations?platform=messenger&user_id={psid}&fields=participants,senders
+   *   khi Meta chặn GET /{psid} (code 100 / subcode 33 — thiếu Business Asset User Profile Access).
    */
   async backfillAvatars(): Promise<void> {
     const customers = await this.prisma.customer.findMany({
-      where: { platform: { in: ['facebook', 'fb_official'] }, avatarUrl: null, remoteId: { not: null } },
+      where: {
+        platform: { in: ['facebook', 'fb_official'] },
+        remoteId: { not: null },
+        OR: [
+          { avatarUrl: null },
+          { name: null },
+          { name: '' },
+          { name: 'Khách hàng' },
+          { name: 'Khách hàng Facebook' },
+        ],
+      },
       take: 100,
     });
     if (!customers.length) return;
 
-    const channelTokenCache = new Map<string, string | null>();
+    const channelCache = new Map<string, { id: string; encryptedToken?: string | null } | null>();
     let updated = 0;
     for (const c of customers) {
       if (!c.remoteId || !c.channelId) continue;
-      if (!channelTokenCache.has(c.channelId)) {
+      if (!channelCache.has(c.channelId)) {
         const ch = await this.prisma.channel.findUnique({ where: { id: c.channelId } });
-        channelTokenCache.set(c.channelId, (ch?.encryptedToken as string | null) || null);
+        channelCache.set(c.channelId, ch ? { id: ch.id, encryptedToken: ch.encryptedToken } : null);
       }
-      const token = channelTokenCache.get(c.channelId);
-      if (!token) continue;
-      try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 2500);
-        const res = await fetch(
-          `https://graph.facebook.com/v20.0/${c.remoteId}?fields=profile_pic&access_token=${token}`,
-          { signal: controller.signal },
-        );
-        clearTimeout(timeout);
-        if (res.ok) {
-          const data: any = await res.json();
-          if (data.profile_pic) {
-            await this.prisma.customer.update({ where: { id: c.id }, data: { avatarUrl: data.profile_pic } });
-            updated++;
-          }
+      const ch = channelCache.get(c.channelId);
+      if (!ch?.encryptedToken) continue;
+
+      const needName = this.isPlaceholderFbName(c.name);
+      const needAvatar = !c.avatarUrl;
+      const profile = await this.resolveFbCustomerProfile(ch, c.remoteId, { needName, needAvatar });
+
+      const updateData: { name?: string; avatarUrl?: string } = {};
+      if (needName && profile.name && !this.isPlaceholderFbName(profile.name)) {
+        updateData.name = profile.name;
+      }
+      if (needAvatar && profile.avatar) {
+        updateData.avatarUrl = profile.avatar;
+      }
+
+      if (Object.keys(updateData).length > 0) {
+        await this.prisma.customer.update({ where: { id: c.id }, data: updateData });
+        if (updateData.name) {
+          await this.prisma.conversation.updateMany({
+            where: {
+              tenantId: c.tenantId,
+              channelId: c.channelId,
+              remoteId: `user_${c.remoteId}`,
+              isGroup: false,
+              OR: [
+                { title: null },
+                { title: '' },
+                { title: 'Khách hàng' },
+                { title: 'Khách hàng Facebook' },
+              ],
+            },
+            data: { title: updateData.name },
+          });
         }
-      } catch {
-        // bỏ qua
+        updated++;
       }
       await new Promise((r) => setTimeout(r, 200));
     }
-    this.logger.log(`Facebook avatar backfill: ${updated}/${customers.length} khách được cập nhật.`);
+    this.logger.log(`Facebook profile/avatar backfill: ${updated}/${customers.length} khách được cập nhật.`);
   }
 
   /**
@@ -624,7 +668,7 @@ export class FbBridgeService {
       try {
         const msg = await this.inboxService.findOutboundMessageByRemoteId(
           channel.tenantId,
-          'facebook',
+          channel.platform || 'facebook',
           String(mid),
         );
         if (!msg) continue;
@@ -718,15 +762,17 @@ export class FbBridgeService {
       if (existingCustomer) {
         customerName = existingCustomer.name || customerName;
         customerAvatar = existingCustomer.avatarUrl || undefined;
-        // Backfill: khách đã có trong DB nhưng chưa có avatar → vẫn gọi Graph
-        if (!customerAvatar) {
-          const profile = await this.resolveFbCustomerProfile(channel, customerUid);
+        const needName = this.isPlaceholderFbName(existingCustomer.name);
+        const needAvatar = !customerAvatar;
+        // Backfill: khách đã có trong DB nhưng thiếu tên thật hoặc chưa có avatar → gọi Graph (có fallback /me/conversations)
+        if (needName || needAvatar) {
+          const profile = await this.resolveFbCustomerProfile(channel, customerUid, { needName, needAvatar });
           if (profile.avatar) customerAvatar = profile.avatar;
           if (profile.name) customerName = profile.name;
         }
       } else {
-        // Khách mới → resolve profile từ Graph
-        const profile = await this.resolveFbCustomerProfile(channel, customerUid);
+        // Khách mới → resolve profile từ Graph (kèm fallback /me/conversations nếu Meta chặn GET /{psid})
+        const profile = await this.resolveFbCustomerProfile(channel, customerUid, { needName: true, needAvatar: true });
         if (profile.name) customerName = profile.name;
         if (profile.avatar) customerAvatar = profile.avatar;
       }
@@ -760,31 +806,122 @@ export class FbBridgeService {
 
   /**
    * Lấy tên + profile_pic của khách Facebook từ Graph API.
-   * Timeout 2500ms: webhook đã respond 200 và xử lý async nên có thể chờ thoải mái;
-   * 500ms cũ thường bị timeout (Graph mất 300-1500ms, nhất là từ VN) → avatar luôn null.
-   * Trả về object rỗng nếu không có token, timeout, hoặc lỗi bất kỳ.
+   *
+   * 1. Thử GET /{psid}?fields=name,first_name,last_name,profile_pic (lấy được cả tên + avatar
+   *    khi App có Business Asset User Profile Access Advanced Access hoặc khách thuộc App Roles).
+   * 2. Nếu bị Meta chặn (thường là HTTP 400 code=100, error_subcode=33) hoặc không trả tên:
+   *    fallback sang GET /me/conversations?platform=messenger&user_id={psid}&fields=participants,senders
+   *    để vẫn lấy được tên thật của khách (endpoint này chỉ cần pages_messaging).
    */
   private async resolveFbCustomerProfile(
-    channel: { encryptedToken?: string | null },
+    channel: { id?: string; encryptedToken?: string | null },
     senderId: string,
+    opts?: { needName?: boolean; needAvatar?: boolean },
   ): Promise<{ name?: string; avatar?: string }> {
-    if (!channel.encryptedToken) return {};
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2500);
-    try {
-      const res = await fetch(
-        `https://graph.facebook.com/v20.0/${senderId}?fields=name,profile_pic&access_token=${channel.encryptedToken}`,
-        { signal: controller.signal },
-      );
-      clearTimeout(timeout);
-      if (res.ok) {
-        const data: any = await res.json();
-        return { name: data.name, avatar: data.profile_pic };
+    const token = channel.encryptedToken;
+    if (!token) return {};
+
+    const needName = opts?.needName ?? true;
+    const needAvatar = opts?.needAvatar ?? true;
+    let resolvedName: string | undefined;
+    let resolvedAvatar: string | undefined;
+
+    const cacheKey = `${channel.id || 'ch'}:${senderId}`;
+    const deniedUntil = this.psidProfileDeniedUntil.get(cacheKey) || 0;
+    const isPsidDeniedRecently = deniedUntil > Date.now();
+
+    // Bước 1: Gọi trực tiếp /{senderId} để lấy name + profile_pic (nếu chưa bị negative-cache)
+    if (!isPsidDeniedRecently && (needName || needAvatar)) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 2500);
+      try {
+        const res = await fetch(
+          `https://graph.facebook.com/v20.0/${encodeURIComponent(senderId)}?fields=name,first_name,last_name,profile_pic&access_token=${encodeURIComponent(token)}`,
+          { signal: controller.signal },
+        );
+        clearTimeout(timeout);
+        const data: any = await res.json().catch(() => ({}));
+        if (res.ok && !data?.error) {
+          const fullName =
+            (typeof data.name === 'string' && data.name.trim()) ||
+            [data.first_name, data.last_name].filter((s) => typeof s === 'string' && s.trim()).join(' ').trim();
+          if (fullName) resolvedName = fullName;
+          if (typeof data.profile_pic === 'string' && data.profile_pic.trim()) {
+            resolvedAvatar = data.profile_pic.trim();
+          }
+        } else {
+          const fbErr = data?.error;
+          this.logger.warn(
+            `[FB Profile] GET /${senderId} thất bại (status=${res.status}, code=${fbErr?.code ?? 'N/A'}, subcode=${fbErr?.error_subcode ?? 'N/A'}): ${fbErr?.message || 'Unknown error'}`,
+          );
+          if (fbErr?.code === 100 && fbErr?.error_subcode === 33) {
+            if (this.psidProfileDeniedUntil.size >= 5000) {
+              const firstKey = this.psidProfileDeniedUntil.keys().next().value;
+              if (firstKey) this.psidProfileDeniedUntil.delete(firstKey);
+            }
+            this.psidProfileDeniedUntil.set(cacheKey, Date.now() + FbBridgeService.PSID_DENIED_TTL_MS);
+          }
+        }
+      } catch (err) {
+        clearTimeout(timeout);
+        this.logger.warn(
+          `[FB Profile] Exception khi gọi GET /${senderId}: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
-      return {};
-    } catch {
+    }
+
+    // Bước 2: Fallback lấy tên thật từ /me/conversations (không cần Business Asset User Profile Access)
+    if (!resolvedName && needName) {
+      const fallbackName = await this.resolveFbCustomerNameFromConversations(token, senderId);
+      if (fallbackName) {
+        resolvedName = fallbackName;
+      }
+    }
+
+    return { name: resolvedName, avatar: resolvedAvatar };
+  }
+
+  /**
+   * Fallback lấy tên thật của khách từ Conversations API khi GET /{psid} bị Meta chặn quyền.
+   */
+  private async resolveFbCustomerNameFromConversations(
+    pageAccessToken: string,
+    senderId: string,
+  ): Promise<string | undefined> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3000);
+    try {
+      const url =
+        `https://graph.facebook.com/v20.0/me/conversations` +
+        `?platform=messenger&user_id=${encodeURIComponent(senderId)}` +
+        `&fields=participants,senders&access_token=${encodeURIComponent(pageAccessToken)}`;
+      const res = await fetch(url, { signal: controller.signal });
       clearTimeout(timeout);
-      return {};
+      const data: any = await res.json().catch(() => ({}));
+      if (!res.ok || data?.error) {
+        this.logger.warn(
+          `[FB Profile Fallback] /me/conversations thất bại cho ${senderId} (status=${res.status}): ${JSON.stringify(data?.error || data).substring(0, 300)}`,
+        );
+        return undefined;
+      }
+
+      const conv = Array.isArray(data?.data) ? data.data[0] : null;
+      const people = [
+        ...(Array.isArray(conv?.participants?.data) ? conv.participants.data : []),
+        ...(Array.isArray(conv?.senders?.data) ? conv.senders.data : []),
+      ];
+      const match = people.find((p: any) => String(p?.id) === String(senderId) && typeof p?.name === 'string' && p.name.trim());
+      if (match) {
+        this.logger.log(`[FB Profile Fallback] Lấy được tên khách ${senderId} qua /me/conversations: "${match.name.trim()}"`);
+        return match.name.trim();
+      }
+      return undefined;
+    } catch (err) {
+      clearTimeout(timeout);
+      this.logger.warn(
+        `[FB Profile Fallback] Exception khi gọi /me/conversations cho ${senderId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return undefined;
     }
   }
 
