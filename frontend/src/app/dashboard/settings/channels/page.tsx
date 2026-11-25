@@ -470,16 +470,10 @@ export default function ChannelsPage() {
     setIsFbConnectModalOpen(true);
   };
 
-  const handleStartFbConnect = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!displayName.trim()) {
-      toast.error('Vui lòng nhập Tên hiển thị cho liên kết Facebook!');
-      return;
-    }
-
+  const startFbOAuth = async (name: string, purposeText: string, noteText: string) => {
     setConnecting(true);
     try {
-      const res = await ChannelService.getFacebookAuthUrl(displayName, purpose, note);
+      const res = await ChannelService.getFacebookAuthUrl(name, purposeText, noteText);
       if (res?.authUrl) {
         const width = 600;
         const height = 750;
@@ -498,6 +492,25 @@ export default function ChannelsPage() {
     } finally {
       setConnecting(false);
     }
+  };
+
+  const handleStartFbConnect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!displayName.trim()) {
+      toast.error('Vui lòng nhập Tên hiển thị cho liên kết Facebook!');
+      return;
+    }
+    await startFbOAuth(displayName, purpose, note);
+  };
+
+  /**
+   * Kết nối lại kênh Facebook: mở thẳng cửa sổ đăng nhập Facebook, không hỏi lại thông tin.
+   * Tên hiển thị lấy từ phần trước " - " của tên kênh hiện có (vd "AAA - Web Nhanh" → "AAA")
+   * để tên các Fanpage sau khi kết nối lại không bị đổi.
+   */
+  const handleReconnectFb = (channelName: string) => {
+    const prefix = channelName.includes(' - ') ? channelName.split(' - ')[0] : '';
+    return startFbOAuth(prefix, '', '');
   };
 
   /**
@@ -1115,7 +1128,7 @@ export default function ChannelsPage() {
                                   <button
                                     onClick={() => {
                                       if (ch.platform === 'facebook' || ch.platform === 'fb_official') {
-                                        handleOpenFbConnectModal();
+                                        handleReconnectFb(ch.name);
                                       } else if (ch.platform === 'zalo') {
                                         handleOpenQrModal('zalo');
                                       } else if (ch.platform === 'telegram') {

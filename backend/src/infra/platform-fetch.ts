@@ -202,6 +202,13 @@ export function throwForFetchError(
         result.retryAfterSeconds ?? 60,
       );
     case 'non-retryable':
+      // Meta (FB/IG) OAuthException code 190: Page token hết hạn / bị vô hiệu hóa → cần kết nối lại kênh.
+      if (result.errorBody?.error?.code === 190) {
+        throw new NonRetryableError(
+          'Token Facebook/Instagram của kênh đã hết hạn hoặc bị vô hiệu hóa (đổi mật khẩu hoặc Meta thu hồi phiên). Vui lòng vào Cài đặt → Tài khoản kênh để kết nối lại kênh.',
+          result.status,
+        );
+      }
       throw new NonRetryableError(
         `${contextMessage}: ${result.status} ${JSON.stringify(result.errorBody)?.slice(0, 200)}`,
         result.status,

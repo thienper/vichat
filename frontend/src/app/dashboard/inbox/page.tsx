@@ -3463,6 +3463,11 @@ export default function InboxPage() {
                           {/* failed: badge đỏ + nút Thử lại — LUÔN hiện trên mọi tin failed */}
                           {msg.status === 'failed' && (
                             <>
+                              {msg.error?.includes('kết nối lại kênh') && (
+                                <span className="text-red-500 text-right leading-tight max-w-[260px]">
+                                  Token kênh đã hết hạn hoặc bị vô hiệu hóa. Vào Cài đặt → Tài khoản kênh để kết nối lại kênh.
+                                </span>
+                              )}
                               <div className="flex items-center gap-1 bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
                                 <span className="text-red-600 font-bold flex items-center gap-0.5">
                                   <AlertCircle className="w-3 h-3 text-red-500" /> Gửi thất bại

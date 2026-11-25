@@ -9,8 +9,8 @@ import { AvatarBackfillCapable, ChannelBridge, OAuthCapable, OutboundMessagePayl
  *  - connect/disconnect là no-op (không có in-memory client cần start/stop).
  *  - isActive luôn trả false → ChannelService.getChannels tự fallback về c.isConnected (DB flag),
  *    giữ đúng hành vi hiện tại (trước đây FB không được check qua listener).
- *  - validateSession luôn trả true → giữ đúng hành vi hiện tại của checkChannelStatus
- *    (trước đây chỉ Zalo/Telegram được validate, FB mặc định isValid=true).
+ *  - validateSession gọi Graph API kiểm tra Page token còn hiệu lực (token chết → kênh hiện disconnected).
+ *    (Zalo/Telegram/IG cũng validate tương tự).
  *  - Inbound webhook KHÔNG đi qua registry — FbBridgeController gọi thẳng
  *    FbBridgeService.handleIncomingWebhook() vì đã tự xác định platform qua URL.
  */
@@ -37,8 +37,23 @@ export class FbChannelBridge implements ChannelBridge, OAuthCapable, AvatarBackf
     return this.fbBridgeService.backfillAvatars();
   }
 
-  validateSession(): Promise<boolean> {
-    return Promise.resolve(true);
+  /**
+   * Kiểm tra Page Access Token còn hiệu lực qua Graph API.
+   * Chỉ trả false khi Meta xác nhận token lỗi (vd OAuthException 190); lỗi mạng/timeout
+   * → giữ true để không báo mất kết nối nhầm.
+   */
+  async validateSession(channel: Channel): Promise<boolean> {
+    if (!channel.encryptedToken) return false;
+    try {
+      const res = await fetch(
+        `https://graph.facebook.com/v20.0/me?fields=id&access_token=${encodeURIComponent(channel.encryptedToken)}`,
+        { signal: AbortSignal.timeout(5000) },
+      );
+      const data = (await res.json()) as { error?: unknown };
+      return !data.error;
+    } catch {
+      return true;
+    }
   }
 
   sendMessage(channel: Channel, threadId: string, payload: OutboundMessagePayload): Promise<SendMessageResult> {

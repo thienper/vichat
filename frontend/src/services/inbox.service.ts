@@ -133,6 +133,8 @@ export interface MessageItem {
    * - 'failed': retry exhausted hoặc non-retryable error.
    */
   status?: 'sending' | 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
+  /** Lý do gửi thất bại (backend lưu ở Message.error). */
+  error?: string | null;
   /**
    * Bản dịch đa ngôn ngữ
    */
