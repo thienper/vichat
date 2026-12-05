@@ -66,13 +66,18 @@ export default function RootLayout({
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
         <link rel="apple-touch-icon-precomposed" href="/apple-touch-icon-precomposed.png" />
-      </head>
-      <body className="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-primary/20 selection:text-primary transition-colors duration-200 font-sans flex flex-col min-h-screen">
-        <Script
+        {/* Script inline THẬT trong <head>: chạy đồng bộ khi parse, trước lần vẽ đầu tiên.
+            (next/script beforeInteractive chỉ xếp hàng chạy sau khi JS của Next tải xong → gây chớp.) */}
+        <script
           id="vichat-theme-init"
-          strategy="beforeInteractive"
           dangerouslySetInnerHTML={{
             __html: `
+              try {
+                var tk = localStorage.getItem('accessToken');
+                if (tk && tk !== 'null' && tk !== 'undefined' && tk !== 'mock-jwt-token') {
+                  document.documentElement.setAttribute('data-auth', '1');
+                }
+              } catch (e) {}
               try {
                 var t = localStorage.getItem('vichat_theme');
                 var s = window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -85,6 +90,8 @@ export default function RootLayout({
             `,
           }}
         />
+      </head>
+      <body className="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-primary/20 selection:text-primary transition-colors duration-200 font-sans flex flex-col min-h-screen">
         <PwaProvider>
           <TopHeaderBanner />
           <ThemeProvider>

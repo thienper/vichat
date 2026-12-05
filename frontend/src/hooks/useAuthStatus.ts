@@ -14,6 +14,10 @@ const authListeners = new Set<() => void>();
 
 function notifyAuthChange() {
   cachedAuthState = typeof window !== 'undefined' ? AuthService.isAuthenticated() : false;
+  if (typeof document !== 'undefined') {
+    if (cachedAuthState) document.documentElement.setAttribute('data-auth', '1');
+    else document.documentElement.removeAttribute('data-auth');
+  }
   authListeners.forEach((listener) => listener());
 }
 

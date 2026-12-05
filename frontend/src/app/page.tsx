@@ -101,7 +101,6 @@ const FAQS = [
 ];
 
 export default function ViChatLandingPage() {
-  const [mounted, setMounted] = useState(false);
   const isLoggedIn = useAuthStatus();
   const [faqOpen, setFaqOpen] = useState<number | null>(0);
 
@@ -143,8 +142,6 @@ export default function ViChatLandingPage() {
   const [packages, setPackages] = useState<PackageInfo[]>([]);
 
   useEffect(() => {
-    setMounted(true);
-
     PaymentService.getPackages()
       .then((pkgs) => {
         if (pkgs && Array.isArray(pkgs)) {
@@ -180,7 +177,7 @@ export default function ViChatLandingPage() {
 
         <div className="my-auto flex flex-col items-center gap-7 w-full">
           {/* Tagline Announcement Capsule */}
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 shadow-xs backdrop-blur-md hover:border-primary/40 transition-colors">
+          <div style={{ animationDelay: '0.05s' }} className="hero-rise inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 shadow-xs backdrop-blur-md hover:border-primary/40 transition-colors">
             <span className="flex h-2 w-2 relative">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
@@ -191,27 +188,26 @@ export default function ViChatLandingPage() {
 
           {/* Main Headline & Subtitle */}
           <div className="max-w-4xl mx-auto space-y-4">
-            <h1 className="font-semibold text-3xl sm:text-5xl md:text-6xl leading-[1.18] tracking-tight text-slate-900 dark:text-white">
-              <TextReveal
-                text="Hộp thư bán hàng đa kênh & Trợ lý AI tự động chốt đơn 24/7"
-                highlightWords={['Trợ', 'lý', 'AI', 'tự', 'động', 'chốt', 'đơn', '24/7']}
-                highlightClassName="text-primary dark:text-primary-400"
-                duration={0.8}
-                stagger={0.02}
-              />
+            <h1
+              style={{ animationDelay: '0.15s' }}
+              className="hero-rise font-semibold text-3xl sm:text-5xl md:text-6xl leading-[1.18] tracking-tight text-slate-900 dark:text-white"
+            >
+              Hộp thư bán hàng đa kênh &amp;{' '}
+              <span className="text-primary dark:text-primary-400">Trợ lý AI tự động chốt đơn 24/7</span>
             </h1>
 
-            <p className="text-sm sm:text-base md:text-lg text-slate-600 dark:text-slate-300 max-w-2xl mx-auto leading-relaxed">
+            <p style={{ animationDelay: '0.3s' }} className="hero-rise text-sm sm:text-base md:text-lg text-slate-600 dark:text-slate-300 max-w-2xl mx-auto leading-relaxed">
               Hợp nhất Zalo Cá Nhân, Zalo OA, Fanpage, Shopee, TikTok &amp; Telegram về một giao diện duy nhất. Tích hợp Trợ lý AI tư vấn theo catalog shop, phản hồi &lt;0.5s và bộ giáp <strong className="text-slate-900 dark:text-white font-semibold">Anti-ban bảo vệ an toàn 100% tài khoản</strong>.
             </p>
           </div>
 
           {/* CTA Buttons */}
-          <div className="flex items-center gap-3.5 flex-wrap justify-center pt-2">
+          <div style={{ animationDelay: '0.45s' }} className="hero-rise flex items-center gap-3.5 flex-wrap justify-center pt-2">
             <MagneticWrapper strength={0.3}>
               <Button asChild size="lg" className="rounded-full bg-primary hover:bg-primary/90 text-white font-semibold text-sm px-8 h-12 shadow-lg shadow-primary/25 cursor-pointer transition-all hover:-translate-y-0.5 active:scale-[0.98]">
-                <Link href={mounted && isLoggedIn ? '/dashboard' : '/register'} className="flex items-center gap-2">
-                  <span>{mounted && isLoggedIn ? 'Vào Dashboard quản trị' : 'Bắt đầu dùng thử 30 ngày'}</span>
+                <Link href={isLoggedIn ? '/dashboard' : '/register'} className="flex items-center gap-2">
+                  <span className="when-guest">Bắt đầu dùng thử 30 ngày</span>
+                  <span className="when-auth">Vào Dashboard quản trị</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
               </Button>
@@ -707,8 +703,9 @@ export default function ViChatLandingPage() {
 
                 {/* Direct Action Button */}
                 <Button asChild className="w-full rounded-xl bg-primary hover:bg-primary/90 text-white font-semibold text-xs h-11 shadow-md cursor-pointer transition-all hover:-translate-y-0.5 active:scale-[0.98]">
-                  <Link href={mounted && isLoggedIn ? '/dashboard' : '/register'} className="flex items-center justify-center gap-2">
-                    <span>{mounted && isLoggedIn ? 'Vào Dashboard quản trị' : 'Dùng thử 30 ngày để đạt mức ROI này'}</span>
+                  <Link href={isLoggedIn ? '/dashboard' : '/register'} className="flex items-center justify-center gap-2">
+                    <span className="when-guest">Dùng thử 30 ngày để đạt mức ROI này</span>
+                    <span className="when-auth">Vào Dashboard quản trị</span>
                     <ArrowRight className="w-4 h-4" />
                   </Link>
                 </Button>
@@ -840,8 +837,9 @@ export default function ViChatLandingPage() {
                   </ul>
                 </div>
                 <Button asChild className="w-full rounded-xl bg-primary hover:bg-primary/90 text-white font-semibold text-xs h-11 shadow-md shadow-primary/25 mt-6">
-                  <Link href={mounted && isLoggedIn ? '/dashboard/settings/payment?upgrade=pro' : '/login?redirect=/dashboard/settings/payment?upgrade=pro'}>
-                    {mounted && isLoggedIn ? 'Nâng cấp PRO ngay' : 'Dùng thử PRO 30 ngày'}
+                  <Link href={isLoggedIn ? '/dashboard/settings/payment?upgrade=pro' : '/login?redirect=/dashboard/settings/payment?upgrade=pro'}>
+                    <span className="when-guest">Dùng thử PRO 30 ngày</span>
+                    <span className="when-auth">Nâng cấp PRO ngay</span>
                   </Link>
                 </Button>
               </SpotlightCard>

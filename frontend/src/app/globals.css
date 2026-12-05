@@ -682,3 +682,21 @@ html.dark .bg-sky-600 {
 .animate-marquee:hover {
   animation-play-state: paused;
 }
+
+/* ── Auth-aware UI không chớp: <html data-auth="1"> được đặt bởi script trong <head>
+      TRƯỚC khi vẽ lần đầu, nên nhãn đúng ngay cả trước khi React hydrate. ── */
+html[data-auth="1"] .when-guest { display: none !important; }
+html:not([data-auth="1"]) .when-auth { display: none !important; }
+
+/* ── Hiệu ứng vào trang (thuần CSS, hiển thị ngay cả khi JS chưa tải) ── */
+@keyframes hero-rise {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.hero-rise {
+  opacity: 0;
+  animation: hero-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-rise { animation: none; opacity: 1; }
+}

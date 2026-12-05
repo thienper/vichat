@@ -238,8 +238,9 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
             <ThemeToggle />
 
             {/* Desktop Auth Buttons (Hidden on Mobile/Tablet <= 940px, placed inside 3-bar hamburger drawer) */}
-            {isLoggedIn ? (
-              <div className="hidden min-[941px]:block">
+            {/* Cả hai biến thể luôn được render; CSS (html[data-auth]) chọn cái đúng trước khi vẽ → không chớp */}
+            <>
+              <div className="when-auth hidden min-[941px]:block">
                 <MagneticWrapper strength={0.3}>
                   <Button asChild size="sm" className="inline-flex rounded-full bg-primary hover:bg-primary/90 text-white text-[12.5px] font-bold px-4 h-9 shadow-xs cursor-pointer">
                     <Link href="/dashboard" className="flex items-center gap-1.5">
@@ -249,8 +250,7 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
                   </Button>
                 </MagneticWrapper>
               </div>
-            ) : (
-              <div className="hidden min-[941px]:flex items-center gap-1.5">
+              <div className="when-guest hidden min-[941px]:flex items-center gap-1.5">
                 <Button asChild variant="ghost" size="sm" className="rounded-full text-foreground/80 hover:text-foreground text-[12.5px] font-semibold px-3 h-9 cursor-pointer">
                   <Link href="/login">
                     <span>Đăng nhập</span>
@@ -265,7 +265,7 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
                   </Button>
                 </MagneticWrapper>
               </div>
-            )}
+            </>
 
             {/* Mobile/Tablet Hamburger Button (Visible <= 940px) */}
             <button
