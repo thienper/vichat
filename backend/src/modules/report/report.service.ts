@@ -80,6 +80,7 @@ export interface PerformanceReportDto {
     username: string;
     role: string;
     avatar: string;
+    avatarUrl?: string | null;
     crown: boolean;
     color: string;
     sentManual: number;
@@ -95,6 +96,7 @@ export interface PerformanceReportDto {
     name: string;
     platform: string;
     avatar: string;
+    avatarUrl?: string | null;
     color: string;
     sentManual: number;
     unreplied: number;
@@ -587,6 +589,7 @@ export class ReportService {
         username: user.username,
         role: user.role.name,
         avatar: initial,
+        avatarUrl: user.avatarUrl || null,
         crown: isOwner,
         color: avatarColors[idx % avatarColors.length],
         sentManual: isOwner ? manualMessages : Math.floor(manualMessages / Math.max(1, staffUsers.length)),
@@ -609,6 +612,7 @@ export class ReportService {
         name: ch.name,
         platform: ch.platform,
         avatar: initial,
+        avatarUrl: ch.avatarUrl || null,
         color: avatarColors[idx % avatarColors.length],
         sentManual: Math.floor(manualMessages / Math.max(1, channels.length)),
         unreplied: channelUnreplied,

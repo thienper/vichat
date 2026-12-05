@@ -79,6 +79,7 @@ export interface PerformanceReportData {
     username: string;
     role: string;
     avatar: string;
+    avatarUrl?: string | null;
     crown: boolean;
     color: string;
     sentManual: number;
@@ -94,6 +95,7 @@ export interface PerformanceReportData {
     name: string;
     platform: string;
     avatar: string;
+    avatarUrl?: string | null;
     color: string;
     sentManual: number;
     unreplied: number;

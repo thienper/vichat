@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -234,6 +234,7 @@ export default function ReportsPage() {
                           <div className="flex items-center gap-2.5">
                             {s.crown && <Crown className="w-4 h-4 text-amber-500 shrink-0" />}
                             <Avatar className="h-7 w-7">
+                              {s.avatarUrl && <AvatarImage src={s.avatarUrl} alt={s.name} />}
                               <AvatarFallback className="bg-primary text-primary-foreground text-xs font-bold">
                                 {s.avatar}
                               </AvatarFallback>
@@ -299,6 +300,7 @@ export default function ReportsPage() {
                         <TableCell>
                           <div className="flex items-center gap-2.5">
                             <Avatar className="h-7 w-7">
+                              {ch.avatarUrl && <AvatarImage src={ch.avatarUrl} alt={ch.name} />}
                               <AvatarFallback className="bg-primary/20 text-primary text-xs font-bold">
                                 {ch.avatar}
                               </AvatarFallback>
