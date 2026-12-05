@@ -9,7 +9,12 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../../infra/prisma.service';
-import { CreateOrderDto, BillingCycle, BILLING_CYCLE_MONTHS } from './dto/create-order.dto';
+import {
+  CreateOrderDto,
+  BILLING_CYCLE_MONTHS,
+  resolveDiscountPercent,
+  computeOrderAmount,
+} from './dto/create-order.dto';
 import { SepayWebhookDto } from './dto/sepay-webhook.dto';
 import { applyPaidOrder } from '../../shared/helpers/apply-paid-order';
 import { PackageFeaturesService } from '../package-features/package-features.service';
@@ -263,65 +268,27 @@ export class PaymentService implements OnModuleInit {
     if (!pkg) {
       throw new NotFoundException('Gói dịch vụ không tồn tại');
     }
+    if (pkg.isActive === false) {
+      throw new BadRequestException('Gói dịch vụ hiện không được bán');
+    }
     if (pkg.priceMonthly <= 0) {
       throw new BadRequestException('Gói miễn phí không cần thanh toán');
     }
 
-    // 2. Resolve billingCycle (nếu có) sang số tháng + % discount tương ứng.
-    //    Ưu tiên `billingCycle` hơn `months` (cũ) nếu cả hai đều có.
-    let months: number;
-    let discountPercent: number;
-    if (dto.billingCycle) {
-      months = BILLING_CYCLE_MONTHS[dto.billingCycle];
-      discountPercent =
-        dto.billingCycle === BillingCycle.HALF_YEARLY
-          ? pkg.discount6mPercent
-          : dto.billingCycle === BillingCycle.YEARLY
-          ? pkg.discount12mPercent
-          : 0;
-    } else {
-      months = Math.min(Math.max(dto.months || 1, 1), 3);
-      discountPercent = 0;
-    }
+    // 2. Số tháng: `billingCycle` (nếu có) thắng `months`. Giá & discount luôn
+    //    do backend tính từ gói — không tin giá từ client.
+    const months = dto.billingCycle
+      ? BILLING_CYCLE_MONTHS[dto.billingCycle]
+      : dto.months || 1;
+    const discountPercent = resolveDiscountPercent(months, pkg);
 
-    // 3. Kiểm tra giới hạn gia hạn: tối đa 3 tháng
+    // 3. Kiểm tra tenant tồn tại (không còn trần 90 ngày — thời hạn được cộng dồn)
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
+      select: { id: true },
     });
     if (!tenant) {
       throw new NotFoundException('Thông tin doanh nghiệp không tồn tại');
-    }
-
-    // 3. Kiểm tra giới hạn gia hạn cứng: Tổng thời hạn sau gia hạn KHÔNG ĐƯỢC VƯỢT QUÁ 90 NGÀY (3 tháng)
-    // Nếu đang trong thời gian dùng thử (Trial), cộng dồn số ngày dùng thử còn lại
-    const now = new Date();
-    const currentEnd =
-      tenant.paidUntil && tenant.paidUntil > now
-        ? tenant.paidUntil
-        : tenant.trialEndsAt && tenant.trialEndsAt > now && !tenant.hasUsedTrial
-        ? tenant.trialEndsAt
-        : now;
-
-    // Tính ngày kết thúc dự kiến sau khi cộng thêm số tháng
-    const projectedEndDate = new Date(currentEnd);
-    projectedEndDate.setMonth(projectedEndDate.getMonth() + months);
-
-    const maxAllowedEnd = new Date(now);
-    maxAllowedEnd.setDate(maxAllowedEnd.getDate() + 90); // Tối đa 90 ngày từ hôm nay
-
-    if (projectedEndDate > maxAllowedEnd) {
-      const remainingDays = Math.ceil((currentEnd.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-      const maxAllowedMonths = Math.max(0, Math.floor((90 - remainingDays) / 30));
-
-      if (maxAllowedMonths <= 0) {
-        throw new BadRequestException(
-          `Gói của bạn hiện còn ${remainingDays} ngày sử dụng (đã đạt giới hạn tối đa 90 ngày). Bạn chỉ có thể gia hạn tiếp khi thời hạn còn dưới 60 ngày.`,
-        );
-      } else {
-        throw new BadRequestException(
-          `Gói của bạn còn ${remainingDays} ngày. Bạn chỉ có thể gia hạn thêm tối đa ${maxAllowedMonths} tháng nữa để đảm bảo tổng thời gian không vượt quá 90 ngày.`,
-        );
-      }
     }
 
     // 4. Kiểm tra nếu đang có đơn pending còn hiệu lực -> Bắt buộc hoàn tất hoặc hủy trước
@@ -346,11 +313,7 @@ export class PaymentService implements OnModuleInit {
     //    Discount % đến từ cột discount6mPercent/discount12mPercent trên gói
     //    (admin set trong UI billing). Khi discount=0 → amount = priceMonthly × months
     //    (giữ behavior cũ, không phá backward-compat).
-    const grossAmount = pkg.priceMonthly * months;
-    const amount =
-      discountPercent > 0
-        ? Math.round(grossAmount * (1 - discountPercent / 100))
-        : grossAmount;
+    const amount = computeOrderAmount(pkg.priceMonthly, months, discountPercent);
     const expiryMinutes = parseInt(this.config.get<string>('SEPAY_ORDER_EXPIRY_MINUTES') || '15', 10);
     const expiresAt = new Date(Date.now() + expiryMinutes * 60 * 1000);
 
@@ -720,7 +683,7 @@ export class PaymentService implements OnModuleInit {
           },
         });
 
-        // 2. Áp dụng side-effects (cộng dồn paidUntil + cap 90 ngày + Subscription +
+        // 2. Áp dụng side-effects (cộng dồn paidUntil + Subscription +
         //    cancel pending siblings) qua helper dùng chung với admin manual confirm.
         await applyPaidOrder(
           tx,

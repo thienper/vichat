@@ -70,7 +70,7 @@ describe('applyPaidOrder (shared helper used by webhook + manual confirm)', () =
     );
   });
 
-  it('kẹp cứng ở now+90 ngày khi tenant đã có paidUntil xa', async () => {
+  it('cộng dồn months vào paidUntil còn hạn (không kẹp 90 ngày)', async () => {
     const tx = makeTx();
     const farFuture = new Date('2027-01-01T00:00:00Z'); // ~4 tháng từ now
     tx.tenant.findUnique.mockResolvedValue({ ...baseTenant, paidUntil: farFuture });
@@ -82,9 +82,9 @@ describe('applyPaidOrder (shared helper used by webhook + manual confirm)', () =
     const now = new Date('2026-09-01T00:00:00Z');
     const result = await applyPaidOrder(tx, baseOrder, now);
 
-    const max = new Date(now);
-    max.setDate(max.getDate() + 90);
-    expect(result.newEndDate.toISOString()).toBe(max.toISOString());
+    const expected = new Date(farFuture);
+    expected.setMonth(expected.getMonth() + 1);
+    expect(result.newEndDate.toISOString()).toBe(expected.toISOString());
   });
 
   it('cancel tất cả paymentOrder pending khác của cùng tenant (trừ order hiện tại)', async () => {

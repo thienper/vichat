@@ -600,7 +600,7 @@ export class AdminBillingService {
    * Manual confirm — fix bug phiên bản cũ:
    *  - bọc trong $transaction
    *  - dùng applyPaidOrder helper (giống webhook) → set hasUsedTrial, tạo
-   *    Subscription row, cancel pending siblings, kẹp 90 ngày
+   *    Subscription row, cancel pending siblings
    *  - gửi in-app notification + email chúc mừng (best-effort, không chặn
    *    luồng chính nếu SMTP/Notification fail)
    */

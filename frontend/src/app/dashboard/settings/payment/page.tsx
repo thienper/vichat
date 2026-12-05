@@ -11,9 +11,10 @@ import {
   PackageInfo,
   CreateOrderResponse,
 } from '@/services/payment.service';
+import { ORDER_MONTH_OPTIONS, computeOrderPrice } from '@/lib/billing-price';
 import PaymentQrModal from '@/components/payment/PaymentQrModal';
 import {
-  CreditCard, CheckCircle2, Zap, AlertTriangle,
+  CreditCard, CheckCircle2, AlertTriangle,
   Check, Shield, Sparkles, Crown, Loader2, RefreshCw,
   QrCode, X, Clock, Calendar, ArrowRight,
 } from 'lucide-react';
@@ -96,8 +97,9 @@ function PaymentSettingsContent(): React.ReactElement {
   const [orderLoading, setOrderLoading] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
 
-  // Số tháng muốn gia hạn / nâng cấp (1, 2, hoặc 3 tháng)
+  // Thời hạn mua (1, 2, 3, 6 hoặc 12 tháng) và gói được chọn
   const [selectedMonths, setSelectedMonths] = useState<number>(1);
+  const [selectedPackageId, setSelectedPackageId] = useState<number | null>(null);
 
   // QR Modal
   const [qrModalOpen, setQrModalOpen] = useState(false);
@@ -195,8 +197,6 @@ function PaymentSettingsContent(): React.ReactElement {
       const message = err instanceof Error ? err.message : 'Không thể tạo đơn thanh toán';
       // Nếu là thông báo nghiệp vụ (giới hạn ngày, đơn chờ, gia hạn) -> Dùng Info Toast xanh dương
       if (
-        message.includes('ngày') ||
-        message.includes('tối đa') ||
         message.includes('gia hạn') ||
         message.includes('chưa hoàn tất') ||
         message.includes('đơn thanh toán')
@@ -249,13 +249,22 @@ function PaymentSettingsContent(): React.ReactElement {
 
   // ── Derived ──
   const planStatusBadge = PLAN_STATUS_BADGE[subscription?.status || 'free'];
+  // Các gói trả phí đang bật (landing) — người dùng chọn gói muốn mua
+  const paidPackages = packages.filter((p) => p.priceMonthly > 0 && p.isActive !== false);
   const proPkg =
-    packages.find(
-      (p) =>
-        p.slug === 'pro' ||
-        p.name?.toLowerCase() === 'pro' ||
-        p.name?.toLowerCase().includes('pro'),
-    ) || DEFAULT_PRO_PACKAGE;
+    paidPackages.find(
+      (p) => p.slug === 'pro' || p.name?.toLowerCase() === 'pro' || p.name?.toLowerCase().includes('pro'),
+    ) ||
+    paidPackages[0] ||
+    DEFAULT_PRO_PACKAGE;
+  const currentPkgId = subscription?.packageId ?? null;
+  const selectedPkg =
+    paidPackages.find((p) => p.id === selectedPackageId) ||
+    paidPackages.find((p) => p.id === currentPkgId) ||
+    proPkg;
+  const selectedPrice = computeOrderPrice(selectedPkg.priceMonthly, selectedMonths, selectedPkg);
+  const selectedPkgLabel = PLAN_LABELS[selectedPkg.slug || ''] || selectedPkg.name;
+  const formatVnd = (n: number): string => `${n.toLocaleString('vi-VN')}đ`;
 
   const isTrial = subscription?.status === 'trial';
   const isActivePro =
@@ -268,9 +277,15 @@ function PaymentSettingsContent(): React.ReactElement {
   const isFree = subscription?.status === 'free' || !subscription?.status;
 
   const daysRemaining = subscription?.daysRemaining ?? 0;
-  // Tính số tháng tối đa có thể gia hạn mà không vượt quá trần 90 ngày
-  const maxAllowedMonths = Math.max(0, Math.floor((90 - daysRemaining) / 30));
-  const isCapReached = daysRemaining >= 90;
+  // Hạn mới dự kiến = (hạn hiện tại còn hiệu lực, hoặc hôm nay) + số tháng mua
+  const projectedExpiry = ((): string => {
+    const d = new Date();
+    d.setDate(d.getDate() + Math.max(0, daysRemaining));
+    d.setMonth(d.getMonth() + selectedMonths);
+    return d.toLocaleDateString('vi-VN');
+  })();
+  // Gia hạn cùng gói đang dùng → 'renew'; còn lại là 'upgrade'
+  const orderType = isActivePro && selectedPkg.id === currentPkgId ? 'renew' : 'upgrade';
 
   const planTitle = isTrial
     ? 'Gói Dùng Thử PRO'
@@ -361,307 +376,263 @@ function PaymentSettingsContent(): React.ReactElement {
           </div>
         )}
 
-        {/* ================= KHỐI 2: THÔNG TIN GÓI & QUYỀN LỢI ================= */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-stretch">
-
-          {/* Card 1: Gói hiện tại */}
-          <Card className="lg:col-span-7 border border-border/80 bg-card rounded-3xl shadow-xs overflow-hidden flex flex-col justify-between">
-            <div>
-              {/* Card Header */}
-              <CardHeader className="pb-4 border-b border-border/60 bg-muted/20 flex flex-row items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                    {isActivePro ? (
-                      <Crown className="w-5 h-5 text-amber-500" />
-                    ) : isTrial ? (
-                      <Sparkles className="w-5 h-5 text-sky-500" />
-                    ) : (
-                      <Sparkles className="w-5 h-5 text-primary" />
-                    )}
-                  </div>
-                  <div>
-                    <CardTitle className="text-lg sm:text-xl font-extrabold text-foreground">
-                      {planTitle}
-                    </CardTitle>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      {planDesc}
-                    </p>
-                  </div>
-                </div>
+        {/* ================= KHỐI 2: TRẠNG THÁI GÓI HIỆN TẠI (dải gọn) ================= */}
+        <section className="rounded-2xl border border-border bg-card shadow-xs p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center gap-4 lg:gap-8">
+          <div className="flex items-center gap-3 min-w-0 lg:flex-1">
+            <div className="w-11 h-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              {isActivePro ? <Crown className="w-5 h-5 text-amber-500" /> : <Sparkles className="w-5 h-5" />}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base sm:text-lg font-extrabold text-foreground truncate">{planTitle}</h2>
                 {planStatusBadge && (
-                  <Badge variant="outline" className={`${planStatusBadge.className} text-xs px-3 py-1 rounded-xl`}>
+                  <Badge variant="outline" className={`${planStatusBadge.className} text-[11px] px-2.5 py-0.5 rounded-lg`}>
                     {planStatusBadge.label}
                   </Badge>
                 )}
-              </CardHeader>
-
-              {/* Card Body: Metric Stat Pills */}
-              <CardContent className="p-6 space-y-6">
-
-                {/* 3 Metric Stat Boxes */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {/* Stat 1: Thời hạn */}
-                  <div className="p-3.5 rounded-2xl bg-muted/40 border border-border/60 flex flex-col gap-1">
-                    <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5 text-primary" />
-                      {isTrial ? 'Hết hạn dùng thử' : 'Thời hạn gói'}
-                    </span>
-                    <span className="text-xs sm:text-sm font-bold text-foreground font-mono">
-                      {subscription?.expiresAt || 'Không thời hạn'}
-                    </span>
-                  </div>
-
-                  {/* Stat 2: Ngày còn lại */}
-                  <div className="p-3.5 rounded-2xl bg-muted/40 border border-border/60 flex flex-col gap-1">
-                    <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5 text-amber-500" />
-                      {isTrial ? 'Dùng thử còn' : 'Còn lại'}
-                    </span>
-                    <span className={`text-xs sm:text-sm font-bold font-mono ${daysRemaining <= 7 ? 'text-red-500' :
-                        daysRemaining <= 30 ? 'text-amber-600 dark:text-amber-400' :
-                          'text-foreground'
-                      }`}>
-                      {daysRemaining > 0 ? `${daysRemaining} ngày` : '0 ngày'}
-                    </span>
-                  </div>
-
-                  {/* Stat 3: Giá cước */}
-                  <div className="p-3.5 rounded-2xl bg-muted/40 border border-border/60 flex flex-col gap-1">
-                    <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
-                      <CreditCard className="w-3.5 h-3.5 text-emerald-500" />
-                      {isTrial ? 'Phí dùng thử' : 'Phí hàng tháng'}
-                    </span>
-                    <span className="text-xs sm:text-sm font-extrabold text-primary font-mono">
-                      {isTrial ? '0đ (Miễn phí)' : `${(subscription?.monthlyPrice || (isActivePro ? proPkg.priceMonthly : 0)).toLocaleString('vi-VN')}đ`}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Trial Early Upgrade Notice */}
-                {isTrial && (
-                  <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/30 text-xs flex items-start gap-2.5 text-sky-800 dark:text-sky-200">
-                    <Sparkles className="w-4 h-4 shrink-0 text-sky-500 mt-0.5" />
-                    <div className="space-y-0.5 leading-relaxed">
-                      <p className="font-bold text-sky-950 dark:text-sky-100">
-                        Mua gói ngay hôm nay — Không lo mất ngày dùng thử!
-                      </p>
-                      <p className="text-[11px] text-sky-800 dark:text-sky-300">
-                        Toàn bộ <strong>{daysRemaining} ngày dùng thử còn lại</strong> sẽ được giữ nguyên và cộng dồn trực tiếp vào thời hạn gói mới khi bạn thanh toán.
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {/* Expiry warning */}
-                {!isTrial && daysRemaining <= 7 && daysRemaining > 0 && (
-                  <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs flex items-center gap-2.5 text-amber-700 dark:text-amber-300">
-                    <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
-                    <span>Gói dịch vụ sắp hết hạn! Gia hạn ngay để không bị gián đoạn tài khoản kênh.</span>
-                  </div>
-                )}
-
-                {/* Khối chọn thời gian gia hạn / nâng cấp */}
-                <div className="p-4 rounded-2xl bg-muted/30 border border-border/70 space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-foreground flex items-center gap-1.5">
-                      <Zap className="w-3.5 h-3.5 text-primary" />
-                      {isTrial ? 'Chọn thời gian nâng cấp gói PRO:' : isActivePro ? 'Chọn thời gian gia hạn:' : 'Chọn thời gian mua gói PRO:'}
-                    </span>
-                    <span className="text-[11px] text-muted-foreground font-medium bg-muted/60 px-2 py-0.5 rounded-lg">
-                      Trần tối đa 90 ngày
-                    </span>
-                  </div>
-
-                  {isCapReached ? (
-                    <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-500/20 text-xs text-sky-700 dark:text-sky-300">
-                      Gói của bạn hiện còn <strong>{daysRemaining} ngày</strong> (đã đạt mức tối đa 90 ngày). Bạn có thể gia hạn tiếp khi thời hạn còn dưới 60 ngày.
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-3 gap-2.5">
-                      {[1, 2, 3].map((m) => {
-                        const price = proPkg.priceMonthly * m;
-                        const isSelected = selectedMonths === m;
-                        const isDisabled = m > maxAllowedMonths && maxAllowedMonths > 0;
-
-                        return (
-                          <button
-                            key={m}
-                            type="button"
-                            disabled={isDisabled}
-                            onClick={() => setSelectedMonths(m)}
-                            className={`relative p-3 rounded-2xl border text-center transition-all duration-200 cursor-pointer flex flex-col justify-center items-center gap-1 ${isDisabled
-                                ? 'opacity-40 cursor-not-allowed border-border bg-muted/20 text-muted-foreground'
-                                : isSelected
-                                  ? 'border-primary bg-primary/10 text-primary shadow-xs ring-1 ring-primary'
-                                  : 'border-border/80 bg-card hover:bg-muted/60 text-foreground'
-                              }`}
-                          >
-                            {m === 3 && !isDisabled && (
-                              <span className="absolute -top-2.5 bg-primary text-white text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full shadow-xs">
-                                Tiết kiệm
-                              </span>
-                            )}
-                            <div className="text-xs font-extrabold">{m} tháng</div>
-                            <div className={`text-[11px] font-mono ${isDisabled ? 'text-muted-foreground line-through' : isSelected ? 'font-bold text-primary' : 'text-muted-foreground'}`}>
-                              {price.toLocaleString('vi-VN')}đ
-                            </div>
-                            {isDisabled && (
-                              <span className="text-[9px] text-amber-600 dark:text-amber-400 font-medium">
-                                &gt; 90 ngày
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-              </CardContent>
+              </div>
+              <p className="text-xs text-muted-foreground mt-0.5 truncate">{planDesc}</p>
             </div>
+          </div>
 
-            {/* Card Footer: Action buttons */}
-            <div className="p-6 pt-0 flex items-center gap-3 flex-wrap">
-              {/* Nút hành động cho tài khoản DÙNG THỬ */}
-              {isTrial && (
-                <Button
-                  onClick={() => handleCreateOrder(proPkg.id, selectedMonths, 'upgrade')}
-                  disabled={orderLoading || isCapReached}
-                  size="sm"
-                  className="text-xs font-bold gap-2 bg-gradient-to-r from-primary via-indigo-600 to-primary hover:opacity-95 text-white rounded-xl h-10 px-5 shadow-sm transition-all active:scale-95"
-                >
-                  {orderLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-300" />}
-                  Nâng cấp PRO ngay ({selectedMonths} tháng — {(proPkg.priceMonthly * selectedMonths).toLocaleString('vi-VN')}đ)
-                </Button>
-              )}
+          <dl className="grid grid-cols-3 divide-x divide-border rounded-xl border border-border bg-muted/30 text-center lg:min-w-[440px]">
+            <div className="px-3 py-2.5">
+              <dt className="text-[10px] uppercase tracking-wide font-semibold text-muted-foreground flex items-center justify-center gap-1">
+                <Calendar className="w-3 h-3" /> {isTrial ? 'Hết dùng thử' : 'Hết hạn'}
+              </dt>
+              <dd className="text-sm font-bold font-mono text-foreground mt-0.5">{subscription?.expiresAt || '—'}</dd>
+            </div>
+            <div className="px-3 py-2.5">
+              <dt className="text-[10px] uppercase tracking-wide font-semibold text-muted-foreground flex items-center justify-center gap-1">
+                <Clock className="w-3 h-3" /> Còn lại
+              </dt>
+              <dd className={`text-sm font-bold font-mono mt-0.5 ${daysRemaining <= 7 ? 'text-red-500' : daysRemaining <= 30 ? 'text-amber-600 dark:text-amber-400' : 'text-foreground'}`}>
+                {daysRemaining > 0 ? `${daysRemaining} ngày` : '0 ngày'}
+              </dd>
+            </div>
+            <div className="px-3 py-2.5">
+              <dt className="text-[10px] uppercase tracking-wide font-semibold text-muted-foreground flex items-center justify-center gap-1">
+                <CreditCard className="w-3 h-3" /> Phí/tháng
+              </dt>
+              <dd className="text-sm font-bold font-mono text-primary mt-0.5">
+                {isTrial ? '0đ' : formatVnd(subscription?.monthlyPrice || (isActivePro ? proPkg.priceMonthly : 0))}
+              </dd>
+            </div>
+          </dl>
+        </section>
 
-              {/* Nút hành động cho tài khoản ACTIVE PRO */}
-              {isActivePro && (
-                <Button
-                  onClick={() => handleCreateOrder(proPkg.id, selectedMonths, 'renew')}
-                  disabled={orderLoading || isCapReached}
-                  size="sm"
-                  className={`text-xs font-bold gap-1.5 rounded-xl h-10 px-5 shadow-xs ${isCapReached
-                      ? 'bg-muted text-muted-foreground cursor-not-allowed'
-                      : 'bg-gradient-to-r from-primary to-indigo-600 hover:from-primary/90 hover:to-indigo-600/90 text-white'
-                    }`}
-                >
-                  {orderLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
-                  {isCapReached
-                    ? 'Đã đạt trần 90 ngày'
-                    : `Gia hạn ${selectedMonths} tháng (${(proPkg.priceMonthly * selectedMonths).toLocaleString('vi-VN')}đ)`}
-                </Button>
-              )}
+        {isTrial && (
+          <div className="p-3.5 rounded-xl bg-sky-500/10 border border-sky-500/30 text-xs flex items-start gap-2.5 text-sky-800 dark:text-sky-200">
+            <Sparkles className="w-4 h-4 shrink-0 text-sky-500 mt-0.5" />
+            <p className="leading-relaxed">
+              <strong>Mua ngay không mất ngày dùng thử</strong> — {daysRemaining} ngày còn lại sẽ được cộng dồn vào gói mới.
+            </p>
+          </div>
+        )}
+        {!isTrial && daysRemaining <= 7 && daysRemaining > 0 && (
+          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs flex items-center gap-2.5 text-amber-700 dark:text-amber-300">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+            <span>Gói sắp hết hạn — gia hạn ngay để không bị gián đoạn kênh kết nối.</span>
+          </div>
+        )}
 
-              {/* Nút hành động cho tài khoản GÓI FREE / HẾT HẠN */}
-              {!isTrial && !isActivePro && (
-                <Button
-                  onClick={() => handleCreateOrder(proPkg.id, selectedMonths, 'upgrade')}
-                  disabled={orderLoading}
-                  size="sm"
-                  className="text-xs font-bold gap-1.5 bg-gradient-to-r from-primary to-indigo-600 hover:from-primary/90 hover:to-indigo-600/90 text-white rounded-xl h-10 px-5 shadow-xs"
-                >
-                  {orderLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                  {isExpired ? 'Kích hoạt lại gói PRO' : 'Nâng cấp PRO'} ({selectedMonths} tháng — {(proPkg.priceMonthly * selectedMonths).toLocaleString('vi-VN')}đ)
-                </Button>
-              )}
+        {/* ================= KHỐI 3: MUA / GIA HẠN (các bước + tóm tắt đơn) ================= */}
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-5 sm:gap-6 items-start">
+
+          {/* ── Cột trái: các bước chọn ── */}
+          <div className="space-y-5 min-w-0">
+
+            {/* Bước 1 */}
+            <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+              <header className="flex items-center gap-3 px-5 py-4 border-b border-border bg-muted/30">
+                <span className="w-7 h-7 rounded-full bg-primary text-primary-foreground text-xs font-extrabold flex items-center justify-center">1</span>
+                <div>
+                  <h3 className="text-sm font-extrabold text-foreground">Chọn gói dịch vụ</h3>
+                  <p className="text-[11px] text-muted-foreground">Gói càng cao, giới hạn kênh và AI càng lớn.</p>
+                </div>
+              </header>
+              <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+                {paidPackages.map((p) => {
+                  const isSel = p.id === selectedPkg.id;
+                  const lim = (n: number | undefined): string => (n === -1 ? 'Không giới hạn' : String(n ?? 0));
+                  const feats: Array<[string, string]> = [
+                    ['Tài khoản Zalo', lim(p.maxZaloAccounts)],
+                    ['Tài khoản Facebook', lim(p.maxFacebookAccounts)],
+                    ['Tài khoản Telegram', lim(p.maxTelegramAccounts)],
+                    ['Tài khoản TikTok', lim(p.maxTiktokAccounts)],
+                    ['Tin nhắn AI / tháng', p.aiMonthlyQuota === -1 ? 'Không giới hạn' : (p.aiMonthlyQuota ?? 0).toLocaleString('vi-VN')],
+                    ['Nhân viên', lim(p.maxStaff)],
+                  ];
+                  const badgeLabel =
+                    p.badge === 'recommended' ? 'Khuyên dùng'
+                      : p.badge === 'bestseller' ? 'Bán chạy'
+                        : p.badge === 'saver' ? 'Tiết kiệm' : null;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setSelectedPackageId(p.id)}
+                      aria-pressed={isSel}
+                      className={`relative text-left rounded-2xl border-2 p-4 transition-all duration-200 cursor-pointer flex flex-col gap-3 ${isSel
+                          ? 'border-primary bg-primary/5 shadow-md'
+                          : 'border-border bg-card hover:border-primary/40 hover:shadow-sm'
+                        }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-sm font-extrabold text-foreground">{PLAN_LABELS[p.slug || ''] || p.name}</span>
+                            {p.id === currentPkgId && isActivePro && (
+                              <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">Đang dùng</span>
+                            )}
+                          </div>
+                          {badgeLabel && (
+                            <span className="inline-block bg-primary text-primary-foreground text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full">
+                              {badgeLabel}
+                            </span>
+                          )}
+                        </div>
+                        <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${isSel ? 'bg-primary border-primary text-primary-foreground' : 'border-border'}`}>
+                          {isSel && <Check className="w-3 h-3 stroke-[3]" />}
+                        </span>
+                      </div>
+
+                      <div className="flex items-baseline gap-1">
+                        <span className="text-2xl font-extrabold text-foreground tracking-tight">{formatVnd(p.priceMonthly)}</span>
+                        <span className="text-xs text-muted-foreground">/ tháng</span>
+                      </div>
+
+                      <ul className="space-y-1.5 pt-3 border-t border-border/70">
+                        {feats.map(([k, v]) => (
+                          <li key={k} className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-muted-foreground">{k}</span>
+                            <span className={`font-bold ${v === '0' ? 'text-muted-foreground/60' : 'text-foreground'}`}>{v}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Bước 2 */}
+            <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+              <header className="flex items-center gap-3 px-5 py-4 border-b border-border bg-muted/30">
+                <span className="w-7 h-7 rounded-full bg-primary text-primary-foreground text-xs font-extrabold flex items-center justify-center">2</span>
+                <div className="flex-1">
+                  <h3 className="text-sm font-extrabold text-foreground">Chọn thời hạn</h3>
+                  <p className="text-[11px] text-muted-foreground">Mua 6 hoặc 12 tháng để được giảm giá.</p>
+                </div>
+              </header>
+              <div className="p-4 sm:p-5 grid grid-cols-2 sm:grid-cols-5 gap-3">
+                {ORDER_MONTH_OPTIONS.map((m) => {
+                  const info = computeOrderPrice(selectedPkg.priceMonthly, m, selectedPkg);
+                  const isSelected = selectedMonths === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setSelectedMonths(m)}
+                      aria-pressed={isSelected}
+                      className={`relative rounded-xl border-2 px-2 pt-5 pb-3 text-center transition-all duration-200 cursor-pointer flex flex-col items-center gap-0.5 ${isSelected
+                          ? 'border-primary bg-primary text-primary-foreground shadow-md'
+                          : 'border-border bg-card hover:border-primary/40 text-foreground'
+                        }`}
+                    >
+                      {info.discountPercent > 0 && (
+                        <span className={`absolute -top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] font-extrabold px-2 py-0.5 rounded-full shadow-xs ${isSelected ? 'bg-amber-400 text-amber-950' : 'bg-emerald-500 text-white'}`}>
+                          −{info.discountPercent}%
+                        </span>
+                      )}
+                      <span className="text-base font-extrabold">{m}</span>
+                      <span className={`text-[10px] uppercase font-semibold ${isSelected ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>tháng</span>
+                      <span className="text-xs font-bold font-mono mt-1.5">{formatVnd(info.amount)}</span>
+                      <span className={`text-[10px] font-mono ${isSelected ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
+                        ≈ {formatVnd(Math.round(info.amount / m))}/th
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+
+          {/* ── Cột phải: tóm tắt đơn hàng (dính khi cuộn) ── */}
+          <aside className="xl:sticky xl:top-4 rounded-2xl border-2 border-primary/30 bg-card shadow-md overflow-hidden">
+            <header className="px-5 py-4 bg-primary/10 border-b border-primary/20 flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-foreground flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-primary" /> Tóm tắt đơn hàng
+              </h3>
+              <span className="text-[10px] font-bold uppercase text-primary">
+                {orderType === 'renew' ? 'Gia hạn' : isExpired ? 'Kích hoạt lại' : 'Mua mới'}
+              </span>
+            </header>
+
+            <div className="p-5 space-y-4">
+              <dl className="space-y-2.5 text-xs">
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted-foreground">Gói</dt>
+                  <dd className="font-bold text-foreground text-right">{selectedPkgLabel}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted-foreground">Thời hạn</dt>
+                  <dd className="font-bold text-foreground">{selectedMonths} tháng</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted-foreground">Đơn giá</dt>
+                  <dd className="font-mono text-foreground">{formatVnd(selectedPkg.priceMonthly)} × {selectedMonths}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted-foreground">Tạm tính</dt>
+                  <dd className="font-mono text-foreground">{formatVnd(selectedPrice.gross)}</dd>
+                </div>
+                {selectedPrice.discountPercent > 0 && (
+                  <div className="flex justify-between gap-3 text-emerald-600 dark:text-emerald-400 font-semibold">
+                    <dt>Giảm {selectedPrice.discountPercent}%</dt>
+                    <dd className="font-mono">−{formatVnd(selectedPrice.gross - selectedPrice.amount)}</dd>
+                  </div>
+                )}
+              </dl>
+
+              <div className="pt-4 border-t border-dashed border-border flex items-end justify-between">
+                <span className="text-xs font-semibold text-muted-foreground">Tổng thanh toán</span>
+                <span className="text-2xl font-extrabold text-primary font-mono tracking-tight">{formatVnd(selectedPrice.amount)}</span>
+              </div>
+
+              <div className="text-[11px] text-muted-foreground bg-muted/40 rounded-lg px-3 py-2 flex items-center gap-2">
+                <Calendar className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Hạn mới dự kiến:{' '}
+                  <strong className="text-foreground font-mono">{projectedExpiry}</strong>
+                </span>
+              </div>
 
               <Button
-                onClick={loadData}
-                variant="outline"
-                size="sm"
-                className="text-xs font-semibold gap-1.5 rounded-xl h-10 px-4"
+                onClick={() => handleCreateOrder(selectedPkg.id, selectedMonths, orderType)}
+                disabled={orderLoading}
+                className="w-full h-11 text-sm font-bold gap-2 rounded-xl bg-gradient-to-r from-primary to-indigo-600 hover:opacity-95 text-white shadow-sm"
               >
-                <RefreshCw className="w-3.5 h-3.5" /> Làm mới
+                {orderLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <QrCode className="w-4 h-4" />}
+                {orderType === 'renew' ? 'Gia hạn & thanh toán' : isExpired ? 'Kích hoạt lại & thanh toán' : 'Thanh toán bằng VietQR'}
               </Button>
-            </div>
-          </Card>
 
-          {/* Card 2: Quyền lợi & Hỗ trợ */}
-          <Card className="lg:col-span-5 border border-border/80 bg-card rounded-3xl shadow-xs overflow-hidden flex flex-col justify-between">
-            <div>
-              <CardHeader className="pb-4 border-b border-border/60 bg-muted/20">
-                <CardTitle className="text-sm font-extrabold flex items-center gap-2 text-foreground">
-                  <Shield className="w-4 h-4 text-primary" /> Quyền lợi &amp; Hỗ trợ VIP
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-6 space-y-3 text-xs leading-relaxed">
-                <div className="p-3 rounded-2xl bg-muted/30 border border-border/50 flex items-center gap-2.5 text-foreground font-medium">
-                  <div className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                    <Check className="w-3 h-3 stroke-[3]" />
-                  </div>
-                  <span>Tự động sao lưu dữ liệu hội thoại mỗi ngày</span>
-                </div>
-                <div className="p-3 rounded-2xl bg-muted/30 border border-border/50 flex items-center gap-2.5 text-foreground font-medium">
-                  <div className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                    <Check className="w-3 h-3 stroke-[3]" />
-                  </div>
-                  <span>Không giới hạn dung lượng tải ảnh &amp; media</span>
-                </div>
-                <div className="p-3 rounded-2xl bg-muted/30 border border-border/50 flex items-center gap-2.5 text-foreground font-medium">
-                  <div className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                    <Check className="w-3 h-3 stroke-[3]" />
-                  </div>
-                  <span>Hỗ trợ kỹ thuật 24/7 qua Hotline &amp; Zalo</span>
-                </div>
-                {(isActivePro || isTrial) && (
-                  <>
-                    <div className="p-3 rounded-2xl bg-primary/5 border border-primary/20 flex items-center gap-2.5 text-foreground font-semibold">
-                      <div className="w-5 h-5 rounded-full bg-primary/15 text-primary flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 stroke-[3]" />
-                      </div>
-                      <span>5.000 tin nhắn Trợ lý AI Persona / tháng</span>
-                    </div>
-                    <div className="p-3 rounded-2xl bg-primary/5 border border-primary/20 flex items-center gap-2.5 text-foreground font-semibold">
-                      <div className="w-5 h-5 rounded-full bg-primary/15 text-primary flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 stroke-[3]" />
-                      </div>
-                      <span>Thuật toán Anti-ban cao cấp 24/7 bảo vệ nick</span>
-                    </div>
-                  </>
-                )}
-              </CardContent>
+              <ul className="space-y-1.5 text-[11px] text-muted-foreground">
+                <li className="flex items-center gap-2"><Check className="w-3.5 h-3.5 text-emerald-500 stroke-[3]" /> Kích hoạt tự động sau khi nhận tiền</li>
+                <li className="flex items-center gap-2"><Check className="w-3.5 h-3.5 text-emerald-500 stroke-[3]" /> Hoàn tiền 100% trong 7 ngày nếu không hài lòng</li>
+                <li className="flex items-center gap-2"><Shield className="w-3.5 h-3.5 text-primary" /> Hỗ trợ kỹ thuật 24/7 qua Hotline &amp; Zalo</li>
+              </ul>
+
+              <button
+                type="button"
+                onClick={loadData}
+                className="w-full text-[11px] text-muted-foreground hover:text-foreground flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" /> Làm mới dữ liệu
+              </button>
             </div>
-            <div className="p-6 pt-0">
-              <div className="p-3 rounded-2xl bg-muted/20 border border-dashed border-border text-[11px] text-muted-foreground text-center">
-                Chính sách hoàn tiền 100% trong vòng <strong>7 ngày</strong> kể từ ngày thanh toán nếu không hài lòng.
-              </div>
-            </div>
-          </Card>
+          </aside>
         </div>
-
-        {/* ================= KHỐI 3: BANNER NÂNG CẤP DÀNH CHO FREE / TRIAL / EXPIRED ================= */}
-        {!isActivePro && (
-          <Card className="border-2 border-primary/30 bg-gradient-to-r from-primary/15 via-indigo-500/10 to-primary/5 rounded-3xl shadow-sm overflow-hidden">
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between flex-wrap gap-4">
-                <div className="space-y-1.5 max-w-xl">
-                  <div className="flex items-center gap-2">
-                    <Badge className="bg-primary/20 text-primary border-primary/30 text-[10px] uppercase font-bold tracking-wider">
-                      {isTrial ? 'Đang dùng thử' : 'Gói Khuyên Dùng'}
-                    </Badge>
-                    <h3 className="text-base font-extrabold text-foreground flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4 text-amber-500" /> Nâng cấp lên PRO Doanh Nghiệp
-                    </h3>
-                  </div>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    {isTrial
-                      ? `Không cần đợi hết 14 ngày dùng thử. Mua gói PRO ngay hôm nay để nhận trọn vẹn ${daysRemaining} ngày dùng thử cộng dồn thêm ${selectedMonths} tháng bản quyền!`
-                      : `Chỉ ${(proPkg.priceMonthly * selectedMonths).toLocaleString('vi-VN')}đ cho ${selectedMonths} tháng — 5 kênh kết nối, 5.000 tin nhắn AI Persona/tháng, bảo vệ Anti-ban 24/7.`}
-                  </p>
-                </div>
-                <Button
-                  onClick={() => handleCreateOrder(proPkg.id, selectedMonths, 'upgrade')}
-                  disabled={orderLoading || isCapReached}
-                  className="text-xs font-bold gap-2 bg-gradient-to-r from-primary to-indigo-600 hover:from-primary/90 hover:to-indigo-600/90 text-white rounded-2xl px-6 h-11 shadow-sm"
-                >
-                  {orderLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CreditCard className="w-3.5 h-3.5" />}
-                  Thanh toán ngay ({selectedMonths} tháng — {(proPkg.priceMonthly * selectedMonths).toLocaleString('vi-VN')}đ)
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        )}
 
         {/* ================= KHỐI 4: LỊCH SỬ THANH TOÁN & HÓA ĐƠN ================= */}
         <Card className="border border-border/80 bg-card rounded-3xl shadow-xs overflow-hidden">

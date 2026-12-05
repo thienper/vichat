@@ -5,7 +5,7 @@ import { Logger } from '@nestjs/common';
  * Helper dùng chung cho cả webhook Sepay lẫn admin manual confirm.
  * Đảm bảo 2 luồng "đơn được thanh toán" có cùng side-effects:
  *  - update PaymentOrder → paid (+ txnRef/sepayTxnId/paidAt do caller set)
- *  - cộng dồn paidUntil của tenant, kẹp cứng ở now+90 ngày
+ *  - cộng dồn paidUntil của tenant, cộng dồn không giới hạn
  *  - set hasUsedTrial=true
  *  - tạo Subscription row (active, endDate=newEndDate)
  *  - expire các Subscription active đã quá hạn
@@ -14,8 +14,6 @@ import { Logger } from '@nestjs/common';
  * Lưu ý: helper này PHẢI được gọi bên trong `prisma.$transaction(async tx => ...)`
  * do caller quản lý — đây là transactional client, không phải PrismaService global.
  */
-const ABSOLUTE_MAX_DAYS = 90;
-
 export interface PaidOrderInput {
   id: string;
   tenantId: string;
@@ -55,16 +53,8 @@ export async function applyPaidOrder(
   const targetEnd = new Date(currentEnd);
   targetEnd.setMonth(targetEnd.getMonth() + months);
 
-  // Kẹp cứng 90 ngày từ now — đây là giới hạn nghiệp vụ, không thay đổi.
-  const absoluteMaxEnd = new Date(now);
-  absoluteMaxEnd.setDate(absoluteMaxEnd.getDate() + ABSOLUTE_MAX_DAYS);
-
-  const newEndDate = targetEnd > absoluteMaxEnd ? absoluteMaxEnd : targetEnd;
-  if (newEndDate.getTime() !== targetEnd.getTime()) {
-    log.warn(
-      `Order ${order.id}: requested endDate ${targetEnd.toISOString()} clamped to ${newEndDate.toISOString()} (90-day cap)`,
-    );
-  }
+  // Không còn trần 90 ngày: cho phép mua 6/12 tháng và cộng dồn thời hạn.
+  const newEndDate = targetEnd;
 
   // 1. Update Tenant (package + paidUntil + hasUsedTrial)
   const updatedTenant = await tx.tenant.update({
