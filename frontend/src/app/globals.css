@@ -50,7 +50,7 @@
   }
 
   html {
-    @apply antialiased scroll-smooth;
+    @apply antialiased;
     font-family: "BT Beau Sans", Helvetica, Arial, sans-serif !important;
   }
 
@@ -682,27 +682,3 @@ html.dark .bg-sky-600 {
 .animate-marquee:hover {
   animation-play-state: paused;
 }
-
-/* ── Lenis Smooth Scroll Engine Standards (Awwwards / 13g.fr) ── */
-html.lenis:not(:has([data-dashboard])),
-html.lenis:not(:has([data-dashboard])) body {
-  height: auto;
-}
-
-.lenis.lenis-smooth {
-  scroll-behavior: auto !important;
-}
-
-.lenis.lenis-smooth [data-lenis-prevent] {
-  overscroll-behavior: contain;
-}
-
-.lenis.lenis-stopped {
-  overflow: hidden;
-}
-
-.lenis.lenis-smooth iframe {
-  pointer-events: none;
-}
-
-

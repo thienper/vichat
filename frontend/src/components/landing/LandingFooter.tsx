@@ -7,7 +7,6 @@ import {
   ShieldCheck,
   Phone,
   Mail,
-  MapPin,
   ArrowUp,
 } from 'lucide-react';
 import PlatformLogo from '@/components/common/PlatformLogo';
@@ -45,9 +44,6 @@ export default function LandingFooter({ isLandingPage }: LandingFooterProps) {
               </div>
               <span className="font-semibold text-[18px] tracking-normal text-white">
                 ViChat
-              </span>
-              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-primary/20 text-primary-400 border border-primary/30">
-                v2.0
               </span>
             </Link>
 
@@ -158,24 +154,18 @@ export default function LandingFooter({ isLandingPage }: LandingFooterProps) {
               <div className="flex items-start gap-2">
                 <Phone className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                 <div>
-                  <span className="text-slate-200 font-semibold">1900 8888</span> · <span className="text-slate-200 font-semibold">0908 123 456</span>
+                  <a href="tel:0974122850" className="text-slate-200 font-semibold hover:text-white transition-colors">0974 122 850</a>
                   <span className="text-[11px] text-slate-500 block">Hỗ trợ kỹ thuật 24/7</span>
                 </div>
               </div>
 
               <div className="flex items-start gap-2">
                 <Mail className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-                <div>
-                  <span className="text-slate-200 font-semibold">support@vichat.vn</span>
+                <div className="space-y-0.5">
+                  <a href="mailto:nghiemchithien471@gmail.com" className="text-slate-200 font-semibold hover:text-white transition-colors block break-all">nghiemchithien471@gmail.com</a>
+                  <a href="mailto:conghuynhngt2004@gmail.com" className="text-slate-200 font-semibold hover:text-white transition-colors block break-all">conghuynhngt2004@gmail.com</a>
                   <span className="text-[11px] text-slate-500 block">Phản hồi trong 15 phút</span>
                 </div>
-              </div>
-
-              <div className="flex items-start gap-2">
-                <MapPin className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-                <span className="text-[12px] leading-snug text-slate-400">
-                  Tòa nhà TechHub, Q. Cầu Giấy, Hà Nội &amp; Q. 1, TP. HCM
-                </span>
               </div>
             </div>
           </div>

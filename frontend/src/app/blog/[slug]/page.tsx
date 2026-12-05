@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useLayoutEffect, use } from 'react';
+import React, { useState, useEffect, use } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -32,12 +32,6 @@ export default function BlogDetailPage({
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
-
-  // Luôn đưa trang về đầu khi vào bài mới. Nếu không, vị trí cuộn của trang
-  // danh sách (đang ở dưới) được giữ lại và người dùng thấy footer trước nội dung.
-  useLayoutEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-  }, [slug]);
 
   useEffect(() => {
     let mounted = true;

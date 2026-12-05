@@ -29,15 +29,6 @@ jest.mock('@/services/banner.service', () => ({
   },
 }));
 
-jest.mock('@/components/providers/SmoothScrollProvider', () => ({
-  useLenis: () => ({
-    lenis: null,
-    scrollTo: jest.fn(),
-    stop: jest.fn(),
-    start: jest.fn(),
-  }),
-}));
-
 describe('PopupModalBanner Component', () => {
   const sampleBanner: ClientBanner = {
     id: 'banner-popup-delay-test',

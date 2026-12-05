@@ -15,7 +15,6 @@ import {
   Layers,
 } from 'lucide-react';
 import { BannerService, ClientBanner, BannerSlideItem } from '@/services/banner.service';
-import { useLenis } from '@/components/providers/SmoothScrollProvider';
 
 /**
  * Preload a single image URL into browser cache.
@@ -97,20 +96,16 @@ export default function PopupModalBanner() {
   const [slideIdx, setSlideIdx] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
 
-  const { lenis } = useLenis();
-
-  // Stop Lenis and lock body scroll when popup is open
+  // Lock body scroll when popup is open
   useEffect(() => {
     if (!isOpen || !banner) return;
-    lenis?.stop();
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
     return () => {
-      lenis?.start();
       document.body.style.overflow = originalOverflow;
     };
-  }, [isOpen, banner, lenis]);
+  }, [isOpen, banner]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -317,7 +312,6 @@ export default function PopupModalBanner() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="popup-banner-title"
-      data-lenis-prevent="true"
       onClick={(e) => {
         if (e.target === e.currentTarget) handleClose();
       }}
@@ -328,8 +322,7 @@ export default function PopupModalBanner() {
       }`}
     >
       <div
-        data-lenis-prevent="true"
-        onMouseEnter={() => setIsPaused(true)}
+          onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
         className={`relative w-full ${maxWClass} bg-white dark:bg-slate-900 border-0 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 overscroll-contain ${
           isBottomSheet

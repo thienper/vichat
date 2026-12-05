@@ -350,7 +350,6 @@ export default function Sidebar() {
 
   const renderNavItems = (collapsed: boolean, onNavClick?: () => void) => (
     <nav
-      data-lenis-prevent="true"
       className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-3"
     >
       {visibleMenuGroups.map((group, groupIdx) => (

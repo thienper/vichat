@@ -19,7 +19,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import PlatformLogo from '@/components/common/PlatformLogo';
-import Preloader from '@/components/animations/Preloader';
 import MagneticWrapper from '@/components/animations/MagneticWrapper';
 import TextReveal from '@/components/animations/TextReveal';
 
@@ -106,6 +105,17 @@ export default function ViChatLandingPage() {
   const isLoggedIn = useAuthStatus();
   const [faqOpen, setFaqOpen] = useState<number | null>(0);
 
+  // Tải lại trang chủ luôn bắt đầu từ đầu trang (không khôi phục vị trí cuộn cũ),
+  // trừ khi URL có #hash (vd /#pricing).
+  useEffect(() => {
+    const prev = window.history.scrollRestoration;
+    window.history.scrollRestoration = 'manual';
+    if (!window.location.hash) window.scrollTo(0, 0);
+    return () => {
+      window.history.scrollRestoration = prev;
+    };
+  }, []);
+
   // ROI Sliders & Preset Profiles
   const [chatsPerDay, setChatsPerDay] = useState(300);
   const [teamMembers, setTeamMembers] = useState(3);
@@ -158,7 +168,6 @@ export default function ViChatLandingPage() {
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 font-sans relative overflow-x-hidden transition-colors duration-200 selection:bg-primary/20 selection:text-primary">
       
       {/* ================= MINIMAL PRELOADER ================= */}
-      <Preloader />
 
       {/* ================= CLEAN BACKGROUND MESH & FLOW WAVE ================= */}
       <LandingBackground />
@@ -269,7 +278,7 @@ export default function ViChatLandingPage() {
       </section>
 
       {/* ================= SECTION 2: METRICS & SOCIAL PROOF RIBBON ================= */}
-      <section className="w-full border-y border-slate-200/90 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 backdrop-blur-md py-10 relative z-20">
+      <section className="w-full border-y border-slate-200/90 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 py-10 relative z-20">
         <div className="max-w-[1240px] mx-auto px-6 grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
           <div className="space-y-1">
             <div className="font-bold text-3xl sm:text-4xl tracking-tight text-slate-900 dark:text-white">500+</div>

@@ -18,7 +18,6 @@ import {
   Check,
 } from 'lucide-react';
 import { ApiService } from '@/services/api.service';
-import { useLenis } from '@/components/providers/SmoothScrollProvider';
 import toast from 'react-hot-toast';
 
 interface DemoBookingModalProps {
@@ -63,20 +62,16 @@ export default function DemoBookingModal({
   const [isSuccess, setIsSuccess] = useState(false);
   const [submittedData, setSubmittedData] = useState<{ fullName: string; phone: string } | null>(null);
 
-  const { lenis } = useLenis();
-
-  // Lock background scroll and stop Lenis smooth scroll while modal is open
+  // Lock background scroll while modal is open
   useEffect(() => {
     if (!isOpen) return;
-    lenis?.stop();
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
     return () => {
-      lenis?.start();
       document.body.style.overflow = originalOverflow;
     };
-  }, [isOpen, lenis]);
+  }, [isOpen]);
 
   // Sync with prop if provided
   useEffect(() => {
@@ -226,14 +221,12 @@ export default function DemoBookingModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="demo-modal-title"
-      data-lenis-prevent="true"
       onClick={(e) => {
         if (e.target === e.currentTarget) handleClose();
       }}
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-md animate-in fade-in duration-200 overscroll-contain"
     >
       <div
-        data-lenis-prevent="true"
         className="relative max-w-lg w-full max-h-[90vh] rounded-3xl bg-white dark:bg-slate-900 border border-purple-100 dark:border-slate-800 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col overscroll-contain"
         style={{
           boxShadow: '0 25px 60px -15px rgba(124, 58, 237, 0.25)',
@@ -268,7 +261,6 @@ export default function DemoBookingModal({
             {/* Form */}
             <form
               onSubmit={handleSubmit}
-              data-lenis-prevent="true"
               className="p-6 space-y-4 overflow-y-auto flex-1 min-h-0 overscroll-contain"
             >
               {/* Row 1: Full name & Phone */}
@@ -434,7 +426,6 @@ export default function DemoBookingModal({
         ) : (
           /* Success Screen */
           <div
-            data-lenis-prevent="true"
             className="p-8 text-center space-y-4 overflow-y-auto flex-1 min-h-0 overscroll-contain"
           >
             <div className="w-16 h-16 mx-auto rounded-3xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shadow-lg shadow-emerald-500/20 animate-in zoom-in-50 duration-300">

@@ -65,7 +65,6 @@ export default function DashboardLayout({
       <MobileNavProvider>
         <div
           data-dashboard="true"
-          data-lenis-prevent="true"
           className="flex h-[calc(100vh-var(--banner-top-offset,0px))] max-h-[calc(100vh-var(--banner-top-offset,0px))] min-h-0 flex-1 overflow-hidden bg-background text-foreground transition-colors duration-200 font-sans"
         >
           <Sidebar />

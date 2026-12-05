@@ -77,7 +77,18 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
       <div className="fixed top-[calc(var(--banner-top-offset,0px)+16px)] inset-x-0 z-40 flex justify-center px-4 pointer-events-none transition-[top] duration-200">
         <header className="pointer-events-auto max-w-[1020px] w-full bg-background/90 dark:bg-slate-900/90 backdrop-blur-xl border border-border rounded-full shadow-lg shadow-primary/5 px-4 sm:px-6 h-14 flex items-center justify-between transition-all">
           {/* Brand Logo */}
-          <Link href="/" className="flex items-center gap-2 sm:gap-2.5 no-underline group shrink-0">
+          <Link
+            href="/"
+            onClick={(e) => {
+              // Đang ở trang chủ: bấm logo phải cuộn về đầu trang (Next không tự làm vậy)
+              if (pathname === '/') {
+                e.preventDefault();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                if (window.location.hash) window.history.replaceState(null, '', '/');
+              }
+            }}
+            className="flex items-center gap-2 sm:gap-2.5 no-underline group shrink-0"
+          >
             <div className="w-8 h-8 rounded-xl flex items-center justify-center overflow-hidden shrink-0 group-hover:scale-105 transition-transform">
               <img
                 src="/images/logo-vichat-Photoroom.png"
@@ -87,9 +98,6 @@ export default function LandingHeader({ isLandingPage }: LandingHeaderProps) {
             </div>
             <span className="font-semibold text-[15px] sm:text-[16px] tracking-normal text-foreground">
               ViChat
-            </span>
-            <span className="text-[10px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-              v2.0
             </span>
           </Link>
 

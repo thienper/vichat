@@ -1,28 +1,25 @@
-'use client';
-
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 
 /**
- * LandingBackground: Cung cấp hiệu ứng nền sang trọng chuẩn Modern SaaS
- * - Tông màu chủ đạo: Tím Vivid Violet & Trắng tinh tế (Dark mode: Midnight Slate)
- * - Lớp lưới hairline dot grid tinh xảo
- * - Đường sóng SVG flow wave mềm mại thanh thoát lấy cảm hứng từ fwdtools
- * - Gradient radial lights phân bổ có chủ đích, không gây chói lóa
+ * LandingBackground: nền Modern SaaS (tím Vivid Violet & trắng; dark: Midnight Slate)
+ * - Lưới chấm hairline dot grid (chỉ ở hero)
+ * - Các vệt sáng radial-gradient mềm
+ * - Đường sóng SVG tĩnh
+ *
+ * HIỆU NĂNG: component này nằm trong lớp `fixed` phủ toàn màn hình, nên mọi thứ
+ * thay đổi bên trong đều khiến trình duyệt vẽ lại cả viewport mỗi frame cuộn.
+ * Vì vậy bản này hoàn toàn TĨNH:
+ *  - không lắng nghe scroll / không setState theo scrollY (trước đây re-render
+ *    React + dựng lại SVG path ở MỖI sự kiện cuộn),
+ *  - không dùng `filter: blur(140-160px)` (cực nặng) — radial-gradient vốn đã
+ *    mờ dần về trong suốt nên nhìn gần như y hệt,
+ *  - không transition transform trên layer blur.
+ * Layer được đẩy lên GPU riêng (`transform-gpu`) để không bị repaint khi nội dung cuộn.
  */
 export default function LandingBackground() {
-  const [scrollY, setScrollY] = useState(0);
-
-  useEffect(() => {
-    const handleScroll = () => {
-      setScrollY(window.scrollY);
-    };
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
   return (
-    <div className="fixed inset-0 pointer-events-none overflow-hidden z-0 select-none">
-      {/* 1. Subtle Dot Grid Pattern - RESTRICTED ONLY TO HERO SECTION */}
+    <div className="fixed inset-0 pointer-events-none overflow-hidden z-0 select-none transform-gpu">
+      {/* 1. Dot grid — chỉ ở hero */}
       <div
         className="absolute top-0 inset-x-0 h-[100vh] max-h-[960px] opacity-40 dark:opacity-20 pointer-events-none"
         style={{
@@ -33,30 +30,29 @@ export default function LandingBackground() {
         }}
       />
 
-      {/* 2. Atmospheric Ambient Light Glows (Tím / Indigo / Xanh nhạt tinh tế) */}
+      {/* 2. Ambient glows (gradient mềm, không dùng blur filter) */}
       <div
-        className="absolute -top-[20%] left-1/2 -translate-x-1/2 w-[850px] h-[550px] rounded-full blur-[140px] opacity-25 dark:opacity-20 transition-transform duration-700 ease-out"
+        className="absolute -top-[20%] left-1/2 -translate-x-1/2 w-[1100px] h-[750px] rounded-full opacity-25 dark:opacity-20"
         style={{
-          background: 'radial-gradient(circle, #7C3AED 0%, #6366F1 45%, transparent 70%)',
-          transform: `translate(-50%, ${scrollY * 0.15}px)`,
+          background: 'radial-gradient(closest-side, #7C3AED 0%, rgba(99,102,241,0.55) 45%, transparent 100%)',
         }}
       />
 
       <div
-        className="absolute top-[45%] -right-[15%] w-[600px] h-[600px] rounded-full blur-[160px] opacity-20 dark:opacity-15"
+        className="absolute top-[45%] -right-[15%] w-[800px] h-[800px] rounded-full opacity-20 dark:opacity-15"
         style={{
-          background: 'radial-gradient(circle, #8B5CF6 0%, #38BDF8 50%, transparent 75%)',
+          background: 'radial-gradient(closest-side, #8B5CF6 0%, rgba(56,189,248,0.5) 50%, transparent 100%)',
         }}
       />
 
       <div
-        className="absolute top-[75%] -left-[10%] w-[550px] h-[550px] rounded-full blur-[150px] opacity-20 dark:opacity-15"
+        className="absolute top-[75%] -left-[10%] w-[750px] h-[750px] rounded-full opacity-20 dark:opacity-15"
         style={{
-          background: 'radial-gradient(circle, #6366F1 0%, #A855F7 50%, transparent 75%)',
+          background: 'radial-gradient(closest-side, #6366F1 0%, rgba(168,85,247,0.5) 50%, transparent 100%)',
         }}
       />
 
-      {/* 3. Smooth Flow Wave (SVG Vector Curve) responding to scroll */}
+      {/* 3. Flow wave tĩnh */}
       <svg
         className="absolute inset-0 w-full h-full opacity-[0.14] dark:opacity-[0.08]"
         xmlns="http://www.w3.org/2000/svg"
@@ -77,7 +73,7 @@ export default function LandingBackground() {
         </defs>
 
         <path
-          d={`M -100,${220 + Math.sin(scrollY * 0.002) * 20} C 300,${150 + Math.cos(scrollY * 0.002) * 30} 700,${340 - Math.sin(scrollY * 0.002) * 25} 1550,${200 + Math.cos(scrollY * 0.002) * 20}`}
+          d="M -100,220 C 300,150 700,340 1550,200"
           fill="none"
           stroke="url(#flowGrad1)"
           strokeWidth="1.5"
@@ -85,7 +81,7 @@ export default function LandingBackground() {
         />
 
         <path
-          d={`M -100,${380 - Math.cos(scrollY * 0.002) * 25} C 400,${460 + Math.sin(scrollY * 0.002) * 35} 900,${280 - Math.cos(scrollY * 0.002) * 30} 1550,${420 + Math.sin(scrollY * 0.002) * 20}`}
+          d="M -100,380 C 400,460 900,280 1550,420"
           fill="none"
           stroke="url(#flowGrad2)"
           strokeWidth="2"

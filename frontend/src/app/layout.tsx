@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { Be_Vietnam_Pro, Plus_Jakarta_Sans, Geist } from "next/font/google";
 import { ThemeProvider } from "@/components/theme/ThemeProvider";
 import { ToastProvider } from "@/components/providers/ToastProvider";
-import { SmoothScrollProvider } from "@/components/providers/SmoothScrollProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import TopHeaderBanner from "@/components/banners/TopHeaderBanner";
 import PopupModalBanner from "@/components/banners/PopupModalBanner";
@@ -90,12 +89,10 @@ export default function RootLayout({
           <TopHeaderBanner />
           <ThemeProvider>
             <TooltipProvider delayDuration={200}>
-              <SmoothScrollProvider>
-                {children}
-                <ToastProvider />
-                <PopupModalBanner />
-                <DemoBookingModal />
-              </SmoothScrollProvider>
+              {children}
+              <ToastProvider />
+              <PopupModalBanner />
+              <DemoBookingModal />
             </TooltipProvider>
           </ThemeProvider>
         </PwaProvider>
