@@ -10,7 +10,6 @@ import {
   ChevronRight,
   ArrowRight,
   Eye,
-  Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -110,8 +109,9 @@ const CATEGORIES = [
 export default function BlogPage() {
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [posts, setPosts] = useState<PublicBlogItem[]>(INITIAL_FALLBACK_POSTS);
-  const [loading, setLoading] = useState(false);
+  // Bắt đầu rỗng + loading=true để hiện skeleton, tránh chớp dữ liệu mẫu trước dữ liệu thật
+  const [posts, setPosts] = useState<PublicBlogItem[]>([]);
+  const [loading, setLoading] = useState(true);
 
   const fetchArticles = useCallback(async () => {
     try {
@@ -221,9 +221,32 @@ export default function BlogPage() {
         {/* Articles Grid */}
         <main className="max-w-6xl mx-auto px-4 sm:px-6 pb-20">
           {loading ? (
-            <div className="text-center py-20">
-              <Loader2 className="w-8 h-8 mx-auto animate-spin text-primary mb-2" />
-              <span className="text-xs text-slate-400">Đang tải bài viết...</span>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8" aria-busy="true" aria-label="Đang tải bài viết">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="animate-pulse bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden"
+                >
+                  <div className="h-52 sm:h-60 w-full bg-slate-200 dark:bg-slate-800" />
+                  <div className="p-6 space-y-3">
+                    <div className="h-3 w-48 rounded bg-slate-200 dark:bg-slate-800" />
+                    <div className="h-5 w-11/12 rounded bg-slate-200 dark:bg-slate-800" />
+                    <div className="h-5 w-3/4 rounded bg-slate-200 dark:bg-slate-800" />
+                    <div className="space-y-2 pt-1">
+                      <div className="h-3 w-full rounded bg-slate-100 dark:bg-slate-800/70" />
+                      <div className="h-3 w-full rounded bg-slate-100 dark:bg-slate-800/70" />
+                      <div className="h-3 w-2/3 rounded bg-slate-100 dark:bg-slate-800/70" />
+                    </div>
+                  </div>
+                  <div className="px-6 pb-6 pt-4 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-800" />
+                      <div className="h-3 w-24 rounded bg-slate-200 dark:bg-slate-800" />
+                    </div>
+                    <div className="h-3 w-16 rounded bg-slate-200 dark:bg-slate-800" />
+                  </div>
+                </div>
+              ))}
             </div>
           ) : posts.length === 0 ? (
             <div className="text-center py-16 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800">

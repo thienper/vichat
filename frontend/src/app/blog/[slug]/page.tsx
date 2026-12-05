@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, use } from 'react';
+import React, { useState, useEffect, useLayoutEffect, use } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -12,8 +12,6 @@ import {
   ChevronRight,
   BookOpen,
   ArrowRight,
-  Loader2,
-  Sparkles,
 } from 'lucide-react';
 import LandingHeader from '@/components/landing/LandingHeader';
 import LandingFooter from '@/components/landing/LandingFooter';
@@ -35,8 +33,16 @@ export default function BlogDetailPage({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
 
+  // Luôn đưa trang về đầu khi vào bài mới. Nếu không, vị trí cuộn của trang
+  // danh sách (đang ở dưới) được giữ lại và người dùng thấy footer trước nội dung.
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [slug]);
+
   useEffect(() => {
     let mounted = true;
+    setLoading(true);
+    setError(null);
     BlogService.getArticleBySlug(slug)
       .then((data) => {
         if (!mounted) return;
@@ -98,9 +104,27 @@ export default function BlogDetailPage({
           </div>
 
           {loading ? (
-            <div className="py-24 text-center">
-              <Loader2 className="w-10 h-10 mx-auto animate-spin text-primary mb-3" />
-              <p className="text-sm text-slate-400">Đang tải bài viết...</p>
+            <div className="animate-pulse space-y-8 min-h-[900px]" aria-busy="true" aria-label="Đang tải bài viết">
+              <div className="space-y-4">
+                <div className="h-6 w-28 rounded-full bg-slate-200 dark:bg-slate-800" />
+                <div className="h-9 sm:h-11 w-full rounded bg-slate-200 dark:bg-slate-800" />
+                <div className="h-9 sm:h-11 w-2/3 rounded bg-slate-200 dark:bg-slate-800" />
+                <div className="h-4 w-full rounded bg-slate-100 dark:bg-slate-800/70" />
+                <div className="h-4 w-4/5 rounded bg-slate-100 dark:bg-slate-800/70" />
+                <div className="pt-2 pb-6 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-full bg-slate-200 dark:bg-slate-800" />
+                    <div className="h-4 w-28 rounded bg-slate-200 dark:bg-slate-800" />
+                  </div>
+                  <div className="h-4 w-56 rounded bg-slate-200 dark:bg-slate-800" />
+                </div>
+              </div>
+              <div className="w-full h-72 sm:h-96 md:h-[420px] rounded-3xl bg-slate-200 dark:bg-slate-800" />
+              <div className="space-y-3">
+                {[100, 95, 100, 80, 100, 90, 60].map((w, i) => (
+                  <div key={i} className="h-4 rounded bg-slate-100 dark:bg-slate-800/70" style={{ width: `${w}%` }} />
+                ))}
+              </div>
             </div>
           ) : error || !article ? (
             <div className="py-20 text-center bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-8">
