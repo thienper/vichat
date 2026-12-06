@@ -4,6 +4,7 @@ import {
   IsOptional,
   IsNumber,
   IsIn,
+  Matches,
   IsArray,
   Min,
   Max,
@@ -89,14 +90,19 @@ export class UpdateAiConfigDto {
 
   @IsOptional()
   @IsString()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'cronHour phải có dạng HH:mm (00:00 - 23:59)' })
   cronHour?: string;
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
+  @Max(50)
   costCapPerDay?: number;
 
   @IsOptional()
   @IsNumber()
+  @Min(2)
+  @Max(200)
   minMessagesPerConv?: number;
 
   @IsOptional()
@@ -125,5 +131,7 @@ export class UpdateAiConfigDto {
 
   @IsOptional()
   @IsNumber()
+  @Min(1)
+  @Max(168)
   lookbackHours?: number;
 }

@@ -41,6 +41,7 @@ import { ConfigTab } from '@/components/ai-settings/ConfigTab';
 import { PersonaTab } from '@/components/ai-settings/PersonaTab';
 import { KnowledgeTab } from '@/components/ai-settings/KnowledgeTab';
 import { ScenarioTab } from '@/components/ai-settings/ScenarioTab';
+import { AutoKbCard } from '@/components/ai-settings/AutoKbCard';
 import { ChatSandboxTab } from '@/components/ai-settings/ChatSandboxTab';
 import { PricingModal } from '@/components/ai-settings/PricingModal';
 
@@ -133,11 +134,14 @@ export default function AiAssistantSettingsPage() {
 
   // Scenarios & Exclusions
   const [scenarios, setScenarios] = useState<ScenarioItem[]>([]);
-  const [excludedStages, setExcludedStages] = useState<string[]>(['Chốt', 'Mất KH']);
+  const [excludedStages, setExcludedStages] = useState<string[]>(['closed', 'lost']);
   const [excludedTags, setExcludedTags] = useState<number[]>([]);
   const [autoKbEnabled, setAutoKbEnabled] = useState(false);
   const [cronHour, setCronHour] = useState('23:00');
   const [costCap, setCostCap] = useState(0.5);
+  const [minMessagesPerConv, setMinMessagesPerConv] = useState(10);
+  const [lookbackHours, setLookbackHours] = useState(24);
+  const [runningAutoKb, setRunningAutoKb] = useState(false);
 
   // Sandbox Chat
   const [simulatedChannelId, setSimulatedChannelId] = useState<string>('all');
@@ -197,11 +201,13 @@ export default function AiAssistantSettingsPage() {
         setPrioritizeFeatured(cfg.prioritizeFeatured ?? true);
         setMaxProductResults(cfg.maxProductResults ?? 3);
         setAllowedCategories(cfg.allowedCategories ?? []);
-        setExcludedStages(cfg.excludedPipelineStages || ['Chốt', 'Mất KH']);
+        setExcludedStages(cfg.excludedPipelineStages || ['closed', 'lost']);
         setExcludedTags(cfg.excludedTags || []);
         setAutoKbEnabled(cfg.autoKbEnabled || false);
         setCronHour(cfg.cronHour || '23:00');
         setCostCap(cfg.costCapPerDay || 0.5);
+        setMinMessagesPerConv(cfg.minMessagesPerConv ?? 10);
+        setLookbackHours(cfg.lookbackHours ?? 24);
         setMessageDebounceSeconds(cfg.messageDebounceSeconds ?? 5);
         setAiCooldownSeconds(cfg.aiCooldownSeconds ?? 30);
         setAiMaxPerHourPerChannel(cfg.aiMaxPerHourPerChannel ?? 30);
@@ -277,6 +283,8 @@ export default function AiAssistantSettingsPage() {
         autoKbEnabled,
         cronHour,
         costCapPerDay: costCap,
+        minMessagesPerConv,
+        lookbackHours,
         messageDebounceSeconds,
         aiCooldownSeconds,
         aiMaxPerHourPerChannel,
@@ -730,6 +738,37 @@ export default function AiAssistantSettingsPage() {
           )}
 
           {mainTab === 'knowledge' && (
+            <div className="mb-5">
+              <AutoKbCard
+                enabled={autoKbEnabled}
+                setEnabled={setAutoKbEnabled}
+                cronHour={cronHour}
+                setCronHour={setCronHour}
+                costCap={costCap}
+                setCostCap={setCostCap}
+                minMessages={minMessagesPerConv}
+                setMinMessages={setMinMessagesPerConv}
+                lookbackHours={lookbackHours}
+                setLookbackHours={setLookbackHours}
+                running={runningAutoKb}
+                onRunNow={async () => {
+                  setRunningAutoKb(true);
+                  try {
+                    const r = await AiService.runAutoKb();
+                    if (r.skippedReason) toast(r.skippedReason);
+                    else toast.success(`Đã quét ${r.conversationsUsed} hội thoại, thêm ${r.faqsSaved} mục tri thức (chi phí $${r.costUsd})`);
+                    loadKnowledgeData();
+                  } catch (err) {
+                    toast.error('Lỗi chạy tự học: ' + (err instanceof Error ? err.message : String(err)));
+                  } finally {
+                    setRunningAutoKb(false);
+                  }
+                }}
+              />
+            </div>
+          )}
+
+          {mainTab === 'knowledge' && (
             <KnowledgeTab
               productSearchEnabled={productSearchEnabled}
               setProductSearchEnabled={setProductSearchEnabled}
@@ -786,6 +825,8 @@ export default function AiAssistantSettingsPage() {
               shopTags={shopTags}
               excludedTags={excludedTags}
               setExcludedTags={setExcludedTags}
+              excludedStages={excludedStages}
+              setExcludedStages={setExcludedStages}
               onAddScenario={handleAddScenario}
               onDeleteScenario={handleDeleteScenario}
             />

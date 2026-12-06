@@ -7,12 +7,23 @@ import type { ChannelItem } from '@/services/channel.service';
 import type { Tag } from '@/types/tag';
 import { HelpTip } from './types';
 
+const PIPELINE_STAGE_OPTIONS = [
+  { value: 'new', label: 'Khách mới' },
+  { value: 'contacted', label: 'Đã liên hệ' },
+  { value: 'interested', label: 'Quan tâm' },
+  { value: 'quoted', label: 'Đã báo giá' },
+  { value: 'closed', label: 'Đã chốt' },
+  { value: 'lost', label: 'Mất' },
+];
+
 interface ScenarioTabProps {
   scenarios: ScenarioItem[];
   channels: ChannelItem[];
   shopTags: Tag[];
   excludedTags: number[];
   setExcludedTags: (tags: number[]) => void;
+  excludedStages: string[];
+  setExcludedStages: (stages: string[]) => void;
   onAddScenario: (data: {
     name: string;
     keywords: string;
@@ -29,6 +40,8 @@ export function ScenarioTab({
   shopTags,
   excludedTags,
   setExcludedTags,
+  excludedStages,
+  setExcludedStages,
   onAddScenario,
   onDeleteScenario,
 }: ScenarioTabProps) {
@@ -189,6 +202,44 @@ export function ScenarioTab({
           ) : (
             <span className="text-xs text-slate-400">Chưa có nhãn nào trong shop.</span>
           )}
+        </div>
+      </section>
+
+      {/* 3. Loại trừ theo giai đoạn phễu */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0" />
+            <h3 className="text-sm font-bold text-slate-900">Chặn AI theo giai đoạn phễu bán hàng</h3>
+            <HelpTip text="Khách đang ở giai đoạn được chọn sẽ không bị AI tự động trả lời (ví dụ khách đã chốt đơn). Nhớ bấm Lưu cài đặt sau khi chọn." />
+          </div>
+          {excludedStages.length > 0 && (
+            <span className="text-xs font-semibold text-red-600">Đang chặn {excludedStages.length} giai đoạn</span>
+          )}
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          {PIPELINE_STAGE_OPTIONS.map((st) => {
+            const checked = excludedStages.includes(st.value);
+            return (
+              <button
+                key={st.value}
+                type="button"
+                onClick={() =>
+                  setExcludedStages(
+                    checked ? excludedStages.filter((s) => s !== st.value) : [...excludedStages, st.value],
+                  )
+                }
+                className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 ${
+                  checked
+                    ? 'bg-red-500 text-white border-red-500'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <span>{st.label}</span>
+                {checked && <X className="w-3 h-3" />}
+              </button>
+            );
+          })}
         </div>
       </section>
 

@@ -25,13 +25,23 @@ import { SandboxChatDto } from './dto/sandbox-chat.dto';
 import { VectorSearchTestDto } from './dto/vector-search-test.dto';
 import { CreateKnowledgeTextDto } from './dto/create-knowledge-text.dto';
 import { ToggleKnowledgeDto } from './dto/toggle-knowledge.dto';
+import { AutoKbService } from './auto-kb/auto-kb.service';
 import { RequireFeature } from '../package-features/decorators/require-feature.decorator';
 
 @Controller('ai')
 @UseGuards(JwtAuthGuard)
 @RequireFeature('ai')
 export class AiController {
-  constructor(private readonly aiService: AiService) {}
+  constructor(
+    private readonly aiService: AiService,
+    private readonly autoKbService: AutoKbService,
+  ) {}
+
+  /** Chạy thử ngay job tự học kho tri thức (auto-KB) */
+  @Post('auto-kb/run')
+  async runAutoKb(@CurrentUser('tenantId') tenantId: string) {
+    return this.autoKbService.runForTenant(tenantId);
+  }
 
   /** Lấy cấu hình AI của tenant */
   @Get('config')

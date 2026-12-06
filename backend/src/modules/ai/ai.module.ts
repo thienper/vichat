@@ -14,6 +14,7 @@ import { DocumentParserService } from './vector-store/document-parser.service';
 import { TextSplitterService } from './vector-store/text-splitter.service';
 import { RerankerService } from './vector-store/reranker.service';
 import { HybridRetrievalService } from './vector-store/hybrid-retrieval.service';
+import { AutoKbService } from './auto-kb/auto-kb.service';
 
 import { OrderModule } from '../order/order.module';
 import { OrderCreationTool } from './engine/tools/order-creation.tool';
@@ -29,6 +30,7 @@ import { OrderStatusTool } from './engine/tools/order-status.tool';
     AiService,
     AiEngineService,
     AiRateLimiterService,
+    AutoKbService,
     ProductSearchTool,
     OrderCreationTool,
     OrderStatusTool,

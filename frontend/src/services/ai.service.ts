@@ -302,6 +302,18 @@ export class AiService {
     }
   }
 
+  static async runAutoKb(): Promise<{
+    conversationsScanned: number;
+    conversationsUsed: number;
+    faqsExtracted: number;
+    faqsSaved: number;
+    costUsd: number;
+    stoppedByCostCap: boolean;
+    skippedReason?: string;
+  }> {
+    return ApiService.post('/ai/auto-kb/run');
+  }
+
   static async syncVectorProducts(): Promise<{
     success: boolean;
     totalProducts: number;
