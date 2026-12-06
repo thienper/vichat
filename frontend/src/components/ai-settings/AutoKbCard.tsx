@@ -4,6 +4,7 @@ import React from 'react';
 import { Sparkles, Play, Loader2 } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
 import { HelpTip } from './types';
+import type { AutoKbLastRun } from '@/services/ai.service';
 
 interface AutoKbCardProps {
   enabled: boolean;
@@ -17,6 +18,7 @@ interface AutoKbCardProps {
   lookbackHours: number;
   setLookbackHours: (v: number) => void;
   running: boolean;
+  lastRun: AutoKbLastRun | null;
   onRunNow: () => void;
 }
 
@@ -50,7 +52,6 @@ export function AutoKbCard(p: AutoKbCardProps) {
           <span className="text-xs font-semibold text-slate-500">Giờ chạy mỗi ngày</span>
           <input
             type="time"
-            step={3600}
             value={p.cronHour}
             onChange={(e) => p.setCronHour(e.target.value)}
             className={inputCls}
@@ -88,6 +89,25 @@ export function AutoKbCard(p: AutoKbCardProps) {
             className={inputCls}
           />
         </label>
+      </div>
+
+      <div className="text-xs text-slate-500 border-t border-slate-100 pt-3 space-y-1">
+        {p.lastRun ? (
+          <>
+            <div>
+              Lần chạy gần nhất: {new Date(p.lastRun.finishedAt).toLocaleString('vi-VN')} (
+              {p.lastRun.trigger === 'cron' ? 'theo lịch' : 'chạy tay'}) — quét {p.lastRun.conversationsUsed} hội thoại,
+              thêm {p.lastRun.faqsSaved} mục, chi phí ${p.lastRun.costUsd} (hôm nay ${p.lastRun.dayCostUsd}).
+            </div>
+            {p.lastRun.skippedReason && <div className="text-amber-600">{p.lastRun.skippedReason}</div>}
+            {p.lastRun.error && <div className="text-red-600">Lỗi: {p.lastRun.error}</div>}
+          </>
+        ) : (
+          <div>Chưa có lần chạy nào.</div>
+        )}
+        <div>
+          Tri thức tự học được tạo ở trạng thái <b>tắt</b> — hãy xem lại trong danh sách tài liệu bên dưới rồi bật nếu đúng.
+        </div>
       </div>
     </section>
   );

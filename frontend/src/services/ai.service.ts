@@ -1,5 +1,20 @@
 import { ApiService } from './api.service';
 
+export interface AutoKbLastRun {
+  runDate: string;
+  finishedAt: string;
+  trigger: 'cron' | 'manual';
+  conversationsScanned: number;
+  conversationsUsed: number;
+  faqsExtracted: number;
+  faqsSaved: number;
+  costUsd: number;
+  dayCostUsd: number;
+  stoppedByCostCap: boolean;
+  skippedReason?: string;
+  error?: string;
+}
+
 export interface AiConfig {
   id?: string;
   tenantId?: string;
@@ -300,6 +315,10 @@ export class AiService {
         totalProductsCount: 0,
       };
     }
+  }
+
+  static async getAutoKbStatus(): Promise<AutoKbLastRun | null> {
+    return ApiService.get<AutoKbLastRun | null>('/ai/auto-kb/status');
   }
 
   static async runAutoKb(): Promise<{

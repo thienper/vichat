@@ -33,6 +33,7 @@ interface ConfigTabProps {
   handoverOnComplaint: boolean;
   setHandoverOnComplaint: (v: boolean) => void;
   typingDelayMin: number;
+  setTypingDelayMin: (v: number) => void;
   typingDelayMax: number;
   setTypingDelayMax: (v: number) => void;
   messageDebounceSeconds: number;
@@ -64,6 +65,7 @@ export function ConfigTab({
   handoverOnComplaint,
   setHandoverOnComplaint,
   typingDelayMin,
+  setTypingDelayMin,
   typingDelayMax,
   setTypingDelayMax,
   messageDebounceSeconds,
@@ -331,7 +333,23 @@ export function ConfigTab({
                 min={1}
                 max={10}
                 value={typingDelayMax}
-                onChange={(e) => setTypingDelayMax(Number(e.target.value))}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setTypingDelayMax(v);
+                  if (typingDelayMin > v) setTypingDelayMin(v);
+                }}
+                className="w-full accent-primary-500 cursor-pointer"
+              />
+              <div className="flex items-center justify-between text-[11px] text-slate-500">
+                <span>Tối thiểu</span>
+                <span className="font-semibold">{typingDelayMin}s</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={typingDelayMax}
+                value={Math.min(typingDelayMin, typingDelayMax)}
+                onChange={(e) => setTypingDelayMin(Number(e.target.value))}
                 className="w-full accent-primary-500 cursor-pointer"
               />
             </div>

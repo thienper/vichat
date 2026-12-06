@@ -40,7 +40,13 @@ export class AiController {
   /** Chạy thử ngay job tự học kho tri thức (auto-KB) */
   @Post('auto-kb/run')
   async runAutoKb(@CurrentUser('tenantId') tenantId: string) {
-    return this.autoKbService.runForTenant(tenantId);
+    return this.autoKbService.runForTenant(tenantId, 'manual');
+  }
+
+  /** Kết quả lần chạy auto-KB gần nhất */
+  @Get('auto-kb/status')
+  async getAutoKbStatus(@CurrentUser('tenantId') tenantId: string) {
+    return (await this.autoKbService.getLastRun(tenantId)) ?? null;
   }
 
   /** Lấy cấu hình AI của tenant */

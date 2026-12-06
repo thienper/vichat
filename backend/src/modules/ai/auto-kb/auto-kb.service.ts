@@ -20,6 +20,14 @@ export interface AutoKbRunResult {
   skippedReason?: string;
 }
 
+export interface AutoKbLastRun extends Omit<AutoKbRunResult, 'tenantId'> {
+  runDate: string; // YYYY-MM-DD (GMT+7)
+  finishedAt: string;
+  trigger: 'cron' | 'manual';
+  dayCostUsd: number; // tổng chi phí auto-KB đã tiêu trong runDate
+  error?: string;
+}
+
 interface ExtractedFaq {
   question: string;
   answer: string;
@@ -28,16 +36,21 @@ interface ExtractedFaq {
 const MAX_CONVERSATIONS_PER_RUN = 40;
 const MAX_TRANSCRIPT_CHARS = 6000;
 const AUTO_KB_SOURCE_TYPE = 'auto_kb';
+const LAST_RUN_KEY = 'autoKb:lastRun';
+const LOCK_KEY = 'autoKb:lockAt';
+const LOCK_TTL_MS = 30 * 60 * 1000;
+const CATCH_UP_WINDOW_MIN = 180; // chạy bù tối đa 3 giờ sau giờ hẹn (vd. server vừa restart)
 
 /**
  * Auto-KB: tự học / curate kho tri thức từ các hội thoại gần đây.
  * Dùng các cấu hình AiConfig: autoKbEnabled, cronHour, costCapPerDay,
  * minMessagesPerConv, lookbackHours.
+ *
+ * Tài liệu sinh ra có isActive=false (chờ chủ shop duyệt trong tab Tri thức).
  */
 @Injectable()
 export class AutoKbService {
   private readonly logger = new Logger(AutoKbService.name);
-  private readonly running = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -61,10 +74,18 @@ export class AutoKbService {
     }
   }
 
-  /** Chạy ở phút 0 mỗi giờ; tenant nào có cronHour trùng giờ hiện tại (GMT+7) thì chạy. */
-  @Cron(CronExpression.EVERY_HOUR)
-  async handleHourlyCron() {
-    const vnHour = (new Date().getUTCHours() + 7) % 24;
+  private vnNow() {
+    const d = new Date(Date.now() + 7 * 3600000);
+    return {
+      date: d.toISOString().slice(0, 10),
+      minutesOfDay: d.getUTCHours() * 60 + d.getUTCMinutes(),
+    };
+  }
+
+  /** Quét mỗi 10 phút; tenant nào đến giờ hẹn (HH:mm, GMT+7) và hôm nay chưa chạy theo lịch thì chạy. */
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async handleScheduledCron() {
+    const { date, minutesOfDay } = this.vnNow();
 
     const configs = await this.prisma.aiConfig.findMany({
       where: { autoKbEnabled: true, masterEnabled: true },
@@ -72,10 +93,17 @@ export class AutoKbService {
     });
 
     for (const cfg of configs) {
-      const targetHour = parseInt((cfg.cronHour || '23:00').split(':')[0], 10);
-      if (targetHour !== vnHour) continue;
+      const m = /^(\d{1,2}):(\d{2})$/.exec(cfg.cronHour || '23:00');
+      if (!m) continue;
+      const target = Number(m[1]) * 60 + Number(m[2]);
+      const elapsed = minutesOfDay - target;
+      if (elapsed < 0 || elapsed >= CATCH_UP_WINDOW_MIN) continue;
+
+      const last = await this.getLastRun(cfg.tenantId);
+      if (last?.trigger === 'cron' && last.runDate === date) continue;
+
       try {
-        const result = await this.runForTenant(cfg.tenantId);
+        const result = await this.runForTenant(cfg.tenantId, 'cron');
         this.logger.log(
           `Auto-KB tenant ${cfg.tenantId}: ${result.faqsSaved}/${result.faqsExtracted} FAQ, cost $${result.costUsd}`,
         );
@@ -85,20 +113,56 @@ export class AutoKbService {
     }
   }
 
-  /** Tổng chi phí auto-KB đã tiêu hôm nay (theo GMT+7) — lưu trong metadata của tài liệu auto_kb. */
-  private async getSpentToday(tenantId: string): Promise<number> {
-    const vnNow = new Date(Date.now() + 7 * 3600000);
-    const startOfDayVn = new Date(
-      Date.UTC(vnNow.getUTCFullYear(), vnNow.getUTCMonth(), vnNow.getUTCDate()) - 7 * 3600000,
-    );
-    const docs = await this.prisma.knowledgeDocument.findMany({
-      where: { tenantId, sourceType: AUTO_KB_SOURCE_TYPE, createdAt: { gte: startOfDayVn } },
-      select: { metadata: true },
+  async getLastRun(tenantId: string): Promise<AutoKbLastRun | null> {
+    const row = await this.prisma.tenantSetting.findUnique({
+      where: { tenantId_key: { tenantId, key: LAST_RUN_KEY } },
     });
-    return docs.reduce((sum, d) => sum + Number((d.metadata as any)?.runCostUsd || 0), 0);
+    if (!row) return null;
+    try {
+      return JSON.parse(row.value) as AutoKbLastRun;
+    } catch {
+      return null;
+    }
   }
 
-  async runForTenant(tenantId: string): Promise<AutoKbRunResult> {
+  private async saveLastRun(tenantId: string, run: AutoKbLastRun) {
+    const value = JSON.stringify(run);
+    await this.prisma.tenantSetting.upsert({
+      where: { tenantId_key: { tenantId, key: LAST_RUN_KEY } },
+      create: { tenantId, key: LAST_RUN_KEY, value },
+      update: { value },
+    });
+  }
+
+  /**
+   * Khóa phân tán qua DB (an toàn khi chạy nhiều instance backend).
+   * Giá trị là chuỗi ISO nên so sánh chuỗi tương đương so sánh thời gian.
+   */
+  private async acquireLock(tenantId: string): Promise<boolean> {
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const staleIso = new Date(now.getTime() - LOCK_TTL_MS).toISOString();
+    try {
+      await this.prisma.tenantSetting.create({ data: { tenantId, key: LOCK_KEY, value: nowIso } });
+      return true;
+    } catch {
+      // Đã có bản ghi khóa: chỉ chiếm lại nếu khóa cũ đã nhả hoặc quá hạn
+      const claimed = await this.prisma.tenantSetting.updateMany({
+        where: { tenantId, key: LOCK_KEY, value: { lt: staleIso } },
+        data: { value: nowIso },
+      });
+      return claimed.count === 1;
+    }
+  }
+
+  private async releaseLock(tenantId: string) {
+    await this.prisma.tenantSetting
+      .updateMany({ where: { tenantId, key: LOCK_KEY }, data: { value: '1970-01-01T00:00:00.000Z' } })
+      .catch(() => undefined);
+  }
+
+  /** Chạy auto-KB cho 1 tenant; luôn ghi lại kết quả lần chạy cuối. */
+  async runForTenant(tenantId: string, trigger: 'cron' | 'manual' = 'manual'): Promise<AutoKbRunResult> {
     const result: AutoKbRunResult = {
       tenantId,
       conversationsScanned: 0,
@@ -109,137 +173,162 @@ export class AutoKbService {
       stoppedByCostCap: false,
     };
 
-    if (this.running.has(tenantId)) {
+    if (!(await this.acquireLock(tenantId))) {
       result.skippedReason = 'Tiến trình auto-KB đang chạy.';
       return result;
     }
-    this.running.add(tenantId);
 
+    const { date } = this.vnNow();
+    let errorMessage: string | undefined;
+    let spentBefore = 0;
     try {
-      const config = await this.prisma.aiConfig.findUnique({ where: { tenantId } });
-      if (!config || !config.encryptedApiKey) {
-        result.skippedReason = 'Chưa cấu hình API key AI.';
-        return result;
-      }
-
-      const apiKey = decryptApiKey(config.encryptedApiKey);
-      const providerName = config.provider || 'gemini';
-      const provider = this.getProvider(providerName);
-      let model = config.model || 'gemini-2.5-flash';
-      if (providerName === 'gemini' && /^gemini-(1\.5|2\.0)/.test(model)) model = 'gemini-2.5-flash';
-
-      const costCap = config.costCapPerDay ?? 0.5;
-      const minMessages = Math.max(config.minMessagesPerConv ?? 10, 2);
-      const lookbackHours = Math.max(config.lookbackHours ?? 24, 1);
-      let spent = await this.getSpentToday(tenantId);
-      if (spent >= costCap) {
-        result.stoppedByCostCap = true;
-        result.skippedReason = 'Đã đạt trần chi phí trong ngày.';
-        return result;
-      }
-
-      const since = new Date(Date.now() - lookbackHours * 3600000);
-
-      // Hội thoại có hoạt động trong khung lookback, có ít nhất N tin
-      const convs = await this.prisma.conversation.findMany({
-        where: { tenantId, isDeleted: false, lastMessageAt: { gte: since } },
-        orderBy: { lastMessageAt: 'desc' },
-        take: MAX_CONVERSATIONS_PER_RUN * 3,
-        select: { id: true },
-      });
-      result.conversationsScanned = convs.length;
-
-      const existing = await this.prisma.knowledgeDocument.findMany({
-        where: { tenantId, sourceType: AUTO_KB_SOURCE_TYPE },
-        select: { metadata: true },
-      });
-      const knownQuestions = new Set<string>(
-        existing.flatMap((d) => ((d.metadata as any)?.questions as string[]) || []).map((q) => this.normalize(q)),
-      );
-
-      const collected: ExtractedFaq[] = [];
-
-      for (const conv of convs) {
-        if (result.conversationsUsed >= MAX_CONVERSATIONS_PER_RUN) break;
-        if (spent + result.costUsd >= costCap) {
-          result.stoppedByCostCap = true;
-          break;
-        }
-
-        const messages = await this.prisma.message.findMany({
-          where: { conversationId: conv.id, createdAt: { gte: since }, contentType: 'text', isRevoked: false },
-          orderBy: { createdAt: 'asc' },
-          take: 80,
-          select: { direction: true, content: true },
-        });
-        if (messages.length < minMessages) continue;
-        // Cần có cả khách hỏi lẫn shop trả lời
-        if (!messages.some((m) => m.direction === 'outbound') || !messages.some((m) => m.direction === 'inbound')) continue;
-
-        let transcript = messages
-          .filter((m) => m.content && m.content.trim())
-          .map((m) => `${m.direction === 'inbound' ? 'KHÁCH' : 'SHOP'}: ${m.content!.trim()}`)
-          .join('\n');
-        if (transcript.length > MAX_TRANSCRIPT_CHARS) transcript = transcript.slice(-MAX_TRANSCRIPT_CHARS);
-
-        try {
-          const llm = await provider.generate({
-            apiKey,
-            model,
-            temperature: 0.2,
-            systemPrompt:
-              'Bạn là biên tập viên kho tri thức cho một shop bán hàng. Từ đoạn hội thoại giữa KHÁCH và SHOP, ' +
-              'rút ra các cặp hỏi-đáp TỔNG QUÁT, có thể tái sử dụng cho khách khác (chính sách, bảo hành, vận chuyển, thanh toán, thông tin sản phẩm). ' +
-              'Bỏ qua thông tin cá nhân (tên, SĐT, địa chỉ, STK khách), lời chào xã giao và câu trả lời chưa chắc chắn. ' +
-              'Chỉ trả về JSON hợp lệ dạng [{"question":"...","answer":"..."}], tối đa 5 mục; nếu không có gì hữu ích trả về [].',
-            messages: [{ role: 'user', content: transcript }],
-          });
-          result.costUsd += llm.totalCostUsd || 0;
-          result.conversationsUsed += 1;
-
-          for (const faq of this.parseFaqs(llm.content)) {
-            const key = this.normalize(faq.question);
-            if (!key || knownQuestions.has(key)) continue;
-            knownQuestions.add(key);
-            collected.push(faq);
-          }
-        } catch (err: any) {
-          this.logger.warn(`Auto-KB bỏ qua conv ${conv.id}: ${err?.message || err}`);
-        }
-      }
-
-      result.faqsExtracted = collected.length;
-
-      if (collected.length > 0) {
-        const dateLabel = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
-        const content = collected.map((f) => `Hỏi: ${f.question}\nĐáp: ${f.answer}`).join('\n\n');
-        await this.vectorStore.createDocumentFromText(tenantId, {
-          title: `Tri thức tự học ${dateLabel}`,
-          content,
-          sourceType: AUTO_KB_SOURCE_TYPE,
-          metadata: {
-            auto: true,
-            runDate: dateLabel,
-            runCostUsd: Number(result.costUsd.toFixed(6)),
-            conversationsUsed: result.conversationsUsed,
-            questions: collected.map((f) => f.question),
-          },
-        });
-        result.faqsSaved = collected.length;
-      }
-
-      result.costUsd = Number(result.costUsd.toFixed(6));
+      const prev = await this.getLastRun(tenantId);
+      spentBefore = prev?.runDate === date ? prev.dayCostUsd || 0 : 0;
+      await this.doRun(tenantId, result, spentBefore);
       return result;
+    } catch (err: any) {
+      errorMessage = err?.message || String(err);
+      throw err;
     } finally {
-      this.running.delete(tenantId);
+      try {
+        const { tenantId: _omit, ...rest } = result;
+        await this.saveLastRun(tenantId, {
+          ...rest,
+          runDate: date,
+          finishedAt: new Date().toISOString(),
+          trigger,
+          dayCostUsd: Number((spentBefore + result.costUsd).toFixed(6)),
+          error: errorMessage,
+        });
+      } catch (e: any) {
+        this.logger.warn(`Không lưu được lịch sử auto-KB: ${e?.message || e}`);
+      }
+      await this.releaseLock(tenantId);
     }
   }
 
-  private normalize(q: string): string {
+  private async doRun(tenantId: string, result: AutoKbRunResult, spentBefore: number): Promise<void> {
+    const config = await this.prisma.aiConfig.findUnique({ where: { tenantId } });
+    if (!config || !config.encryptedApiKey) {
+      result.skippedReason = 'Chưa cấu hình API key AI.';
+      return;
+    }
+
+    const apiKey = decryptApiKey(config.encryptedApiKey);
+    const providerName = config.provider || 'gemini';
+    const provider = this.getProvider(providerName);
+    let model = config.model || 'gemini-2.5-flash';
+    if (providerName === 'gemini' && /^gemini-(1\.5|2\.0)/.test(model)) model = 'gemini-2.5-flash';
+
+    const costCap = config.costCapPerDay ?? 0.5;
+    const minMessages = Math.max(config.minMessagesPerConv ?? 10, 2);
+    const lookbackHours = Math.max(config.lookbackHours ?? 24, 1);
+    if (spentBefore >= costCap) {
+      result.stoppedByCostCap = true;
+      result.skippedReason = 'Đã đạt trần chi phí trong ngày.';
+      return;
+    }
+
+    const since = new Date(Date.now() - lookbackHours * 3600000);
+
+    const convs = await this.prisma.conversation.findMany({
+      where: { tenantId, isDeleted: false, lastMessageAt: { gte: since } },
+      orderBy: { lastMessageAt: 'desc' },
+      take: MAX_CONVERSATIONS_PER_RUN * 3,
+      select: { id: true },
+    });
+    result.conversationsScanned = convs.length;
+
+    const existing = await this.prisma.knowledgeDocument.findMany({
+      where: { tenantId, sourceType: AUTO_KB_SOURCE_TYPE },
+      select: { metadata: true },
+    });
+    const knownQuestions = new Set<string>(
+      existing.flatMap((d) => ((d.metadata as any)?.questions as string[]) || []).map((q) => this.normalize(q)),
+    );
+
+    const collected: ExtractedFaq[] = [];
+
+    for (const conv of convs) {
+      if (result.conversationsUsed >= MAX_CONVERSATIONS_PER_RUN) break;
+      if (spentBefore + result.costUsd >= costCap) {
+        result.stoppedByCostCap = true;
+        break;
+      }
+
+      const messages = await this.prisma.message.findMany({
+        where: { conversationId: conv.id, createdAt: { gte: since }, contentType: 'text', isRevoked: false },
+        orderBy: { createdAt: 'asc' },
+        take: 80,
+        select: { direction: true, content: true },
+      });
+      if (messages.length < minMessages) continue;
+      if (!messages.some((m) => m.direction === 'outbound') || !messages.some((m) => m.direction === 'inbound')) {
+        continue;
+      }
+
+      let transcript = messages
+        .filter((m) => m.content && m.content.trim())
+        .map((m) => `${m.direction === 'inbound' ? 'KHÁCH' : 'SHOP'}: ${m.content!.trim()}`)
+        .join('\n');
+      if (transcript.length > MAX_TRANSCRIPT_CHARS) transcript = transcript.slice(-MAX_TRANSCRIPT_CHARS);
+
+      try {
+        const llm = await provider.generate({
+          apiKey,
+          model,
+          temperature: 0.2,
+          systemPrompt:
+            'Bạn là biên tập viên kho tri thức cho một shop bán hàng. Từ đoạn hội thoại giữa KHÁCH và SHOP, ' +
+            'rút ra các cặp hỏi-đáp TỔNG QUÁT, có thể tái sử dụng cho khách khác (chính sách, bảo hành, vận chuyển, thanh toán, thông tin sản phẩm). ' +
+            'Bỏ qua thông tin cá nhân (tên, SĐT, địa chỉ, STK khách), lời chào xã giao và câu trả lời chưa chắc chắn. ' +
+            'Chỉ trả về JSON hợp lệ dạng [{"question":"...","answer":"..."}], tối đa 5 mục; nếu không có gì hữu ích trả về [].',
+          messages: [{ role: 'user', content: transcript }],
+        });
+        result.costUsd += llm.totalCostUsd || 0;
+        result.conversationsUsed += 1;
+
+        for (const faq of this.parseFaqs(llm.content)) {
+          const key = this.normalize(faq.question);
+          if (!key || knownQuestions.has(key)) continue;
+          knownQuestions.add(key);
+          collected.push(faq);
+        }
+      } catch (err: any) {
+        this.logger.warn(`Auto-KB bỏ qua conv ${conv.id}: ${err?.message || err}`);
+      }
+    }
+
+    result.faqsExtracted = collected.length;
+    result.costUsd = Number(result.costUsd.toFixed(6));
+
+    if (collected.length > 0) {
+      const dateLabel = this.vnNow().date;
+      const content = collected.map((f) => `Hỏi: ${f.question}\nĐáp: ${f.answer}`).join('\n\n');
+      const created = await this.vectorStore.createDocumentFromText(tenantId, {
+        title: `Tri thức tự học ${dateLabel}`,
+        content,
+        sourceType: AUTO_KB_SOURCE_TYPE,
+        metadata: {
+          auto: true,
+          runDate: dateLabel,
+          runCostUsd: result.costUsd,
+          conversationsUsed: result.conversationsUsed,
+          questions: collected.map((f) => f.question),
+          pendingReview: true,
+        },
+      });
+      // Chờ chủ shop duyệt: tài liệu chưa có hiệu lực cho tới khi được bật trong kho tri thức
+      await this.prisma.knowledgeDocument.update({ where: { id: created.id }, data: { isActive: false } });
+      result.faqsSaved = collected.length;
+    }
+  }
+
+  normalize(q: string): string {
     return (q || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
   }
 
-  private parseFaqs(raw: string): ExtractedFaq[] {
+  parseFaqs(raw: string): ExtractedFaq[] {
     if (!raw) return [];
     const match = raw.match(/\[[\s\S]*\]/);
     if (!match) return [];

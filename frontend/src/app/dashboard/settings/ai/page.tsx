@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import Topbar from '@/components/layout/Topbar';
 import {
   AiService,
+  AutoKbLastRun,
   PersonaItem,
   ScenarioItem,
   SandboxChatResponse,
@@ -142,6 +143,7 @@ export default function AiAssistantSettingsPage() {
   const [minMessagesPerConv, setMinMessagesPerConv] = useState(10);
   const [lookbackHours, setLookbackHours] = useState(24);
   const [runningAutoKb, setRunningAutoKb] = useState(false);
+  const [autoKbLastRun, setAutoKbLastRun] = useState<AutoKbLastRun | null>(null);
 
   // Sandbox Chat
   const [simulatedChannelId, setSimulatedChannelId] = useState<string>('all');
@@ -258,7 +260,10 @@ export default function AiAssistantSettingsPage() {
   }, [loadKnowledgeData]);
 
   useEffect(() => {
-    if (mainTab === 'knowledge') loadKnowledgeData();
+    if (mainTab === 'knowledge') {
+      loadKnowledgeData();
+      AiService.getAutoKbStatus().then(setAutoKbLastRun).catch(() => undefined);
+    }
   }, [mainTab, loadKnowledgeData]);
 
   const handleSaveConfig = async () => {
@@ -702,6 +707,7 @@ export default function AiAssistantSettingsPage() {
               handoverOnComplaint={handoverOnComplaint}
               setHandoverOnComplaint={setHandoverOnComplaint}
               typingDelayMin={typingDelayMin}
+              setTypingDelayMin={setTypingDelayMin}
               typingDelayMax={typingDelayMax}
               setTypingDelayMax={setTypingDelayMax}
               messageDebounceSeconds={messageDebounceSeconds}
@@ -751,6 +757,7 @@ export default function AiAssistantSettingsPage() {
                 lookbackHours={lookbackHours}
                 setLookbackHours={setLookbackHours}
                 running={runningAutoKb}
+                lastRun={autoKbLastRun}
                 onRunNow={async () => {
                   setRunningAutoKb(true);
                   try {
@@ -758,6 +765,7 @@ export default function AiAssistantSettingsPage() {
                     if (r.skippedReason) toast(r.skippedReason);
                     else toast.success(`Đã quét ${r.conversationsUsed} hội thoại, thêm ${r.faqsSaved} mục tri thức (chi phí $${r.costUsd})`);
                     loadKnowledgeData();
+                    AiService.getAutoKbStatus().then(setAutoKbLastRun).catch(() => undefined);
                   } catch (err) {
                     toast.error('Lỗi chạy tự học: ' + (err instanceof Error ? err.message : String(err)));
                   } finally {
