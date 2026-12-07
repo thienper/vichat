@@ -551,6 +551,19 @@ export class InboxService {
       });
     }
 
+    // "Giao việc": người đang phụ trách mở hội thoại lần đầu sau khi được giao → đã xem.
+    if (actor?.id && conversation.customerId && conversation.assignedUserId === actor.id) {
+      await this.prisma.customer.updateMany({
+        where: {
+          id: conversation.customerId,
+          tenantId,
+          assignedUserId: actor.id,
+          assignmentViewedAt: null,
+        },
+        data: { assignmentViewedAt: new Date() },
+      });
+    }
+
     let customerAvatar: string | null = conversation.customer?.avatarUrl || null;
     if (!customerAvatar && conversation.remoteId) {
       // conversation.remoteId lưu dạng "user_<uid>"/"group_<id>" (xem receiveInboundMessage),
@@ -1931,6 +1944,19 @@ export class InboxService {
           actorId: actor.id,
         },
       });
+
+      // Đồng bộ sang khách hàng 1-1 để màn "Giao việc" theo dõi được lượt giao này.
+      // Mỗi lần đổi người phụ trách = 1 lượt giao mới → reset "đã xem".
+      if (existing.customerId && !existing.isGroup && assigneeUserId !== fromUserId) {
+        await tx.customer.updateMany({
+          where: { id: existing.customerId, tenantId },
+          data: {
+            assignedUserId: assigneeUserId,
+            assignedAt: assigneeUserId ? new Date() : null,
+            assignmentViewedAt: null,
+          },
+        });
+      }
       return u;
     });
 
