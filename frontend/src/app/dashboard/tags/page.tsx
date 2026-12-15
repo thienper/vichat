@@ -6,8 +6,19 @@ import Topbar from '@/components/layout/Topbar';
 import ConfirmModal from '@/components/common/ConfirmModal';
 import TagBadge from '@/components/tags/TagBadge';
 import TagColorPicker from '@/components/tags/TagColorPicker';
-import TagRow from '@/components/tags/TagRow';
+import { getTagColumns } from '@/components/tags/tagColumns';
 import TagGroupsPanel from '@/components/tags/TagGroupsPanel';
+import {
+  PageContainer,
+  InfoBanner,
+  SegmentedTabs,
+  FilterBar,
+  SearchInput,
+  FilterSelect,
+  DataTable,
+  EmptyState,
+} from '@/components/shared';
+import { Button } from '@/components/ui/button';
 import { TagService } from '@/services/tag.service';
 import { ChannelService, ChannelItem } from '@/services/channel.service';
 import { invalidateTagCache } from '@/components/tags/useTagCache';
@@ -21,7 +32,6 @@ import {
   Tag as TagIcon,
   Sparkles,
   Plus,
-  Search,
   RefreshCw,
   Loader2,
   Check,
@@ -405,84 +415,77 @@ export default function TagsPage() {
     }
   }, [confirmAction]);
 
+  const tagColumns = getTagColumns({
+    canManage,
+    onEdit: startEdit,
+    onArchive: handleArchive,
+    onRestore: handleRestore,
+    onHardDelete: handleHardDelete,
+  });
+
   return (
     <>
       <Topbar title="Quản lý Nhãn" />
 
-      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-5 select-none bg-slate-50/50">
+      <PageContainer className="select-none">
         {/* ============= Notice banner ============= */}
-        <div className="text-[11px] sm:text-xs text-slate-500 font-medium leading-relaxed bg-blue-50/70 p-3 sm:p-3.5 rounded-2xl border border-blue-100 shadow-2xs flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <TagIcon className="w-4 h-4 text-primary-500 shrink-0" />
-            <span>
-              <strong>Nhãn khách hàng:</strong> Phân loại khách theo nhãn (VD:
-              VIP, Đã chốt, Báo giá...) — dùng để lọc nhanh trong Hộp thư &amp;
-              Pipeline.
-            </span>
-          </div>
-        </div>
+        <InfoBanner icon={TagIcon}>
+          <strong>Nhãn khách hàng:</strong> Phân loại khách theo nhãn (VD: VIP, Đã chốt, Báo giá...) — dùng để lọc
+          nhanh trong Hộp thư &amp; Pipeline.
+        </InfoBanner>
 
         {/* ============= Action strip ============= */}
-        <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-2.5 sm:gap-3 flex-wrap">
+        <FilterBar className="flex items-center justify-between gap-2.5 sm:gap-3 flex-wrap space-y-0">
           <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
             {canManage ? (
               <>
-                <button
-                  type="button"
-                  onClick={handleSeed}
-                  className="px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-primary-500 text-white text-xs font-bold hover:bg-primary-600 transition cursor-pointer shadow-md shadow-blue-500/20 flex items-center gap-1.5 flex-1 sm:flex-none justify-center"
-                >
+                <Button type="button" size="sm" onClick={handleSeed} className="text-xs font-bold gap-1.5 flex-1 sm:flex-none cursor-pointer">
                   <Sparkles className="w-3.5 h-3.5" />
                   Seed 7 nhãn
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  size="sm"
+                  variant="outline"
                   onClick={() => setActiveTab('groups')}
-                  className="px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 transition cursor-pointer flex items-center gap-1.5 flex-1 sm:flex-none justify-center"
+                  className="text-xs font-bold gap-1.5 flex-1 sm:flex-none cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Tạo nhóm
-                </button>
+                </Button>
               </>
             ) : null}
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant="outline"
               onClick={() => loadData(true)}
               disabled={refreshing}
-              className="px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 transition cursor-pointer flex items-center gap-1.5 flex-1 sm:flex-none justify-center disabled:opacity-60 disabled:cursor-not-allowed"
+              className="text-xs font-bold gap-1.5 flex-1 sm:flex-none cursor-pointer"
             >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`}
-              />
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               Làm mới
-            </button>
+            </Button>
           </div>
-          <span className="text-xs text-slate-500 font-medium ml-auto sm:ml-0">
+          <span className="text-xs text-muted-foreground font-medium ml-auto sm:ml-0">
             {tags.length} nhãn · {groups.length} nhóm
           </span>
-        </div>
+        </FilterBar>
 
         {/* ============= Filter bar ============= */}
-        <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-3 sm:p-3.5 flex items-center gap-2.5 sm:gap-3 flex-wrap">
+        <FilterBar className="flex items-center gap-2.5 sm:gap-3 flex-wrap space-y-0">
           {/* Search */}
-          <div className="relative flex-1 min-w-[160px] sm:min-w-[200px]">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Tìm theo tên nhãn..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 text-xs font-medium outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100 focus:bg-white transition"
-            />
-          </div>
+          <SearchInput
+            value={searchInput}
+            onChange={setSearchInput}
+            placeholder="Tìm theo tên nhãn..."
+            className="flex-1 min-w-[160px] sm:min-w-[200px] sm:w-auto md:w-auto"
+          />
 
           {/* Group filter */}
-          <select
+          <FilterSelect
             value={groupFilter ?? ''}
-            onChange={(e) =>
-              setGroupFilter(e.target.value ? Number(e.target.value) : null)
-            }
-            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none cursor-pointer"
+            onChange={(e) => setGroupFilter(e.target.value ? Number(e.target.value) : null)}
           >
             <option value="">Tất cả nhóm</option>
             {groups.map((g) => (
@@ -490,24 +493,20 @@ export default function TagsPage() {
                 {g.name}
               </option>
             ))}
-          </select>
+          </FilterSelect>
 
           {/* Phase 3: Channel filter — chỉ hiện tag global HOẶC tag scoped cho kênh này */}
-          <select
-            value={channelFilter}
-            onChange={(e) => setChannelFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none cursor-pointer"
-          >
+          <FilterSelect value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)}>
             <option value="">Tất cả kênh</option>
             {channels.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>
             ))}
-          </select>
+          </FilterSelect>
 
           {/* Show archived */}
-          <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700 select-none">
+          <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-foreground select-none">
             <input
               type="checkbox"
               checked={showArchived}
@@ -527,12 +526,12 @@ export default function TagsPage() {
                 setChannelFilter('');
                 setShowArchived(false);
               }}
-              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-700 underline"
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-muted-foreground hover:text-foreground underline"
             >
               Xoá lọc
             </button>
           )}
-        </div>
+        </FilterBar>
 
         {/* ============= Main grid ============= */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -749,50 +748,42 @@ export default function TagsPage() {
           </div>
 
           {/* ===== Right col — Tabs + Content ===== */}
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-            {/* Tab header */}
-            <div className="px-5 py-3 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap bg-slate-50/30">
-              <div className="flex items-center gap-1 bg-slate-100 rounded-xl p-1">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('tags')}
-                  className={[
-                    'px-3.5 py-1.5 rounded-lg text-xs font-bold transition',
-                    activeTab === 'tags'
-                      ? 'bg-white text-primary-600 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-800',
-                  ].join(' ')}
-                >
-                  Nhãn ({tags.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('groups')}
-                  className={[
-                    'px-3.5 py-1.5 rounded-lg text-xs font-bold transition',
-                    activeTab === 'groups'
-                      ? 'bg-white text-primary-600 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-800',
-                  ].join(' ')}
-                >
-                  Nhóm ({groups.length})
-                </button>
-              </div>
-            </div>
+          <div className="lg:col-span-7 space-y-3">
+            <SegmentedTabs
+              aria-label="Nhãn / Nhóm"
+              value={activeTab}
+              onChange={setActiveTab}
+              showZeroCount
+              items={[
+                { value: 'tags', label: 'Nhãn', count: tags.length },
+                { value: 'groups', label: 'Nhóm', count: groups.length },
+              ]}
+            />
 
             {/* Tab content */}
             {activeTab === 'tags' ? (
-              <TagsTable
-                tags={tags}
+              <DataTable
+                tableClassName="min-w-[700px]"
+                columns={tagColumns}
+                rows={tags}
+                rowKey={(tag) => String(tag.id)}
                 loading={loading}
-                canManage={canManage}
-                onEdit={startEdit}
-                onArchive={handleArchive}
-                onRestore={handleRestore}
-                onHardDelete={handleHardDelete}
+                rowClassName={(tag) => (tag.archivedAt ? 'bg-muted/40' : undefined)}
+                empty={
+                  <EmptyState
+                    bare
+                    icon={LucideTag}
+                    title="Chưa có nhãn nào."
+                    description={
+                      canManage
+                        ? 'Bấm "Seed 7 nhãn mặc định" để bắt đầu, hoặc tự tạo nhãn mới.'
+                        : 'Liên hệ Quản lý để được tạo nhãn.'
+                    }
+                  />
+                }
               />
             ) : (
-              <div className="p-5">
+              <div className="bg-card border border-border rounded-xl p-5 shadow-xs">
                 <TagGroupsPanel
                   groups={groups}
                   canManage={canManage}
@@ -806,7 +797,7 @@ export default function TagsPage() {
             )}
           </div>
         </div>
-      </div>
+      </PageContainer>
 
       {/* ============= Confirm modal ============= */}
       {confirmAction && confirmDescriptor ? (
@@ -823,85 +814,5 @@ export default function TagsPage() {
         />
       ) : null}
     </>
-  );
-}
-
-// ── TagsTable sub-component ─────────────────────────────────────────
-interface TagsTableProps {
-  tags: Tag[];
-  loading: boolean;
-  canManage: boolean;
-  onEdit: (tag: Tag) => void;
-  onArchive: (tag: Tag) => void;
-  onRestore: (tag: Tag) => void;
-  onHardDelete: (tag: Tag) => void;
-}
-
-function TagsTable({
-  tags,
-  loading,
-  canManage,
-  onEdit,
-  onArchive,
-  onRestore,
-  onHardDelete,
-}: TagsTableProps) {
-  if (loading) {
-    return (
-      <div className="p-8 text-center">
-        <Loader2 className="w-5 h-5 animate-spin mx-auto text-slate-400" />
-        <p className="text-xs font-medium text-slate-400 mt-2">
-          Đang tải danh sách...
-        </p>
-      </div>
-    );
-  }
-
-  if (tags.length === 0) {
-    return (
-      <div className="py-12 text-center">
-        <LucideTag className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-        <p className="text-xs font-bold text-slate-500">
-          Chưa có nhãn nào.
-        </p>
-        <p className="text-[11px] text-slate-400 mt-1">
-          {canManage
-            ? 'Bấm "Seed 7 nhãn mặc định" để bắt đầu, hoặc tự tạo nhãn mới.'
-            : 'Liên hệ Quản lý để được tạo nhãn.'}
-        </p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left border-collapse min-w-[700px]">
-        <thead>
-          <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
-            <th className="py-3 px-4 w-10">#</th>
-            <th className="py-3 px-4">Tên nhãn</th>
-            <th className="py-3 px-4">Nhóm</th>
-            <th className="py-3 px-4">Phạm vi</th>
-            <th className="py-3 px-4">Sử dụng</th>
-            <th className="py-3 px-4">Trạng thái</th>
-            <th className="py-3 px-4 text-right pr-6">Thao tác</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {tags.map((tag, idx) => (
-            <TagRow
-              key={tag.id}
-              index={idx + 1}
-              tag={tag}
-              canManage={canManage}
-              onEdit={() => onEdit(tag)}
-              onArchive={() => onArchive(tag)}
-              onRestore={() => onRestore(tag)}
-              onHardDelete={() => onHardDelete(tag)}
-            />
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }

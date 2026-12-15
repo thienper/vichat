@@ -6,13 +6,11 @@ import Topbar from '@/components/layout/Topbar';
 import {
   LifeBuoy,
   Plus,
-  Search,
   Loader2,
   MessageSquare,
   Inbox,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import {
   SupportTicket,
   TicketReply,
@@ -24,6 +22,7 @@ import { CreateTicketModal } from './_components/CreateTicketModal';
 import { TicketChatPane } from './_components/TicketChatPane';
 import toast from 'react-hot-toast';
 import { cn } from '@/lib/utils';
+import { PageContainer, PageHeader, SegmentedTabs, SearchInput, EmptyState } from '@/components/shared';
 
 const STATUS_TABS = [
   { key: 'all', label: 'Tất cả' },
@@ -258,32 +257,28 @@ function TicketsContent() {
   };
 
   return (
-    <div className="flex flex-col h-full overflow-hidden select-none bg-slate-50/50 dark:bg-slate-950/40">
+    <>
       {/* ── Topbar (Header chuẩn hệ thống có Chuông Thông Báo & Tài Khoản) ── */}
       <Topbar title="Hỗ trợ & Ticket" />
 
-      <div className="flex-1 flex flex-col min-h-0 p-2.5 sm:p-4 gap-2.5 sm:gap-3 overflow-hidden">
+      <PageContainer className="flex flex-col min-h-0 overflow-hidden space-y-0 gap-2.5 sm:gap-3 select-none">
         {/* ── Top Action & Filter Bar ── */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 shrink-0">
-          <div>
-            <h1 className="text-base sm:text-lg font-bold font-heading text-slate-900 dark:text-white flex items-center gap-1.5 sm:gap-2">
-              <LifeBuoy className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600 dark:text-indigo-400" />
-              Trung Tâm Tiếp Nhận & Hỗ Trợ Kỹ Thuật
-            </h1>
-            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 hidden sm:block">
-              Trao đổi trực tiếp với SuperAdmin qua tin nhắn realtime. Giải đáp mọi thắc mắc và xử lý sự cố.
-            </p>
-          </div>
-
-          <Button
-            onClick={() => setIsModalOpen(true)}
-            className="h-8 sm:h-9 px-3 sm:px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs gap-1.5 shadow-sm shadow-indigo-500/20 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            <span>Tạo ticket</span>
-            <span className="hidden sm:inline">hỗ trợ mới</span>
-          </Button>
-        </div>
+        <PageHeader
+          className="shrink-0"
+          icon={LifeBuoy}
+          title="Trung Tâm Tiếp Nhận & Hỗ Trợ Kỹ Thuật"
+          description="Trao đổi trực tiếp với SuperAdmin qua tin nhắn realtime. Giải đáp mọi thắc mắc và xử lý sự cố."
+          actions={
+            <Button
+              onClick={() => setIsModalOpen(true)}
+              className="h-8 sm:h-9 px-3 sm:px-4 text-xs font-semibold gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <span>Tạo ticket</span>
+              <span className="hidden sm:inline">hỗ trợ mới</span>
+            </Button>
+          }
+        />
 
         {/* ── Main Split View ── */}
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-0 overflow-hidden">
@@ -296,60 +291,47 @@ function TicketsContent() {
           >
             {/* Filter & Search Header */}
             <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0 bg-slate-50/50 dark:bg-slate-900/50">
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <Input
-                  placeholder="Tìm kiếm ticket theo tiêu đề..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="pl-9 h-8 text-xs bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 rounded-lg focus-visible:ring-indigo-500"
-                />
-              </div>
+              <SearchInput
+                placeholder="Tìm kiếm ticket theo tiêu đề..."
+                value={search}
+                onChange={setSearch}
+                className="sm:w-full md:w-full"
+              />
 
               {/* Status Filter Chips */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
-                {STATUS_TABS.map((tab) => {
-                  const isActive = statusFilter === tab.key;
-                  return (
-                    <button
-                      key={tab.key}
-                      onClick={() => setStatusFilter(tab.key)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
-                        isActive
-                          ? 'bg-indigo-600 text-white shadow-sm'
-                          : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
+              <SegmentedTabs
+                size="sm"
+                aria-label="Lọc theo trạng thái"
+                value={statusFilter}
+                onChange={setStatusFilter}
+                items={STATUS_TABS.map((tab) => ({ value: tab.key, label: tab.label }))}
+              />
             </div>
 
             {/* List Items */}
             <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80 p-1.5 space-y-1">
               {loading ? (
-                <div className="p-12 text-center text-xs text-slate-400">
-                  <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-600" />
+                <div className="p-12 text-center text-xs text-muted-foreground">
+                  <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-primary" />
                   Đang tải danh sách ticket...
                 </div>
               ) : tickets.length === 0 ? (
-                <div className="p-12 text-center space-y-2">
-                  <Inbox className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
-                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    Không tìm thấy ticket nào
-                  </p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setIsModalOpen(true)}
-                    className="text-xs h-7 border-slate-200 dark:border-slate-700"
-                  >
-                    <Plus className="w-3.5 h-3.5 mr-1" />
-                    Gửi yêu cầu đầu tiên
-                  </Button>
-                </div>
+                <EmptyState
+                  bare
+                  icon={Inbox}
+                  title="Không tìm thấy ticket nào"
+                  action={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setIsModalOpen(true)}
+                      className="text-xs h-7"
+                    >
+                      <Plus className="w-3.5 h-3.5 mr-1" />
+                      Gửi yêu cầu đầu tiên
+                    </Button>
+                  }
+                />
               ) : (
                 tickets.map((t) => {
                   const isSelected = selectedTicketId === t.id;
@@ -448,29 +430,28 @@ function TicketsContent() {
                 onBack={() => setMobileShowDetail(false)}
               />
             ) : (
-              <div className="h-full flex flex-col items-center justify-center bg-white dark:bg-[#0F172A] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center">
-                <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 flex items-center justify-center text-indigo-600 dark:text-indigo-400 mb-3 shadow-inner">
-                  <LifeBuoy className="w-6 h-6" />
-                </div>
-                <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                  Chọn một ticket để xem chi tiết
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mt-1">
-                  Xem toàn bộ lịch sử tin nhắn phản hồi từ SuperAdmin hoặc tạo ticket mới để gửi yêu cầu hỗ trợ.
-                </p>
-                <Button
-                  size="sm"
-                  onClick={() => setIsModalOpen(true)}
-                  className="mt-4 text-xs h-8 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold gap-1.5 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Tạo ticket hỗ trợ mới
-                </Button>
+              <div className="h-full flex flex-col items-center justify-center bg-card rounded-2xl border border-border">
+                <EmptyState
+                  bare
+                  icon={LifeBuoy}
+                  title="Chọn một ticket để xem chi tiết"
+                  description="Xem toàn bộ lịch sử tin nhắn phản hồi từ SuperAdmin hoặc tạo ticket mới để gửi yêu cầu hỗ trợ."
+                  action={
+                    <Button
+                      size="sm"
+                      onClick={() => setIsModalOpen(true)}
+                      className="text-xs h-8 font-semibold gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Tạo ticket hỗ trợ mới
+                    </Button>
+                  }
+                />
               </div>
             )}
           </div>
         </div>
-      </div>
+      </PageContainer>
 
       {/* ── Create Ticket Modal ── */}
       <CreateTicketModal
@@ -478,6 +459,6 @@ function TicketsContent() {
         onClose={() => setIsModalOpen(false)}
         onSuccess={handleTicketCreated}
       />
-    </div>
+    </>
   );
 }

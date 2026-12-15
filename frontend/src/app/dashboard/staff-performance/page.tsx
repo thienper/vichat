@@ -2,14 +2,22 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, Award, Banknote, Download, FileSpreadsheet, RefreshCw, ShoppingBag, Target, TrendingUp, Users } from 'lucide-react';
+import { Award, Banknote, Download, FileSpreadsheet, RefreshCw, ShoppingBag, Target, TrendingUp, Users } from 'lucide-react';
 import Topbar from '@/components/layout/Topbar';
-import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import {
+  PageContainer,
+  InfoBanner,
+  SegmentedTabs,
+  StatCard,
+  StatGrid,
+  DataTable,
+  EmptyState,
+  ErrorState,
+  type DataTableColumn,
+} from '@/components/shared';
 import { AuthService } from '@/services/auth.service';
 import {
   StaffPerformanceService,
@@ -31,29 +39,6 @@ const COMMISSION_RATE_KEY = 'staff_performance_commission_rate';
 function todayIso(): string {
   const d = new Date(Date.now() + 7 * 60 * 60 * 1000); // ngày theo giờ VN
   return d.toISOString().slice(0, 10);
-}
-
-interface KpiCardProps {
-  icon: React.ElementType;
-  label: string;
-  value: string;
-  accent?: string;
-}
-
-function KpiCard({ icon: Icon, label, value, accent = 'text-primary bg-primary/10' }: KpiCardProps): React.JSX.Element {
-  return (
-    <Card className="border-border bg-card shadow-xs">
-      <CardContent className="p-3.5 sm:p-4 flex items-center gap-3">
-        <div className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 ${accent}`}>
-          <Icon className="w-5 h-5" />
-        </div>
-        <div className="min-w-0">
-          <p className="text-lg sm:text-xl font-bold text-foreground tracking-tight truncate">{value}</p>
-          <p className="text-[11px] sm:text-xs text-muted-foreground font-medium">{label}</p>
-        </div>
-      </CardContent>
-    </Card>
-  );
 }
 
 export default function StaffPerformancePage(): React.JSX.Element {
@@ -136,19 +121,80 @@ export default function StaffPerformancePage(): React.JSX.Element {
     }
   };
 
+  const columns = useMemo<DataTableColumn<StaffPerformanceSummary['staff'][number]>[]>(
+    () => [
+      {
+        key: 'staff',
+        header: 'Nhân viên',
+        cell: (s) => (
+          <div className="flex items-center gap-2.5">
+            <Avatar className="h-8 w-8">
+              {s.avatarUrl && <AvatarImage src={s.avatarUrl} alt={s.name} />}
+              <AvatarFallback className="bg-primary text-primary-foreground text-xs font-bold">
+                {s.name.charAt(0).toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+            <div>
+              <p className="font-semibold text-foreground">{s.name}</p>
+              {!s.isActive && <p className="text-[10px] text-muted-foreground">Đã khóa</p>}
+            </div>
+          </div>
+        ),
+      },
+      { key: 'cared', header: 'Khách CS', align: 'right', cell: (s) => s.caredCustomers },
+      {
+        key: 'ordered',
+        header: 'Ra đơn',
+        align: 'right',
+        cell: (s) => (
+          <span className="font-semibold text-emerald-600 dark:text-emerald-400">{s.orderedCustomers}</span>
+        ),
+      },
+      { key: 'rate', header: 'Tỷ lệ chốt', align: 'right', cell: (s) => `${s.conversionRate}%` },
+      {
+        key: 'orders',
+        header: 'Đơn',
+        align: 'right',
+        cell: (s) => (
+          <>
+            {s.orders}
+            {s.cancelledOrders > 0 && (
+              <span className="ml-1 text-[10px] text-muted-foreground">(-{s.cancelledOrders} hủy)</span>
+            )}
+          </>
+        ),
+      },
+      { key: 'revenue', header: 'Doanh thu', align: 'right', cell: (s) => formatVnd(s.revenue) },
+      { key: 'completed', header: 'Hoàn thành', align: 'right', cell: (s) => formatVnd(s.completedRevenue) },
+      {
+        key: 'commission',
+        header: 'Hoa hồng',
+        align: 'right',
+        cell: (s) => (
+          <span className="font-bold text-amber-600 dark:text-amber-400">
+            {formatVnd(calcCommission(s.completedRevenue, commissionRate))}
+          </span>
+        ),
+      },
+    ],
+    [commissionRate],
+  );
+
   if (isOwner === false) {
     return (
       <>
         <Topbar title="Hiệu suất nhân viên" />
-        <div className="flex-1 flex items-center justify-center p-6 bg-background">
-          <Card className="max-w-md w-full border-border text-center p-6">
-            <CardContent className="p-0 space-y-3">
-              <Award className="w-10 h-10 mx-auto text-muted-foreground" />
-              <p className="text-sm font-semibold text-foreground">Chỉ Chủ doanh nghiệp xem được trang này</p>
-              <Button size="sm" variant="outline" onClick={() => router.push('/dashboard')}>Về Tổng quan</Button>
-            </CardContent>
-          </Card>
-        </div>
+        <PageContainer className="flex items-center justify-center">
+          <EmptyState
+            icon={Award}
+            title="Chỉ Chủ doanh nghiệp xem được trang này"
+            action={
+              <Button size="sm" variant="outline" onClick={() => router.push('/dashboard')}>
+                Về Tổng quan
+              </Button>
+            }
+          />
+        </PageContainer>
       </>
     );
   }
@@ -158,29 +204,20 @@ export default function StaffPerformancePage(): React.JSX.Element {
   return (
     <>
       <Topbar title="Hiệu suất nhân viên" />
-      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-5 bg-background text-foreground">
-        <div className="text-[11px] sm:text-xs text-muted-foreground leading-relaxed bg-muted/40 p-3 rounded-xl border border-border">
+      <PageContainer>
+        <InfoBanner>
           Theo dõi nhân viên đang chăm sóc khách nào, khách đó có <strong>ra đơn</strong> hay không để tính công/hoa hồng.
           Đơn <strong>đã hủy</strong> không được tính. Hoa hồng tính trên doanh thu đơn <strong>hoàn thành</strong>.
-        </div>
+        </InfoBanner>
 
         {/* Bộ lọc thời gian */}
         <div className="flex flex-wrap items-end gap-3">
-          <div className="inline-flex rounded-xl border border-border bg-card p-1 gap-1">
-            {PRESETS.map((p) => (
-              <button
-                key={p.value}
-                type="button"
-                id={`preset-${p.value}`}
-                onClick={() => setPreset(p.value)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  preset === p.value ? 'bg-primary text-primary-foreground shadow-xs' : 'text-muted-foreground hover:bg-muted'
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedTabs<PerformancePreset>
+            aria-label="Khoảng thời gian"
+            items={PRESETS}
+            value={preset}
+            onChange={setPreset}
+          />
           {preset === 'custom' && (
             <div className="flex items-center gap-2">
               <Input type="date" value={startDate} max={endDate} onChange={(e) => setStartDate(e.target.value)} className="h-9 w-40 text-xs" />
@@ -215,98 +252,30 @@ export default function StaffPerformancePage(): React.JSX.Element {
         {customInvalid && <p className="text-xs text-destructive">Vui lòng chọn khoảng ngày hợp lệ (từ ngày ≤ đến ngày).</p>}
 
         {/* KPI */}
-        {loading && !data ? (
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-            {[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-[74px] rounded-xl" />)}
-          </div>
-        ) : (
-          data && (
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-              <KpiCard icon={Users} label="Khách đang chăm sóc" value={String(data.totals.caredCustomers)} />
-              <KpiCard icon={Target} label="Khách đã ra đơn" value={String(data.totals.orderedCustomers)} accent="text-emerald-600 bg-emerald-500/10" />
-              <KpiCard icon={ShoppingBag} label="Đơn tính công" value={String(data.totals.orders)} accent="text-sky-600 bg-sky-500/10" />
-              <KpiCard icon={TrendingUp} label="Tổng doanh thu" value={formatVnd(data.totals.revenue)} accent="text-violet-600 bg-violet-500/10" />
-              <KpiCard icon={Banknote} label={`Hoa hồng tạm tính (${commissionRate}%)`} value={formatVnd(totalCommission)} accent="text-amber-600 bg-amber-500/10" />
-            </div>
-          )
-        )}
+        <StatGrid cols={5}>
+          <StatCard loading={loading && !data} icon={Users} label="Khách đang chăm sóc" value={data?.totals.caredCustomers ?? 0} />
+          <StatCard loading={loading && !data} icon={Target} tone="emerald" label="Khách đã ra đơn" value={data?.totals.orderedCustomers ?? 0} />
+          <StatCard loading={loading && !data} icon={ShoppingBag} tone="blue" label="Đơn tính công" value={data?.totals.orders ?? 0} />
+          <StatCard loading={loading && !data} icon={TrendingUp} tone="violet" label="Tổng doanh thu" value={formatVnd(data?.totals.revenue ?? 0)} />
+          <StatCard loading={loading && !data} icon={Banknote} tone="amber" label={`Hoa hồng tạm tính (${commissionRate}%)`} value={formatVnd(totalCommission)} />
+        </StatGrid>
 
         {/* Bảng nhân viên */}
         {error ? (
-          <Card className="border-destructive/30 bg-destructive/5">
-            <CardContent className="p-4 flex items-center gap-2 text-sm text-destructive">
-              <AlertCircle className="w-4 h-4" /> {error}
-              <Button size="sm" variant="outline" className="ml-auto" onClick={() => void load()}>Thử lại</Button>
-            </CardContent>
-          </Card>
-        ) : loading && !data ? (
-          <Skeleton className="h-56 w-full rounded-xl" />
-        ) : data && data.staff.length === 0 ? (
-          <Card className="border-border p-12 text-center text-muted-foreground">
-            <CardContent className="p-0 space-y-2">
-              <Users className="w-8 h-8 mx-auto text-muted-foreground/60" />
-              <p className="text-sm font-semibold text-foreground">Chưa có nhân viên nào</p>
-            </CardContent>
-          </Card>
+          <ErrorState message={error} onRetry={() => void load()} />
         ) : (
-          data && (
-            <Card className="border-border bg-card overflow-hidden shadow-xs">
-              <div className={`overflow-x-auto transition-opacity ${loading ? 'opacity-60' : ''}`}>
-                <Table>
-                  <TableHeader>
-                    <TableRow className="border-b border-border">
-                      <TableHead className="text-xs font-semibold uppercase tracking-wider">Nhân viên</TableHead>
-                      <TableHead className="text-xs font-semibold uppercase tracking-wider text-right">Khách CS</TableHead>
-                      <TableHead className="text-xs font-semibold uppercase tracking-wider text-right">Ra đơn</TableHead>
-                      <TableHead className="text-xs font-semibold uppercase tracking-wider text-right">Tỷ lệ chốt</TableHead>
-                      <TableHead className="text-xs font-semibold uppercase tracking-wider text-right">Đơn</TableHead>
-                      <TableHead className="text-xs font-semibold uppercase tracking-wider text-right">Doanh thu</TableHead>
-                      <TableHead className="text-xs font-semibold uppercase tracking-wider text-right">Hoàn thành</TableHead>
-                      <TableHead className="text-xs font-semibold uppercase tracking-wider text-right pr-5">Hoa hồng</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {data.staff.map((s) => (
-                      <TableRow
-                        key={s.staffId}
-                        onClick={() => router.push(detailHref(s.staffId))}
-                        className="cursor-pointer hover:bg-muted/40"
-                      >
-                        <TableCell>
-                          <div className="flex items-center gap-2.5">
-                            <Avatar className="h-8 w-8">
-                              {s.avatarUrl && <AvatarImage src={s.avatarUrl} alt={s.name} />}
-                              <AvatarFallback className="bg-primary text-primary-foreground text-xs font-bold">
-                                {s.name.charAt(0).toUpperCase()}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div>
-                              <p className="text-xs font-semibold text-foreground">{s.name}</p>
-                              {!s.isActive && <p className="text-[10px] text-muted-foreground">Đã khóa</p>}
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right text-xs">{s.caredCustomers}</TableCell>
-                        <TableCell className="text-right text-xs font-semibold text-emerald-600 dark:text-emerald-400">{s.orderedCustomers}</TableCell>
-                        <TableCell className="text-right text-xs">{s.conversionRate}%</TableCell>
-                        <TableCell className="text-right text-xs">
-                          {s.orders}
-                          {s.cancelledOrders > 0 && <span className="ml-1 text-[10px] text-muted-foreground">(-{s.cancelledOrders} hủy)</span>}
-                        </TableCell>
-                        <TableCell className="text-right text-xs">{formatVnd(s.revenue)}</TableCell>
-                        <TableCell className="text-right text-xs">{formatVnd(s.completedRevenue)}</TableCell>
-                        <TableCell className="text-right text-xs font-bold text-amber-600 dark:text-amber-400 pr-5">
-                          {formatVnd(calcCommission(s.completedRevenue, commissionRate))}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            </Card>
-          )
+          <div className={loading && data ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
+            <DataTable
+              columns={columns}
+              rows={data?.staff ?? []}
+              rowKey={(s) => s.staffId}
+              loading={loading && !data}
+              onRowClick={(s) => router.push(detailHref(s.staffId))}
+              empty={<EmptyState bare icon={Users} title="Chưa có nhân viên nào" />}
+            />
+          </div>
         )}
-      </div>
+      </PageContainer>
     </>
   );
 }

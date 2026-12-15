@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Topbar from '@/components/layout/Topbar';
+import { PageContainer } from '@/components/shared';
 import { AuthService, UserProfile } from '@/services/auth.service';
 import type { UserSession } from '@/services/auth.service';
 import { ProfileAccountActions } from '@/components/profile/ProfileAccountActions';
@@ -221,14 +222,14 @@ export default function ProfilePage() {
     return (
       <>
         <Topbar title="Thông tin cá nhân" />
-        <div className="flex flex-1 items-center justify-center bg-background">
+        <PageContainer className="flex items-center justify-center">
           <div className="flex items-center gap-2.5 rounded-2xl border border-border/60 bg-card p-6 shadow-sm">
             <Loader2 className="h-5 w-5 animate-spin text-primary" />
             <span className="text-sm font-semibold text-foreground">
               Đang tải dữ liệu hồ sơ...
             </span>
           </div>
-        </div>
+        </PageContainer>
       </>
     );
   }
@@ -237,7 +238,7 @@ export default function ProfilePage() {
     <>
       <Topbar title="Thông tin cá nhân" />
 
-      <div className="flex-1 overflow-y-auto bg-slate-50/50 dark:bg-slate-950/50 p-4 transition-colors duration-200 sm:p-6 lg:p-8">
+      <PageContainer>
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
           {/* ═══════════════════════════════════════════════════════════════ */}
           {/* ── 1. HERO PROFILE CARD (Executive Banner Style) ──             */}
@@ -344,7 +345,7 @@ export default function ProfilePage() {
             onRevokeAllOtherSessions={handleRevokeAllOtherSessions}
           />
         </div>
-      </div>
+      </PageContainer>
     </>
   );
 }

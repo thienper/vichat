@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Topbar from '@/components/layout/Topbar';
+import { PageContainer, SegmentedTabs } from '@/components/shared';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -106,7 +107,7 @@ export default function InstallAppPage() {
     <>
       <Topbar title="Tải ứng dụng" />
 
-      <div className="flex-1 overflow-y-auto bg-slate-50/50 dark:bg-slate-950/50 p-4 sm:p-6 lg:p-8">
+      <PageContainer>
         <div className="mx-auto w-full max-w-3xl space-y-6">
           {/* Main App Card */}
           <Card className="rounded-3xl border border-border/80 bg-card shadow-sm overflow-hidden">
@@ -221,37 +222,18 @@ export default function InstallAppPage() {
           {/* Clean Step-by-Step Installation Guide */}
           <Card className="rounded-2xl border border-border/80 bg-card shadow-sm overflow-hidden">
             {/* Platform Filter */}
-            <div className="flex border-b border-border/60 bg-muted/20 px-4 pt-3 gap-2">
-              <button
-                onClick={() => setPlatform('ios')}
-                className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${platform === 'ios'
-                    ? 'border-primary text-primary'
-                    : 'border-transparent text-muted-foreground hover:text-foreground'
-                  }`}
-              >
-                <Apple className="w-3.5 h-3.5" />
-                iPhone / iPad
-              </button>
-              <button
-                onClick={() => setPlatform('android')}
-                className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${platform === 'android'
-                    ? 'border-primary text-primary'
-                    : 'border-transparent text-muted-foreground hover:text-foreground'
-                  }`}
-              >
-                <Smartphone className="w-3.5 h-3.5" />
-                Android
-              </button>
-              <button
-                onClick={() => setPlatform('desktop')}
-                className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${platform === 'desktop'
-                    ? 'border-primary text-primary'
-                    : 'border-transparent text-muted-foreground hover:text-foreground'
-                  }`}
-              >
-                <Monitor className="w-3.5 h-3.5" />
-                Máy tính (PC/Mac)
-              </button>
+            <div className="border-b border-border/60 bg-muted/20 px-4 py-3">
+              <SegmentedTabs
+                size="sm"
+                aria-label="Nền tảng"
+                value={platform}
+                onChange={setPlatform}
+                items={[
+                  { value: 'ios', label: 'iPhone / iPad', icon: Apple },
+                  { value: 'android', label: 'Android', icon: Smartphone },
+                  { value: 'desktop', label: 'Máy tính (PC/Mac)', icon: Monitor },
+                ]}
+              />
             </div>
 
             <CardContent className="p-6">
@@ -339,7 +321,7 @@ export default function InstallAppPage() {
             </CardContent>
           </Card>
         </div>
-      </div>
+      </PageContainer>
     </>
   );
 }

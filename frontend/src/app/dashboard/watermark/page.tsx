@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Topbar from '@/components/layout/Topbar';
+import { PageContainer } from '@/components/shared';
 import toast from 'react-hot-toast';
 import { WatermarkService, WatermarkItem, IndustryWatermarkTemplate } from '@/services/watermark.service';
 import {
@@ -305,7 +306,7 @@ export default function WatermarkPage() {
   return (
     <>
       <Topbar title="Watermark (đóng dấu ảnh)" />
-      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
+      <PageContainer className="select-none">
         {/* Top Control Bar */}
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
@@ -478,7 +479,7 @@ export default function WatermarkPage() {
             </Card>
           ))}
         </div>
-      </div>
+      </PageContainer>
 
       {/* Modal: Create / Edit Watermark */}
       <Dialog open={isCreateModalOpen} onOpenChange={setIsCreateModalOpen}>

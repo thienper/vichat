@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Topbar from '@/components/layout/Topbar';
+import { PageContainer, DataTable, EmptyState, type DataTableColumn } from '@/components/shared';
 import toast from 'react-hot-toast';
 import {
   PaymentService,
@@ -18,18 +19,9 @@ import {
   Check, Shield, Sparkles, Crown, Loader2, RefreshCw,
   QrCode, X, Clock, Calendar, ArrowRight,
 } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from '@/components/ui/table';
 
 const STATUS_BADGE: Record<string, { className: string; label: string }> = {
   paid: {
@@ -304,17 +296,154 @@ function PaymentSettingsContent(): React.ReactElement {
         ? 'Gói cước đã hết hạn sử dụng — vui lòng mua gói mới'
         : (subscription?.description || 'Trải nghiệm cá nhân');
 
+  const invoiceColumns: DataTableColumn<(typeof invoices)[number]>[] = [
+    {
+      key: 'code',
+      header: 'Mã đơn',
+      className: 'font-mono font-extrabold text-primary text-xs',
+      cell: (inv) => {
+        return (
+          <>
+        {inv.orderCode}
+                          
+          </>
+        );
+      },
+    },
+    {
+      key: 'plan',
+      header: 'Gói',
+      className: 'font-semibold text-foreground text-xs',
+      cell: (inv) => {
+        return (
+          <>
+        {PLAN_LABELS[inv.planName] || inv.planName}
+                          
+          </>
+        );
+      },
+    },
+    {
+      key: 'months',
+      header: 'Thời hạn',
+      className: 'font-medium text-foreground text-xs',
+      cell: (inv) => {
+        return (
+          <>
+        {inv.months || 1} tháng
+                          
+          </>
+        );
+      },
+    },
+    {
+      key: 'amount',
+      header: 'Số tiền',
+      className: 'font-bold text-foreground font-mono text-xs',
+      cell: (inv) => {
+        return (
+          <>
+        {inv.amount.toLocaleString('vi-VN')}đ
+                          
+          </>
+        );
+      },
+    },
+    {
+      key: 'date',
+      header: 'Ngày tạo',
+      className: 'text-muted-foreground font-mono text-xs',
+      cell: (inv) => {
+        return (
+          <>
+        {inv.date}
+                          
+          </>
+        );
+      },
+    },
+    {
+      key: 'status',
+      header: 'Trạng thái',
+      className: 'text-xs',
+      cell: (inv) => {
+        const badge = STATUS_BADGE[inv.status] || STATUS_BADGE.pending;
+        return (
+          <>
+        <Badge variant="outline" className={`${badge.className} text-[10px] px-2.5 py-0.5 rounded-lg`}>
+          {badge.label}
+        </Badge>
+                          
+          </>
+        );
+      },
+    },
+    {
+      key: 'actions',
+      header: 'Thao tác',
+      align: 'right',
+      className: 'text-xs',
+      cell: (inv) => {
+        const isPending = inv.status === 'pending';
+        const isExpired = inv.isExpired;
+        return (
+          <>
+        {isPending && !isExpired && (
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              size="sm"
+              variant="default"
+              onClick={() => handleResumeOrder(inv)}
+              disabled={actionLoadingId === inv.id}
+              className="h-8 px-3 text-xs font-bold gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
+            >
+              {actionLoadingId === inv.id ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <QrCode className="w-3.5 h-3.5" />
+              )}
+              Quét mã
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => handleCancelPendingOrder(inv.id)}
+              disabled={actionLoadingId === inv.id}
+              className="h-8 px-2.5 text-xs text-muted-foreground hover:text-red-500 hover:border-red-500/40 rounded-xl"
+            >
+              <X className="w-3.5 h-3.5" /> Hủy
+            </Button>
+          </div>
+        )}
+        {inv.status === 'paid' && (
+          <span className="text-xs text-emerald-600 dark:text-emerald-400 font-bold flex items-center justify-end gap-1">
+            <CheckCircle2 className="w-4 h-4" /> Hoàn tất
+          </span>
+        )}
+        {inv.status === 'cancelled' && (
+          <span className="text-xs text-muted-foreground font-medium">Đã hủy</span>
+        )}
+        {inv.status === 'expired' && (
+          <span className="text-xs text-red-500 font-medium">Hết hạn</span>
+        )}
+                          
+          </>
+        );
+      },
+    },
+  ];
+
   if (loading) {
     return (
       <>
         <Topbar title="Gói của tôi" />
-        <div className="flex-1 overflow-y-auto p-6 space-y-6 select-none">
+        <PageContainer className="select-none">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <Skeleton className="lg:col-span-7 h-64 rounded-3xl" />
             <Skeleton className="lg:col-span-5 h-64 rounded-3xl" />
           </div>
           <Skeleton className="h-64 rounded-3xl" />
-        </div>
+        </PageContainer>
       </>
     );
   }
@@ -322,7 +451,7 @@ function PaymentSettingsContent(): React.ReactElement {
   return (
     <>
       <Topbar title="Gói của tôi" />
-      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
+      <PageContainer className="select-none">
 
         {/* ================= KHỐI 1: CẢNH BÁO ĐƠN PENDING (NẾU CÓ) ================= */}
         {activePendingOrder && (
@@ -635,114 +764,22 @@ function PaymentSettingsContent(): React.ReactElement {
         </div>
 
         {/* ================= KHỐI 4: LỊCH SỬ THANH TOÁN & HÓA ĐƠN ================= */}
-        <Card className="border border-border/80 bg-card rounded-3xl shadow-xs overflow-hidden">
-          <CardHeader className="pb-4 border-b border-border/60 bg-muted/20 flex flex-row items-center justify-between">
-            <CardTitle className="text-sm font-extrabold flex items-center gap-2 text-foreground">
-              <CreditCard className="w-4 h-4 text-primary" /> Lịch sử thanh toán &amp; Hóa đơn
-            </CardTitle>
-            <Badge variant="outline" className="text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-lg">
-              {invoices.length} giao dịch
-            </Badge>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow className="border-b border-border/60 bg-muted/30">
-                    <TableHead className="text-xs font-bold uppercase px-5 py-3.5">Mã đơn</TableHead>
-                    <TableHead className="text-xs font-bold uppercase px-4 py-3.5">Gói</TableHead>
-                    <TableHead className="text-xs font-bold uppercase px-4 py-3.5">Thời hạn</TableHead>
-                    <TableHead className="text-xs font-bold uppercase px-4 py-3.5">Số tiền</TableHead>
-                    <TableHead className="text-xs font-bold uppercase px-4 py-3.5">Ngày tạo</TableHead>
-                    <TableHead className="text-xs font-bold uppercase px-4 py-3.5">Trạng thái</TableHead>
-                    <TableHead className="text-xs font-bold uppercase px-5 py-3.5 text-right">Thao tác</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {invoices.length > 0 ? (
-                    invoices.map((inv) => {
-                      const badge = STATUS_BADGE[inv.status] || STATUS_BADGE.pending;
-                      const isPending = inv.status === 'pending';
-                      const isExpired = inv.isExpired;
-
-                      return (
-                        <TableRow key={inv.id} className="hover:bg-muted/30 text-xs transition-colors">
-                          <TableCell className="px-5 py-3.5 font-mono font-extrabold text-primary">
-                            {inv.orderCode}
-                          </TableCell>
-                          <TableCell className="px-4 py-3.5 font-semibold text-foreground">
-                            {PLAN_LABELS[inv.planName] || inv.planName}
-                          </TableCell>
-                          <TableCell className="px-4 py-3.5 font-medium text-foreground">
-                            {inv.months || 1} tháng
-                          </TableCell>
-                          <TableCell className="px-4 py-3.5 font-bold text-foreground font-mono">
-                            {inv.amount.toLocaleString('vi-VN')}đ
-                          </TableCell>
-                          <TableCell className="px-4 py-3.5 text-muted-foreground font-mono">
-                            {inv.date}
-                          </TableCell>
-                          <TableCell className="px-4 py-3.5">
-                            <Badge variant="outline" className={`${badge.className} text-[10px] px-2.5 py-0.5 rounded-lg`}>
-                              {badge.label}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="px-5 py-3.5 text-right">
-                            {isPending && !isExpired && (
-                              <div className="flex items-center justify-end gap-2">
-                                <Button
-                                  size="sm"
-                                  variant="default"
-                                  onClick={() => handleResumeOrder(inv)}
-                                  disabled={actionLoadingId === inv.id}
-                                  className="h-8 px-3 text-xs font-bold gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
-                                >
-                                  {actionLoadingId === inv.id ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  ) : (
-                                    <QrCode className="w-3.5 h-3.5" />
-                                  )}
-                                  Quét mã
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => handleCancelPendingOrder(inv.id)}
-                                  disabled={actionLoadingId === inv.id}
-                                  className="h-8 px-2.5 text-xs text-muted-foreground hover:text-red-500 hover:border-red-500/40 rounded-xl"
-                                >
-                                  <X className="w-3.5 h-3.5" /> Hủy
-                                </Button>
-                              </div>
-                            )}
-                            {inv.status === 'paid' && (
-                              <span className="text-xs text-emerald-600 dark:text-emerald-400 font-bold flex items-center justify-end gap-1">
-                                <CheckCircle2 className="w-4 h-4" /> Hoàn tất
-                              </span>
-                            )}
-                            {inv.status === 'cancelled' && (
-                              <span className="text-xs text-muted-foreground font-medium">Đã hủy</span>
-                            )}
-                            {inv.status === 'expired' && (
-                              <span className="text-xs text-red-500 font-medium">Hết hạn</span>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
-                  ) : (
-                    <TableRow>
-                      <TableCell colSpan={7} className="py-12 text-center text-xs text-muted-foreground">
-                        Chưa có lịch sử hóa đơn nào.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+        <DataTable
+          title={
+            <>
+              Lịch sử thanh toán &amp; Hóa đơn
+              <Badge variant="outline" className="ml-auto text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-lg">
+                {invoices.length} giao dịch
+              </Badge>
+            </>
+          }
+          icon={CreditCard}
+          columns={invoiceColumns}
+          rows={invoices}
+          rowKey={(inv) => inv.id}
+          empty={<EmptyState bare title="Chưa có lịch sử hóa đơn nào." />}
+        />
+      </PageContainer>
 
       {/* QR Payment Modal */}
       <PaymentQrModal

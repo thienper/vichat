@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Topbar from '@/components/layout/Topbar';
+import { PageContainer, SegmentedTabs } from '@/components/shared';
 import toast from 'react-hot-toast';
 import ConfirmModal from '@/components/common/ConfirmModal';
 import {
@@ -760,43 +761,35 @@ export default function ChannelsPage() {
               : 'Tài khoản kênh kết nối'
         }
       />
-      <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-5 select-none bg-slate-50/50 dark:bg-transparent">
+      <PageContainer className="select-none">
 
         {/* ================= MAIN NAVIGATION TABS ================= */}
-        <div className="flex items-center gap-2 p-1.5 bg-slate-100/90 dark:bg-slate-800/80 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 w-fit overflow-x-auto scrollbar-none max-w-full shadow-2xs">
-          <button
-            onClick={() => setMainTab('channels')}
-            className={`px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${mainTab === 'channels'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm border border-slate-200/80 dark:border-slate-700'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-700/50'
-              }`}
-          >
-            <Users className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-            <span>Danh sách kênh ({channels.length})</span>
-          </button>
-
-          <button
-            onClick={() => setMainTab('facebook')}
-            className={`px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${mainTab === 'facebook'
-                ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 shadow-sm border border-slate-200/80 dark:border-slate-700'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-700/50'
-              }`}
-          >
-            <PlatformLogo platform="facebook" size="xs" />
-            <span>Cấu hình Facebook Meta</span>
-          </button>
-
-          <button
-            onClick={() => setMainTab('instagram')}
-            className={`px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${mainTab === 'instagram'
-                ? 'bg-white dark:bg-slate-900 text-pink-700 dark:text-pink-400 shadow-sm border border-slate-200/80 dark:border-slate-700'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-700/50'
-              }`}
-          >
-            <PlatformLogo platform="instagram" size="xs" />
-            <span>Cấu hình Instagram ({igChannelsList.length})</span>
-          </button>
-        </div>
+        <SegmentedTabs
+          aria-label="Cấu hình kênh"
+          value={mainTab}
+          onChange={setMainTab}
+          items={[
+            { value: 'channels', label: `Danh sách kênh (${channels.length})`, icon: Users },
+            {
+              value: 'facebook',
+              label: (
+                <span className="inline-flex items-center gap-1.5">
+                  <PlatformLogo platform="facebook" size="xs" />
+                  Cấu hình Facebook Meta
+                </span>
+              ),
+            },
+            {
+              value: 'instagram',
+              label: (
+                <span className="inline-flex items-center gap-1.5">
+                  <PlatformLogo platform="instagram" size="xs" />
+                  {`Cấu hình Instagram (${igChannelsList.length})`}
+                </span>
+              ),
+            },
+          ]}
+        />
 
         {/* ================= MAIN TAB 1: DANH SÁCH TÀI KHOẢN KÊNH ================= */}
         {mainTab === 'channels' && (
@@ -1834,7 +1827,7 @@ export default function ChannelsPage() {
             )}
           </div>
         )}
-      </div>
+      </PageContainer>
 
       {/* ================= MODAL: LIÊN KẾT FACEBOOK (OAUTH) ================= */}
       {isFbConnectModalOpen && (

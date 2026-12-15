@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Topbar from '@/components/layout/Topbar';
+import { PageContainer, InfoBanner } from '@/components/shared';
 import toast from 'react-hot-toast';
 import { SlaService, SlaConfig } from '@/services/sla.service';
 import {
@@ -90,40 +91,34 @@ export default function SlaSettingsPage() {
   return (
     <>
       <Topbar title="SLA phản hồi" />
-      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
-        
+      <PageContainer className="select-none">
         {/* Info Banner */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-xl border border-border bg-muted/40">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-              <Timer className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-foreground">
-                Quản lý Tiêu chuẩn Thời gian Phản hồi Khách hàng (SLA)
-              </p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
-                Tính từ lúc 1 hội thoại được <strong>gán</strong> cho nhân viên tới lúc họ gửi tin nhắn đầu tiên. Quá ngưỡng mà chưa trả lời, hệ thống sẽ cảnh báo cho Quản lý / Chủ doanh nghiệp.
-              </p>
-            </div>
-          </div>
-          <Badge
-            variant="outline"
-            className={`text-xs px-3 py-1 font-semibold whitespace-nowrap shrink-0 ${
-              enabled
-                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                : 'border-slate-500/30 bg-slate-500/10 text-muted-foreground'
-            }`}
-          >
-            {enabled ? '● Đang giám sát SLA' : '○ Đang tắt giám sát'}
-          </Badge>
-        </div>
+        <InfoBanner
+          icon={Timer}
+          title="Quản lý Tiêu chuẩn Thời gian Phản hồi Khách hàng (SLA)"
+          action={
+            <Badge
+              variant="outline"
+              className={`text-xs px-3 py-1 font-semibold whitespace-nowrap ${
+                enabled
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                  : 'border-slate-500/30 bg-slate-500/10 text-muted-foreground'
+              }`}
+            >
+              {enabled ? '● Đang giám sát SLA' : '○ Đang tắt giám sát'}
+            </Badge>
+          }
+        >
+          Tính từ lúc 1 hội thoại được <strong>gán</strong> cho nhân viên tới lúc họ gửi tin nhắn đầu tiên. Quá ngưỡng mà chưa trả lời, hệ thống sẽ cảnh báo cho Quản lý / Chủ doanh nghiệp.
+        </InfoBanner>
 
         {!canEdit && (
-          <div className="flex items-center gap-2 text-xs text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-xl p-3.5">
-            <Info className="w-4 h-4 shrink-0" />
+          <InfoBanner
+            icon={Info}
+            className="border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+          >
             Chỉ Chủ doanh nghiệp (OrgAdmin) mới chỉnh được cấu hình này — bạn đang xem ở chế độ chỉ đọc.
-          </div>
+          </InfoBanner>
         )}
 
         {/* 2-Column Responsive Layout */}
@@ -378,7 +373,7 @@ export default function SlaSettingsPage() {
 
         </div>
 
-      </div>
+      </PageContainer>
     </>
   );
 }

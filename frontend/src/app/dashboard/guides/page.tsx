@@ -3,16 +3,47 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Topbar from '@/components/layout/Topbar';
+import { PageContainer, SearchInput, EmptyState } from '@/components/shared';
 import {
-  Award, Bell, BarChart3, Bot, BookOpen, ChevronDown, ChevronLeft, ChevronRight,
-  ExternalLink, HelpCircle, Inbox, Layers, LayoutDashboard, Lightbulb, Link2, LogIn,
-  Package, Phone, Rocket, Search, Send, ShieldAlert, ShoppingBag, Sparkles, Tag, Target,
-  Timer, Trash2, Users, UserCog, Wrench, X, Zap, ClipboardList, LifeBuoy, TriangleAlert,
+  Award,
+  Bell,
+  BarChart3,
+  Bot,
+  BookOpen,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  HelpCircle,
+  Inbox,
+  Layers,
+  LayoutDashboard,
+  Lightbulb,
+  Link2,
+  LogIn,
+  Package,
+  Phone,
+  Rocket,
+  Search,
+  Send,
+  ShieldAlert,
+  ShoppingBag,
+  Sparkles,
+  Tag,
+  Target,
+  Timer,
+  Trash2,
+  Users,
+  UserCog,
+  Wrench,
+  Zap,
+  ClipboardList,
+  LifeBuoy,
+  TriangleAlert,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { AuthService, USER_PROFILE_UPDATED_EVENT, type UserProfile } from '@/services/auth.service';
 import {
   CHANGELOG,
@@ -309,28 +340,15 @@ export default function UserGuidePage(): React.JSX.Element {
         </aside>
 
         {/* Nội dung */}
-        <main id="guide-main" className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-5">
-          <div className="relative w-full">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              id="guide-search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Tìm hướng dẫn: ví dụ “kết nối zalo”, “hoa hồng”, “tạo đơn”..."
-              className="h-10 pl-9 pr-9 text-sm"
-              aria-label="Tìm kiếm hướng dẫn"
-            />
-            {searching && (
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                aria-label="Xóa tìm kiếm"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
+        <PageContainer id="guide-main">
+          <SearchInput
+            id="guide-search"
+            value={query}
+            onChange={setQuery}
+            placeholder="Tìm hướng dẫn: ví dụ “kết nối zalo”, “hoa hồng”, “tạo đơn”..."
+            aria-label="Tìm kiếm hướng dẫn"
+            className="sm:w-full md:w-full"
+          />
 
           {searching ? (
             <div className="space-y-4 w-full">
@@ -338,12 +356,12 @@ export default function UserGuidePage(): React.JSX.Element {
                 {articleHits.length + faqHits.length} kết quả cho “{query.trim()}”
               </p>
               {articleHits.length + faqHits.length === 0 && (
-                <Card className="border-border p-10 text-center space-y-2">
-                  <Search className="w-8 h-8 mx-auto text-muted-foreground/60" />
-                  <p className="text-sm font-semibold text-foreground">Không tìm thấy nội dung phù hợp</p>
-                  <p className="text-xs text-muted-foreground">Thử từ khóa khác, hoặc tạo ticket để được hỗ trợ trực tiếp.</p>
-                  <Link href="/dashboard/tickets"><Button size="sm" variant="outline" className="mt-1">Tạo ticket hỗ trợ</Button></Link>
-                </Card>
+                <EmptyState
+                  icon={Search}
+                  title="Không tìm thấy nội dung phù hợp"
+                  description="Thử từ khóa khác, hoặc tạo ticket để được hỗ trợ trực tiếp."
+                  action={<Link href="/dashboard/tickets"><Button size="sm" variant="outline">Tạo ticket hỗ trợ</Button></Link>}
+                />
               )}
               {articleHits.map((a) => {
                 const Icon = ICONS[a.icon];
@@ -443,7 +461,7 @@ export default function UserGuidePage(): React.JSX.Element {
               onNavigate={go}
             />
           ) : null}
-        </main>
+        </PageContainer>
       </div>
     </>
   );

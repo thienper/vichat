@@ -3,7 +3,14 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Topbar from '@/components/layout/Topbar';
 import {
-  MessageSquare, Send, Clock, Zap, Search, Crown, Users, Store, Loader2,
+  MessageSquare,
+  Send,
+  Clock,
+  Zap,
+  Search,
+  Crown,
+  Users,
+  Store,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -11,15 +18,16 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from '@/components/ui/table';
 import { ReportService, PerformanceReportData } from '@/services/report.service';
+import {
+  PageContainer,
+  SegmentedTabs,
+  StatCard,
+  StatGrid,
+  DataTable,
+  EmptyState,
+  type DataTableColumn,
+} from '@/components/shared';
 import DashboardFooter from '@/components/layout/DashboardFooter';
 
 function BarChart({ data }: { data: { label: string; value: number; percent: number; color: string }[] }) {
@@ -110,11 +118,85 @@ export default function ReportsPage() {
   const unrepliedData = data?.unrepliedBreakdown || [];
   const responseSpeedData = data?.responseSpeedData || [];
 
+  const kpiPlaceholders = [
+    { value: '', label: 'Tin khách gửi đến', Icon: MessageSquare },
+    { value: '', label: 'Tin đã gửi', Icon: Send },
+    { value: '', label: 'KH chưa phản hồi', Icon: Clock },
+    { value: '', label: 'Tốc độ phản hồi (T.B)', Icon: Zap },
+  ];
+
+  const staffColumns: DataTableColumn<PerformanceReportData['staffPerformance'][number]>[] = [
+    {
+      key: 'name',
+      header: 'Nhân viên',
+      className: 'whitespace-nowrap',
+      cell: (s) => (
+        <div className="flex items-center gap-2.5">
+          {s.crown && <Crown className="w-4 h-4 text-amber-500 shrink-0" />}
+          <Avatar className="h-7 w-7">
+            {s.avatarUrl && <AvatarImage src={s.avatarUrl} alt={s.name} />}
+            <AvatarFallback className="bg-primary text-primary-foreground text-xs font-bold">
+              {s.avatar}
+            </AvatarFallback>
+          </Avatar>
+          <div>
+            <span className="font-semibold text-xs text-foreground block normal-case tracking-normal">{s.name}</span>
+            <span className="text-[10px] text-muted-foreground font-mono">@{s.username}</span>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'role',
+      header: 'Vai trò',
+      className: 'whitespace-nowrap text-xs',
+      cell: (s) => (
+        <Badge variant="outline" className="text-[10px] uppercase font-semibold">
+          {s.role}
+        </Badge>
+      ),
+    },
+    { key: 'sent', header: 'Tin gửi tay', className: 'whitespace-nowrap text-xs font-medium', cell: (s) => s.sentManual },
+    { key: 'speed', header: 'Tốc độ phản hồi', className: 'whitespace-nowrap text-xs', cell: (s) => s.responseTime },
+    { key: 'assigned', header: 'Hội thoại được giao', className: 'whitespace-nowrap text-xs font-semibold text-primary', cell: (s) => s.assigned },
+  ];
+
+  const channelColumns: DataTableColumn<PerformanceReportData['channelFeedback'][number]>[] = [
+    {
+      key: 'name',
+      header: 'Tài khoản kênh',
+      className: 'whitespace-nowrap',
+      cell: (ch) => (
+        <div className="flex items-center gap-2.5">
+          <Avatar className="h-7 w-7">
+            {ch.avatarUrl && <AvatarImage src={ch.avatarUrl} alt={ch.name} />}
+            <AvatarFallback className="bg-primary/20 text-primary text-xs font-bold">
+              {ch.avatar}
+            </AvatarFallback>
+          </Avatar>
+          <span className="font-semibold text-xs text-foreground">{ch.name}</span>
+        </div>
+      ),
+    },
+    {
+      key: 'platform',
+      header: 'Nền tảng',
+      className: 'whitespace-nowrap text-xs',
+      cell: (ch) => (
+        <Badge variant="outline" className="text-[10px] uppercase font-semibold">
+          {ch.platform}
+        </Badge>
+      ),
+    },
+    { key: 'sent', header: 'Tin đã gửi', className: 'whitespace-nowrap text-xs', cell: (ch) => ch.sentManual },
+    { key: 'unreplied', header: 'KH chưa phản hồi', className: 'whitespace-nowrap text-xs font-semibold text-destructive', cell: (ch) => ch.unreplied },
+    { key: 'speed', header: 'Tốc độ phản hồi', className: 'whitespace-nowrap text-xs', cell: (ch) => ch.responseTime },
+  ];
+
   return (
     <>
       <Topbar title="Báo cáo hiệu suất" />
-      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
-        
+      <PageContainer className="select-none">
         {/* Header Filters */}
         <div className="flex items-center justify-between flex-wrap gap-3 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
@@ -146,184 +228,55 @@ export default function ReportsPage() {
               </Button>
             </div>
 
-            <div className="flex rounded-md border border-border overflow-hidden w-full sm:w-auto justify-center sm:justify-start">
-              {['7', '30', '90'].map((d) => (
-                <button
-                  key={d}
-                  onClick={() => {
-                    setDateRange(d);
-                    setStartDate('');
-                    setEndDate('');
-                  }}
-                  className={`flex-1 sm:flex-none px-3 py-1 text-xs font-medium border-r border-border last:border-r-0 transition cursor-pointer ${
-                    dateRange === d && !startDate && !endDate
-                      ? 'bg-primary text-primary-foreground font-semibold'
-                      : 'bg-card text-muted-foreground hover:bg-muted'
-                  }`}
-                >
-                  {d} ngày
-                </button>
-              ))}
-            </div>
+            <SegmentedTabs
+              size="sm"
+              aria-label="Khoảng thời gian"
+              value={!startDate && !endDate ? dateRange : ''}
+              onChange={(d) => {
+                setDateRange(d);
+                setStartDate('');
+                setEndDate('');
+              }}
+              items={['7', '30', '90'].map((d) => ({ value: d, label: `${d} ngày` }))}
+            />
           </div>
         </div>
 
         {/* 4 Metric Cards Grid */}
-        {loading ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Card key={i} className="border-border p-3 sm:p-4">
-                <Skeleton className="h-16 w-full" />
-              </Card>
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-            {kpiCards.map((kpi, idx) => (
-              <Card key={idx} className="border-border bg-card shadow-xs hover:border-muted-foreground/30 transition-all">
-                <CardContent className="p-3 sm:p-4 space-y-1 sm:space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">{kpi.value}</span>
-                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-md bg-muted flex items-center justify-center text-muted-foreground">
-                      <kpi.Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                    </div>
-                  </div>
-                  <span className="text-xs font-medium text-muted-foreground block truncate">{kpi.label}</span>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        )}
+        <StatGrid cols={4}>
+          {(kpiCards.length > 0 ? kpiCards : kpiPlaceholders).map((kpi) => (
+            <StatCard
+              key={kpi.label}
+              label={kpi.label}
+              value={kpi.value}
+              icon={kpi.Icon}
+              tone="slate"
+              loading={loading}
+            />
+          ))}
+        </StatGrid>
 
         {/* Staff Performance */}
-        <Card className="border-border bg-card shadow-xs">
-          <CardHeader className="pb-3 border-b border-border">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2 text-foreground">
-              <Users className="w-4 h-4 text-primary" /> Hiệu suất theo nhân viên (Dữ liệu thực tế)
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow className="border-b border-border bg-muted/40">
-                    {['Nhân viên', 'Vai trò', 'Tin gửi tay', 'Tốc độ phản hồi', 'Hội thoại được giao'].map((h) => (
-                      <TableHead key={h} className="text-xs font-semibold uppercase tracking-wide whitespace-nowrap">
-                        {h}
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {loading ? (
-                    <TableRow>
-                      <TableCell colSpan={5} className="text-center py-8">
-                        <Loader2 className="w-5 h-5 animate-spin mx-auto text-muted-foreground" />
-                      </TableCell>
-                    </TableRow>
-                  ) : staffPerformance.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={5} className="text-center py-8 text-xs text-muted-foreground">
-                        Chưa có nhân viên nào trong doanh nghiệp.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    staffPerformance.map((s) => (
-                      <TableRow key={s.id} className="hover:bg-muted/40">
-                        <TableCell>
-                          <div className="flex items-center gap-2.5">
-                            {s.crown && <Crown className="w-4 h-4 text-amber-500 shrink-0" />}
-                            <Avatar className="h-7 w-7">
-                              {s.avatarUrl && <AvatarImage src={s.avatarUrl} alt={s.name} />}
-                              <AvatarFallback className="bg-primary text-primary-foreground text-xs font-bold">
-                                {s.avatar}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div>
-                              <span className="font-semibold text-xs text-foreground block">{s.name}</span>
-                              <span className="text-[10px] text-muted-foreground font-mono">@{s.username}</span>
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-xs">
-                          <Badge variant="outline" className="text-[10px] uppercase font-semibold">
-                            {s.role}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-xs font-medium">{s.sentManual}</TableCell>
-                        <TableCell className="text-xs">{s.responseTime}</TableCell>
-                        <TableCell className="text-xs font-semibold text-primary">{s.assigned}</TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
+        <DataTable
+          title="Hiệu suất theo nhân viên (Dữ liệu thực tế)"
+          icon={Users}
+          columns={staffColumns}
+          rows={staffPerformance}
+          rowKey={(s) => String(s.id)}
+          loading={loading}
+          empty={<EmptyState bare title="Chưa có nhân viên nào trong doanh nghiệp." />}
+        />
 
         {/* Channel Feedback */}
-        <Card className="border-border bg-card shadow-xs">
-          <CardHeader className="pb-3 border-b border-border">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2 text-foreground">
-              <MessageSquare className="w-4 h-4 text-primary" /> Phản hồi theo tài khoản kênh
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow className="border-b border-border bg-muted/40">
-                    {['Tài khoản kênh', 'Nền tảng', 'Tin đã gửi', 'KH chưa phản hồi', 'Tốc độ phản hồi'].map((h) => (
-                      <TableHead key={h} className="text-xs font-semibold uppercase tracking-wide whitespace-nowrap">
-                        {h}
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {loading ? (
-                    <TableRow>
-                      <TableCell colSpan={5} className="text-center py-8">
-                        <Loader2 className="w-5 h-5 animate-spin mx-auto text-muted-foreground" />
-                      </TableCell>
-                    </TableRow>
-                  ) : channelFeedback.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={5} className="text-center py-8 text-xs text-muted-foreground">
-                        Chưa có kênh nào được kết nối.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    channelFeedback.map((ch) => (
-                      <TableRow key={ch.id} className="hover:bg-muted/40">
-                        <TableCell>
-                          <div className="flex items-center gap-2.5">
-                            <Avatar className="h-7 w-7">
-                              {ch.avatarUrl && <AvatarImage src={ch.avatarUrl} alt={ch.name} />}
-                              <AvatarFallback className="bg-primary/20 text-primary text-xs font-bold">
-                                {ch.avatar}
-                              </AvatarFallback>
-                            </Avatar>
-                            <span className="font-semibold text-xs text-foreground">{ch.name}</span>
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-xs">
-                          <Badge variant="outline" className="text-[10px] uppercase font-semibold">
-                            {ch.platform}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-xs">{ch.sentManual}</TableCell>
-                        <TableCell className="text-xs font-semibold text-destructive">{ch.unreplied}</TableCell>
-                        <TableCell className="text-xs">{ch.responseTime}</TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
+        <DataTable
+          title="Phản hồi theo tài khoản kênh"
+          icon={MessageSquare}
+          columns={channelColumns}
+          rows={channelFeedback}
+          rowKey={(ch) => String(ch.id)}
+          loading={loading}
+          empty={<EmptyState bare title="Chưa có kênh nào được kết nối." />}
+        />
 
         {/* Charts Grid: Response time and waiting time */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -368,7 +321,7 @@ export default function ReportsPage() {
 
         {/* Dashboard Footer */}
         <DashboardFooter />
-      </div>
+      </PageContainer>
     </>
   );
 }

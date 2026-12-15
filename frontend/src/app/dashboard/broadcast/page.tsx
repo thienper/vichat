@@ -2,6 +2,14 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Topbar from '@/components/layout/Topbar';
+import {
+  PageContainer,
+  InfoBanner,
+  SegmentedTabs,
+  DataTable,
+  EmptyState,
+  type DataTableColumn,
+} from '@/components/shared';
 import { FeatureGate } from '@/components/common/FeatureGate';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
@@ -37,14 +45,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from '@/components/ui/table';
 import {
   Dialog,
   DialogContent,
@@ -462,42 +462,170 @@ export default function BroadcastAutomationPage() {
     }
   };
 
+  const campaignColumns: DataTableColumn<CampaignItem>[] = [
+    { key: 'id', header: 'ID', className: 'text-xs font-mono font-bold text-primary', cell: (c) => c.id.substring(0, 8) },
+    { key: 'name', header: 'Tên chiến dịch', className: 'text-xs font-medium text-foreground', cell: (c) => c.name },
+    {
+      key: 'audience',
+      header: 'Đối tượng',
+      className: 'text-xs text-muted-foreground',
+      cell: (c) =>
+        c.audienceType === 'all'
+          ? 'Tất cả'
+          : c.audienceType === 'tag'
+          ? 'Theo Nhãn'
+          : c.audienceType === 'group'
+          ? 'Theo Nhóm KH'
+          : 'Tùy chỉnh',
+    },
+    { key: 'platform', header: 'Nền tảng', className: 'text-xs text-muted-foreground uppercase font-mono', cell: (c) => c.platform },
+    {
+      key: 'schedule',
+      header: 'Lịch gửi',
+      className: 'text-xs text-muted-foreground',
+      cell: (c) => c.scheduleText || (c.isImmediate ? 'Gửi ngay' : 'Đã lên lịch'),
+    },
+    {
+      key: 'status',
+      header: 'Trạng thái',
+      cell: (c) => (
+        <Badge
+          variant="outline"
+          className={
+            c.status === 'completed'
+              ? 'text-[10px] border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10'
+              : c.status === 'running'
+              ? 'text-[10px] border-blue-500/30 text-blue-600 dark:text-blue-400 bg-blue-500/10 animate-pulse'
+              : c.status === 'scheduled'
+              ? 'text-[10px] border-amber-500/30 text-amber-600 dark:text-amber-400 bg-amber-500/10'
+              : c.status === 'cancelled'
+              ? 'text-[10px] border-zinc-500/30 text-zinc-600 bg-zinc-500/10'
+              : 'text-[10px]'
+          }
+        >
+          {c.status === 'completed'
+            ? 'Hoàn thành'
+            : c.status === 'running'
+            ? 'Đang gửi'
+            : c.status === 'scheduled'
+            ? 'Đã lên lịch'
+            : c.status === 'cancelled'
+            ? 'Đã hủy'
+            : c.status === 'paused'
+            ? 'Tạm dừng (Anti-ban)'
+            : 'Nháp'}
+        </Badge>
+      ),
+    },
+    { key: 'progress', header: 'Tiến độ', className: 'text-xs font-mono text-muted-foreground', cell: (c) => c.progress },
+    {
+      key: 'actions',
+      header: 'Thao tác',
+      align: 'right',
+      className: 'pr-6 space-x-1',
+      cell: (c) => (
+        <>
+          {c.status === 'scheduled' && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => handleCancelCampaign(c.id)}
+              className="h-7 px-2 text-xs text-amber-600 hover:text-amber-700"
+            >
+              Hủy
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => handleDeleteCampaign(c.id)}
+            className="h-7 px-2 text-xs text-rose-500 hover:text-rose-600"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </Button>
+        </>
+      ),
+    },
+  ];
+
+  const ruleColumns: DataTableColumn<FollowUpRule>[] = [
+    { key: 'name', header: 'Tên quy tắc', className: 'text-xs font-medium text-foreground', cell: (r) => r.name },
+    {
+      key: 'condition',
+      header: 'Điều kiện',
+      className: 'text-xs text-muted-foreground',
+      cell: (r) =>
+        r.condition === 'no_reply'
+          ? 'KH nhắn, shop chưa trả lời'
+          : r.condition === 'no_inbound'
+          ? 'Shop nhắn, KH chưa phản hồi'
+          : 'Tùy chỉnh',
+    },
+    {
+      key: 'steps',
+      header: 'Chuỗi bước gửi',
+      className: 'text-xs font-medium text-foreground',
+      cell: (r) =>
+        r.steps && r.steps.length > 0 ? (
+          <div className="flex items-center gap-1 flex-wrap">
+            {r.steps.map((s) => (
+              <Badge key={s.stepNumber} variant="secondary" className="text-[10px]">
+                B{s.stepNumber}: sau {s.delayHours}h
+              </Badge>
+            ))}
+          </div>
+        ) : (
+          <span>Sau {r.delayHours}h ({r.maxTimes} lần)</span>
+        ),
+    },
+    {
+      key: 'channels',
+      header: 'Tài khoản áp dụng',
+      className: 'text-xs text-muted-foreground',
+      cell: (r) => (r.channelIds.length === 0 ? 'Tất cả kênh' : `${r.channelIds.length} kênh`),
+    },
+    {
+      key: 'enabled',
+      header: 'Trạng thái',
+      cell: (r) => (
+        <Switch checked={r.isEnabled} onCheckedChange={() => handleToggleRule(r.id, r.isEnabled)} />
+      ),
+    },
+    {
+      key: 'actions',
+      header: 'Thao tác',
+      align: 'right',
+      className: 'pr-6',
+      cell: (r) => (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => handleDeleteRule(r.id)}
+          className="h-7 px-2 text-xs text-rose-500 hover:text-rose-600"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </Button>
+      ),
+    },
+  ];
+
   return (
     <>
       <Topbar title="Gửi hàng loạt & Khuyến mại (Broadcast & Automation)" />
       <FeatureGate featureKey="broadcast">
-        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
-        
+      <PageContainer className="select-none">
         {/* Navigation Sub-Tabs Bar */}
         <div className="flex items-center justify-between border-b border-border pb-2.5 sm:pb-3 flex-wrap gap-2 sm:gap-3">
-          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 w-full sm:w-auto">
-            <Button
-              variant={activeTab === 'broadcast' ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => setActiveTab('broadcast')}
-              className="text-xs font-semibold gap-1.5 flex-1 sm:flex-none justify-center h-8 sm:h-9"
-            >
-              <Megaphone className="w-4 h-4" /> <span>Gửi hàng loạt</span>
-            </Button>
-
-            <Button
-              variant={activeTab === 'followup' ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => setActiveTab('followup')}
-              className="text-xs font-semibold gap-1.5 flex-1 sm:flex-none justify-center h-8 sm:h-9"
-            >
-              <Clock className="w-4 h-4" /> <span>Follow-up</span>
-            </Button>
-
-            <Button
-              variant={activeTab === 'birthday' ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => setActiveTab('birthday')}
-              className="text-xs font-semibold gap-1.5 flex-1 sm:flex-none justify-center h-8 sm:h-9"
-            >
-              <Gift className="w-4 h-4" /> <span>Sinh nhật</span>
-            </Button>
-          </div>
+          <SegmentedTabs
+            aria-label="Chức năng gửi tin"
+            value={activeTab}
+            onChange={setActiveTab}
+            items={[
+              { value: 'broadcast', label: 'Gửi hàng loạt', icon: Megaphone },
+              { value: 'followup', label: 'Follow-up', icon: Clock },
+              { value: 'birthday', label: 'Sinh nhật', icon: Gift },
+            ]}
+          />
 
           <Button
             variant="ghost"
@@ -518,12 +646,10 @@ export default function BroadcastAutomationPage() {
               Re-Marketing — nhắc khách cũ, gửi thông báo khuyến mại đúng luật, tích hợp hệ thống Anti-ban chống khoá tài khoản.
             </p>
 
-            <Card className="border-amber-500/30 bg-amber-500/5 shadow-xs">
-              <CardContent className="p-4 flex items-center justify-between gap-4">
-                <div className="flex items-center gap-2.5 text-xs text-foreground font-medium">
-                  <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0" />
-                  <span>Hệ thống Anti-Ban đang áp dụng giãn cách tối thiểu và giới hạn an toàn để bảo vệ tài khoản.</span>
-                </div>
+            <InfoBanner
+              icon={ShieldAlert}
+              className="border-amber-500/30 bg-amber-500/5"
+              action={
                 <Link href="/dashboard/settings/anti-ban">
                   <Button
                     variant="ghost"
@@ -533,8 +659,10 @@ export default function BroadcastAutomationPage() {
                     Xem cấu hình Anti-ban
                   </Button>
                 </Link>
-              </CardContent>
-            </Card>
+              }
+            >
+              Hệ thống Anti-Ban đang áp dụng giãn cách tối thiểu và giới hạn an toàn để bảo vệ tài khoản.
+            </InfoBanner>
 
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div className="flex items-center gap-3">
@@ -551,123 +679,21 @@ export default function BroadcastAutomationPage() {
               </div>
             </div>
 
-            <Card className="border-border bg-card shadow-xs">
-              <CardHeader className="pb-3 border-b border-border">
-                <CardTitle className="text-sm font-semibold flex items-center gap-2 text-foreground">
-                  <Clock className="w-4 h-4 text-primary" /> Danh sách chiến dịch ({campaigns.length})
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-0">
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="border-b border-border bg-muted/40">
-                        <TableHead className="text-xs font-semibold uppercase px-4 py-2.5">ID</TableHead>
-                        <TableHead className="text-xs font-semibold uppercase px-4 py-2.5">TÊN CHIẾN DỊCH</TableHead>
-                        <TableHead className="text-xs font-semibold uppercase px-4 py-2.5">ĐỐI TƯỢNG</TableHead>
-                        <TableHead className="text-xs font-semibold uppercase px-4 py-2.5">NỀN TẢNG</TableHead>
-                        <TableHead className="text-xs font-semibold uppercase px-4 py-2.5">LỊCH GỬI</TableHead>
-                        <TableHead className="text-xs font-semibold uppercase px-4 py-2.5">TRẠNG THÁI</TableHead>
-                        <TableHead className="text-xs font-semibold uppercase px-4 py-2.5">TIẾN ĐỘ</TableHead>
-                        <TableHead className="text-xs font-semibold uppercase px-4 py-2.5 text-right pr-6">THAO TÁC</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {loading ? (
-                        <TableRow>
-                          <TableCell colSpan={8} className="py-8 text-center text-xs text-muted-foreground">
-                            Đang tải danh sách chiến dịch...
-                          </TableCell>
-                        </TableRow>
-                      ) : campaigns.length > 0 ? (
-                        campaigns.map((c) => (
-                          <TableRow key={c.id} className="hover:bg-muted/40 text-xs">
-                            <TableCell className="px-4 py-3 font-mono font-bold text-primary">
-                              {c.id.substring(0, 8)}
-                            </TableCell>
-                            <TableCell className="px-4 py-3 font-medium text-foreground">
-                              {c.name}
-                            </TableCell>
-                            <TableCell className="px-4 py-3 text-muted-foreground">
-                              {c.audienceType === 'all'
-                                ? 'Tất cả'
-                                : c.audienceType === 'tag'
-                                ? 'Theo Nhãn'
-                                : c.audienceType === 'group'
-                                ? 'Theo Nhóm KH'
-                                : 'Tùy chỉnh'}
-                            </TableCell>
-                            <TableCell className="px-4 py-3 text-muted-foreground uppercase font-mono">
-                              {c.platform}
-                            </TableCell>
-                            <TableCell className="px-4 py-3 text-muted-foreground">
-                              {c.scheduleText || (c.isImmediate ? 'Gửi ngay' : 'Đã lên lịch')}
-                            </TableCell>
-                            <TableCell className="px-4 py-3">
-                              <Badge
-                                variant="outline"
-                                className={
-                                  c.status === 'completed'
-                                    ? 'text-[10px] border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10'
-                                    : c.status === 'running'
-                                    ? 'text-[10px] border-blue-500/30 text-blue-600 dark:text-blue-400 bg-blue-500/10 animate-pulse'
-                                    : c.status === 'scheduled'
-                                    ? 'text-[10px] border-amber-500/30 text-amber-600 dark:text-amber-400 bg-amber-500/10'
-                                    : c.status === 'cancelled'
-                                    ? 'text-[10px] border-zinc-500/30 text-zinc-600 bg-zinc-500/10'
-                                    : 'text-[10px]'
-                                }
-                              >
-                                {c.status === 'completed'
-                                  ? 'Hoàn thành'
-                                  : c.status === 'running'
-                                  ? 'Đang gửi'
-                                  : c.status === 'scheduled'
-                                  ? 'Đã lên lịch'
-                                  : c.status === 'cancelled'
-                                  ? 'Đã hủy'
-                                  : c.status === 'paused'
-                                  ? 'Tạm dừng (Anti-ban)'
-                                  : 'Nháp'}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="px-4 py-3 font-mono text-muted-foreground">
-                              {c.progress}
-                            </TableCell>
-                            <TableCell className="px-4 py-3 text-right pr-6 space-x-1">
-                              {c.status === 'scheduled' && (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => handleCancelCampaign(c.id)}
-                                  className="h-7 px-2 text-xs text-amber-600 hover:text-amber-700"
-                                >
-                                  Hủy
-                                </Button>
-                              )}
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => handleDeleteCampaign(c.id)}
-                                className="h-7 px-2 text-xs text-rose-500 hover:text-rose-600"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </Button>
-                            </TableCell>
-                          </TableRow>
-                        ))
-                      ) : (
-                        <TableRow>
-                          <TableCell colSpan={8} className="py-12 text-center text-xs text-muted-foreground">
-                            Chưa có chiến dịch nào — nhấn nút &ldquo;Tạo chiến dịch mới&rdquo; ở trên để bắt đầu.
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </div>
-              </CardContent>
-            </Card>
+            <DataTable
+              title={`Danh sách chiến dịch (${campaigns.length})`}
+              icon={Clock}
+              columns={campaignColumns}
+              rows={campaigns}
+              rowKey={(c) => c.id}
+              loading={loading}
+              empty={
+                <EmptyState
+                  bare
+                  title="Chưa có chiến dịch nào"
+                  description="Nhấn nút “Tạo chiến dịch mới” ở trên để bắt đầu."
+                />
+              }
+            />
           </div>
         )}
 
@@ -703,91 +729,21 @@ export default function BroadcastAutomationPage() {
               </Button>
             </div>
 
-            <Card className="border-border bg-card shadow-xs">
-              <CardHeader className="pb-3 border-b border-border">
-                <CardTitle className="text-sm font-semibold flex items-center gap-2 text-foreground">
-                  <Clock className="w-4 h-4 text-primary" /> Danh sách quy tắc ({followUpRules.length})
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-0">
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="border-b border-border bg-muted/40">
-                        <TableHead className="text-xs font-semibold uppercase px-4 py-2.5">TÊN QUY TẮC</TableHead>
-                        <TableHead className="text-xs font-semibold uppercase px-4 py-2.5">ĐIỀU KIỆN</TableHead>
-                        <TableHead className="text-xs font-semibold uppercase px-4 py-2.5">CHUỖI BƯỚC GỬI</TableHead>
-                        <TableHead className="text-xs font-semibold uppercase px-4 py-2.5">TÀI KHOẢN ÁP DỤNG</TableHead>
-                        <TableHead className="text-xs font-semibold uppercase px-4 py-2.5">TRẠNG THÁI</TableHead>
-                        <TableHead className="text-xs font-semibold uppercase px-4 py-2.5 text-right pr-6">THAO TÁC</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {loading ? (
-                        <TableRow>
-                          <TableCell colSpan={6} className="py-8 text-center text-xs text-muted-foreground">
-                            Đang tải danh sách quy tắc...
-                          </TableCell>
-                        </TableRow>
-                      ) : followUpRules.length > 0 ? (
-                        followUpRules.map((r) => (
-                          <TableRow key={r.id} className="hover:bg-muted/40 text-xs">
-                            <TableCell className="px-4 py-3 font-medium text-foreground">
-                              {r.name}
-                            </TableCell>
-                            <TableCell className="px-4 py-3 text-muted-foreground">
-                              {r.condition === 'no_reply'
-                                ? 'KH nhắn, shop chưa trả lời'
-                                : r.condition === 'no_inbound'
-                                ? 'Shop nhắn, KH chưa phản hồi'
-                                : 'Tùy chỉnh'}
-                            </TableCell>
-                            <TableCell className="px-4 py-3 font-medium text-foreground">
-                              {r.steps && r.steps.length > 0 ? (
-                                <div className="flex items-center gap-1 flex-wrap">
-                                  {r.steps.map((s) => (
-                                    <Badge key={s.stepNumber} variant="secondary" className="text-[10px]">
-                                      B{s.stepNumber}: sau {s.delayHours}h
-                                    </Badge>
-                                  ))}
-                                </div>
-                              ) : (
-                                <span>Sau {r.delayHours}h ({r.maxTimes} lần)</span>
-                              )}
-                            </TableCell>
-                            <TableCell className="px-4 py-3 text-muted-foreground">
-                              {r.channelIds.length === 0 ? 'Tất cả kênh' : `${r.channelIds.length} kênh`}
-                            </TableCell>
-                            <TableCell className="px-4 py-3">
-                              <Switch
-                                checked={r.isEnabled}
-                                onCheckedChange={() => handleToggleRule(r.id, r.isEnabled)}
-                              />
-                            </TableCell>
-                            <TableCell className="px-4 py-3 text-right pr-6">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => handleDeleteRule(r.id)}
-                                className="h-7 px-2 text-xs text-rose-500 hover:text-rose-600"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </Button>
-                            </TableCell>
-                          </TableRow>
-                        ))
-                      ) : (
-                        <TableRow>
-                          <TableCell colSpan={6} className="py-12 text-center text-xs text-muted-foreground">
-                            Chưa có quy tắc follow-up nào. Nhấn &ldquo;Thêm quy tắc&rdquo; để bắt đầu tự động hóa chăm sóc khách.
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </div>
-              </CardContent>
-            </Card>
+            <DataTable
+              title={`Danh sách quy tắc (${followUpRules.length})`}
+              icon={Clock}
+              columns={ruleColumns}
+              rows={followUpRules}
+              rowKey={(r) => r.id}
+              loading={loading}
+              empty={
+                <EmptyState
+                  bare
+                  title="Chưa có quy tắc follow-up nào."
+                  description="Nhấn “Thêm quy tắc” để bắt đầu tự động hóa chăm sóc khách."
+                />
+              }
+            />
           </div>
         )}
 
@@ -1030,7 +986,7 @@ export default function BroadcastAutomationPage() {
             </div>
           </div>
         )}
-      </div>
+      </PageContainer>
       </FeatureGate>
 
       {/* ================= MODAL: TẠO CHIẾN DỊCH GỬI HÀNG LOẠT (4 BƯỚC) ================= */}

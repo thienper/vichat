@@ -8,6 +8,7 @@ import {
   ExternalLink, FileSpreadsheet, MessageCircle, RefreshCw, Search, ShoppingBag, Target, UserRound, Users, X,
 } from 'lucide-react';
 import Topbar from '@/components/layout/Topbar';
+import { PageContainer } from '@/components/shared';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -200,7 +201,7 @@ function StaffDetailContent(): React.JSX.Element {
   return (
     <>
       <Topbar title="Chi tiết hiệu suất nhân viên" />
-      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 bg-background text-foreground">
+      <PageContainer className="space-y-4 sm:space-y-4">
         {/* Header nhân viên */}
         <div className="flex flex-wrap items-center gap-3">
           <Link href={backHref} className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
@@ -428,7 +429,7 @@ function StaffDetailContent(): React.JSX.Element {
             </div>
           </Card>
         )}
-      </div>
+      </PageContainer>
     </>
   );
 }

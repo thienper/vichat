@@ -8,11 +8,42 @@ import { FrontendInboxService } from '@/services/inbox.service';
 import { ChannelService } from '@/services/channel.service';
 import ProductImportModal from '@/components/product/ProductImportModal';
 import {
-  Search, Plus, FileSpreadsheet, LayoutGrid, List, Star, Image as ImageIcon,
-  Edit3, Copy, Trash2, ChevronDown, ChevronUp, X, Check, Info, Database,
-  Sliders, Link2, Sparkles, MessageCircle, Loader2, Key, Smartphone, Radio, Upload,
+  Plus,
+  FileSpreadsheet,
+  LayoutGrid,
+  List,
+  Star,
+  Image as ImageIcon,
+  Edit3,
+  Copy,
+  Trash2,
+  ChevronDown,
+  ChevronUp,
+  X,
+  Check,
+  Info,
+  Database,
+  Sliders,
+  Link2,
+  Sparkles,
+  MessageCircle,
+  Loader2,
+  Key,
+  Smartphone,
+  Radio,
+  Upload,
 } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  PageContainer,
+  InfoBanner,
+  SegmentedTabs,
+  FilterBar,
+  SearchInput,
+  DataTable,
+  EmptyState,
+  type DataTableColumn,
+} from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -27,14 +58,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from '@/components/ui/table';
 import {
   Dialog,
   DialogContent,
@@ -287,29 +310,123 @@ export default function ProductsPage() {
     }
   };
 
+  const productColumns: DataTableColumn<Product>[] = [
+    {
+      key: 'image',
+      header: 'Ảnh',
+      className: 'w-[80px] pl-6',
+      cell: (p) => (
+        <div className="w-10 h-10 rounded-md bg-muted overflow-hidden">
+          <img
+            src={p.imageUrl || 'https://images.unsplash.com/photo-1558002038-1055907df827?w=100&auto=format&fit=crop&q=60'}
+            alt={p.name}
+            className="w-full h-full object-cover"
+          />
+        </div>
+      ),
+    },
+    {
+      key: 'code',
+      header: 'Mã SP',
+      className: 'font-mono font-semibold text-xs text-primary',
+      cell: (p) => p.code,
+    },
+    {
+      key: 'name',
+      header: 'Tên sản phẩm',
+      className: 'font-medium text-xs text-foreground',
+      cell: (p) => (
+        <>
+          <div>{p.name}</div>
+          {p.description && (
+            <div className="text-[11px] text-muted-foreground line-clamp-1 truncate max-w-[220px] font-normal" title={p.description}>
+              {p.description}
+            </div>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'price',
+      header: 'Giá bán',
+      className: 'font-bold text-xs text-emerald-600 dark:text-emerald-400',
+      cell: (p) => `${p.price.toLocaleString('vi-VN')}đ`,
+    },
+    {
+      key: 'owner',
+      header: 'Tài khoản',
+      className: 'text-xs text-muted-foreground',
+      cell: (p) => p.ownerAccount,
+    },
+    {
+      key: 'scope',
+      header: 'Phạm vi',
+      cell: (p) => (
+        <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-normal">
+          {p.sharingScope === 'private' ? 'Riêng TK' : 'Cả công ty'}
+        </Badge>
+      ),
+    },
+    {
+      key: 'ai',
+      header: 'AI Search',
+      cell: (p) =>
+        p.isEmbedded ? (
+          <Badge variant="secondary" className="text-[9px] px-1.5 py-0 font-medium bg-purple-50 dark:bg-purple-950/40 text-purple-600 border border-purple-200">
+            ✨ AI Ready
+          </Badge>
+        ) : (
+          <Badge variant="outline" className="text-[9px] px-1.5 py-0 font-normal text-muted-foreground">
+            Chưa đồng bộ
+          </Badge>
+        ),
+    },
+    {
+      key: 'actions',
+      header: 'Thao tác',
+      align: 'right',
+      className: 'pr-6',
+      cell: (p) => (
+        <div className="flex items-center justify-end gap-1.5">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => handleOpenEditModal(p)}
+            className="h-7 text-xs font-medium"
+          >
+            Sửa
+          </Button>
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => handleDeleteProduct(p.id)}
+            className="h-7 text-xs font-medium"
+          >
+            Xoá
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <>
       <Topbar title="Quản lý Sản phẩm" />
-      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
-        {/* Notice Subtext Header */}
-        <div className="text-[11px] sm:text-xs text-muted-foreground font-normal leading-relaxed bg-muted/40 p-3 sm:p-3.5 rounded-xl border border-border">
+      <PageContainer className="select-none">
+        <InfoBanner>
           Quản lý sản phẩm: thêm/sửa, upload ảnh (gửi nhanh bằng <code className="text-primary font-mono font-bold">/sp &lt;mã&gt;</code> trong chat), gắn <strong>Nổi bật</strong> để AI ưu tiên gợi ý, chọn chia sẻ <strong>riêng tài khoản</strong> hay <strong>cả công ty</strong>.
-        </div>
+        </InfoBanner>
 
         {/* Filter & Action Controls Bar */}
-        <Card className="border-border bg-card p-3 sm:p-4 shadow-xs">
+        <FilterBar className="p-3 sm:p-4 space-y-0">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 sm:gap-4">
             <div className="flex items-center gap-2 flex-1 w-full sm:w-auto flex-wrap sm:flex-nowrap">
-              <div className="relative flex-1 min-w-[140px] sm:max-w-[280px]">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Tìm mã / tên SP..."
-                  className="pl-9 text-xs h-9"
-                />
-              </div>
+              <SearchInput
+                value={searchQuery}
+                onChange={setSearchQuery}
+                placeholder="Tìm mã / tên SP..."
+                className="flex-1 min-w-[140px] sm:w-auto sm:max-w-[280px]"
+              />
 
               {/* Account Selector */}
               <div className="w-full sm:w-[180px]">
@@ -370,43 +487,25 @@ export default function ProductsPage() {
               </Badge>
 
               {/* View Mode Toggle */}
-              <div className="flex items-center bg-muted/40 p-0.5 rounded-lg border border-border">
-                <Button
-                  variant={viewMode === 'grid' ? 'default' : 'ghost'}
-                  size="icon"
-                  onClick={() => setViewMode('grid')}
-                  className="h-7 w-7 rounded-md"
-                  title="Xem dạng Lưới"
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                </Button>
-                <Button
-                  variant={viewMode === 'list' ? 'default' : 'ghost'}
-                  size="icon"
-                  onClick={() => setViewMode('list')}
-                  className="h-7 w-7 rounded-md"
-                  title="Xem dạng Danh sách"
-                >
-                  <List className="w-3.5 h-3.5" />
-                </Button>
-              </div>
+              <SegmentedTabs
+                size="sm"
+                aria-label="Kiểu hiển thị"
+                value={viewMode}
+                onChange={setViewMode}
+                items={[
+                  { value: 'grid', label: 'Lưới', icon: LayoutGrid },
+                  { value: 'list', label: 'Danh sách', icon: List },
+                ]}
+              />
             </div>
           </div>
-        </Card>
+        </FilterBar>
 
         {/* Customer Message Template Banner */}
-        <Card className="border-border bg-card shadow-xs overflow-hidden">
-          <div className="px-5 py-3 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-xs">
-              <MessageCircle className="w-4 h-4 text-primary" />
-              <span className="font-semibold text-foreground">
-                Mẫu gửi khách —{' '}
-                <span className="text-muted-foreground font-normal">
-                  gắn theo tài khoản; dùng khi /sp, AI tư vấn & đăng Facebook
-                </span>
-              </span>
-            </div>
-
+        <InfoBanner
+          icon={MessageCircle}
+          title="Mẫu gửi khách"
+          action={
             <Button
               variant="outline"
               size="sm"
@@ -423,16 +522,17 @@ export default function ProductsPage() {
                 </>
               )}
             </Button>
+          }
+        >
+          gắn theo tài khoản; dùng khi /sp, AI tư vấn & đăng Facebook
+        </InfoBanner>
+        {isTemplateBannerOpen && (
+          <div className="p-4 rounded-xl border border-border bg-muted/20 text-xs text-muted-foreground leading-relaxed font-mono">
+            [SP] - giá: [Giá]đ (gốc [GiáGốc]đ)<br />
+            🔓 Mở khoá: [MởKhoá]<br />
+            📍 [ThuộcTính]
           </div>
-
-          {isTemplateBannerOpen && (
-            <div className="p-4 border-t border-border bg-muted/20 text-xs text-muted-foreground leading-relaxed font-mono">
-              [SP] - giá: [Giá]đ (gốc [GiáGốc]đ)<br />
-              🔓 Mở khoá: [MởKhoá]<br />
-              📍 [ThuộcTính]
-            </div>
-          )}
-        </Card>
+        )}
 
         {/* Products Grid / Table View */}
         {loading ? (
@@ -554,96 +654,16 @@ export default function ProductsPage() {
               ))}
             </div>
           ) : (
-            /* Table View */
-            <Card className="border-border bg-card shadow-xs overflow-hidden">
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow className="bg-muted/40 hover:bg-muted/40">
-                      <TableHead className="w-[80px] pl-6 font-semibold text-xs">Ảnh</TableHead>
-                      <TableHead className="font-semibold text-xs">Mã SP</TableHead>
-                      <TableHead className="font-semibold text-xs">Tên sản phẩm</TableHead>
-                      <TableHead className="font-semibold text-xs">Giá bán</TableHead>
-                      <TableHead className="font-semibold text-xs">Tài khoản</TableHead>
-                      <TableHead className="font-semibold text-xs">Phạm vi</TableHead>
-                      <TableHead className="font-semibold text-xs">AI Search</TableHead>
-                      <TableHead className="text-right pr-6 font-semibold text-xs">Thao tác</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {filteredProducts.map((p) => (
-                      <TableRow key={p.id} className="hover:bg-muted/30">
-                        <TableCell className="pl-6 py-3">
-                          <div className="w-10 h-10 rounded-md bg-muted overflow-hidden">
-                            <img
-                              src={p.imageUrl || 'https://images.unsplash.com/photo-1558002038-1055907df827?w=100&auto=format&fit=crop&q=60'}
-                              alt={p.name}
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
-                        </TableCell>
-                        <TableCell className="px-5 py-3.5 font-mono font-semibold text-xs text-primary">{p.code}</TableCell>
-                        <TableCell className="px-5 py-3.5 font-medium text-xs text-foreground">
-                          <div>{p.name}</div>
-                          {p.description && (
-                            <div className="text-[11px] text-muted-foreground line-clamp-1 truncate max-w-[220px] font-normal" title={p.description}>
-                              {p.description}
-                            </div>
-                          )}
-                        </TableCell>
-                        <TableCell className="px-5 py-3.5 font-bold text-xs text-emerald-600 dark:text-emerald-400">
-                          {p.price.toLocaleString('vi-VN')}đ
-                        </TableCell>
-                        <TableCell className="px-5 py-3.5 text-xs text-muted-foreground">{p.ownerAccount}</TableCell>
-                        <TableCell className="px-5 py-3.5">
-                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-normal">
-                            {p.sharingScope === 'private' ? 'Riêng TK' : 'Cả công ty'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="px-5 py-3.5">
-                          {p.isEmbedded ? (
-                            <Badge variant="secondary" className="text-[9px] px-1.5 py-0 font-medium bg-purple-50 dark:bg-purple-950/40 text-purple-600 border border-purple-200">
-                              ✨ AI Ready
-                            </Badge>
-                          ) : (
-                            <Badge variant="outline" className="text-[9px] px-1.5 py-0 font-normal text-muted-foreground">
-                              Chưa đồng bộ
-                            </Badge>
-                          )}
-                        </TableCell>
-                        <TableCell className="px-5 py-3.5 text-right pr-6">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => handleOpenEditModal(p)}
-                              className="h-7 text-xs font-medium"
-                            >
-                              Sửa
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              onClick={() => handleDeleteProduct(p.id)}
-                              className="h-7 text-xs font-medium"
-                            >
-                              Xoá
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            </Card>
+            <DataTable
+              columns={productColumns}
+              rows={filteredProducts}
+              rowKey={(p) => p.id}
+            />
           )
         ) : (
-          <Card className="border-border p-12 text-center text-xs text-muted-foreground">
-            Không tìm thấy sản phẩm nào.
-          </Card>
+          <EmptyState icon={Database} title="Không tìm thấy sản phẩm nào." />
         )}
-      </div>
+      </PageContainer>
 
       {/* ================= MODAL: THÊM / SỬA SẢN PHẨM ================= */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>

@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import Topbar from '@/components/layout/Topbar';
 import {
   ShoppingBag,
-  Search,
   RefreshCw,
   Plus,
   Clock,
@@ -33,9 +32,7 @@ import {
   Info,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent } from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -52,6 +49,19 @@ import {
   OrderSource,
 } from '@/services/order.service';
 import { CreateOrderModal } from '@/components/inbox/CreateOrderModal';
+import {
+  PageContainer,
+  PageHeader,
+  SegmentedTabs,
+  StatCard,
+  StatGrid,
+  FilterBar,
+  SearchInput,
+  FilterSelect,
+  DataTable,
+  EmptyState,
+  type DataTableColumn,
+} from '@/components/shared';
 import { toast } from 'react-hot-toast';
 
 const STATUS_CONFIG: Record<
@@ -300,486 +310,388 @@ export default function OrdersPage() {
     });
   };
 
+  const orderColumns: DataTableColumn<Order>[] = [
+    {
+      key: 'code',
+      header: 'Mã đơn & Nguồn',
+      className: 'align-top',
+      cell: (order) => (
+        <>
+        <div className="font-extrabold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+          <span>{order.orderCode}</span>
+        </div>
+
+        <div className="flex items-center gap-1.5 mt-1">
+          {order.source === 'AI' ? (
+            <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300 flex items-center gap-1">
+              <Bot className="w-3 h-3" /> AI Chốt đơn
+            </span>
+          ) : (
+            <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 flex items-center gap-1">
+              <User className="w-3 h-3" /> Nhân viên
+            </span>
+          )}
+        </div>
+
+        <div className="text-[10px] text-slate-400 mt-1 flex items-center gap-1">
+          <Clock className="w-3 h-3" />
+          {formatDateTime(order.createdAt)}
+        </div>
+                        
+        </>
+      ),
+    },
+    {
+      key: 'customer',
+      header: 'Khách hàng',
+      className: 'align-top',
+      cell: (order) => (
+        <>
+        <div className="font-bold text-slate-800 dark:text-slate-200">
+          {order.customerName}
+        </div>
+        <div className="text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5 font-medium">
+          <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+          <span>{order.customerPhone}</span>
+        </div>
+        {order.customerAddress && (
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-start gap-1 mt-0.5 max-w-xs truncate" title={order.customerAddress}>
+            <MapPin className="w-3 h-3 text-slate-400 shrink-0 mt-0.5" />
+            <span className="truncate">{order.customerAddress}</span>
+          </div>
+        )}
+                        
+        </>
+      ),
+    },
+    {
+      key: 'items',
+      header: 'Sản phẩm',
+      className: 'align-top',
+      cell: (order) => (
+        <>
+        <div className="space-y-1 max-w-sm">
+          {getOrderItems(order).slice(0, 2).map((it, idx) => (
+            <div key={idx} className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
+              <span className="font-bold text-amber-600 dark:text-amber-400 shrink-0">
+                {it.quantity}x
+              </span>
+              <span className="truncate font-medium" title={it.productName}>
+                {it.productName}
+              </span>
+            </div>
+          ))}
+          {getOrderItems(order).length > 2 && (
+            <div className="text-[10px] text-slate-400 italic">
+              + thêm {getOrderItems(order).length - 2} sản phẩm khác...
+            </div>
+          )}
+        </div>
+                        
+        </>
+      ),
+    },
+    {
+      key: 'total',
+      header: 'Tổng thanh toán',
+      align: 'right',
+      className: 'align-top',
+      cell: (order) => (
+        <>
+        <div className="font-extrabold text-slate-900 dark:text-slate-100 text-sm">
+          {formatVND(order.finalAmount)}
+        </div>
+        <div className="text-[10px] text-slate-400 mt-0.5">
+          {order.paymentMethod === 'COD' ? 'Thanh toán COD' : order.paymentMethod}
+        </div>
+                        
+        </>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Trạng thái',
+      align: 'center',
+      className: 'align-top',
+      cell: (order) => {
+        const statusCfg = STATUS_CONFIG[order.status] || STATUS_CONFIG.PENDING;
+        const StatusIcon = statusCfg.icon;
+        return (
+        <span
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${statusCfg.bg} ${statusCfg.text} ${statusCfg.border}`}
+        >
+          <StatusIcon className="w-3.5 h-3.5" />
+          {statusCfg.label}
+        </span>
+                        
+        );
+      },
+    },
+    {
+      key: 'conversation',
+      header: 'Hội thoại',
+      align: 'center',
+      className: 'align-top',
+      cell: (order) => (
+        <>
+        {order.conversationId ? (
+          <button
+            onClick={() => router.push(`/dashboard/inbox?convId=${order.conversationId}`)}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold text-primary hover:bg-primary/10 border border-primary/20 transition cursor-pointer"
+            title="Bấm để chuyển ngay tới cuộc trò chuyện của đơn hàng này"
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            Xem chat
+          </button>
+        ) : (
+          <span className="text-[11px] text-slate-400 italic">Thủ công</span>
+        )}
+                        
+        </>
+      ),
+    },
+    {
+      key: 'actions',
+      header: 'Thao tác',
+      align: 'right',
+      className: 'align-top space-x-1.5',
+      cell: (order) => (
+        <>
+        {/* Nút Tiếp nhận nhanh — dành cho đơn PENDING */}
+        {order.status === 'PENDING' && (
+          <Button
+            size="sm"
+            onClick={() => handleQuickAccept(order.id)}
+            disabled={updatingOrderId === order.id}
+            className="h-7 px-2.5 text-[11px] font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-xs cursor-pointer"
+            title="Nhân viên bấm để tiếp nhận xử lý đơn hàng này ngay"
+          >
+            <Check className="w-3 h-3 mr-1" />
+            Tiếp nhận
+          </Button>
+        )}
+
+        {/* Nút Xem chi tiết */}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setSelectedOrder(order);
+            setIsDetailModalOpen(true);
+          }}
+          className="h-7 px-2 text-xs text-slate-600 hover:text-slate-900 cursor-pointer"
+          title="Xem chi tiết đơn hàng"
+        >
+          <Eye className="w-3.5 h-3.5" />
+        </Button>
+
+        {/* Nút Xóa */}
+        <button
+          onClick={() => handleDeleteOrder(order.id, order.orderCode)}
+          className="p-1 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/50 transition cursor-pointer"
+          title="Xóa đơn hàng"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
+                        
+        </>
+      ),
+    },
+  ];
+
   return (
-    <div className="flex flex-col min-h-screen bg-slate-50/50 dark:bg-slate-950">
+    <>
       <Topbar title="Quản lý Đơn hàng" />
 
-      <main className="flex-1 p-3.5 sm:p-5 md:p-6 lg:p-8 space-y-4 sm:space-y-6 max-w-7xl mx-auto w-full">
-        {/* Header Title & CTA Button */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center border border-amber-500/20 shadow-xs shrink-0">
-                <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5" />
-              </div>
-              <div>
-                <h1 className="text-lg sm:text-xl md:text-2xl font-black text-slate-900 dark:text-slate-100 tracking-tight">
-                  Quản Lý Đơn Hàng
-                </h1>
-                <p className="text-[11px] sm:text-xs md:text-sm text-slate-500 dark:text-slate-400">
-                  Theo dõi và xử lý đơn hàng do AI tự động chốt và nhân viên tạo
-                </p>
-              </div>
-            </div>
-          </div>
+      <PageContainer>
+        <PageHeader
+          icon={ShoppingBag}
+          title="Quản lý đơn hàng"
+          description="Theo dõi và xử lý đơn hàng do AI tự động chốt và nhân viên tạo"
+          actions={
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  loadStats();
+                  loadOrders();
+                }}
+                disabled={loading}
+                className="h-9 gap-1.5 text-xs cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                Làm mới
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => setIsCreateModalOpen(true)}
+                className="h-9 gap-1.5 text-xs font-semibold cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Tạo đơn hàng mới
+              </Button>
+            </>
+          }
+        />
 
-          <div className="flex items-center gap-2 sm:gap-2.5 w-full sm:w-auto justify-end">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                loadStats();
-                loadOrders();
-              }}
-              disabled={loading}
-              className="h-8 sm:h-9 gap-1.5 text-xs cursor-pointer flex-1 sm:flex-none"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Làm mới
-            </Button>
-
-            <Button
-              onClick={() => setIsCreateModalOpen(true)}
-              className="h-8 sm:h-9 gap-1.5 text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-xs cursor-pointer flex-1 sm:flex-none"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Tạo đơn hàng</span>
-              <span className="hidden sm:inline">mới</span>
-            </Button>
-          </div>
-        </div>
-
-        {/* Thống kê Metrics Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3.5 md:gap-4">
-          {/* Tổng đơn */}
-          <Card
+        {/* Thống kê — bấm vào thẻ để lọc theo trạng thái */}
+        <StatGrid cols={6}>
+          <StatCard
+            label="Tổng đơn"
+            value={stats.total}
+            hint="Tất cả đơn hàng"
+            icon={ShoppingBag}
+            tone="primary"
+            active={selectedStatus === 'all'}
             onClick={() => { setSelectedStatus('all'); setPage(1); }}
-            className={`cursor-pointer transition hover:shadow-md border ${
-              selectedStatus === 'all'
-                ? 'ring-2 ring-primary/40 border-primary/50'
-                : 'border-slate-200 dark:border-slate-800'
-            }`}
-          >
-            <CardContent className="p-4 space-y-1">
-              <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-                <span>Tổng đơn</span>
-                <ShoppingBag className="w-4 h-4 text-slate-400" />
-              </div>
-              <div className="text-2xl font-black text-slate-900 dark:text-slate-100">
-                {stats.total}
-              </div>
-              <div className="text-[11px] text-slate-400">Tất cả đơn hàng</div>
-            </CardContent>
-          </Card>
-
-          {/* Chờ tiếp nhận — Nổi bật cam có chấm pulse */}
-          <Card
+          />
+          <StatCard
+            label="Chờ tiếp nhận"
+            value={stats.pending}
+            hint="Cần nhân viên xử lý"
+            icon={Clock}
+            tone="amber"
+            colorValue
+            active={selectedStatus === 'PENDING'}
             onClick={() => { setSelectedStatus('PENDING'); setPage(1); }}
-            className={`cursor-pointer transition hover:shadow-md border ${
-              selectedStatus === 'PENDING'
-                ? 'ring-2 ring-amber-500 border-amber-500 bg-amber-50/40 dark:bg-amber-950/20'
-                : 'border-amber-200 dark:border-amber-900/50 bg-amber-50/20 dark:bg-amber-950/10'
-            }`}
-          >
-            <CardContent className="p-4 space-y-1">
-              <div className="flex items-center justify-between text-amber-700 dark:text-amber-400 text-xs font-bold">
-                <span className="flex items-center gap-1.5">
-                  <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
-                  </span>
-                  Chờ tiếp nhận
-                </span>
-                <Clock className="w-4 h-4 text-amber-600" />
-              </div>
-              <div className="text-2xl font-black text-amber-600 dark:text-amber-400">
-                {stats.pending}
-              </div>
-              <div className="text-[11px] text-amber-600/80 font-medium">Cần nhân viên xử lý</div>
-            </CardContent>
-          </Card>
-
-          {/* Đang xử lý */}
-          <Card
+          />
+          <StatCard
+            label="Đang xử lý"
+            value={stats.processing}
+            hint="Đã tiếp nhận"
+            icon={Package}
+            tone="blue"
+            colorValue
+            active={selectedStatus === 'PROCESSING'}
             onClick={() => { setSelectedStatus('PROCESSING'); setPage(1); }}
-            className={`cursor-pointer transition hover:shadow-md border ${
-              selectedStatus === 'PROCESSING'
-                ? 'ring-2 ring-blue-500 border-blue-500 bg-blue-50/40 dark:bg-blue-950/20'
-                : 'border-slate-200 dark:border-slate-800'
-            }`}
-          >
-            <CardContent className="p-4 space-y-1">
-              <div className="flex items-center justify-between text-blue-600 dark:text-blue-400 text-xs font-medium">
-                <span>Đang xử lý</span>
-                <Package className="w-4 h-4 text-blue-500" />
-              </div>
-              <div className="text-2xl font-black text-blue-600 dark:text-blue-400">
-                {stats.processing}
-              </div>
-              <div className="text-[11px] text-slate-400">Đã tiếp nhận</div>
-            </CardContent>
-          </Card>
-
-          {/* Đang giao hàng */}
-          <Card
+          />
+          <StatCard
+            label="Đang giao"
+            value={stats.shipping}
+            hint="Đang vận chuyển"
+            icon={Truck}
+            tone="violet"
+            colorValue
+            active={selectedStatus === 'SHIPPING'}
             onClick={() => { setSelectedStatus('SHIPPING'); setPage(1); }}
-            className={`cursor-pointer transition hover:shadow-md border ${
-              selectedStatus === 'SHIPPING'
-                ? 'ring-2 ring-purple-500 border-purple-500 bg-purple-50/40 dark:bg-purple-950/20'
-                : 'border-slate-200 dark:border-slate-800'
-            }`}
-          >
-            <CardContent className="p-4 space-y-1">
-              <div className="flex items-center justify-between text-purple-600 dark:text-purple-400 text-xs font-medium">
-                <span>Đang giao</span>
-                <Truck className="w-4 h-4 text-purple-500" />
-              </div>
-              <div className="text-2xl font-black text-purple-600 dark:text-purple-400">
-                {stats.shipping}
-              </div>
-              <div className="text-[11px] text-slate-400">Đang vận chuyển</div>
-            </CardContent>
-          </Card>
-
-          {/* Hoàn thành */}
-          <Card
+          />
+          <StatCard
+            label="Hoàn thành"
+            value={stats.completed}
+            hint="Giao thành công"
+            icon={CheckCircle2}
+            tone="emerald"
+            colorValue
+            active={selectedStatus === 'COMPLETED'}
             onClick={() => { setSelectedStatus('COMPLETED'); setPage(1); }}
-            className={`cursor-pointer transition hover:shadow-md border ${
-              selectedStatus === 'COMPLETED'
-                ? 'ring-2 ring-emerald-500 border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/20'
-                : 'border-slate-200 dark:border-slate-800'
-            }`}
-          >
-            <CardContent className="p-4 space-y-1">
-              <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400 text-xs font-medium">
-                <span>Hoàn thành</span>
-                <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-              </div>
-              <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
-                {stats.completed}
-              </div>
-              <div className="text-[11px] text-slate-400">Giao thành công</div>
-            </CardContent>
-          </Card>
+          />
+          <StatCard
+            label="Doanh thu"
+            value={formatVND(stats.totalRevenue)}
+            hint="Từ đơn hoàn thành"
+            icon={DollarSign}
+            tone="emerald"
+            colorValue
+          />
+        </StatGrid>
 
-          {/* Doanh thu hoàn thành */}
-          <Card className="border border-slate-200 dark:border-slate-800 bg-gradient-to-br from-emerald-500/10 via-transparent to-transparent">
-            <CardContent className="p-4 space-y-1">
-              <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-400 text-xs font-bold">
-                <span>Doanh thu</span>
-                <DollarSign className="w-4 h-4 text-emerald-600" />
-              </div>
-              <div className="text-lg font-black text-emerald-700 dark:text-emerald-400 truncate" title={formatVND(stats.totalRevenue)}>
-                {formatVND(stats.totalRevenue)}
-              </div>
-              <div className="text-[11px] text-emerald-600/80">Từ đơn hoàn thành</div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Thanh tìm kiếm & Bộ lọc Tab */}
-        <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-3 sm:space-y-4 shadow-xs">
+        {/* Thanh tìm kiếm & bộ lọc */}
+        <FilterBar>
           <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3">
-            {/* Search Input */}
-            <div className="relative w-full sm:w-72 md:w-80">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <Input
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm mã đơn, tên khách, SĐT..."
-                className="pl-9 h-9 text-xs"
-              />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
-                  <XCircle className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* Filter by Source */}
+            <SearchInput
+              value={searchQuery}
+              onChange={setSearchQuery}
+              placeholder="Tìm mã đơn, tên khách, SĐT..."
+            />
             <div className="flex items-center justify-between sm:justify-start gap-2 w-full sm:w-auto">
-              <span className="text-xs text-slate-500 font-medium shrink-0 flex items-center gap-1">
+              <span className="text-xs text-muted-foreground font-medium shrink-0 flex items-center gap-1">
                 <Filter className="w-3.5 h-3.5" /> Nguồn đơn:
               </span>
-              <select
+              <FilterSelect
                 value={selectedSource}
                 onChange={(e) => { setSelectedSource(e.target.value); setPage(1); }}
-                className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium flex-1 sm:flex-none"
+                className="flex-1 sm:flex-none"
               >
                 <option value="all">Tất cả nguồn</option>
                 <option value="AI">🤖 AI chốt đơn</option>
                 <option value="STAFF">👤 Nhân viên tạo</option>
-              </select>
+              </FilterSelect>
             </div>
           </div>
 
-          {/* Status Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-t border-slate-100 dark:border-slate-800 pt-3">
-            {[
-              { id: 'all', label: 'Tất cả' },
-              { id: 'PENDING', label: 'Chờ tiếp nhận', badge: stats.pending },
-              { id: 'PROCESSING', label: 'Đang xử lý', badge: stats.processing },
-              { id: 'SHIPPING', label: 'Đang giao', badge: stats.shipping },
-              { id: 'COMPLETED', label: 'Hoàn thành', badge: stats.completed },
-              { id: 'CANCELLED', label: 'Đã hủy', badge: stats.cancelled },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => { setSelectedStatus(tab.id); setPage(1); }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
-                  selectedStatus === tab.id
-                    ? 'bg-primary text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <span>{tab.label}</span>
-                {tab.badge !== undefined && tab.badge > 0 && (
-                  <span
-                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                      selectedStatus === tab.id
-                        ? 'bg-white/20 text-white'
-                        : tab.id === 'PENDING'
-                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                        : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
-                    }`}
-                  >
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            ))}
+          <div className="border-t border-border pt-3">
+            <SegmentedTabs<string>
+              aria-label="Lọc theo trạng thái đơn"
+              value={selectedStatus}
+              onChange={(v) => { setSelectedStatus(v); setPage(1); }}
+              items={[
+                { value: 'all', label: 'Tất cả' },
+                { value: 'PENDING', label: 'Chờ tiếp nhận', count: stats.pending, attention: true },
+                { value: 'PROCESSING', label: 'Đang xử lý', count: stats.processing },
+                { value: 'SHIPPING', label: 'Đang giao', count: stats.shipping },
+                { value: 'COMPLETED', label: 'Hoàn thành', count: stats.completed },
+                { value: 'CANCELLED', label: 'Đã hủy', count: stats.cancelled },
+              ]}
+            />
           </div>
-        </div>
+        </FilterBar>
 
         {/* Bảng danh sách đơn hàng */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-xs">
-          {loading ? (
-            <div className="py-20 text-center space-y-3">
-              <RefreshCw className="w-8 h-8 animate-spin mx-auto text-amber-500 opacity-80" />
-              <p className="text-xs text-slate-500 font-medium">Đang tải danh sách đơn hàng...</p>
-            </div>
-          ) : orders.length === 0 ? (
-            <div className="py-20 text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-500 mx-auto flex items-center justify-center">
-                <ShoppingBag className="w-6 h-6" />
-              </div>
-              <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                Không tìm thấy đơn hàng nào
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-                Khi AI chốt đơn với khách qua chat hoặc nhân viên bấm "Tạo đơn hàng", toàn bộ đơn sẽ hiển thị tại đây.
-              </p>
-              <Button
-                onClick={() => setIsCreateModalOpen(true)}
-                size="sm"
-                className="mt-2 text-xs bg-amber-500 hover:bg-amber-600 text-white"
-              >
-                <Plus className="w-3.5 h-3.5 mr-1" />
-                Tạo đơn hàng đầu tiên
-              </Button>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50/80 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-800 text-slate-500 uppercase tracking-wider text-[11px] font-bold">
-                  <tr>
-                    <th className="py-3.5 px-4">Mã đơn & Nguồn</th>
-                    <th className="py-3.5 px-4">Khách hàng</th>
-                    <th className="py-3.5 px-4">Sản phẩm</th>
-                    <th className="py-3.5 px-4 text-right">Tổng thanh toán</th>
-                    <th className="py-3.5 px-4 text-center">Trạng thái</th>
-                    <th className="py-3.5 px-4 text-center">Hội thoại</th>
-                    <th className="py-3.5 px-4 text-right">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {orders.map((order) => {
-                    const statusCfg = STATUS_CONFIG[order.status] || STATUS_CONFIG.PENDING;
-                    const StatusIcon = statusCfg.icon;
-
-                    return (
-                      <tr
-                        key={order.id}
-                        className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition group"
-                      >
-                        {/* Mã đơn & Nguồn */}
-                        <td className="py-3.5 px-4 align-top">
-                          <div className="font-extrabold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                            <span>{order.orderCode}</span>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 mt-1">
-                            {order.source === 'AI' ? (
-                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300 flex items-center gap-1">
-                                <Bot className="w-3 h-3" /> AI Chốt đơn
-                              </span>
-                            ) : (
-                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 flex items-center gap-1">
-                                <User className="w-3 h-3" /> Nhân viên
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="text-[10px] text-slate-400 mt-1 flex items-center gap-1">
-                            <Clock className="w-3 h-3" />
-                            {formatDateTime(order.createdAt)}
-                          </div>
-                        </td>
-
-                        {/* Khách hàng */}
-                        <td className="py-3.5 px-4 align-top">
-                          <div className="font-bold text-slate-800 dark:text-slate-200">
-                            {order.customerName}
-                          </div>
-                          <div className="text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5 font-medium">
-                            <Phone className="w-3 h-3 text-slate-400 shrink-0" />
-                            <span>{order.customerPhone}</span>
-                          </div>
-                          {order.customerAddress && (
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-start gap-1 mt-0.5 max-w-xs truncate" title={order.customerAddress}>
-                              <MapPin className="w-3 h-3 text-slate-400 shrink-0 mt-0.5" />
-                              <span className="truncate">{order.customerAddress}</span>
-                            </div>
-                          )}
-                        </td>
-
-                        {/* Sản phẩm */}
-                        <td className="py-3.5 px-4 align-top">
-                          <div className="space-y-1 max-w-sm">
-                            {getOrderItems(order).slice(0, 2).map((it, idx) => (
-                              <div key={idx} className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
-                                <span className="font-bold text-amber-600 dark:text-amber-400 shrink-0">
-                                  {it.quantity}x
-                                </span>
-                                <span className="truncate font-medium" title={it.productName}>
-                                  {it.productName}
-                                </span>
-                              </div>
-                            ))}
-                            {getOrderItems(order).length > 2 && (
-                              <div className="text-[10px] text-slate-400 italic">
-                                + thêm {getOrderItems(order).length - 2} sản phẩm khác...
-                              </div>
-                            )}
-                          </div>
-                        </td>
-
-                        {/* Tổng tiền */}
-                        <td className="py-3.5 px-4 align-top text-right">
-                          <div className="font-extrabold text-slate-900 dark:text-slate-100 text-sm">
-                            {formatVND(order.finalAmount)}
-                          </div>
-                          <div className="text-[10px] text-slate-400 mt-0.5">
-                            {order.paymentMethod === 'COD' ? 'Thanh toán COD' : order.paymentMethod}
-                          </div>
-                        </td>
-
-                        {/* Trạng thái */}
-                        <td className="py-3.5 px-4 align-top text-center">
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${statusCfg.bg} ${statusCfg.text} ${statusCfg.border}`}
-                          >
-                            <StatusIcon className="w-3.5 h-3.5" />
-                            {statusCfg.label}
-                          </span>
-                        </td>
-
-                        {/* Kênh & Xem Chat */}
-                        <td className="py-3.5 px-4 align-top text-center">
-                          {order.conversationId ? (
-                            <button
-                              onClick={() => router.push(`/dashboard/inbox?convId=${order.conversationId}`)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold text-primary hover:bg-primary/10 border border-primary/20 transition cursor-pointer"
-                              title="Bấm để chuyển ngay tới cuộc trò chuyện của đơn hàng này"
-                            >
-                              <MessageSquare className="w-3.5 h-3.5" />
-                              Xem chat
-                            </button>
-                          ) : (
-                            <span className="text-[11px] text-slate-400 italic">Thủ công</span>
-                          )}
-                        </td>
-
-                        {/* Thao tác */}
-                        <td className="py-3.5 px-4 align-top text-right space-x-1.5">
-                          {/* Nút Tiếp nhận nhanh — dành cho đơn PENDING */}
-                          {order.status === 'PENDING' && (
-                            <Button
-                              size="sm"
-                              onClick={() => handleQuickAccept(order.id)}
-                              disabled={updatingOrderId === order.id}
-                              className="h-7 px-2.5 text-[11px] font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-xs cursor-pointer"
-                              title="Nhân viên bấm để tiếp nhận xử lý đơn hàng này ngay"
-                            >
-                              <Check className="w-3 h-3 mr-1" />
-                              Tiếp nhận
-                            </Button>
-                          )}
-
-                          {/* Nút Xem chi tiết */}
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setSelectedOrder(order);
-                              setIsDetailModalOpen(true);
-                            }}
-                            className="h-7 px-2 text-xs text-slate-600 hover:text-slate-900 cursor-pointer"
-                            title="Xem chi tiết đơn hàng"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </Button>
-
-                          {/* Nút Xóa */}
-                          <button
-                            onClick={() => handleDeleteOrder(order.id, order.orderCode)}
-                            className="p-1 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/50 transition cursor-pointer"
-                            title="Xóa đơn hàng"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* Phân trang */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 text-xs">
-              <span className="text-slate-500">
-                Hiển thị trang <strong>{page}</strong> / <strong>{totalPages}</strong> (Tổng {totalOrders} đơn)
-              </span>
-
-              <div className="flex items-center gap-1.5">
+        <DataTable
+          columns={orderColumns}
+          rows={orders}
+          rowKey={(order) => order.id}
+          loading={loading}
+          empty={
+            <EmptyState
+              bare
+              icon={ShoppingBag}
+              title="Không tìm thấy đơn hàng nào"
+              description='Khi AI chốt đơn với khách qua chat hoặc nhân viên bấm "Tạo đơn hàng", toàn bộ đơn sẽ hiển thị tại đây.'
+              action={
                 <Button
-                  variant="outline"
+                  onClick={() => setIsCreateModalOpen(true)}
                   size="sm"
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  disabled={page <= 1}
-                  className="h-7 text-xs"
+                  className="text-xs bg-amber-500 hover:bg-amber-600 text-white"
                 >
-                  Trước
+                  <Plus className="w-3.5 h-3.5 mr-1" />
+                  Tạo đơn hàng đầu tiên
                 </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={page >= totalPages}
-                  className="h-7 text-xs"
-                >
-                  Sau
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
+              }
+            />
+          }
+          footer={
+            totalPages > 1 ? (
+              <>
+                <span>
+                  Hiển thị trang <strong>{page}</strong> / <strong>{totalPages}</strong> (Tổng {totalOrders} đơn)
+                </span>
+
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    disabled={page <= 1}
+                    className="h-7 text-xs"
+                  >
+                    Trước
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={page >= totalPages}
+                    className="h-7 text-xs"
+                  >
+                    Sau
+                  </Button>
+                </div>
+              </>
+            ) : undefined
+          }
+        />
 
         {/* Modal Chi tiết đơn hàng */}
         <Dialog open={isDetailModalOpen} onOpenChange={setIsDetailModalOpen}>
@@ -1012,7 +924,7 @@ export default function OrdersPage() {
             loadOrders();
           }}
         />
-      </main>
-    </div>
+      </PageContainer>
+    </>
   );
 }

@@ -2,6 +2,15 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Topbar from '@/components/layout/Topbar';
+import {
+  PageContainer,
+  InfoBanner,
+  SegmentedTabs,
+  StatCard,
+  StatGrid,
+  EmptyState,
+  type StatTone,
+} from '@/components/shared';
 import { useRouter } from 'next/navigation';
 import {
   Pencil, Users, MessageSquare, Mail, BellRing, UserPlus, Clock,
@@ -107,70 +116,61 @@ export default function DashboardPage() {
         label: 'Tài khoản / Kênh',
         sub: channelSub,
         Icon: Pencil,
-        theme: {
-          iconBg: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
-          borderHover: 'hover:border-sky-500/40',
-          subColor: 'text-sky-600 dark:text-sky-400',
-        },
+        tone: 'blue' as StatTone,
       },
       {
         value: String(data.totalCustomers),
         label: 'Khách hàng',
         Icon: Users,
-        theme: {
-          iconBg: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400',
-          borderHover: 'hover:border-indigo-500/40',
-        },
+        tone: 'violet' as StatTone,
       },
       {
         value: String(data.totalConversations),
         label: 'Hội thoại',
         Icon: MessageSquare,
-        theme: {
-          iconBg: 'bg-purple-500/15 text-purple-600 dark:text-purple-400',
-          borderHover: 'hover:border-purple-500/40',
-        },
+        tone: 'violet' as StatTone,
       },
       {
         value: String(data.todayMessagesCount),
         label: 'Tin nhắn hôm nay',
         Icon: Mail,
-        theme: {
-          iconBg: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
-          borderHover: 'hover:border-emerald-500/40',
-        },
+        tone: 'emerald' as StatTone,
       },
       {
         value: String(data.unreadConversationsCount),
         label: 'Tin chưa đọc',
         Icon: BellRing,
-        theme: {
-          iconBg: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-          borderHover: 'hover:border-amber-500/40',
-        },
+        tone: 'amber' as StatTone,
       },
       {
         value: String(data.newChatCustomersCount),
         label: 'KH mới hôm nay',
         Icon: UserPlus,
-        theme: {
-          iconBg: 'bg-teal-500/15 text-teal-600 dark:text-teal-400',
-          borderHover: 'hover:border-teal-500/40',
-        },
+        tone: 'emerald' as StatTone,
       },
       {
         value: String(data.unrepliedCount),
         label: 'Cần phản hồi',
         sub: 'chờ xử lý',
         Icon: Clock,
-        theme: {
-          iconBg: 'bg-rose-500/15 text-rose-600 dark:text-rose-400',
-          borderHover: 'hover:border-rose-500/40',
-          subColor: 'text-rose-600 dark:text-rose-400',
-        },
+        tone: 'rose' as StatTone,
       },
     ];
   }, [data]);
+
+  const kpiPlaceholders = useMemo(
+    () =>
+      [
+        'Tài khoản / Kênh',
+        'Khách hàng',
+        'Hội thoại',
+        'Tin nhắn hôm nay',
+        'Tin chưa đọc',
+        'KH mới hôm nay',
+        'Cần phản hồi',
+      ].map((label) => ({ label, value: '', sub: undefined as string | undefined, Icon: Users, tone: 'slate' as StatTone })),
+    [],
+  );
 
   const pipelineData = data?.pipelineData || [];
   const totalPipeline = useMemo(() => pipelineData.reduce((sum, p) => sum + p.count, 0), [pipelineData]);
@@ -222,8 +222,7 @@ export default function DashboardPage() {
   return (
     <>
       <Topbar title="Tổng quan" />
-      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
-        
+      <PageContainer className="select-none">
         {/* ================= Welcome Card (Greeting & Quick Actions) ================= */}
         <Card className="border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs relative overflow-hidden rounded-2xl">
           <div className="absolute top-0 right-0 w-96 h-96 bg-primary/5 dark:bg-primary/10 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
@@ -278,73 +277,40 @@ export default function DashboardPage() {
 
 
 
-        {/* ================= KPI Grid (Clean Cards & Subtle Shadows) ================= */}
-        {loading ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-2.5 sm:gap-3.5">
-            {Array.from({ length: 7 }).map((_, i) => (
-              <Card key={i} className="border-slate-200/80 dark:border-slate-800 p-3 sm:p-4 rounded-2xl">
-                <Skeleton className="h-16 w-full rounded-xl" />
-              </Card>
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-2.5 sm:gap-3.5">
-            {kpiData.map((kpi, idx) => (
-              <Card
-                key={idx}
-                className={`border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs transition-all duration-150 hover:-translate-y-0.5 hover:shadow-card-hover ${kpi.theme.borderHover} cursor-pointer group rounded-2xl`}
-              >
-                <CardContent className="p-3 sm:p-4 space-y-2 sm:space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xl sm:text-2xl font-semibold font-heading tracking-normal text-slate-900 dark:text-slate-100 group-hover:text-primary transition-colors tabular-nums">
-                      {kpi.value}
-                    </span>
-                    <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${kpi.theme.iconBg}`}>
-                      <kpi.Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                    </div>
-                  </div>
-                  <div>
-                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 block truncate">{kpi.label}</span>
-                    {kpi.sub && (
-                      <span className={`text-[10px] font-bold block truncate mt-0.5 ${kpi.theme.subColor || 'text-primary'}`}>
-                        {kpi.sub}
-                      </span>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        )}
+        {/* ================= KPI Grid ================= */}
+        <StatGrid cols={7}>
+          {(loading ? kpiPlaceholders : kpiData).map((kpi) => (
+            <StatCard
+              key={kpi.label}
+              label={kpi.label}
+              value={kpi.value}
+              hint={kpi.sub}
+              icon={kpi.Icon}
+              tone={kpi.tone}
+              loading={loading}
+            />
+          ))}
+        </StatGrid>
 
         {/* ================= Action Alert Banner ================= */}
         {data && data.unrepliedCount > 0 && (
-          <Card className="border border-amber-500/30 bg-amber-50/50 dark:bg-amber-950/20 shadow-xs rounded-2xl">
-            <CardContent className="p-4 flex items-center gap-4 flex-wrap sm:flex-nowrap">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 shadow-xs">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div className="flex items-center gap-4 flex-1">
-                <span className="text-3xl font-semibold font-heading text-amber-600 dark:text-amber-400 tabular-nums">{data.unrepliedCount}</span>
-                <div className="space-y-0.5">
-                  <strong className="text-xs font-bold text-slate-900 dark:text-slate-100 block">
-                    Hội thoại chưa trả lời đang chờ xử lý
-                  </strong>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 font-normal">
-                    Truy cập Hộp thư để phản hồi ngay, đảm bảo SLA và nâng cao tỷ lệ chốt đơn.
-                  </p>
-                </div>
-              </div>
+          <InfoBanner
+            icon={AlertTriangle}
+            className="border-amber-500/30 bg-amber-50/50 dark:bg-amber-950/20"
+            title={`${data.unrepliedCount} hội thoại chưa trả lời đang chờ xử lý`}
+            action={
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => router.push('/dashboard/inbox')}
-                className="text-xs font-bold shrink-0 border-amber-500/40 bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-amber-700 dark:text-amber-300 rounded-xl cursor-pointer shadow-xs"
+                className="text-xs font-bold shrink-0 border-amber-500/40 text-amber-700 dark:text-amber-300 cursor-pointer"
               >
                 Xem ngay
               </Button>
-            </CardContent>
-          </Card>
+            }
+          >
+            Truy cập Hộp thư để phản hồi ngay, đảm bảo SLA và nâng cao tỷ lệ chốt đơn.
+          </InfoBanner>
         )}
 
         {/* ================= Main Section: Double Bar Chart & Pipeline ================= */}
@@ -381,26 +347,18 @@ export default function DashboardPage() {
                   </div>
                 )}
 
-                <div className="flex rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto bg-slate-100/70 dark:bg-slate-800/70 p-0.5 max-w-full">
-                  {[
-                    { label: 'Hôm nay', value: 1 },
-                    { label: '7 ngày', value: 7 },
-                    { label: '14 ngày', value: 14 },
-                    { label: '30 ngày', value: 30 },
-                  ].map((r) => (
-                    <button
-                      key={r.value}
-                      onClick={() => setChartRange(r.value)}
-                      className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
-                        chartRange === r.value
-                          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {r.label}
-                    </button>
-                  ))}
-                </div>
+                <SegmentedTabs
+                  size="sm"
+                  aria-label="Khoảng thời gian biểu đồ"
+                  value={String(chartRange)}
+                  onChange={(v) => setChartRange(Number(v))}
+                  items={[
+                    { label: 'Hôm nay', value: '1' },
+                    { label: '7 ngày', value: '7' },
+                    { label: '14 ngày', value: '14' },
+                    { label: '30 ngày', value: '30' },
+                  ]}
+                />
               </div>
             </CardHeader>
 
@@ -577,38 +535,17 @@ export default function DashboardPage() {
           <Card className="border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs rounded-2xl">
             <CardHeader className="pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center justify-between flex-wrap gap-2">
-                <div className="flex gap-2 w-full sm:w-auto">
-                  <Button
-                    size="sm"
-                    variant={unrepliedTab === 'unreplied' ? 'default' : 'outline'}
-                    onClick={() => setUnrepliedTab('unreplied')}
-                    className={`text-xs font-bold gap-1.5 h-8 sm:h-8.5 rounded-xl cursor-pointer transition-all flex-1 sm:flex-none ${
-                      unrepliedTab === 'unreplied'
-                        ? 'bg-primary text-white shadow-xs'
-                        : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    <Clock className="w-3.5 h-3.5" /> Chưa trả lời
-                    <Badge variant="secondary" className="px-1.5 py-0 text-[10px] ml-1 font-bold rounded-full bg-white/20 text-current">
-                      {data?.unrepliedCount || 0}
-                    </Badge>
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant={unrepliedTab === 'new' ? 'default' : 'outline'}
-                    onClick={() => setUnrepliedTab('new')}
-                    className={`text-xs font-bold gap-1.5 h-8 sm:h-8.5 rounded-xl cursor-pointer transition-all flex-1 sm:flex-none ${
-                      unrepliedTab === 'new'
-                        ? 'bg-primary text-white shadow-xs'
-                        : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    <UserPlus className="w-3.5 h-3.5" /> Khách mới hôm nay
-                    <Badge variant="secondary" className="px-1.5 py-0 text-[10px] ml-1 font-bold rounded-full bg-white/20 text-current">
-                      {newCustomers.length}
-                    </Badge>
-                  </Button>
-                </div>
+                <SegmentedTabs
+                  size="sm"
+                  showZeroCount
+                  aria-label="Danh sách khách hàng"
+                  value={unrepliedTab}
+                  onChange={setUnrepliedTab}
+                  items={[
+                    { value: 'unreplied', label: 'Chưa trả lời', icon: Clock, count: data?.unrepliedCount || 0 },
+                    { value: 'new', label: 'Khách mới hôm nay', icon: UserPlus, count: newCustomers.length },
+                  ]}
+                />
               </div>
             </CardHeader>
 
@@ -616,11 +553,12 @@ export default function DashboardPage() {
               {unrepliedTab === 'unreplied' ? (
                 /* Tab 1: Unreplied Conversations */
                 unrepliedCustomers.length === 0 ? (
-                  <div className="text-center py-12 text-slate-400 space-y-1">
-                    <CheckCircle2 className="w-8 h-8 mx-auto text-emerald-500" />
-                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100">Không có hội thoại nào bị trễ!</p>
-                    <p className="text-[11px]">Tất cả khách hàng đã được phản hồi đầy đủ.</p>
-                  </div>
+                  <EmptyState
+                    bare
+                    icon={CheckCircle2}
+                    title="Không có hội thoại nào bị trễ!"
+                    description="Tất cả khách hàng đã được phản hồi đầy đủ."
+                  />
                 ) : (
                   unrepliedCustomers.map((c, idx) => {
                     const avatarSrc = c.avatarUrl ? (c.avatarUrl.startsWith('http') ? c.avatarUrl : `https://${c.avatarUrl}`) : null;
@@ -669,11 +607,12 @@ export default function DashboardPage() {
               ) : (
                 /* Tab 2: New Customers Created Today */
                 newCustomers.length === 0 ? (
-                  <div className="text-center py-12 text-slate-400 space-y-1">
-                    <Users className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600" />
-                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100">Chưa có khách hàng mới hôm nay</p>
-                    <p className="text-[11px]">Khách hàng mới phát sinh hội thoại lần đầu trong ngày sẽ xuất hiện tại đây.</p>
-                  </div>
+                  <EmptyState
+                    bare
+                    icon={Users}
+                    title="Chưa có khách hàng mới hôm nay"
+                    description="Khách hàng mới phát sinh hội thoại lần đầu trong ngày sẽ xuất hiện tại đây."
+                  />
                 ) : (
                   newCustomers.map((c, idx) => {
                     const avatarSrc = c.avatarUrl ? (c.avatarUrl.startsWith('http') ? c.avatarUrl : `https://${c.avatarUrl}`) : null;
@@ -786,7 +725,7 @@ export default function DashboardPage() {
 
         {/* ================= Dashboard Bottom Footer ================= */}
         <DashboardFooter />
-      </div>
+      </PageContainer>
     </>
   );
 }

@@ -34,6 +34,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
+import { PageContainer, InfoBanner, SegmentedTabs, StatCard, StatGrid } from '@/components/shared';
 
 // Giá trị đặc biệt cho lựa chọn trong dropdown "Giao cho"
 const ASSIGN_ME_VALUE = '__me__';
@@ -415,98 +416,55 @@ export default function RemindersPage() {
     <>
       <Topbar title="Nhắc việc" />
       <FeatureGate featureKey="reminders">
-        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
-        
-        {/* Notice Info Banner */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 p-3 sm:p-4 rounded-xl border border-border bg-muted/40">
-          <div className="flex items-center gap-2.5 sm:gap-3">
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-              <ListTodo className="w-4 h-4 sm:w-5 sm:h-5" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-foreground">
-                Quản lý công việc &amp; Lịch nhắc nhở nội bộ
-              </p>
-              <p className="text-[11px] text-muted-foreground mt-0.5 hidden sm:block">
-                Việc cần làm độc lập với hội thoại — ví dụ: &quot;gọi lại khách sau 3 ngày&quot;, &quot;gửi báo giá hợp đồng&quot;. Khác với &quot;Giao việc&quot; (theo dõi khách hàng đã phân công) ở menu bên cạnh.
-              </p>
-            </div>
-          </div>
-          <Button
-            onClick={() => setShowForm(true)}
-            size="sm"
-            className="text-xs font-semibold gap-1.5 h-8 sm:h-9 w-full sm:w-auto shrink-0 shadow-xs cursor-pointer justify-center"
-          >
-            <Plus className="w-4 h-4" /> Tạo việc mới
-          </Button>
-        </div>
+        <PageContainer>
+        <InfoBanner
+          icon={ListTodo}
+          title="Quản lý công việc & Lịch nhắc nhở nội bộ"
+          action={
+            <Button onClick={() => setShowForm(true)} size="sm" className="text-xs font-semibold gap-1.5 h-9 w-full sm:w-auto cursor-pointer justify-center">
+              <Plus className="w-4 h-4" /> Tạo việc mới
+            </Button>
+          }
+        >
+          <span className="hidden sm:inline">
+            Việc cần làm độc lập với hội thoại — ví dụ: &quot;gọi lại khách sau 3 ngày&quot;, &quot;gửi báo giá hợp đồng&quot;. Khác với &quot;Giao việc&quot; (theo dõi khách hàng đã phân công) ở menu bên cạnh.
+          </span>
+        </InfoBanner>
 
-        {/* 4 Metric Summary Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-          <Card className="border-border bg-card shadow-xs hover:border-primary/40 transition-colors">
-            <CardContent className="p-3 sm:p-4 flex items-center justify-between">
-              <div className="space-y-0.5 sm:space-y-1">
-                <p className="text-[11px] sm:text-xs font-medium text-muted-foreground">Tổng công việc</p>
-                <p className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">{metrics.total}</p>
-                <p className="text-[11px] text-muted-foreground">
-                  {metrics.overdue > 0 ? (
-                    <span className="text-destructive font-semibold flex items-center gap-1">
-                      <AlertTriangle className="w-3 h-3" /> {metrics.overdue} việc quá hạn
-                    </span>
-                  ) : (
-                    'Tiến độ ổn định'
-                  )}
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                <ListChecks className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-border bg-card shadow-xs hover:border-amber-500/40 transition-colors">
-            <CardContent className="p-4 flex items-center justify-between">
-              <div className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">Chưa thực hiện</p>
-                <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 tracking-tight">{metrics.todo}</p>
-                <p className="text-[11px] text-muted-foreground">
-                  {metrics.dueToday > 0 ? `${metrics.dueToday} việc cần xong hôm nay` : 'Đang chờ bắt đầu'}
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                <Clock className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-border bg-card shadow-xs hover:border-blue-500/40 transition-colors">
-            <CardContent className="p-4 flex items-center justify-between">
-              <div className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">Đang xử lý</p>
-                <p className="text-2xl font-bold text-blue-600 dark:text-blue-400 tracking-tight">{metrics.doing}</p>
-                <p className="text-[11px] text-muted-foreground">Đang trong tiến trình</p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                <PlayCircle className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-border bg-card shadow-xs hover:border-emerald-500/40 transition-colors">
-            <CardContent className="p-4 flex items-center justify-between">
-              <div className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">Đã hoàn thành</p>
-                <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 tracking-tight">{metrics.done}</p>
-                <p className="text-[11px] text-muted-foreground">
-                  {metrics.total > 0 ? `${Math.round((metrics.done / metrics.total) * 100)}% hoàn tất` : '0%'}
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                <CheckCircle2 className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+        <StatGrid cols={4}>
+          <StatCard
+            label="Tổng công việc"
+            value={metrics.total}
+            icon={ListChecks}
+            tone="primary"
+            hint={
+              metrics.overdue > 0 ? (
+                <span className="text-destructive font-semibold inline-flex items-center gap-1">
+                  <AlertTriangle className="w-3 h-3" /> {metrics.overdue} việc quá hạn
+                </span>
+              ) : (
+                'Tiến độ ổn định'
+              )
+            }
+          />
+          <StatCard
+            label="Chưa thực hiện"
+            value={metrics.todo}
+            icon={Clock}
+            tone="amber"
+            colorValue
+            hint={metrics.dueToday > 0 ? `${metrics.dueToday} việc cần xong hôm nay` : 'Đang chờ bắt đầu'}
+          />
+          <StatCard label="Đang xử lý" value={metrics.doing} icon={PlayCircle} tone="blue" colorValue hint="Đang trong tiến trình" />
+          <StatCard
+            label="Đã hoàn thành"
+            value={metrics.done}
+            icon={CheckCircle2}
+            tone="emerald"
+            colorValue
+            hint={metrics.total > 0 ? `${Math.round((metrics.done / metrics.total) * 100)}% hoàn tất` : '0%'}
+          />
+        </StatGrid>
 
         {/* 2-Column Responsive Dashboard Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -518,47 +476,26 @@ export default function RemindersPage() {
             <Card className="border-border bg-card shadow-xs">
               <CardContent className="p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
-                  {/* Status Tabs */}
-                  <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border">
-                    {STATUS_TABS.map((tab) => (
-                      <button
-                        key={tab.id}
-                        onClick={() => setStatusTab(tab.id)}
-                        className={`px-3 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
-                          statusTab === tab.id
-                            ? 'bg-card text-foreground font-semibold shadow-xs border border-border'
-                            : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
-                  </div>
+                  <SegmentedTabs<string>
+                    aria-label="Lọc theo trạng thái việc"
+                    size="sm"
+                    value={statusTab}
+                    onChange={setStatusTab}
+                    items={STATUS_TABS.map((t) => ({ value: t.id, label: t.label }))}
+                  />
 
                   {/* Scope Selector (Mine vs Team) */}
                   {canAssignOthers && (
-                    <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border">
-                      <button
-                        onClick={() => setScope('mine')}
-                        className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition cursor-pointer ${
-                          scope === 'mine'
-                            ? 'bg-card text-foreground font-semibold shadow-xs border border-border'
-                            : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
-                        <UserIcon className="w-3 h-3" /> Của tôi
-                      </button>
-                      <button
-                        onClick={() => setScope('all')}
-                        className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition cursor-pointer ${
-                          scope === 'all'
-                            ? 'bg-card text-foreground font-semibold shadow-xs border border-border'
-                            : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
-                        <Users className="w-3 h-3" /> Cả nhóm
-                      </button>
-                    </div>
+                    <SegmentedTabs<'mine' | 'all'>
+                      aria-label="Phạm vi công việc"
+                      size="sm"
+                      value={scope}
+                      onChange={setScope}
+                      items={[
+                        { value: 'mine', label: 'Của tôi', icon: UserIcon },
+                        { value: 'all', label: 'Cả nhóm', icon: Users },
+                      ]}
+                    />
                   )}
                 </div>
 
@@ -1001,7 +938,7 @@ export default function RemindersPage() {
           </div>
 
         </div>
-      </div>
+        </PageContainer>
       </FeatureGate>
 
         {/* Create Modal Dialog */}

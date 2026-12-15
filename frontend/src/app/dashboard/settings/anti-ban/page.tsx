@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Topbar from '@/components/layout/Topbar';
+import { PageContainer, StatCard, StatGrid } from '@/components/shared';
 import toast from 'react-hot-toast';
 import { AntiBanService, AntiBanConfig, AntiBanStats } from '@/services/anti-ban.service';
 import {
@@ -80,21 +81,19 @@ export default function AntiBanSettingsPage() {
   return (
     <>
       <Topbar title="Cấu hình Chống khóa Tài khoản (Anti-Ban)" />
-      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
-        
+      <PageContainer className="select-none">
         {/* Status Dashboard Banner */}
         {stats && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-            <Card className="border-border bg-card shadow-xs">
-              <CardContent className="p-3.5 sm:p-4 flex items-center justify-between">
-                <div className="space-y-1">
-                  <span className="text-xs text-muted-foreground font-medium flex items-center gap-1.5">
-                    <BarChart3 className="w-3.5 h-3.5 text-primary" /> Đã gửi hôm nay
-                  </span>
-                  <p className="text-lg sm:text-xl font-bold text-foreground">
-                    {stats.todayOutboundCount} <span className="text-xs font-normal text-muted-foreground">/ {stats.config.dailyCapOut} tin</span>
-                  </p>
-                </div>
+          <StatGrid cols={3}>
+            <StatCard
+              icon={BarChart3}
+              label="Đã gửi hôm nay"
+              value={
+                <>
+                  {stats.todayOutboundCount} <span className="text-xs font-normal text-muted-foreground">/ {stats.config.dailyCapOut} tin</span>
+                </>
+              }
+              aside={
                 <Badge
                   variant="outline"
                   className={
@@ -107,19 +106,14 @@ export default function AntiBanSettingsPage() {
                 >
                   Còn {stats.remainingQuota} tin
                 </Badge>
-              </CardContent>
-            </Card>
+              }
+            />
 
-            <Card className="border-border bg-card shadow-xs">
-              <CardContent className="p-3.5 sm:p-4 flex items-center justify-between">
-                <div className="space-y-1">
-                  <span className="text-xs text-muted-foreground font-medium flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-primary" /> Khung giờ an toàn
-                  </span>
-                  <p className="text-xs sm:text-sm font-semibold text-foreground">
-                    {stats.config.workHoursFrom} - {stats.config.workHoursTo}
-                  </p>
-                </div>
+            <StatCard
+              icon={Clock}
+              label="Khung giờ an toàn"
+              value={`${stats.config.workHoursFrom} - ${stats.config.workHoursTo}`}
+              aside={
                 <Badge
                   variant="outline"
                   className={
@@ -130,19 +124,14 @@ export default function AntiBanSettingsPage() {
                 >
                   {stats.isWithinWorkHours ? 'Trong giờ' : 'Ngoài giờ'}
                 </Badge>
-              </CardContent>
-            </Card>
+              }
+            />
 
-            <Card className="border-border bg-card shadow-xs sm:col-span-2 lg:col-span-1">
-              <CardContent className="p-3.5 sm:p-4 flex items-center justify-between">
-                <div className="space-y-1">
-                  <span className="text-xs text-muted-foreground font-medium flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-primary" /> Trạng thái Anti-Ban
-                  </span>
-                  <p className="text-xs sm:text-sm font-semibold text-foreground">
-                    {stats.config.enabled ? 'Đang bảo vệ 24/7' : 'Đã tắt bảo vệ'}
-                  </p>
-                </div>
+            <StatCard
+              icon={ShieldCheck}
+              label="Trạng thái Anti-Ban"
+              value={stats.config.enabled ? 'Đang bảo vệ 24/7' : 'Đã tắt bảo vệ'}
+              aside={
                 <Badge
                   variant="outline"
                   className={
@@ -153,9 +142,9 @@ export default function AntiBanSettingsPage() {
                 >
                   {stats.config.enabled ? 'Hoạt động' : 'Tạm dừng'}
                 </Badge>
-              </CardContent>
-            </Card>
-          </div>
+              }
+            />
+          </StatGrid>
         )}
 
         <Card className="border-border bg-card shadow-xs">
@@ -342,7 +331,7 @@ export default function AntiBanSettingsPage() {
             )}
           </CardContent>
         </Card>
-      </div>
+      </PageContainer>
     </>
   );
 }

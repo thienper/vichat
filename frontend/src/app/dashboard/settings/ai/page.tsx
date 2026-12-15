@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import Topbar from '@/components/layout/Topbar';
+import { PageContainer } from '@/components/shared';
 import {
   AiService,
   AutoKbLastRun,
@@ -589,7 +590,7 @@ export default function AiAssistantSettingsPage() {
   return (
     <TooltipProvider delayDuration={150}>
       <Topbar title="Trợ lý AI" />
-      <div className="flex-1 overflow-y-auto bg-slate-50/50">
+      <PageContainer className="p-0 sm:p-0 md:p-0 space-y-0 sm:space-y-0">
         {/* Sticky Header + Tabs */}
         <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs border-b border-slate-200 px-4 sm:px-5 md:px-6 pt-3.5">
           {/* Status Strip */}
@@ -860,7 +861,7 @@ export default function AiAssistantSettingsPage() {
             />
           )}
         </div>
-      </div>
+      </PageContainer>
 
       <PricingModal
         open={pricingOpen}
