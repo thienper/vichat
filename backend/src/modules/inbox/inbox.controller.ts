@@ -487,6 +487,59 @@ export class InboxController {
   }
 
   /**
+   * GET /api/v1/inbox/conversations/unassigned
+   * Hàng chờ "Chưa ai nhận" + nhân viên đủ điều kiện theo từng kênh (màn Giao việc).
+   */
+  @Get('conversations/unassigned')
+  @RequireFeature('taskAssignment')
+  async getUnassignedQueue(@Req() req: Request) {
+    const tenantId = await this.getTenantId(req);
+    const actor = this.getActor(req);
+    if (!actor) {
+      throw new ForbiddenException('Yêu cầu đăng nhập');
+    }
+    const accessibleChannelIds = await this.getAccessibleChannelIds(req);
+    return this.inboxService.getUnassignedQueue(tenantId, actor, accessibleChannelIds ?? undefined);
+  }
+
+  /**
+   * POST /api/v1/inbox/conversations/bulk-assign
+   * Body: { conversationIds: string[], assigneeUserId: string, reason?: string }
+   * Giao 1 hoặc nhiều hội thoại chưa ai nhận cho 1 nhân viên (OrgAdmin/Manager).
+   */
+  @Post('conversations/bulk-assign')
+  @RequireFeature('taskAssignment')
+  @HttpCode(HttpStatus.OK)
+  async bulkAssignConversations(
+    @Req() req: Request,
+    @Body('conversationIds') conversationIds: unknown,
+    @Body('assigneeUserId') assigneeUserId: unknown,
+    @Body('reason') reason?: string,
+  ) {
+    const tenantId = await this.getTenantId(req);
+    const actor = this.getActor(req);
+    if (!actor) {
+      throw new ForbiddenException('Yêu cầu đăng nhập');
+    }
+    if (
+      !Array.isArray(conversationIds) ||
+      !conversationIds.every((id) => typeof id === 'string') ||
+      typeof assigneeUserId !== 'string'
+    ) {
+      throw new BadRequestException('conversationIds (string[]) và assigneeUserId (string) là bắt buộc');
+    }
+    const accessibleChannelIds = await this.getAccessibleChannelIds(req);
+    return this.inboxService.bulkAssignUnassigned(
+      tenantId,
+      actor,
+      conversationIds as string[],
+      assigneeUserId,
+      accessibleChannelIds ?? undefined,
+      reason,
+    );
+  }
+
+  /**
    * GET /api/v1/inbox/conversations/:id/assignment-history
    * Lịch sử gán/chuyển/tự nhận/tự bỏ gán của 1 cuộc hội thoại (cũ → mới).
    */

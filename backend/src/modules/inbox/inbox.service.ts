@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenEx
 import { InjectQueue } from '@nestjs/bull';
 import type { Queue } from 'bull';
 import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infra/prisma.service';
 import { R2Service } from '../../infra/r2.service';
 import { MediaSignService } from '../../infra/media-sign.service';
@@ -39,6 +40,10 @@ import {
 // staff phải nhờ Manager/OrgAdmin xử lý thay vì tiếp tục tự chuyển.
 const MAX_CONSECUTIVE_TRANSFERS = 3;
 const MAX_CONSECUTIVE_TRANSFERS_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+// Giao việc — hàng chờ "Chưa ai nhận": số hội thoại tối đa trả về / giao 1 lượt.
+const UNASSIGNED_QUEUE_LIMIT = 200;
+const BULK_ASSIGN_MAX = 100;
 
 // Ca làm việc / Giờ hành chính: không gửi lại auto-reply ngoài giờ nếu vừa
 // gửi trong khoảng thời gian này — tránh spam khách mỗi tin nhắn họ gửi thêm.
@@ -1875,11 +1880,23 @@ export class InboxService {
     if (assigneeUserId) {
       const assignee = await this.prisma.user.findFirst({
         where: { id: assigneeUserId, tenantId, isActive: true },
-        select: { id: true, role: { select: { name: true } } },
+        select: {
+          id: true,
+          role: { select: { name: true } },
+          channelAccess: { where: { channelId: existing.channelId }, select: { id: true } },
+        },
       });
       if (!assignee) {
         throw new NotFoundException(
           'Nhân viên được gán không tồn tại hoặc đã bị vô hiệu',
+        );
+      }
+      // Chặn gán nhầm kênh: người nhận phải được cấp quyền trên kênh của hội thoại
+      // (OrgAdmin có toàn quyền nên được miễn). Kiểm tra ở backend để không phụ
+      // thuộc vào việc UI đã lọc danh sách nhân viên hay chưa.
+      if (assignee.role?.name !== 'orgadmin' && !assignee.channelAccess?.length) {
+        throw new BadRequestException(
+          'Nhân viên này không được phân quyền quản lý kênh của cuộc hội thoại — không thể gán',
         );
       }
     }
@@ -1981,6 +1998,192 @@ export class InboxService {
     }
 
     return updated;
+  }
+
+  /**
+   * Hàng chờ "Chưa ai nhận" cho màn Giao việc (chỉ orgadmin/manager).
+   *
+   * Trả về các hội thoại chưa có người phụ trách + với mỗi kênh liên quan là
+   * danh sách nhân viên ĐỦ ĐIỀU KIỆN nhận (active, có quyền trên đúng kênh đó,
+   * kèm tải hiện tại) để UI chỉ cho chọn đúng người — tránh gán chéo kênh.
+   * Manager chỉ thấy hội thoại thuộc các kênh mình được cấp quyền.
+   */
+  async getUnassignedQueue(
+    tenantId: string,
+    actor: ActorScope,
+    accessibleChannelIds?: AccessibleChannelIds,
+  ) {
+    if (actor.role !== 'orgadmin' && actor.role !== 'manager') {
+      throw new ForbiddenException('Chỉ Quản lý/Chủ doanh nghiệp mới xem được hàng chờ giao việc');
+    }
+
+    const where = applyChannelScope(
+      { tenantId, assignedUserId: null, isDeleted: false, isResolved: false } as Prisma.ConversationWhereInput,
+      accessibleChannelIds ?? null,
+    );
+
+    const [total, conversations] = await Promise.all([
+      this.prisma.conversation.count({ where }),
+      this.prisma.conversation.findMany({
+        where,
+        orderBy: [{ lastMessageAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
+        take: UNASSIGNED_QUEUE_LIMIT,
+        select: {
+          id: true,
+          channelId: true,
+          platform: true,
+          title: true,
+          avatarUrl: true,
+          isGroup: true,
+          isLocked: true,
+          lastMessageAt: true,
+          lastMessageText: true,
+          unreadCount: true,
+          customer: { select: { name: true, avatarUrl: true } },
+        },
+      }),
+    ]);
+
+    const channelIds = Array.from(new Set(conversations.map((c) => c.channelId)));
+    if (channelIds.length === 0) {
+      return { total, conversations: [], channels: [] };
+    }
+
+    const [channels, users] = await Promise.all([
+      this.prisma.channel.findMany({
+        where: { id: { in: channelIds }, tenantId },
+        select: { id: true, name: true, platform: true, avatarUrl: true },
+      }),
+      this.prisma.user.findMany({
+        where: {
+          tenantId,
+          isActive: true,
+          role: { name: { in: ['manager', 'staff'] } },
+          channelAccess: { some: { channelId: { in: channelIds } } },
+        },
+        select: {
+          id: true,
+          username: true,
+          displayName: true,
+          avatarUrl: true,
+          maxConcurrentConversations: true,
+          role: { select: { name: true } },
+          channelAccess: { where: { channelId: { in: channelIds } }, select: { channelId: true } },
+        },
+      }),
+    ]);
+
+    const loadRows = users.length
+      ? await this.prisma.conversation.groupBy({
+          by: ['assignedUserId'],
+          where: { tenantId, isDeleted: false, assignedUserId: { in: users.map((u) => u.id) } },
+          _count: { _all: true },
+        })
+      : [];
+    const openCountByUser = new Map<string, number>(
+      loadRows.map((r) => [r.assignedUserId as string, r._count._all]),
+    );
+
+    const channelMap = new Map(channels.map((c) => [c.id, c]));
+    return {
+      total,
+      conversations: conversations.map((c) => ({
+        id: c.id,
+        channelId: c.channelId,
+        platform: c.platform,
+        title: c.customer?.name || c.title || 'Khách hàng',
+        avatarUrl: c.customer?.avatarUrl || c.avatarUrl || null,
+        isGroup: c.isGroup,
+        isLocked: c.isLocked,
+        lastMessageAt: c.lastMessageAt ? c.lastMessageAt.toISOString() : null,
+        lastMessageText: c.lastMessageText,
+        unreadCount: c.unreadCount,
+      })),
+      channels: channelIds.map((channelId) => {
+        const ch = channelMap.get(channelId);
+        return {
+          id: channelId,
+          name: ch?.name ?? 'Kênh không rõ',
+          platform: ch?.platform ?? null,
+          avatarUrl: ch?.avatarUrl ?? null,
+          assignees: users
+            .filter((u) => u.channelAccess.some((a) => a.channelId === channelId))
+            .map((u) => {
+              const openCount = openCountByUser.get(u.id) ?? 0;
+              const max = u.maxConcurrentConversations;
+              return {
+                id: u.id,
+                displayName: u.displayName || u.username,
+                avatarUrl: u.avatarUrl,
+                role: u.role?.name,
+                openCount,
+                maxConcurrent: max,
+                isFull: max != null && openCount >= max,
+              };
+            }),
+        };
+      }),
+    };
+  }
+
+  /**
+   * Giao hàng loạt các hội thoại CHƯA AI NHẬN cho 1 nhân viên. Từng hội thoại
+   * đi qua assignConversation nên mọi kiểm tra (quyền kênh của người giao,
+   * quyền kênh của người nhận, khóa VIP...) vẫn áp dụng; hội thoại nào lỗi
+   * được báo riêng, không làm hỏng cả lô. Chỉ orgadmin/manager.
+   */
+  async bulkAssignUnassigned(
+    tenantId: string,
+    actor: ActorScope,
+    conversationIds: string[],
+    assigneeUserId: string,
+    accessibleChannelIds?: AccessibleChannelIds,
+    reason?: string,
+  ): Promise<{
+    assignedIds: string[];
+    failed: Array<{ id: string; message: string }>;
+  }> {
+    if (actor.role !== 'orgadmin' && actor.role !== 'manager') {
+      throw new ForbiddenException('Chỉ Quản lý/Chủ doanh nghiệp mới giao việc được');
+    }
+    const ids = Array.from(new Set(conversationIds.filter(Boolean)));
+    if (ids.length === 0) {
+      throw new BadRequestException('Chưa chọn cuộc hội thoại nào');
+    }
+    if (ids.length > BULK_ASSIGN_MAX) {
+      throw new BadRequestException(`Chỉ giao tối đa ${BULK_ASSIGN_MAX} hội thoại mỗi lần`);
+    }
+    if (!assigneeUserId) {
+      throw new BadRequestException('Chưa chọn nhân viên nhận việc');
+    }
+
+    const current = await this.prisma.conversation.findMany({
+      where: { id: { in: ids }, tenantId },
+      select: { id: true, assignedUserId: true },
+    });
+    const currentMap = new Map(current.map((c) => [c.id, c.assignedUserId]));
+
+    const assignedIds: string[] = [];
+    const failed: Array<{ id: string; message: string }> = [];
+    for (const id of ids) {
+      if (!currentMap.has(id)) {
+        failed.push({ id, message: 'Không tìm thấy cuộc hội thoại' });
+        continue;
+      }
+      // Hàng chờ chỉ dành cho hội thoại chưa ai nhận — người khác có thể đã
+      // nhận/được gán trong lúc màn hình này đang mở.
+      if (currentMap.get(id)) {
+        failed.push({ id, message: 'Hội thoại đã có người nhận trước đó' });
+        continue;
+      }
+      try {
+        await this.assignConversation(tenantId, id, actor, assigneeUserId, accessibleChannelIds, reason);
+        assignedIds.push(id);
+      } catch (err) {
+        failed.push({ id, message: (err as Error).message || 'Không thể giao hội thoại' });
+      }
+    }
+    return { assignedIds, failed };
   }
 
   /**

@@ -60,7 +60,11 @@ import { LinkMessageBubble, FormattedMessageText, isImageUrl } from '@/component
 import { SafeAvatarImg } from '@/components/common/SafeAvatarImg';
 import { useViewportMessageTranslations } from '@/hooks/useViewportMessageTranslations';
 import { MessageTranslationCard } from '@/components/inbox/MessageTranslationCard';
-import { TranslationComposerControls } from '@/components/inbox/TranslationComposerControls';
+import {
+  useTranslationComposer,
+  TranslationMenuSection,
+  TranslationStatusBar,
+} from '@/components/inbox/TranslationComposerControls';
 import {
   FrontendInboxService,
   ConversationItem,
@@ -1775,6 +1779,17 @@ export default function InboxPage() {
   const isSelectedAccountDisconnected = selectedAccountId !== 'all' && (selectedAccount as any).isConnected === false;
 
   const selectedConvData = conversations.find((c) => c.id === selectedConvId);
+
+  // Dịch tin nhắn đi: chỉ áp dụng cho chat 1-1 (tuỳ chọn nằm trong menu "…" của khung soạn tin).
+  const translationCtl = useTranslationComposer({
+    enabled: !!selectedConvData && !selectedConvData.isGroup,
+    customerPreferredLanguage: selectedConvData?.customer?.preferredLanguage,
+    customerAutoLanguage: selectedConvData?.customer?.autoDetectedLanguage,
+    languageSource: selectedConvData?.customer?.languageSource,
+    messageText: messageInput,
+    sendMode,
+    onChangeSendMode: setSendMode,
+  });
   const selectedConvChannel = selectedConvData ? channels.find((c) => c.id === selectedConvData.channelId) : null;
   const isSelectedConvDisconnected = selectedConvChannel ? selectedConvChannel.isConnected === false : isSelectedAccountDisconnected;
 
@@ -3832,11 +3847,14 @@ export default function InboxPage() {
                   title="Công cụ tiện ích mở rộng (...)"
                 >
                   <MoreHorizontal className="w-4 h-4" />
+                  {sendMode === 'translated' && (
+                    <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-primary-500" />
+                  )}
                 </button>
 
                 {/* More Tools Popover Menu */}
                 {moreToolsOpen && (
-                  <div className="absolute left-0 bottom-9 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl p-2.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                  <div className="absolute left-0 bottom-9 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl p-2.5 z-50 animate-in fade-in zoom-in-95 duration-150">
                     <div className="text-[10px] font-extrabold text-slate-400 dark:text-slate-500 tracking-wider uppercase px-2 py-1 flex items-center gap-1.5">
                       <Layers className="w-3.5 h-3.5 text-violet-500" /> Tiện ích & Công cụ
                     </div>
@@ -3864,6 +3882,15 @@ export default function InboxPage() {
                         <span className="truncate">Gợi ý trả lời bằng AI</span>
                       </button>
                     </div>
+
+                    {/* Dịch tin nhắn đi — gom vào đây cho khung soạn tin gọn */}
+                    {translationCtl.enabled && (
+                      <TranslationMenuSection
+                        ctl={translationCtl}
+                        onOpenCustomerLanguageModal={handleOpenCustomerModal}
+                        onDone={() => setMoreToolsOpen(false)}
+                      />
+                    )}
                   </div>
                 )}
               </div>
@@ -3905,21 +3932,8 @@ export default function InboxPage() {
               </div>
             </div>
 
-            {/* Điều khiển dịch thuật tin nhắn đi (Outbound Translation Controls) */}
-            {selectedConvData && !selectedConvData.isGroup && (
-              <div className="pb-1.5 border-b border-slate-100 dark:border-slate-800/80">
-                <TranslationComposerControls
-                  customerPreferredLanguage={selectedConvData.customer?.preferredLanguage}
-                  customerAutoLanguage={selectedConvData.customer?.autoDetectedLanguage}
-                  languageSource={selectedConvData.customer?.languageSource}
-                  messageText={messageInput}
-                  sendMode={sendMode}
-                  onChangeSendMode={setSendMode}
-                  onOpenCustomerLanguageModal={handleOpenCustomerModal}
-                  disabled={!selectedConvId || sending || isSelectedConvDisconnected}
-                />
-              </div>
-            )}
+            {/* Dịch tin nhắn đi: tuỳ chọn nằm trong menu "…"; thanh này chỉ hiện khi đang gửi bản dịch / có bản xem trước */}
+            <TranslationStatusBar ctl={translationCtl} />
 
             <div className="flex gap-2 items-center">
               <textarea

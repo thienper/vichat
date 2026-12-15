@@ -33,6 +33,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
     }),
     channel: {
       findFirst: jest.fn(),
+      findMany: jest.fn(),
     },
     aiConfig: {
       findUnique: jest.fn().mockResolvedValue(null),
@@ -43,6 +44,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
     conversation: {
       findFirst: jest.fn(),
       findMany: jest.fn(),
+      groupBy: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
@@ -1053,7 +1055,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         channelId: 'chan-1',
         assignedUserId: null,
       });
-      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'staff-2', role: { name: 'staff' } });
+      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'staff-2', role: { name: 'staff' }, channelAccess: [{ id: 'acc-1' }] });
       mockPrismaService.conversation.update.mockResolvedValue({ id: 'conv-1', assignedUserId: 'staff-2' });
 
       const result = await service.assignConversation('tenant-1', 'conv-1', orgadmin, 'staff-2');
@@ -1083,7 +1085,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         channelId: 'chan-1',
         assignedUserId: null,
       });
-      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'staff-2', role: { name: 'staff' } });
+      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'staff-2', role: { name: 'staff' }, channelAccess: [{ id: 'acc-1' }] });
       mockPrismaService.conversation.update.mockResolvedValue({ id: 'conv-1', assignedUserId: 'staff-2' });
       const dueAt = new Date('2026-08-17T04:00:00.000Z');
       mockSlaService.computeFirstResponseDueAt.mockResolvedValueOnce(dueAt);
@@ -1109,7 +1111,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         channelId: 'chan-1',
         assignedUserId: 'staff-1',
       });
-      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'staff-2', role: { name: 'staff' } });
+      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'staff-2', role: { name: 'staff' }, channelAccess: [{ id: 'acc-1' }] });
       mockPrismaService.conversation.update.mockResolvedValue({ id: 'conv-1', assignedUserId: 'staff-2' });
 
       await service.assignConversation('tenant-1', 'conv-1', orgadmin, 'staff-2');
@@ -1143,7 +1145,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         channelId: 'chan-1',
         assignedUserId: 'staff-1',
       });
-      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'staff-2', role: { name: 'staff' } });
+      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'staff-2', role: { name: 'staff' }, channelAccess: [{ id: 'acc-1' }] });
       mockPrismaService.conversation.update.mockResolvedValue({ id: 'conv-1', assignedUserId: 'staff-2' });
 
       await service.assignConversation(
@@ -1216,7 +1218,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         channelId: 'chan-1',
         assignedUserId: 'staff-1',
       });
-      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'staff-2', role: { name: 'staff' } });
+      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'staff-2', role: { name: 'staff' }, channelAccess: [{ id: 'acc-1' }] });
       mockPrismaService.assignmentHistory.count.mockResolvedValue(10);
       mockPrismaService.conversation.update.mockResolvedValue({ id: 'conv-1', assignedUserId: 'staff-2' });
 
@@ -1307,12 +1309,133 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         assignedUserId: 'staff-1',
         isLocked: true,
       });
-      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'staff-2', role: { name: 'staff' } });
+      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'staff-2', role: { name: 'staff' }, channelAccess: [{ id: 'acc-1' }] });
       mockPrismaService.conversation.update.mockResolvedValue({ id: 'conv-1', assignedUserId: 'staff-2' });
 
       const result = await service.assignConversation('tenant-1', 'conv-1', orgadmin, 'staff-2');
 
       expect(result).toEqual({ id: 'conv-1', assignedUserId: 'staff-2' });
+    });
+
+    it('assignConversation: người nhận KHÔNG có quyền kênh của hội thoại → BadRequest, không ghi gì', async () => {
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        tenantId: 'tenant-1',
+        channelId: 'chan-A',
+        assignedUserId: null,
+      });
+      // Nhân viên B chỉ quản lý kênh khác → query lọc theo chan-A trả mảng rỗng.
+      mockPrismaService.user.findFirst.mockResolvedValue({
+        id: 'staff-B',
+        role: { name: 'staff' },
+        channelAccess: [],
+      });
+
+      await expect(
+        service.assignConversation('tenant-1', 'conv-1', orgadmin, 'staff-B'),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(mockPrismaService.user.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            channelAccess: { where: { channelId: 'chan-A' }, select: { id: true } },
+          }),
+        }),
+      );
+      expect(mockPrismaService.conversation.update).not.toHaveBeenCalled();
+      expect(mockPrismaService.assignmentHistory.create).not.toHaveBeenCalled();
+    });
+
+    it('assignConversation: người nhận là OrgAdmin được miễn kiểm tra quyền kênh', async () => {
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        tenantId: 'tenant-1',
+        channelId: 'chan-A',
+        assignedUserId: null,
+      });
+      mockPrismaService.user.findFirst.mockResolvedValue({
+        id: 'admin-2',
+        role: { name: 'orgadmin' },
+        channelAccess: [],
+      });
+      mockPrismaService.conversation.update.mockResolvedValue({ id: 'conv-1', assignedUserId: 'admin-2' });
+
+      const result = await service.assignConversation('tenant-1', 'conv-1', orgadmin, 'admin-2');
+      expect(result.assignedUserId).toBe('admin-2');
+    });
+
+    it('getUnassignedQueue: Staff bị từ chối', async () => {
+      await expect(service.getUnassignedQueue('tenant-1', staffActor)).rejects.toThrow(ForbiddenException);
+    });
+
+    it('getUnassignedQueue: chỉ liệt kê nhân viên có quyền đúng kênh của từng hội thoại; Manager bị giới hạn theo kênh được cấp', async () => {
+      const manager: ActorScope = { id: 'mgr-1', tenantId: 'tenant-1', role: 'manager' };
+      mockPrismaService.conversation.count.mockResolvedValueOnce(2);
+      mockPrismaService.conversation.findMany.mockResolvedValueOnce([
+        { id: 'c1', channelId: 'chan-A', platform: 'zalo', title: 'KH 1', avatarUrl: null, isGroup: false, isLocked: false, lastMessageAt: new Date('2026-01-01T00:00:00Z'), lastMessageText: 'hi', unreadCount: 1, customer: { name: 'An', avatarUrl: null } },
+        { id: 'c2', channelId: 'chan-B', platform: 'telegram', title: 'KH 2', avatarUrl: null, isGroup: false, isLocked: false, lastMessageAt: null, lastMessageText: null, unreadCount: 0, customer: null },
+      ]);
+      mockPrismaService.channel.findMany.mockResolvedValueOnce([
+        { id: 'chan-A', name: 'Zalo A', platform: 'zalo', avatarUrl: null },
+        { id: 'chan-B', name: 'Tele B', platform: 'telegram', avatarUrl: null },
+      ]);
+      mockPrismaService.user.findMany.mockResolvedValueOnce([
+        { id: 'sA', username: 'a', displayName: 'Nhân viên A', avatarUrl: null, maxConcurrentConversations: 2, role: { name: 'staff' }, channelAccess: [{ channelId: 'chan-A' }] },
+        { id: 'sB', username: 'b', displayName: null, avatarUrl: null, maxConcurrentConversations: null, role: { name: 'staff' }, channelAccess: [{ channelId: 'chan-B' }] },
+      ]);
+      mockPrismaService.conversation.groupBy.mockResolvedValueOnce([
+        { assignedUserId: 'sA', _count: { _all: 2 } },
+      ]);
+
+      const res = await service.getUnassignedQueue('tenant-1', manager, ['chan-A', 'chan-B']);
+
+      // Scope kênh áp vào where của hàng chờ.
+      expect(mockPrismaService.conversation.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            assignedUserId: null,
+            isDeleted: false,
+            channelId: { in: ['chan-A', 'chan-B'] },
+          }),
+        }),
+      );
+      expect(res.total).toBe(2);
+      expect(res.conversations[0].title).toBe('An');
+      const chanA = res.channels.find((c) => c.id === 'chan-A')!;
+      const chanB = res.channels.find((c) => c.id === 'chan-B')!;
+      expect(chanA.assignees.map((a) => a.id)).toEqual(['sA']);
+      expect(chanA.assignees[0]).toMatchObject({ openCount: 2, maxConcurrent: 2, isFull: true });
+      expect(chanB.assignees.map((a) => a.id)).toEqual(['sB']);
+      expect(chanB.assignees[0].displayName).toBe('b');
+    });
+
+    it('bulkAssignUnassigned: báo riêng hội thoại đã có người nhận / sai kênh, vẫn giao các hội thoại hợp lệ', async () => {
+      mockPrismaService.conversation.findMany.mockResolvedValueOnce([
+        { id: 'c1', assignedUserId: null },
+        { id: 'c2', assignedUserId: 'someone' },
+        { id: 'c3', assignedUserId: null },
+      ]);
+      // assignConversation('c1') ok; assignConversation('c3') → người nhận không có quyền kênh c3.
+      mockPrismaService.conversation.findFirst
+        .mockResolvedValueOnce({ id: 'c1', tenantId: 'tenant-1', channelId: 'chan-A', assignedUserId: null })
+        .mockResolvedValueOnce({ id: 'c3', tenantId: 'tenant-1', channelId: 'chan-B', assignedUserId: null });
+      mockPrismaService.user.findFirst
+        .mockResolvedValueOnce({ id: 'sA', role: { name: 'staff' }, channelAccess: [{ id: 'x' }] })
+        .mockResolvedValueOnce({ id: 'sA', role: { name: 'staff' }, channelAccess: [] });
+      mockPrismaService.conversation.update.mockResolvedValue({ id: 'c1', assignedUserId: 'sA' });
+
+      const res = await service.bulkAssignUnassigned('tenant-1', orgadmin, ['c1', 'c2', 'c3', 'c4'], 'sA');
+
+      expect(res.assignedIds).toEqual(['c1']);
+      expect(res.failed.map((f) => f.id).sort()).toEqual(['c2', 'c3', 'c4']);
+      expect(res.failed.find((f) => f.id === 'c2')!.message).toMatch(/đã có người nhận/);
+      expect(mockPrismaService.conversation.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('bulkAssignUnassigned: Staff bị từ chối', async () => {
+      await expect(
+        service.bulkAssignUnassigned('tenant-1', staffActor, ['c1'], 'sA'),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('selfClaimConversation: bị chặn khi hội thoại đang khóa (dù chưa ai nhận)', async () => {

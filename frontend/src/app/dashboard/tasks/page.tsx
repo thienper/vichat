@@ -1,26 +1,25 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Topbar from '@/components/layout/Topbar';
-import { TaskService, StaffTaskGroup } from '@/services/task.service';
-import {
-  ClipboardCheck, UserCheck, Clock, MessageCircle, CheckCircle2,
-  AlertCircle, Users, Bell, ArrowRight,
-} from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { TaskService, StaffTaskGroup, TaskAssignment } from '@/services/task.service';
+import { ClipboardCheck, MessageCircle, CheckCircle2, Users, Bell, UserCheck, Eye, EyeOff } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import UnassignedQueue from '@/components/tasks/UnassignedQueue';
 import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from '@/components/ui/table';
+  PageContainer,
+  InfoBanner,
+  SegmentedTabs,
+  StatCard,
+  StatGrid,
+  DataTable,
+  EmptyState,
+  type DataTableColumn,
+} from '@/components/shared';
 
 function formatDateTime(iso?: string | null): string {
   if (!iso) return '—';
@@ -31,6 +30,8 @@ function formatDateTime(iso?: string | null): string {
     month: '2-digit',
   });
 }
+
+type TasksView = 'unassigned' | 'assigned';
 
 export default function TasksPage() {
   const router = useRouter();
@@ -46,6 +47,10 @@ export default function TasksPage() {
     groups: [],
   });
   const [loading, setLoading] = useState(true);
+  const [view, setView] = useState<TasksView>('unassigned');
+  const [unassignedTotal, setUnassignedTotal] = useState<number | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const reloadTasks = useCallback(() => setReloadKey((k) => k + 1), []);
 
   // Chỉ orgadmin/manager xem được trang này (backend cũng tự chặn staff bằng
   // ForbiddenException) — kiểm tra trước ở client để không gọi API vô ích và
@@ -61,40 +66,92 @@ export default function TasksPage() {
   })();
   const forbidden = currentRole !== '' && currentRole !== 'orgadmin' && currentRole !== 'manager';
 
+  // `loading` khởi tạo = true (skeleton lần đầu); các lần làm mới sau khi giao việc cập nhật ngầm.
   useEffect(() => {
-    if (forbidden) {
-      setLoading(false);
-      return;
-    }
-    async function loadTasks() {
-      setLoading(true);
+    if (forbidden) return; // màn "không có quyền" được render sớm, không cần tải dữ liệu
+    let cancelled = false;
+    (async () => {
       try {
         const res = await TaskService.getAssignedTasks();
-        setData(res);
+        if (!cancelled) setData(res);
       } catch (err) {
         console.error('Failed to load tasks', err);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
-    }
-    loadTasks();
-  }, [forbidden]);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [forbidden, reloadKey]);
+
+  const columns = useMemo<DataTableColumn<TaskAssignment>[]>(
+    () => [
+      {
+        key: 'customer',
+        header: 'Khách hàng',
+        cell: (t) => <span className="font-medium text-foreground">{t.customerName}</span>,
+      },
+      {
+        key: 'account',
+        header: 'Tài khoản',
+        cell: (t) => <span className="text-muted-foreground">{t.accountName}</span>,
+      },
+      {
+        key: 'assignedAt',
+        header: 'Giao lúc',
+        cell: (t) => (
+          <span className="text-muted-foreground font-mono text-[11px]">{formatDateTime(t.assignedAt)}</span>
+        ),
+      },
+      {
+        key: 'status',
+        header: 'Trạng thái',
+        cell: (t) =>
+          t.status === 'viewed' ? (
+            <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>Đã xem · {formatDateTime(t.viewedAt)}</span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-medium">
+              <Bell className="w-4 h-4 shrink-0" />
+              <span>Chưa được NV xem</span>
+            </div>
+          ),
+      },
+      {
+        key: 'actions',
+        header: 'Thao tác',
+        align: 'right',
+        cell: () => (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => router.push('/dashboard/inbox')}
+            className="h-7 text-xs font-medium gap-1.5"
+          >
+            <MessageCircle className="w-3.5 h-3.5" />
+            <span>Mở</span>
+          </Button>
+        ),
+      },
+    ],
+    [router],
+  );
 
   if (forbidden) {
     return (
       <>
         <Topbar title="Giao việc" />
-        <div className="flex-1 flex items-center justify-center p-6 bg-background">
-          <Card className="max-w-md w-full border-border text-center p-6">
-            <CardContent className="p-0 space-y-3">
-              <ClipboardCheck className="w-10 h-10 mx-auto text-muted-foreground" />
-              <div className="space-y-1">
-                <p className="text-sm font-semibold text-foreground">Chỉ Quản lý / Chủ doanh nghiệp xem được trang này</p>
-                <p className="text-xs text-muted-foreground">Trang này theo dõi khách hàng đã giao cho từng nhân viên trong toàn tenant.</p>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+        <PageContainer className="flex items-center justify-center">
+          <EmptyState
+            icon={ClipboardCheck}
+            title="Chỉ Quản lý / Chủ doanh nghiệp xem được trang này"
+            description="Trang này theo dõi khách hàng đã giao cho từng nhân viên trong toàn tenant."
+            className="max-w-md"
+          />
+        </PageContainer>
       </>
     );
   }
@@ -102,157 +159,85 @@ export default function TasksPage() {
   return (
     <>
       <Topbar title="Giao việc" />
-      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6 select-none bg-background text-foreground transition-colors duration-200">
-        {/* Header Description Subtext */}
-        <div className="text-[11px] sm:text-xs text-muted-foreground font-normal leading-relaxed bg-muted/40 p-3 sm:p-3.5 rounded-xl border border-border">
-          Theo dõi khách hàng đã giao cho từng nhân viên — ai <strong>đã xem</strong>, ai <strong>chưa xem</strong>. Khi bạn gán KH cho NV, NV nhận thông báo 🔔; NV mở KH lên là chuyển sang <strong>Đã xem</strong>.
+      <PageContainer>
+        <SegmentedTabs<TasksView>
+          aria-label="Chế độ xem giao việc"
+          value={view}
+          onChange={setView}
+          showZeroCount
+          items={[
+            { value: 'unassigned', label: 'Chưa ai nhận', count: unassignedTotal, attention: true },
+            { value: 'assigned', label: 'Đã giao', count: data.totalAssigned },
+          ]}
+        />
+
+        {/* Hàng chờ: hội thoại chưa ai nhận — chỉ cho chọn nhân viên có quyền đúng kênh */}
+        <div className={view === 'unassigned' ? 'space-y-4' : 'hidden'}>
+          <InfoBanner>
+            Các cuộc hội thoại <strong>chưa có ai phụ trách</strong>. Mỗi hội thoại chỉ giao được cho nhân viên đã được cấp
+            quyền quản lý <strong>đúng kênh</strong> đó — danh sách chọn tự lọc theo kênh nên không thể giao nhầm kênh.
+          </InfoBanner>
+          <UnassignedQueue onAssigned={reloadTasks} onTotalChange={setUnassignedTotal} />
         </div>
 
-        {/* Metric Overview Cards (3 Cards) */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4">
-          {/* Card 1: Total Assigned */}
-          <Card className="border-border bg-card shadow-xs">
-            <CardContent className="p-3 sm:p-4 flex flex-col justify-between min-h-[75px] sm:min-h-[90px]">
-              <span className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
-                {data.totalAssigned}
-              </span>
-              <span className="text-[11px] sm:text-xs text-muted-foreground font-medium mt-1">Tổng KH đã giao</span>
-            </CardContent>
-          </Card>
+        <div className={view === 'assigned' ? 'space-y-4 sm:space-y-5' : 'hidden'}>
+          <InfoBanner>
+            Theo dõi khách hàng đã giao cho từng nhân viên — ai <strong>đã xem</strong>, ai <strong>chưa xem</strong>. Khi
+            bạn gán KH cho NV, NV nhận thông báo 🔔; NV mở KH lên là chuyển sang <strong>Đã xem</strong>.
+          </InfoBanner>
 
-          {/* Card 2: Unviewed */}
-          <Card className="border-border bg-card shadow-xs">
-            <CardContent className="p-3 sm:p-4 flex flex-col justify-between min-h-[75px] sm:min-h-[90px]">
-              <span
-                className={`text-2xl sm:text-3xl font-bold tracking-tight ${
-                  data.unviewedCount > 0 ? 'text-amber-500' : 'text-foreground'
-                }`}
-              >
-                {data.unviewedCount}
-              </span>
-              <span className="text-[11px] sm:text-xs text-muted-foreground font-medium mt-1">Chưa được NV xem</span>
-            </CardContent>
-          </Card>
+          <StatGrid cols={3}>
+            <StatCard label="Tổng KH đã giao" value={data.totalAssigned} icon={UserCheck} tone="primary" />
+            <StatCard
+              label="Chưa được NV xem"
+              value={data.unviewedCount}
+              icon={EyeOff}
+              tone={data.unviewedCount > 0 ? 'amber' : 'slate'}
+              colorValue={data.unviewedCount > 0}
+            />
+            <StatCard label="Nhân viên có việc" value={data.activeStaffCount} icon={Users} tone="blue" />
+          </StatGrid>
 
-          {/* Card 3: Active Staff Count */}
-          <Card className="border-border bg-card shadow-xs">
-            <CardContent className="p-3 sm:p-4 flex flex-col justify-between min-h-[75px] sm:min-h-[90px]">
-              <span className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
-                {data.activeStaffCount}
-              </span>
-              <span className="text-[11px] sm:text-xs text-muted-foreground font-medium mt-1">Nhân viên có việc</span>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Staff Grouped Tables */}
-        {loading ? (
-          <div className="space-y-4">
-            <Skeleton className="h-32 w-full rounded-xl" />
-            <Skeleton className="h-32 w-full rounded-xl" />
-          </div>
-        ) : data.groups.length === 0 ? (
-          <Card className="border-border p-12 text-center text-muted-foreground">
-            <CardContent className="p-0 space-y-2">
-              <Users className="w-8 h-8 mx-auto text-muted-foreground/60" />
-              <p className="text-sm font-semibold text-foreground">Chưa có khách hàng nào được giao</p>
-              <p className="text-xs text-muted-foreground">Gán khách hàng cho nhân viên ở trang Khách hàng để theo dõi tại đây.</p>
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="space-y-4 sm:space-y-5">
-            {data.groups.map((group) => (
-              <Card
-                key={group.staffId}
-                className="border-border bg-card overflow-hidden shadow-xs"
-              >
-                {/* Staff Group Header Bar */}
-                <div className="flex items-center justify-between px-3.5 sm:px-5 py-2.5 sm:py-3.5 bg-muted/40 border-b border-border flex-wrap gap-2">
-                  <div className="flex items-center gap-2.5 sm:gap-3">
-                    <Avatar className="h-7 w-7">
-                      <AvatarFallback className="bg-primary text-primary-foreground text-xs font-bold">
-                        {group.avatar || group.staffName.charAt(0)}
-                      </AvatarFallback>
-                    </Avatar>
-                    <span className="font-semibold text-xs sm:text-sm text-foreground">{group.staffName}</span>
-                    <Badge variant="outline" className="text-[10px] sm:text-[11px] font-medium border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 gap-1">
-                      <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                      <span>{group.viewedCount} đã xem</span>
-                    </Badge>
+          {loading ? (
+            <div className="space-y-4">
+              <Skeleton className="h-32 w-full rounded-xl" />
+              <Skeleton className="h-32 w-full rounded-xl" />
+            </div>
+          ) : data.groups.length === 0 ? (
+            <EmptyState
+              icon={Users}
+              title="Chưa có khách hàng nào được giao"
+              description="Gán khách hàng cho nhân viên ở trang Khách hàng để theo dõi tại đây."
+            />
+          ) : (
+            <div className="space-y-4 sm:space-y-5">
+              {data.groups.map((group) => (
+                <section key={group.staffId} className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap px-1">
+                    <div className="flex items-center gap-2.5">
+                      <Avatar className="h-7 w-7">
+                        <AvatarFallback className="bg-primary text-primary-foreground text-xs font-bold">
+                          {group.avatar || group.staffName.charAt(0)}
+                        </AvatarFallback>
+                      </Avatar>
+                      <span className="font-semibold text-sm text-foreground">{group.staffName}</span>
+                      <Badge
+                        variant="outline"
+                        className="text-[11px] font-medium border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 gap-1"
+                      >
+                        <Eye className="w-3 h-3" />
+                        <span>{group.viewedCount} đã xem</span>
+                      </Badge>
+                    </div>
+                    <span className="text-xs font-medium text-muted-foreground">{group.totalCount} khách</span>
                   </div>
-
-                  <span className="text-xs font-medium text-muted-foreground">
-                    {group.totalCount} khách
-                  </span>
-                </div>
-
-                {/* Staff Task Table */}
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="border-b border-border bg-card">
-                        <TableHead className="text-xs font-semibold uppercase tracking-wider">KHÁCH HÀNG</TableHead>
-                        <TableHead className="text-xs font-semibold uppercase tracking-wider">TÀI KHOẢN</TableHead>
-                        <TableHead className="text-xs font-semibold uppercase tracking-wider">GIAO LÚC</TableHead>
-                        <TableHead className="text-xs font-semibold uppercase tracking-wider">TRẠNG THÁI</TableHead>
-                        <TableHead className="text-xs font-semibold uppercase tracking-wider text-right pr-6">THAO TÁC</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {group.tasks.map((task) => (
-                        <TableRow key={task.id} className="hover:bg-muted/40">
-                          {/* Customer Name */}
-                          <TableCell className="font-medium text-xs text-foreground">
-                            {task.customerName}
-                          </TableCell>
-
-                          {/* Account */}
-                          <TableCell className="text-xs text-muted-foreground">
-                            {task.accountName}
-                          </TableCell>
-
-                          {/* Assigned At */}
-                          <TableCell className="text-muted-foreground font-mono text-[11px]">
-                            {formatDateTime(task.assignedAt)}
-                          </TableCell>
-
-                          {/* Status */}
-                          <TableCell>
-                            {task.status === 'viewed' ? (
-                              <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium text-xs">
-                                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                                <span>Đã xem · {formatDateTime(task.viewedAt)}</span>
-                              </div>
-                            ) : (
-                              <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-medium text-xs">
-                                <Bell className="w-4 h-4 text-amber-500 shrink-0" />
-                                <span>Chưa được NV xem</span>
-                              </div>
-                            )}
-                          </TableCell>
-
-                          {/* Action Button */}
-                          <TableCell className="text-right pr-6">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => router.push('/dashboard/inbox')}
-                              className="h-7 text-xs font-medium gap-1.5"
-                            >
-                              <MessageCircle className="w-3.5 h-3.5" />
-                              <span>Mở</span>
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              </Card>
-            ))}
-          </div>
-        )}
-      </div>
+                  <DataTable columns={columns} rows={group.tasks} rowKey={(t) => t.id} />
+                </section>
+              ))}
+            </div>
+          )}
+        </div>
+      </PageContainer>
     </>
   );
 }
