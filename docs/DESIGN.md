@@ -1,7 +1,7 @@
 # 🎨 VICHAT CLEAN SAAS DESIGN SYSTEM SPECIFICATION (DESIGN.MD)
 
 > **Tài liệu Đặc Tả Thiết Kế Hệ Thống Giao Diện ViChat Omnichannel SaaS**  
-> *Quy chuẩn tái thiết kế giao diện Clean, Crisp & High-Converting (theo ngôn ngữ thiết kế chuẩn quốc tế từ hình mẫu tham chiếu [1920w light.png](file:///J:/NAM_5/KHOA%20LUAN%20TOT%20NGHIEP/SAAS/ViChat/1920w%20light.png)).*  
+> *Quy chuẩn tái thiết kế giao diện Clean, Crisp & High-Converting (theo ngôn ngữ thiết kế chuẩn quốc tế từ hình mẫu tham chiếu [1920w-light.png](assets/1920w-light.png)).*  
 > *Loại bỏ hoàn toàn phong cách nặng nề/AI-overload cũ. Giữ nguyên 100% màu sắc tím thương hiệu, toàn bộ phân hệ menu, tính năng và logic nghiệp vụ hiện có.*
 
 ---
@@ -31,7 +31,7 @@
 ## 1. Triết Lý Thiết Kế & Phong Cách Chủ Đạo (Core Philosophy)
 
 ### 🎯 Tên phong cách: **VieChat Clean Omnichannel SaaS**
-Lấy cảm hứng trực tiếp từ thiết kế chuẩn mực của hình mẫu **Pancake SaaS ([1920w light.png](file:///J:/NAM_5/KHOA%20LUAN%20TOT%20NGHIEP/SAAS/ViChat/1920w%20light.png))**, giao diện ViChat chuyển dịch triệt để từ phong cách nặng nề cũ (nhiều lớp bóng giả đồ chơi, phồng dập nhựa) sang chuẩn **Modern High-End SaaS**:
+Lấy cảm hứng trực tiếp từ thiết kế chuẩn mực của hình mẫu **Pancake SaaS ([1920w-light.png](assets/1920w-light.png))**, giao diện ViChat chuyển dịch triệt để từ phong cách nặng nề cũ (nhiều lớp bóng giả đồ chơi, phồng dập nhựa) sang chuẩn **Modern High-End SaaS**:
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────┐

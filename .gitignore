@@ -85,3 +85,9 @@ coverage/
 .agents/
 # OpenAI Codex
 .codex/
+# Generated exports / benchmark dumps / local deliverables (not source)
+CONSOLIDATED_UI_SOURCE.md
+ui_code_export/
+backend/benchmark-results/
+/*.docx
+/*.pdf
