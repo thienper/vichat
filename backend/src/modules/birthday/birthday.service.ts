@@ -12,6 +12,7 @@ import { SendTestBirthdayDto } from './dto/send-test-birthday.dto';
 import { BirthdayConfig } from '@prisma/client';
 import { InboxService } from '../inbox/inbox.service';
 import { RateLimitService } from '../rate-limit/rate-limit.service';
+import { VariantPicker, sanitizeVariantList } from '../ai/message-variants/message-variants.util';
 
 export interface TodayBirthdayStats {
   totalToday: number;
@@ -22,6 +23,7 @@ export interface TodayBirthdayStats {
 @Injectable()
 export class BirthdayService {
   private readonly logger = new Logger(BirthdayService.name);
+  private readonly running = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -71,6 +73,7 @@ export class BirthdayService {
         tenantId,
         isEnabled: dto.isEnabled ?? true,
         messageTemplate: dto.messageTemplate,
+        messageVariants: sanitizeVariantList(dto.messageVariants) as any,
         sendHour: dto.sendHour || '08:00',
         minBirthYear: dto.minBirthYear,
         maxBirthYear: dto.maxBirthYear,
@@ -80,6 +83,9 @@ export class BirthdayService {
       update: {
         ...(dto.isEnabled !== undefined && { isEnabled: dto.isEnabled }),
         messageTemplate: dto.messageTemplate,
+        ...(dto.messageVariants !== undefined && {
+          messageVariants: sanitizeVariantList(dto.messageVariants) as any,
+        }),
         sendHour: dto.sendHour || '08:00',
         minBirthYear: dto.minBirthYear,
         maxBirthYear: dto.maxBirthYear,
@@ -157,6 +163,24 @@ export class BirthdayService {
    * Quét và gửi lời chúc sinh nhật cho các khách hàng thỏa mãn (hỗ trợ gọi từ Cron hoặc Run Now)
    */
   async processTodayBirthdays(targetTenantId?: string): Promise<{ processed: number; sent: number; failed: number }> {
+    // Gửi giãn cách ngẫu nhiên nên một lượt có thể kéo dài nhiều phút; chặn chạy chồng lượt
+    // (cron 30 phút / bấm "Chạy ngay") để không gửi trùng lời chúc.
+    const lockKey = targetTenantId ?? '*';
+    if (this.running.has('*') || this.running.has(lockKey)) {
+      this.logger.warn(`Đang có lượt gửi sinh nhật chạy (${lockKey}), bỏ qua lượt gọi trùng.`);
+      return { processed: 0, sent: 0, failed: 0 };
+    }
+    this.running.add(lockKey);
+    try {
+      return await this.runTodayBirthdays(targetTenantId);
+    } finally {
+      this.running.delete(lockKey);
+    }
+  }
+
+  private async runTodayBirthdays(
+    targetTenantId?: string,
+  ): Promise<{ processed: number; sent: number; failed: number }> {
     const now = new Date();
     const currentYear = now.getFullYear();
     const currentMonth = now.getMonth() + 1;
@@ -173,6 +197,7 @@ export class BirthdayService {
     let totalProcessed = 0;
     let totalSent = 0;
     let totalFailed = 0;
+    const variantPicker = new VariantPicker();
 
     for (const cfg of configs) {
       const tenantId = cfg.tenantId;
@@ -241,8 +266,21 @@ export class BirthdayService {
           continue;
         }
 
+        // Giãn cách ngẫu nhiên theo kênh (Anti-ban). Bị chặn cứng (ngoài giờ / hết hạn mức) → dừng tenant này.
+        const slot = await this.rateLimitService.waitForSlot(tenantId, conv.channelId);
+        if (!slot.allowed) {
+          this.logger.warn(`Tenant [${tenantId}] dừng gửi sinh nhật do Anti-ban: ${slot.reason}`);
+          break;
+        }
+
         // Tạo nội dung tin nhắn thay thế biến
-        const messageText = this.interpolateTemplate(cfg.messageTemplate, {
+        // Chọn biến thể (xoay vòng, không lặp liên tiếp); không có → mẫu gốc
+        const template = variantPicker.next(
+          `birthday:${tenantId}`,
+          cfg.messageTemplate,
+          cfg.messageVariants,
+        );
+        const messageText = this.interpolateTemplate(template, {
           ten: customer.name || 'Quý khách',
           phone: customer.phone || '',
           ngay: `${currentDay}/${currentMonth}/${currentYear}`,
@@ -257,7 +295,7 @@ export class BirthdayService {
           });
 
           // Ghi nhận anti-ban
-          this.rateLimitService.recordSent(conv.channelId);
+          await this.rateLimitService.recordSent(tenantId, conv.channelId);
 
           // Ghi log thành công
           await this.prisma.birthdayLog.upsert({
@@ -334,7 +372,9 @@ export class BirthdayService {
     }
 
     const config = await this.getConfig(tenantId);
-    const template = dto.template || config.messageTemplate;
+    // Gửi thử: nếu không truyền mẫu, bốc ngẫu nhiên 1 biến thể để chủ shop xem thực tế
+    const template =
+      dto.template || new VariantPicker().next('birthday:test', config.messageTemplate, config.messageVariants);
     const now = new Date();
 
     const messageText = this.interpolateTemplate(template, {

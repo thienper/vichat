@@ -1,10 +1,12 @@
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -26,6 +28,14 @@ export class FollowUpStepDto {
   @IsString()
   @IsOptional()
   mediaUrl?: string;
+
+  /** Biến thể AI chống spam của nội dung bước này. Rỗng = gửi `content`. */
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MaxLength(4000, { each: true })
+  @IsOptional()
+  variants?: string[];
 }
 
 export class CreateFollowUpRuleDto {

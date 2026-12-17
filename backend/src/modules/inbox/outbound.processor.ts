@@ -287,7 +287,7 @@ export class OutboundProcessor {
           where: { id: campaignId },
           data: { sentCount: { increment: 1 } },
         });
-        this.rateLimitService.recordSent(channelId);
+        await this.rateLimitService.recordSent(tenantId, channelId);
         this.logger.log(
           `[outbound-broadcast] Job ${job.id} ✓ recipient=${recipientId} (campaign=${campaignId})`,
         );

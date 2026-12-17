@@ -7,7 +7,7 @@ import toast from 'react-hot-toast';
 import { AntiBanService, AntiBanConfig, AntiBanStats } from '@/services/anti-ban.service';
 import {
   ShieldCheck, ShieldAlert, Clock, Check, AlertTriangle, Info, Save, RotateCcw,
-  Zap, Flame, Shield, ArrowUpRight, BarChart3
+  Zap, Shield, ArrowUpRight, BarChart3
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -27,18 +27,8 @@ export default function AntiBanSettingsPage() {
     workHoursFrom: '07:00 AM',
     workHoursTo: '11:30 PM',
     dailyCapOut: 500,
-    minIntervalSec: 10,
-    warmUpDays: 40,
-    warmUpCapDays1to7: 58,
-    warmUpCapDays8to40: 500,
-    burstMaxMessages: 40,
-    burstSec: 240,
-    duplicateMaxCustomers: 5,
-    duplicateSec: 3600,
-    phoneLookupMaxPer10Min: 5,
-    bannerBurstRed: 8,
-    bannerCapPercentRed: 80,
-    bannerCapPercentYellow: 50,
+    minIntervalSec: 20,
+    maxIntervalSec: 40,
   });
 
   const loadData = async () => {
@@ -62,8 +52,14 @@ export default function AntiBanSettingsPage() {
     loadData();
   }, []);
 
+  const intervalInvalid = config.maxIntervalSec < config.minIntervalSec;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (intervalInvalid) {
+      toast.error('Giãn cách không hợp lệ: giá trị "đến" phải lớn hơn hoặc bằng giá trị "từ"');
+      return;
+    }
     setSaving(true);
     try {
       await AntiBanService.saveConfig(config);
@@ -212,23 +208,43 @@ export default function AntiBanSettingsPage() {
                     </div>
 
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-medium">Khoảng cách tối thiểu giữa 2 tin (giây)</Label>
-                      <Input
-                        type="number"
-                        value={config.minIntervalSec}
-                        onChange={(e) => setConfig({ ...config, minIntervalSec: Number(e.target.value) })}
-                        min={1}
-                        className={`text-xs h-9 ${config.minIntervalSec < 10 ? 'border-amber-500 text-amber-600 dark:text-amber-400' : ''}`}
-                      />
-                      <span className="text-[11px] text-muted-foreground">Khuyến nghị: 10 - 30 giây để tránh bị nền tảng quét spam.</span>
+                      <Label className="text-xs font-medium">Giãn cách ngẫu nhiên giữa 2 tin (giây)</Label>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] text-muted-foreground">Từ</span>
+                        <Input
+                          type="number"
+                          value={config.minIntervalSec}
+                          onChange={(e) => setConfig({ ...config, minIntervalSec: Number(e.target.value) })}
+                          min={1}
+                          className={`text-xs h-9 ${intervalInvalid || config.minIntervalSec < 10 ? 'border-amber-500 text-amber-600 dark:text-amber-400' : ''}`}
+                        />
+                        <span className="text-[11px] text-muted-foreground">đến</span>
+                        <Input
+                          type="number"
+                          value={config.maxIntervalSec}
+                          onChange={(e) => setConfig({ ...config, maxIntervalSec: Number(e.target.value) })}
+                          min={1}
+                          className={`text-xs h-9 ${intervalInvalid ? 'border-rose-500 text-rose-600 dark:text-rose-400' : ''}`}
+                        />
+                      </div>
+                      <span className="text-[11px] text-muted-foreground">
+                        Sau mỗi tin, hệ thống đợi một khoảng ngẫu nhiên trong khoảng này mới gửi tin kế tiếp trên cùng kênh
+                        (áp dụng cho Gửi hàng loạt, Follow-up và Sinh nhật). Khuyến nghị: 20 - 40 giây.
+                      </span>
 
-                      {config.minIntervalSec < 10 && (
+                      {intervalInvalid && (
+                        <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                          Giá trị &quot;đến&quot; phải lớn hơn hoặc bằng giá trị &quot;từ&quot;.
+                        </p>
+                      )}
+
+                      {!intervalInvalid && config.minIntervalSec < 10 && (
                         <div className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-[11px] mt-1.5 animate-in fade-in duration-200">
                           <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                           <div>
                             <strong>Cảnh báo nguy cơ khóa tài khoản (Anti-Ban Alert):</strong>
                             <p className="mt-0.5 leading-relaxed">
-                              Khoảng cách dưới <strong>10 giây/tin</strong> rất dễ bị thuật toán Zalo/Facebook phát hiện hành vi tự động bất thường và tạm khóa tài khoản (Checkpoint/Khóa 24h). Khuyến nghị an toàn: <strong>Từ 10 đến 30 giây</strong>.
+                              Khoảng cách dưới <strong>10 giây/tin</strong> rất dễ bị thuật toán Zalo/Facebook phát hiện hành vi tự động bất thường và tạm khóa tài khoản (Checkpoint/Khóa 24h). Khuyến nghị an toàn: <strong>Từ 20 đến 40 giây</strong>.
                             </p>
                           </div>
                         </div>
@@ -279,45 +295,6 @@ export default function AntiBanSettingsPage() {
                   <p className="text-[11px] text-muted-foreground">
                     Ngoài khung giờ này, các chiến dịch gửi tin tự động &amp; follow-up sẽ tạm hoãn đến sáng hôm sau để tránh bị quét spam ban đêm.
                   </p>
-                </div>
-
-                {/* Section 3: Nuôi tài khoản & Chống Burst */}
-                <div className="space-y-4 pt-4 border-t border-border">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                    <Flame className="w-3.5 h-3.5 text-amber-500" /> Nuôi tài khoản (Warm-up) &amp; Chống gửi nhanh dồn dập (Anti-Burst)
-                  </h3>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-medium">Số ngày Warm-up (tài khoản mới)</Label>
-                      <Input
-                        type="number"
-                        value={config.warmUpDays}
-                        onChange={(e) => setConfig({ ...config, warmUpDays: Number(e.target.value) })}
-                        className="text-xs h-9"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-medium">Hạn mức Ngày 1 - 7 (tin/ngày)</Label>
-                      <Input
-                        type="number"
-                        value={config.warmUpCapDays1to7}
-                        onChange={(e) => setConfig({ ...config, warmUpCapDays1to7: Number(e.target.value) })}
-                        className="text-xs h-9"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-medium">Tin tối đa chu kỳ gửi nhanh (Burst)</Label>
-                      <Input
-                        type="number"
-                        value={config.burstMaxMessages}
-                        onChange={(e) => setConfig({ ...config, burstMaxMessages: Number(e.target.value) })}
-                        className="text-xs h-9"
-                      />
-                    </div>
-                  </div>
                 </div>
 
                 {/* Submit Action */}

@@ -1,9 +1,12 @@
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsDateString,
   IsInt,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { AudienceFilterDto } from './create-campaign.dto';
@@ -35,6 +38,13 @@ export class UpdateCampaignDto {
   @IsString()
   @IsOptional()
   messageContent?: string;
+
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MaxLength(4000, { each: true })
+  @IsOptional()
+  messageVariants?: string[];
 
   @IsString()
   @IsOptional()

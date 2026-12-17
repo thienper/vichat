@@ -1053,18 +1053,8 @@ model AntiBanConfig {
   workHoursFrom          String   @default("07:00 AM")
   workHoursTo            String   @default("11:30 PM")
   dailyCapOut            Int      @default(500)
-  minIntervalSec         Int      @default(3)
-  warmUpDays             Int      @default(40)
-  warmUpCapDays1to7      Int      @default(58)
-  warmUpCapDays8to40     Int      @default(500)
-  burstMaxMessages       Int      @default(40)
-  burstSec               Int      @default(240)
-  duplicateMaxCustomers  Int      @default(5)
-  duplicateSec           Int      @default(3600)
-  phoneLookupMaxPer10Min Int      @default(5)
-  bannerBurstRed         Int      @default(8)
-  bannerCapPercentRed    Int      @default(80)
-  bannerCapPercentYellow Int      @default(50)
+  minIntervalSec         Int      @default(20) // giãn cách ngẫu nhiên giữa 2 tin: từ
+  maxIntervalSec         Int      @default(40) // ... đến (giây)
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
 
@@ -1083,6 +1073,7 @@ model BroadcastCampaign {
   audienceType    String    @default("all") // all, tag, group, custom
   audienceFilter  Json? // { tagIds: [], groupIds: [], customerIds: [], gender: "all" }
   messageContent  String?   @db.Text
+  messageVariants Json? // string[] — các biến thể AI chống spam; rỗng = gửi messageContent
   mediaUrl        String?
   scheduledAt     DateTime?
   isImmediate     Boolean   @default(false)
@@ -1128,7 +1119,7 @@ model FollowUpRule {
   condition       String   @default("no_reply") // no_reply, no_inbound, custom
   delayHours      Int      @default(24)
   maxTimes        Int      @default(1)
-  steps           Json? // [{ stepNumber: 1, delayHours: 24, content: "...", mediaUrl: "..." }]
+  steps           Json? // [{ stepNumber: 1, delayHours: 24, content: "...", mediaUrl: "...", variants?: string[] }]
   messageTemplate String?  @db.Text
   channelIds      String[] @default([]) // [] = all
   excludeTagIds   Int[]    @default([]) // [] = none, các nhãn cần bỏ qua không gửi follow-up
@@ -1165,6 +1156,7 @@ model BirthdayConfig {
   tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   isEnabled       Boolean  @default(true)
   messageTemplate String   @db.Text
+  messageVariants Json? // string[] — các biến thể AI chống spam; rỗng = gửi messageTemplate
   sendHour        String   @default("08:00") // HH:mm
   minBirthYear    Int?
   maxBirthYear    Int?

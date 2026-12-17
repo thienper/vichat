@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../infra/prisma.service';
 import { SaveAntiBanConfigDto } from './dto/save-anti-ban-config.dto';
 import { AntiBanConfig } from '@prisma/client';
@@ -6,6 +6,9 @@ import { AntiBanConfig } from '@prisma/client';
 export interface AntiBanCheckResult {
   allowed: boolean;
   reason?: string;
+  /** Loại chặn: `interval` = chỉ cần đợi thêm vài giây (có thể sleep rồi gửi tiếp);
+   *  `work_hours` / `daily_cap` = chặn cứng, không nên đợi. */
+  kind?: 'interval' | 'work_hours' | 'daily_cap';
   /** Khoảng cách tối thiểu (giây) phải đợi trước khi được gửi tiếp — set khi
    *  checkCanSend bị deny vì lý do minInterval (chưa đủ thời gian từ tin trước).
    *  Worker dùng cho RateLimitError.retryAfterSeconds để moveToDelayed đúng delay. */
@@ -27,8 +30,9 @@ export interface AntiBanStatsResponse {
 export class RateLimitService {
   private readonly logger = new Logger(RateLimitService.name);
 
-  // In-memory channel last message timestamps to prevent rapid-fire bursts
-  private readonly channelLastSendTime = new Map<string, number>();
+  // In-memory: thời điểm sớm nhất kênh được gửi tin kế tiếp. Sau mỗi tin gửi đi, khoảng chờ
+  // được bốc NGẪU NHIÊN trong [minIntervalSec, maxIntervalSec] để nhịp gửi trông tự nhiên.
+  private readonly channelNextAllowedAt = new Map<string, number>();
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -49,18 +53,8 @@ export class RateLimitService {
           workHoursFrom: '07:00 AM',
           workHoursTo: '11:30 PM',
           dailyCapOut: 500,
-          minIntervalSec: 10,
-          warmUpDays: 40,
-          warmUpCapDays1to7: 58,
-          warmUpCapDays8to40: 500,
-          burstMaxMessages: 40,
-          burstSec: 240,
-          duplicateMaxCustomers: 5,
-          duplicateSec: 3600,
-          phoneLookupMaxPer10Min: 5,
-          bannerBurstRed: 8,
-          bannerCapPercentRed: 80,
-          bannerCapPercentYellow: 50,
+          minIntervalSec: 20,
+          maxIntervalSec: 40,
         },
       });
       this.logger.log(`Đã khởi tạo cấu hình anti-ban mặc định cho tenant [${tenantId}]`);
@@ -73,6 +67,16 @@ export class RateLimitService {
    * Cập nhật cấu hình anti-ban
    */
   async saveConfig(tenantId: string, dto: SaveAntiBanConfigDto): Promise<AntiBanConfig> {
+    // Khoảng giãn cách phải hợp lệ: tối đa >= tối thiểu (tính cả giá trị đã lưu khi chỉ sửa 1 đầu)
+    const existing = await this.prisma.antiBanConfig.findUnique({ where: { tenantId } });
+    const effectiveMin = dto.minIntervalSec ?? existing?.minIntervalSec ?? 20;
+    const effectiveMax = dto.maxIntervalSec ?? existing?.maxIntervalSec ?? 40;
+    if (effectiveMax < effectiveMin) {
+      throw new BadRequestException(
+        'Khoảng giãn cách không hợp lệ: giá trị "Đến" phải lớn hơn hoặc bằng giá trị "Từ".',
+      );
+    }
+
     const updated = await this.prisma.antiBanConfig.upsert({
       where: { tenantId },
       create: {
@@ -82,18 +86,8 @@ export class RateLimitService {
         workHoursFrom: dto.workHoursFrom ?? '07:00 AM',
         workHoursTo: dto.workHoursTo ?? '11:30 PM',
         dailyCapOut: dto.dailyCapOut ?? 500,
-        minIntervalSec: dto.minIntervalSec ?? 3,
-        warmUpDays: dto.warmUpDays ?? 40,
-        warmUpCapDays1to7: dto.warmUpCapDays1to7 ?? 58,
-        warmUpCapDays8to40: dto.warmUpCapDays8to40 ?? 500,
-        burstMaxMessages: dto.burstMaxMessages ?? 40,
-        burstSec: dto.burstSec ?? 240,
-        duplicateMaxCustomers: dto.duplicateMaxCustomers ?? 5,
-        duplicateSec: dto.duplicateSec ?? 3600,
-        phoneLookupMaxPer10Min: dto.phoneLookupMaxPer10Min ?? 5,
-        bannerBurstRed: dto.bannerBurstRed ?? 8,
-        bannerCapPercentRed: dto.bannerCapPercentRed ?? 80,
-        bannerCapPercentYellow: dto.bannerCapPercentYellow ?? 50,
+        minIntervalSec: effectiveMin,
+        maxIntervalSec: effectiveMax,
       },
       update: {
         ...(dto.enabled !== undefined && { enabled: dto.enabled }),
@@ -102,17 +96,7 @@ export class RateLimitService {
         ...(dto.workHoursTo !== undefined && { workHoursTo: dto.workHoursTo }),
         ...(dto.dailyCapOut !== undefined && { dailyCapOut: dto.dailyCapOut }),
         ...(dto.minIntervalSec !== undefined && { minIntervalSec: dto.minIntervalSec }),
-        ...(dto.warmUpDays !== undefined && { warmUpDays: dto.warmUpDays }),
-        ...(dto.warmUpCapDays1to7 !== undefined && { warmUpCapDays1to7: dto.warmUpCapDays1to7 }),
-        ...(dto.warmUpCapDays8to40 !== undefined && { warmUpCapDays8to40: dto.warmUpCapDays8to40 }),
-        ...(dto.burstMaxMessages !== undefined && { burstMaxMessages: dto.burstMaxMessages }),
-        ...(dto.burstSec !== undefined && { burstSec: dto.burstSec }),
-        ...(dto.duplicateMaxCustomers !== undefined && { duplicateMaxCustomers: dto.duplicateMaxCustomers }),
-        ...(dto.duplicateSec !== undefined && { duplicateSec: dto.duplicateSec }),
-        ...(dto.phoneLookupMaxPer10Min !== undefined && { phoneLookupMaxPer10Min: dto.phoneLookupMaxPer10Min }),
-        ...(dto.bannerBurstRed !== undefined && { bannerBurstRed: dto.bannerBurstRed }),
-        ...(dto.bannerCapPercentRed !== undefined && { bannerCapPercentRed: dto.bannerCapPercentRed }),
-        ...(dto.bannerCapPercentYellow !== undefined && { bannerCapPercentYellow: dto.bannerCapPercentYellow }),
+        ...(dto.maxIntervalSec !== undefined && { maxIntervalSec: dto.maxIntervalSec }),
       },
     });
 
@@ -165,6 +149,7 @@ export class RateLimitService {
       if (!isWithinHours) {
         return {
           allowed: false,
+          kind: 'work_hours',
           reason: `Ngoài khung giờ gửi tin an toàn (${config.workHoursFrom} - ${config.workHoursTo}). Tránh làm phiền và bảo vệ tài khoản khỏi quét spam.`,
         };
       }
@@ -185,26 +170,26 @@ export class RateLimitService {
     if (todayCount >= config.dailyCapOut) {
       return {
         allowed: false,
+        kind: 'daily_cap',
         reason: `Đã đạt giới hạn gửi tin tối đa trong ngày (${config.dailyCapOut} tin/ngày) theo cấu hình Anti-ban.`,
       };
     }
 
-    // 3. Kiểm tra khoảng cách tối thiểu giữa 2 tin (min interval)
+    // 3. Giãn cách ngẫu nhiên giữa 2 tin trên cùng một kênh
     if (channelId) {
-      const lastSend = this.channelLastSendTime.get(channelId);
-      if (lastSend) {
-        const elapsedSec = (Date.now() - lastSend) / 1000;
-        if (elapsedSec < config.minIntervalSec) {
-          const waitSeconds = Math.ceil(config.minIntervalSec - elapsedSec);
-          return {
-            allowed: false,
-            reason: `Khoảng cách giữa các tin gửi quá ngắn (yêu cầu giãn cách tối thiểu ${config.minIntervalSec}s).`,
-            waitSeconds,
-            // Expose retryAfterSeconds cho worker (OutboundProcessor.handleSendBroadcast
-            // throw RateLimitError(retryAfterSeconds) → moveToDelayed đúng delay).
-            retryAfterSeconds: waitSeconds,
-          };
-        }
+      const nextAllowedAt = this.channelNextAllowedAt.get(channelId);
+      const now = Date.now();
+      if (nextAllowedAt && nextAllowedAt > now) {
+        const waitSeconds = Math.ceil((nextAllowedAt - now) / 1000);
+        return {
+          allowed: false,
+          kind: 'interval',
+          reason: `Đang giãn cách ngẫu nhiên giữa các tin (${config.minIntervalSec}–${config.maxIntervalSec}s), cần đợi thêm ${waitSeconds}s.`,
+          waitSeconds,
+          // Expose retryAfterSeconds cho worker (OutboundProcessor.handleSendBroadcast
+          // throw RateLimitError(retryAfterSeconds) → moveToDelayed đúng delay).
+          retryAfterSeconds: waitSeconds,
+        };
       }
     }
 
@@ -212,10 +197,47 @@ export class RateLimitService {
   }
 
   /**
-   * Ghi nhận đã gửi 1 tin qua kênh
+   * Ghi nhận đã gửi 1 tin qua kênh và bốc ngẫu nhiên khoảng chờ trước tin kế tiếp
+   * trong [minIntervalSec, maxIntervalSec]. KHÔNG bao giờ throw — lỗi ở đây không được
+   * làm hỏng/retry một tin đã gửi thành công.
    */
-  recordSent(channelId: string): void {
-    this.channelLastSendTime.set(channelId, Date.now());
+  async recordSent(tenantId: string, channelId: string): Promise<void> {
+    let delaySec = 0;
+    try {
+      const config = await this.getConfig(tenantId);
+      if (!config.enabled) return;
+      delaySec = this.randomBetween(config.minIntervalSec, config.maxIntervalSec);
+    } catch (err: any) {
+      this.logger.warn(`recordSent không đọc được cấu hình anti-ban (tenant ${tenantId}): ${err?.message}`);
+    }
+    if (delaySec > 0) {
+      this.channelNextAllowedAt.set(channelId, Date.now() + delaySec * 1000);
+    }
+  }
+
+  /**
+   * Dành cho các luồng chạy vòng lặp (follow-up, sinh nhật): đợi (sleep) tới khi kênh được
+   * phép gửi tin kế tiếp. Trả về `allowed: false` khi bị chặn cứng (ngoài giờ / hết hạn mức ngày)
+   * để vòng lặp dừng lại, không đợi vô ích.
+   */
+  async waitForSlot(tenantId: string, channelId: string): Promise<AntiBanCheckResult> {
+    let check = await this.checkCanSend(tenantId, channelId);
+    for (let i = 0; i < 10 && !check.allowed && check.kind === 'interval'; i++) {
+      await this.sleep(Math.max(1, check.waitSeconds ?? 1) * 1000);
+      check = await this.checkCanSend(tenantId, channelId);
+    }
+    return check;
+  }
+
+  /** Số nguyên ngẫu nhiên trong [min, max] (đảo đầu nếu max < min). */
+  protected randomBetween(min: number, max: number): number {
+    const lo = Math.max(0, Math.min(min, max));
+    const hi = Math.max(min, max);
+    return lo + Math.floor(Math.random() * (hi - lo + 1));
+  }
+
+  protected sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   /**

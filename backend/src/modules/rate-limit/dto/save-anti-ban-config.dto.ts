@@ -27,58 +27,9 @@ export class SaveAntiBanConfigDto {
   @IsOptional()
   minIntervalSec?: number;
 
-  @IsInt()
-  @Min(0)
-  @IsOptional()
-  warmUpDays?: number;
-
+  /** Giãn cách NGẪU NHIÊN giữa 2 tin: bốc trong [minIntervalSec, maxIntervalSec] */
   @IsInt()
   @Min(1)
   @IsOptional()
-  warmUpCapDays1to7?: number;
-
-  @IsInt()
-  @Min(1)
-  @IsOptional()
-  warmUpCapDays8to40?: number;
-
-  @IsInt()
-  @Min(1)
-  @IsOptional()
-  burstMaxMessages?: number;
-
-  @IsInt()
-  @Min(1)
-  @IsOptional()
-  burstSec?: number;
-
-  @IsInt()
-  @Min(1)
-  @IsOptional()
-  duplicateMaxCustomers?: number;
-
-  @IsInt()
-  @Min(1)
-  @IsOptional()
-  duplicateSec?: number;
-
-  @IsInt()
-  @Min(1)
-  @IsOptional()
-  phoneLookupMaxPer10Min?: number;
-
-  @IsInt()
-  @Min(1)
-  @IsOptional()
-  bannerBurstRed?: number;
-
-  @IsInt()
-  @Min(1)
-  @IsOptional()
-  bannerCapPercentRed?: number;
-
-  @IsInt()
-  @Min(1)
-  @IsOptional()
-  bannerCapPercentYellow?: number;
+  maxIntervalSec?: number;
 }

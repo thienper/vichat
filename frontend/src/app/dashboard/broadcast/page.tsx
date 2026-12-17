@@ -8,6 +8,7 @@ import {
   SegmentedTabs,
   DataTable,
   EmptyState,
+  MessageVariantsEditor,
   type DataTableColumn,
 } from '@/components/shared';
 import { FeatureGate } from '@/components/common/FeatureGate';
@@ -119,11 +120,11 @@ export default function BroadcastAutomationPage() {
   const [campaignSelectedTagIds, setCampaignSelectedTagIds] = useState<number[]>([]);
   const [campaignEstimatedCount, setCampaignEstimatedCount] = useState<number | null>(null);
   const [campaignContent, setCampaignContent] = useState('');
+  const [campaignVariants, setCampaignVariants] = useState<string[]>([]);
   const [campaignMediaUrl, setCampaignMediaUrl] = useState('');
   const [campaignScheduleType, setCampaignScheduleType] = useState<'immediate' | 'scheduled'>('immediate');
   const [campaignScheduleDate, setCampaignScheduleDate] = useState('');
   const [campaignScheduleTime, setCampaignScheduleTime] = useState('09:00');
-  const [campaignIntervalSec, setCampaignIntervalSec] = useState<number>(10);
   const [creatingCampaign, setCreatingCampaign] = useState(false);
 
   // ── Modal State: Follow-up Rule Wizard (4 Steps) ──
@@ -152,6 +153,7 @@ export default function BroadcastAutomationPage() {
   const [birthdayTemplate, setBirthdayTemplate] = useState(
     'Chúc mừng sinh nhật {ten}! 🎉 Shop kính chúc anh/chị một tuổi mới thật nhiều sức khoẻ, niềm vui và may mắn. Cảm ơn anh/chị đã luôn tin tưởng và ủng hộ shop ạ!',
   );
+  const [birthdayVariants, setBirthdayVariants] = useState<string[]>([]);
   const [birthdaySendHour, setBirthdaySendHour] = useState('08:00');
   const [birthdayMinYear, setBirthdayMinYear] = useState('1980');
   const [birthdayMaxYear, setBirthdayMaxYear] = useState('2010');
@@ -181,6 +183,7 @@ export default function BroadcastAutomationPage() {
       if (bday) {
         setBirthdayEnabled(bday.isEnabled);
         setBirthdayTemplate(bday.messageTemplate);
+        setBirthdayVariants(Array.isArray(bday.messageVariants) ? bday.messageVariants : []);
         setBirthdaySendHour(bday.sendHour || '08:00');
         setBirthdayMinYear(bday.minBirthYear ? String(bday.minBirthYear) : '');
         setBirthdayMaxYear(bday.maxBirthYear ? String(bday.maxBirthYear) : '');
@@ -233,7 +236,7 @@ export default function BroadcastAutomationPage() {
     setCampaignScheduleType('immediate');
     setCampaignScheduleDate(new Date().toISOString().split('T')[0]);
     setCampaignScheduleTime('09:00');
-    setCampaignIntervalSec(3);
+    setCampaignVariants([]);
     setIsCampaignModalOpen(true);
   };
 
@@ -263,10 +266,10 @@ export default function BroadcastAutomationPage() {
           tagIds: campaignAudienceType === 'tag' ? campaignSelectedTagIds : undefined,
         },
         messageContent: campaignContent,
+        messageVariants: campaignVariants.map((v) => v.trim()).filter(Boolean),
         mediaUrl: campaignMediaUrl || undefined,
         isImmediate: campaignScheduleType === 'immediate',
         scheduledAt,
-        intervalSeconds: campaignIntervalSec,
       });
 
       toast.success(
@@ -357,7 +360,10 @@ export default function BroadcastAutomationPage() {
         condition: ruleCondition,
         delayHours: ruleSteps[0]?.delayHours || 24,
         maxTimes: ruleSteps.length,
-        steps: ruleSteps,
+        steps: ruleSteps.map((s) => ({
+          ...s,
+          variants: (s.variants ?? []).map((v) => v.trim()).filter(Boolean),
+        })),
         channelIds: ruleSelectedChannelIds,
         excludeTagIds: ruleExcludeTagIds,
         isEnabled: true,
@@ -422,6 +428,7 @@ export default function BroadcastAutomationPage() {
       await AutomationService.saveBirthdayConfig({
         isEnabled: birthdayEnabled,
         messageTemplate: birthdayTemplate,
+        messageVariants: birthdayVariants.map((v) => v.trim()).filter(Boolean),
         sendHour: birthdaySendHour,
         minBirthYear: birthdayMinYear ? parseInt(birthdayMinYear, 10) : undefined,
         maxBirthYear: birthdayMaxYear ? parseInt(birthdayMaxYear, 10) : undefined,
@@ -826,6 +833,13 @@ export default function BroadcastAutomationPage() {
                     />
                   </div>
 
+                  <MessageVariantsEditor
+                    context="birthday"
+                    baseContent={birthdayTemplate}
+                    variants={birthdayVariants}
+                    onChange={setBirthdayVariants}
+                  />
+
                   {/* Live Mobile-like Preview */}
                   <div className="space-y-1.5">
                     <Label className="text-xs font-medium text-muted-foreground">Xem trước tin nhắn thực tế</Label>
@@ -1163,6 +1177,13 @@ export default function BroadcastAutomationPage() {
                   />
                 </div>
 
+                <MessageVariantsEditor
+                  context="broadcast"
+                  baseContent={campaignContent}
+                  variants={campaignVariants}
+                  onChange={setCampaignVariants}
+                />
+
                 <div className="space-y-1.5">
                   <Label className="text-xs font-medium">Link hình ảnh / banner đính kèm (tùy chọn)</Label>
                   <Input
@@ -1250,29 +1271,14 @@ export default function BroadcastAutomationPage() {
                   </div>
                 )}
 
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium">Khoảng cách giãn cách Anti-ban giữa 2 tin (giây)</Label>
-                  <Input
-                    type="number"
-                    value={campaignIntervalSec}
-                    onChange={(e) => setCampaignIntervalSec(Number(e.target.value))}
-                    min={1}
-                    className={`text-xs h-9 ${campaignIntervalSec < 10 ? 'border-amber-500 text-amber-600 dark:text-amber-400' : ''}`}
-                  />
-                  <span className="text-[11px] text-muted-foreground">Khuyến nghị an toàn: 10 - 30 giây để bảo vệ tài khoản khỏi checkpoint/khóa.</span>
-
-                  {campaignIntervalSec < 10 && (
-                    <div className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-[11px] mt-1.5 animate-in fade-in duration-200">
-                      <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                      <div>
-                        <strong>Cảnh báo nguy cơ khóa tài khoản (Anti-Ban Alert):</strong>
-                        <p className="mt-0.5 leading-relaxed">
-                          Giãn cách dưới <strong>10 giây</strong> có nguy cơ cao bị thuật toán nền tảng Zalo/Facebook quét checkpoint khóa tài khoản do hành vi spam tự động. Khuyến nghị an toàn: <strong>Từ 10 đến 30 giây</strong>.
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                <InfoBanner icon={ShieldAlert} title="Giãn cách giữa các tin">
+                  Mỗi tin được gửi cách nhau một khoảng <strong>ngẫu nhiên</strong> theo cấu hình Anti-ban chung (mặc định 20–40 giây).
+                  Điều chỉnh tại{' '}
+                  <Link href="/dashboard/settings/anti-ban" className="font-semibold text-primary underline">
+                    Chống khóa TK
+                  </Link>
+                  .
+                </InfoBanner>
 
                 <div className="p-3.5 rounded-lg border border-border bg-muted/30 text-xs space-y-1">
                   <div className="font-semibold text-foreground">Tóm tắt chiến dịch:</div>
@@ -1474,6 +1480,17 @@ export default function BroadcastAutomationPage() {
                           className="text-xs resize-y"
                         />
                       </div>
+
+                      <MessageVariantsEditor
+                        context="follow_up"
+                        baseContent={st.content}
+                        variants={st.variants ?? []}
+                        onChange={(next) => {
+                          const updated = [...ruleSteps];
+                          updated[idx] = { ...updated[idx], variants: next };
+                          setRuleSteps(updated);
+                        }}
+                      />
                     </Card>
                   ))}
                 </div>

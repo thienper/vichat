@@ -433,7 +433,7 @@ describe('OutboundProcessor', () => {
         data: { sentCount: { increment: 1 } },
       });
       // Anti-ban recordSent.
-      expect(mockRateLimit.recordSent).toHaveBeenCalledWith('ch-1');
+      expect(mockRateLimit.recordSent).toHaveBeenCalledWith('t-1', 'ch-1');
     });
 
     it('idempotent: skip nếu recipient status != "enqueued"', async () => {

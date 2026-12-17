@@ -17,6 +17,8 @@ export interface CampaignItem {
   audienceType: string;
   audienceFilter?: AudienceFilter | null;
   messageContent?: string | null;
+  /** Biến thể AI chống spam (rỗng = gửi messageContent) */
+  messageVariants?: string[] | null;
   mediaUrl?: string | null;
   scheduledAt?: string | null;
   isImmediate?: boolean;
@@ -39,6 +41,7 @@ export interface CreateCampaignPayload {
   audienceType?: string;
   audienceFilter?: AudienceFilter;
   messageContent?: string;
+  messageVariants?: string[];
   mediaUrl?: string;
   scheduledAt?: string;
   isImmediate?: boolean;
@@ -58,6 +61,8 @@ export interface FollowUpStep {
   delayHours: number;
   content: string;
   mediaUrl?: string;
+  /** Biến thể AI chống spam của bước này (rỗng = gửi content) */
+  variants?: string[];
 }
 
 export interface FollowUpRule {
@@ -92,6 +97,8 @@ export interface BirthdayConfig {
   id?: string;
   isEnabled: boolean;
   messageTemplate: string;
+  /** Biến thể AI chống spam (rỗng = gửi messageTemplate) */
+  messageVariants?: string[] | null;
   sendHour: string;
   minBirthYear?: number | null;
   maxBirthYear?: number | null;

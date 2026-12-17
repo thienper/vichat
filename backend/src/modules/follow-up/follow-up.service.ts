@@ -12,10 +12,17 @@ import { UpdateFollowUpRuleDto } from './dto/update-follow-up-rule.dto';
 import { FollowUpRule } from '@prisma/client';
 import { InboxService } from '../inbox/inbox.service';
 import { RateLimitService } from '../rate-limit/rate-limit.service';
+import { VariantPicker, sanitizeVariantList } from '../ai/message-variants/message-variants.util';
+
+/** Làm sạch `variants` của từng bước trước khi lưu vào cột JSON `steps`. */
+function sanitizeSteps<T extends { variants?: string[] }>(steps: T[]): T[] {
+  return steps.map((s) => ({ ...s, variants: sanitizeVariantList(s.variants) }));
+}
 
 @Injectable()
 export class FollowUpService {
   private readonly logger = new Logger(FollowUpService.name);
+  private isProcessing = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -33,7 +40,7 @@ export class FollowUpService {
     dto: CreateFollowUpRuleDto,
   ): Promise<FollowUpRule> {
     const stepsData = dto.steps && dto.steps.length > 0
-      ? dto.steps
+      ? sanitizeSteps(dto.steps)
       : [
           {
             stepNumber: 1,
@@ -104,7 +111,7 @@ export class FollowUpService {
         ...(dto.condition !== undefined && { condition: dto.condition }),
         ...(dto.delayHours !== undefined && { delayHours: dto.delayHours }),
         ...(dto.maxTimes !== undefined && { maxTimes: dto.maxTimes }),
-        ...(dto.steps !== undefined && { steps: dto.steps as any }),
+        ...(dto.steps !== undefined && { steps: sanitizeSteps(dto.steps) as any }),
         ...(dto.messageTemplate !== undefined && { messageTemplate: dto.messageTemplate }),
         ...(dto.channelIds !== undefined && { channelIds: dto.channelIds }),
         ...(dto.excludeTagIds !== undefined && { excludeTagIds: dto.excludeTagIds }),
@@ -150,6 +157,21 @@ export class FollowUpService {
    * Quét các cuộc hội thoại im lặng thỏa mãn điều kiện và gửi tin nhắn nhắc nhở (Được Cron gọi định kỳ)
    */
   async processFollowUps(): Promise<{ processed: number; sent: number; failed: number }> {
+    // Gửi giãn cách ngẫu nhiên nên một lượt có thể kéo dài nhiều phút; chặn chạy chồng lượt
+    // (cron 5 phút / bấm "Quét ngay") để không gửi trùng follow-up.
+    if (this.isProcessing) {
+      this.logger.warn('Đang có lượt quét follow-up chạy, bỏ qua lượt gọi trùng.');
+      return { processed: 0, sent: 0, failed: 0 };
+    }
+    this.isProcessing = true;
+    try {
+      return await this.runFollowUps();
+    } finally {
+      this.isProcessing = false;
+    }
+  }
+
+  private async runFollowUps(): Promise<{ processed: number; sent: number; failed: number }> {
     const activeRules = await this.prisma.followUpRule.findMany({
       where: { isEnabled: true },
     });
@@ -162,6 +184,7 @@ export class FollowUpService {
     let totalSent = 0;
     let totalFailed = 0;
     const now = new Date();
+    const variantPicker = new VariantPicker();
 
     for (const rule of activeRules) {
       const tenantId = rule.tenantId;
@@ -175,7 +198,13 @@ export class FollowUpService {
 
       // 2. Parse sequence steps
       const steps = Array.isArray(rule.steps) && rule.steps.length > 0
-        ? (rule.steps as Array<{ stepNumber: number; delayHours: number; content: string; mediaUrl?: string }>)
+        ? (rule.steps as Array<{
+            stepNumber: number;
+            delayHours: number;
+            content: string;
+            mediaUrl?: string;
+            variants?: string[];
+          }>)
         : [
             {
               stepNumber: 1,
@@ -266,10 +295,19 @@ export class FollowUpService {
           continue;
         }
 
+        // Giãn cách ngẫu nhiên theo kênh (Anti-ban). Bị chặn cứng (ngoài giờ / hết hạn mức) → dừng tenant này.
+        const slot = await this.rateLimitService.waitForSlot(tenantId, conv.channelId);
+        if (!slot.allowed) {
+          this.logger.warn(`Tenant [${tenantId}] dừng follow-up do Anti-ban: ${slot.reason}`);
+          break;
+        }
+
         totalProcessed++;
 
         // Render template biến
-        const messageText = (stepToExecute.content || '')
+        // Chọn biến thể của bước này (xoay vòng, không lặp liên tiếp); không có → nội dung gốc
+        const messageText = variantPicker
+          .next(`${rule.id}:${stepToExecute.stepNumber}`, stepToExecute.content || '', stepToExecute.variants)
           .replace(/{ten}/g, conv.customer?.name || conv.title || 'Quý khách')
           .replace(/{phone}/g, conv.customer?.phone || '')
           .replace(/{gio}/g, `${now.getHours()}:${now.getMinutes() < 10 ? '0' : ''}${now.getMinutes()}`);
@@ -283,7 +321,7 @@ export class FollowUpService {
           });
 
           // Ghi nhận anti-ban
-          this.rateLimitService.recordSent(conv.channelId);
+          await this.rateLimitService.recordSent(tenantId, conv.channelId);
 
           // Ghi log thành công
           await this.prisma.followUpLog.create({

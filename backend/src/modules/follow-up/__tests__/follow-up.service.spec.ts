@@ -51,7 +51,8 @@ describe('FollowUpService', () => {
 
     rateLimitService = {
       checkCanSend: jest.fn().mockResolvedValue({ allowed: true }),
-      recordSent: jest.fn(),
+      waitForSlot: jest.fn().mockResolvedValue({ allowed: true }),
+      recordSent: jest.fn().mockResolvedValue(undefined),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -156,5 +157,70 @@ describe('FollowUpService', () => {
     });
     expect(inboxService.sendMessage).toHaveBeenCalledTimes(1);
     expect(result.sent).toBe(1);
+  });
+
+  describe('giãn cách Anti-ban theo từng tin', () => {
+    const makeConv = (id: string, channelId: string) => ({
+      id,
+      channelId,
+      tagIds: [],
+      customerId: `cus-${id}`,
+      customer: { name: `Khách ${id}`, pipelineStage: 'interested' },
+      messages: [{ createdAt: new Date(Date.now() - 30 * 3600 * 1000), direction: 'inbound' }],
+    });
+
+    it('chờ slot trước MỖI tin và ghi nhận lại sau khi gửi (đúng kênh)', async () => {
+      prisma.conversation.findMany.mockResolvedValue([makeConv('a', 'ch-1'), makeConv('b', 'ch-2')]);
+
+      const result = await service.processFollowUps();
+
+      expect(result.sent).toBe(2);
+      expect(rateLimitService.waitForSlot.mock.calls).toEqual([
+        ['tenant-1', 'ch-1'],
+        ['tenant-1', 'ch-2'],
+      ]);
+      expect(rateLimitService.recordSent.mock.calls).toEqual([
+        ['tenant-1', 'ch-1'],
+        ['tenant-1', 'ch-2'],
+      ]);
+    });
+
+    it('dừng ngay khi bị chặn cứng (hết hạn mức/ngoài giờ), không gửi các tin còn lại', async () => {
+      prisma.conversation.findMany.mockResolvedValue([
+        makeConv('a', 'ch-1'),
+        makeConv('b', 'ch-1'),
+        makeConv('c', 'ch-1'),
+      ]);
+      rateLimitService.waitForSlot
+        .mockResolvedValueOnce({ allowed: true })
+        .mockResolvedValue({ allowed: false, kind: 'daily_cap', reason: 'Đã đạt giới hạn' });
+
+      const result = await service.processFollowUps();
+
+      expect(result.sent).toBe(1);
+      expect(inboxService.sendMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('không chạy chồng lượt: lượt gọi thứ 2 khi lượt 1 chưa xong bị bỏ qua', async () => {
+      prisma.conversation.findMany.mockResolvedValue([makeConv('a', 'ch-1')]);
+      let release!: () => void;
+      rateLimitService.waitForSlot.mockImplementationOnce(
+        () => new Promise((resolve) => (release = () => resolve({ allowed: true }))),
+      );
+
+      const first = service.processFollowUps();
+      await new Promise((r) => setImmediate(r)); // để lượt 1 chạy tới chỗ chờ slot
+      const second = await service.processFollowUps();
+      expect(second).toEqual({ processed: 0, sent: 0, failed: 0 });
+
+      release();
+      const firstResult = await first;
+      expect(firstResult.sent).toBe(1);
+      expect(inboxService.sendMessage).toHaveBeenCalledTimes(1);
+
+      // Sau khi xong, lượt mới lại chạy được
+      rateLimitService.waitForSlot.mockResolvedValue({ allowed: true });
+      expect(service.processFollowUps()).resolves.toBeDefined();
+    });
   });
 });

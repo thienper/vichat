@@ -1,4 +1,5 @@
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -6,6 +7,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
 } from 'class-validator';
 
@@ -57,6 +59,14 @@ export class CreateCampaignDto {
   @IsString()
   @IsOptional()
   messageContent?: string;
+
+  /** Biến thể AI chống spam — mỗi người nhận 1 biến thể (xoay vòng). Rỗng = gửi messageContent. */
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MaxLength(4000, { each: true })
+  @IsOptional()
+  messageVariants?: string[];
 
   @IsString()
   @IsOptional()

@@ -17,6 +17,7 @@ import { InboxService } from '../inbox/inbox.service';
 import { RateLimitService } from '../rate-limit/rate-limit.service';
 import { PackageFeaturesService } from '../package-features/package-features.service';
 import { OUTBOUND_SEND_QUEUE, OUTBOUND_JOB } from '../../infra/queue/queue.constants';
+import { VariantPicker, sanitizeVariantList } from '../ai/message-variants/message-variants.util';
 
 export interface CampaignWithStats extends BroadcastCampaign {
   progress?: string;
@@ -90,6 +91,7 @@ export class BroadcastService {
         audienceType: dto.audienceType || 'all',
         audienceFilter: (dto.audienceFilter as any) || null,
         messageContent: dto.messageContent || null,
+        messageVariants: sanitizeVariantList(dto.messageVariants) as any,
         mediaUrl: dto.mediaUrl || null,
         scheduledAt: scheduledDate,
         isImmediate: dto.isImmediate ?? false,
@@ -208,6 +210,9 @@ export class BroadcastService {
         ...(dto.audienceType !== undefined && { audienceType: dto.audienceType }),
         ...(dto.audienceFilter !== undefined && { audienceFilter: dto.audienceFilter as any }),
         ...(dto.messageContent !== undefined && { messageContent: dto.messageContent }),
+        ...(dto.messageVariants !== undefined && {
+          messageVariants: sanitizeVariantList(dto.messageVariants) as any,
+        }),
         ...(dto.mediaUrl !== undefined && { mediaUrl: dto.mediaUrl }),
         ...(dto.scheduledAt !== undefined && { scheduledAt: scheduledDate }),
         ...(dto.isImmediate !== undefined && { isImmediate: dto.isImmediate }),
@@ -344,6 +349,7 @@ export class BroadcastService {
     // + interpolate text TRƯỚC khi enqueue (worker chỉ handle, không re-resolve
     // — tránh race khi conversation/channel bị xoá giữa chừng).
     const jobs: { name: string; data: any; opts: any }[] = [];
+    const variantPicker = new VariantPicker();
     for (const recipient of campaign.recipients) {
       // 1. Tìm cuộc hội thoại phù hợp — nếu không có, skip ngay (không enqueue).
       const conv = await this.prisma.conversation.findFirst({
@@ -368,8 +374,14 @@ export class BroadcastService {
         continue;
       }
 
-      // 2. Interpolate message variables (giống logic cũ).
-      const messageText = (campaign.messageContent || '')
+      // 2. Chọn biến thể (xoay vòng, không lặp liên tiếp) rồi interpolate biến.
+      //    Không có biến thể → dùng nội dung gốc như trước.
+      const chosenTemplate = variantPicker.next(
+        `campaign:${campaignId}`,
+        campaign.messageContent || '',
+        campaign.messageVariants,
+      );
+      const messageText = chosenTemplate
         .replace(/{ten}/g, conv.customer?.name || conv.title || 'Quý khách')
         .replace(/{phone}/g, conv.customer?.phone || '')
         .replace(/{gio}/g, `${now.getHours()}:${now.getMinutes() < 10 ? '0' : ''}${now.getMinutes()}`);

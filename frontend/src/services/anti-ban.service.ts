@@ -7,18 +7,9 @@ export interface AntiBanConfig {
   workHoursFrom: string;
   workHoursTo: string;
   dailyCapOut: number;
+  /** Giãn cách NGẪU NHIÊN giữa 2 tin: từ minIntervalSec đến maxIntervalSec (giây) */
   minIntervalSec: number;
-  warmUpDays: number;
-  warmUpCapDays1to7: number;
-  warmUpCapDays8to40: number;
-  burstMaxMessages: number;
-  burstSec: number;
-  duplicateMaxCustomers: number;
-  duplicateSec: number;
-  phoneLookupMaxPer10Min: number;
-  bannerBurstRed: number;
-  bannerCapPercentRed: number;
-  bannerCapPercentYellow: number;
+  maxIntervalSec: number;
 }
 
 export interface AntiBanStats {
@@ -42,18 +33,8 @@ export class AntiBanService {
         workHoursFrom: '07:00 AM',
         workHoursTo: '11:30 PM',
         dailyCapOut: 500,
-        minIntervalSec: 3,
-        warmUpDays: 40,
-        warmUpCapDays1to7: 58,
-        warmUpCapDays8to40: 500,
-        burstMaxMessages: 40,
-        burstSec: 240,
-        duplicateMaxCustomers: 5,
-        duplicateSec: 3600,
-        phoneLookupMaxPer10Min: 5,
-        bannerBurstRed: 8,
-        bannerCapPercentRed: 80,
-        bannerCapPercentYellow: 50,
+        minIntervalSec: 20,
+        maxIntervalSec: 40,
       };
     }
   }

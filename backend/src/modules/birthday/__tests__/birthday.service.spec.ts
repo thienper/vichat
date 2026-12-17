@@ -51,7 +51,8 @@ describe('BirthdayService', () => {
 
     rateLimitService = {
       checkCanSend: jest.fn().mockResolvedValue({ allowed: true }),
-      recordSent: jest.fn(),
+      waitForSlot: jest.fn().mockResolvedValue({ allowed: true }),
+      recordSent: jest.fn().mockResolvedValue(undefined),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -91,5 +92,67 @@ describe('BirthdayService', () => {
     });
     expect(result.success).toBe(true);
     expect(inboxService.sendMessage).toHaveBeenCalled();
+  });
+
+  describe('processTodayBirthdays — giãn cách & biến thể', () => {
+    const today = new Date();
+    const dob = new Date(1990, today.getMonth(), today.getDate());
+    const makeCustomer = (id: string, channelId: string) => ({
+      id,
+      name: `KH ${id}`,
+      phone: '0900000000',
+      dateOfBirth: dob,
+      conversations: [{ id: `conv-${id}`, channelId }],
+    });
+
+    it('chờ slot trước mỗi lời chúc, ghi nhận đúng kênh, và dùng biến thể (không gửi bản gốc)', async () => {
+      prisma.birthdayConfig.findMany.mockResolvedValue([
+        { ...mockBirthdayConfig, messageVariants: ['Biến thể 1 {ten}', 'Biến thể 2 {ten}'] },
+      ]);
+      prisma.customer.findMany.mockResolvedValue([makeCustomer('1', 'ch-1'), makeCustomer('2', 'ch-1')]);
+
+      const result = await service.processTodayBirthdays('tenant-1');
+
+      expect(result.sent).toBe(2);
+      expect(rateLimitService.waitForSlot).toHaveBeenCalledTimes(2);
+      expect(rateLimitService.waitForSlot).toHaveBeenCalledWith('tenant-1', 'ch-1');
+      expect(rateLimitService.recordSent).toHaveBeenCalledWith('tenant-1', 'ch-1');
+      const sentTexts = inboxService.sendMessage.mock.calls.map((c: any[]) => c[1].content as string);
+      expect(sentTexts.every((t: string) => t.startsWith('Biến thể'))).toBe(true);
+      // 2 khách, 2 biến thể → mỗi biến thể dùng đúng 1 lần (chia đều, không lặp)
+      expect(new Set(sentTexts).size).toBe(2);
+    });
+
+    it('dừng khi bị chặn cứng, các khách còn lại để lượt sau', async () => {
+      prisma.customer.findMany.mockResolvedValue([
+        makeCustomer('1', 'ch-1'),
+        makeCustomer('2', 'ch-1'),
+        makeCustomer('3', 'ch-1'),
+      ]);
+      rateLimitService.waitForSlot
+        .mockResolvedValueOnce({ allowed: true })
+        .mockResolvedValue({ allowed: false, kind: 'work_hours', reason: 'Ngoài giờ' });
+
+      const result = await service.processTodayBirthdays('tenant-1');
+
+      expect(result.sent).toBe(1);
+      expect(inboxService.sendMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('không chạy chồng lượt', async () => {
+      prisma.customer.findMany.mockResolvedValue([makeCustomer('1', 'ch-1')]);
+      let release!: () => void;
+      rateLimitService.waitForSlot.mockImplementationOnce(
+        () => new Promise((resolve) => (release = () => resolve({ allowed: true }))),
+      );
+
+      const first = service.processTodayBirthdays('tenant-1');
+      await new Promise((r) => setImmediate(r));
+      expect(await service.processTodayBirthdays('tenant-1')).toEqual({ processed: 0, sent: 0, failed: 0 });
+
+      release();
+      expect((await first).sent).toBe(1);
+      expect(inboxService.sendMessage).toHaveBeenCalledTimes(1);
+    });
   });
 });
