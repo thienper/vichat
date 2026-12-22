@@ -45,7 +45,26 @@ export default function WatermarkPage() {
   // Live Test states
   const [testImageSrc, setTestImageSrc] = useState<string | null>(null);
   const [selectedTestWmId, setSelectedTestWmId] = useState<string>('wm-1');
-  const [testedImageWithWm, setTestedImageWithWm] = useState<boolean>(false);
+  const previewImgRef = React.useRef<HTMLImageElement | null>(null);
+  const [previewW, setPreviewW] = useState<number>(0);
+
+  // Track the displayed width of the test image so the overlay scales with it
+  useEffect(() => {
+    const el = previewImgRef.current;
+    if (!el) {
+      setPreviewW(0);
+      return;
+    }
+    const update = () => setPreviewW(el.clientWidth);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    el.addEventListener('load', update);
+    return () => {
+      ro.disconnect();
+      el.removeEventListener('load', update);
+    };
+  }, [testImageSrc]);
 
   // Modal States
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -216,13 +235,25 @@ export default function WatermarkPage() {
       ctx.globalAlpha = targetWm.opacity / 100;
       ctx.fillStyle = targetWm.color || '#ffffff';
 
-      const fontSize = Math.max(20, (img.width * targetWm.size) / 250);
-      ctx.font = `bold ${fontSize}px sans-serif`;
-
+      // Same proportions as the on-screen preview (font = width*size/700, margin = 3.5% width)
       const text = targetWm.text || 'WATERMARK';
-      const textMetrics = ctx.measureText(text);
-      const textWidth = textMetrics.width;
-      const margin = (img.width * (targetWm.margin || 24)) / 400;
+      let fontSize = Math.max(12, (img.width * targetWm.size) / 700);
+      const setFont = () => {
+        ctx.font = `bold ${fontSize}px "Courier New", monospace`;
+        (ctx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${fontSize * 0.05}px`;
+      };
+      setFont();
+      const margin = img.width * 0.035;
+      // shrink if the text would overflow the image
+      if (targetWm.position !== 'repeat') {
+        const maxW = img.width - margin * 2;
+        const w0 = ctx.measureText(text).width;
+        if (w0 > maxW) {
+          fontSize = (fontSize * maxW) / w0;
+          setFont();
+        }
+      }
+      const textWidth = ctx.measureText(text).width;
 
       if (targetWm.position === 'repeat') {
         ctx.rotate((-12 * Math.PI) / 180);
@@ -259,6 +290,7 @@ export default function WatermarkPage() {
     opacity: number,
     color: string = '#ffffff',
     size: number = 30,
+    scaleW?: number, // displayed image width in px: scales font/margin like the exported image
   ) => {
     if (position === 'repeat') {
       return (
@@ -270,7 +302,7 @@ export default function WatermarkPage() {
             <span
               key={i}
               className="font-bold text-xs uppercase tracking-wider font-mono transform -rotate-12"
-              style={{ color }}
+              style={{ color, ...(scaleW ? { fontSize: `${(scaleW * size) / 700}px` } : {}) }}
             >
               {text || '@ SHOP'}
             </span>
@@ -288,14 +320,30 @@ export default function WatermarkPage() {
       repeat: '',
     };
 
+    const m = scaleW ? scaleW * 0.035 : 0;
+    const offsetStyle: React.CSSProperties = scaleW
+      ? {
+          ...(position.startsWith('top') ? { top: m } : {}),
+          ...(position.startsWith('bottom') ? { bottom: m } : {}),
+          ...(position.endsWith('left') ? { left: m } : {}),
+          ...(position.endsWith('right') ? { right: m } : {}),
+        }
+      : {};
+    const posCls = scaleW && position !== 'center' ? posClasses[position].replace(/\b(top|bottom|left|right)-4\b/g, '') : posClasses[position];
+
     return (
       <div
-        className={`absolute ${posClasses[position]} select-none pointer-events-none`}
-        style={{ opacity: opacity / 100 }}
+        className={`absolute ${posCls} select-none pointer-events-none max-w-full`}
+        style={{ opacity: opacity / 100, ...offsetStyle }}
       >
         <span
-          className="font-bold font-mono tracking-wider block drop-shadow-md"
-          style={{ color, fontSize: `${Math.max(13, Math.min(36, size / 1.5))}px` }}
+          className="font-bold font-mono tracking-wider block drop-shadow-md whitespace-nowrap"
+          style={{
+            color,
+            fontSize: scaleW
+              ? `${(scaleW * size) / 700}px`
+              : `${Math.max(13, Math.min(36, size / 1.5))}px`,
+          }}
         >
           {text || 'WATERMARK'}
         </span>
@@ -348,7 +396,6 @@ export default function WatermarkPage() {
                       const reader = new FileReader();
                       reader.onload = (event) => {
                         setTestImageSrc(event.target?.result as string);
-                        setTestedImageWithWm(false);
                       };
                       reader.readAsDataURL(e.target.files[0]);
                     }
@@ -357,7 +404,7 @@ export default function WatermarkPage() {
                 />
               </div>
 
-              <div className="md:col-span-5 space-y-1.5">
+              <div className="md:col-span-7 space-y-1.5">
                 <Label className="text-xs font-medium">Watermark</Label>
                 <Select value={selectedTestWmId} onValueChange={setSelectedTestWmId}>
                   <SelectTrigger className="text-xs h-9">
@@ -373,33 +420,33 @@ export default function WatermarkPage() {
                 </Select>
               </div>
 
-              <div className="md:col-span-2 pt-0 md:pt-6">
-                <Button
-                  onClick={() => setTestedImageWithWm(true)}
-                  size="sm"
-                  className="w-full text-xs font-semibold gap-1.5"
-                >
-                  <Zap className="w-3.5 h-3.5" /> Áp thử
-                </Button>
-              </div>
             </div>
 
             {testImageSrc && (
               <div className="pt-3 space-y-4">
-                <div className="relative w-full max-w-[800px] min-h-[220px] sm:min-h-[300px] max-h-[460px] rounded-xl overflow-hidden border border-border bg-slate-900 mx-auto flex items-center justify-center">
-                  <img src={testImageSrc} alt="Test" className="w-full h-full object-contain max-h-[460px]" />
-                  {testedImageWithWm && (() => {
-                    const targetWm = watermarks.find((w) => w.id === selectedTestWmId) || watermarks[0];
-                    return targetWm
-                      ? renderPreviewWatermark(
-                          targetWm.position,
-                          targetWm.text || '',
-                          targetWm.opacity,
-                          targetWm.color,
-                          targetWm.size,
-                        )
-                      : null;
-                  })()}
+                <div className="w-full max-w-[800px] rounded-xl border border-border bg-slate-900 mx-auto flex items-center justify-center p-2">
+                  {/* wrapper hugs the image so the overlay is positioned on the image itself */}
+                  <div className="relative inline-block max-w-full overflow-hidden rounded-md leading-none">
+                    <img
+                      ref={previewImgRef}
+                      src={testImageSrc}
+                      alt="Test"
+                      className="block max-w-full max-h-[460px] w-auto h-auto"
+                    />
+                    {previewW > 0 && (() => {
+                      const targetWm = watermarks.find((w) => w.id === selectedTestWmId) || watermarks[0];
+                      return targetWm
+                        ? renderPreviewWatermark(
+                            targetWm.position,
+                            targetWm.text || '',
+                            targetWm.opacity,
+                            targetWm.color,
+                            targetWm.size,
+                            previewW,
+                          )
+                        : null;
+                    })()}
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 pt-2">
@@ -415,7 +462,6 @@ export default function WatermarkPage() {
                     size="sm"
                     onClick={() => {
                       setTestImageSrc(null);
-                      setTestedImageWithWm(false);
                     }}
                     className="text-xs font-medium gap-1.5"
                   >
