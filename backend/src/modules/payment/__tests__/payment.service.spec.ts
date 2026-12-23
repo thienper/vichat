@@ -176,26 +176,28 @@ describe('PaymentService (Subscription & Upgrade Flow)', () => {
       });
     });
 
-    it.each([
-      [3, 6000],
-      [6, 10800], // 12000 * (1 - 10%)
-      [12, 19200], // 24000 * (1 - 20%)
-    ])('tính giá backend cho %i tháng = %i (áp discount từ gói)', async (months, expected) => {
-      mockPrismaService.package.findUnique.mockResolvedValue({
-        id: 2, name: 'pro', priceMonthly: 2000, discount6mPercent: 10, discount12mPercent: 20,
-      });
-      // Còn 80 ngày vẫn được mua tiếp (không còn trần 90 ngày)
-      mockPrismaService.tenant.findUnique.mockResolvedValue({
-        id: 'tenant-active-1',
-        paidUntil: new Date(Date.now() + 80 * 24 * 60 * 60 * 1000),
-        trialEndsAt: null,
-        hasUsedTrial: true,
-      });
-      mockPrismaService.paymentOrder.findFirst.mockResolvedValue(null);
-      mockPrismaService.paymentOrder.create.mockImplementation(({ data }: any) => ({ id: 'o', ...data }));
+    it('tính giá backend cho 3/6/12 tháng (áp discount từ gói)', async () => {
+      for (const [months, expected] of [
+        [3, 6000],
+        [6, 10800], // 12000 * (1 - 10%)
+        [12, 19200], // 24000 * (1 - 20%)
+      ]) {
+        mockPrismaService.package.findUnique.mockResolvedValue({
+          id: 2, name: 'pro', priceMonthly: 2000, discount6mPercent: 10, discount12mPercent: 20,
+        });
+        // Còn 80 ngày vẫn được mua tiếp (không còn trần 90 ngày)
+        mockPrismaService.tenant.findUnique.mockResolvedValue({
+          id: 'tenant-active-1',
+          paidUntil: new Date(Date.now() + 80 * 24 * 60 * 60 * 1000),
+          trialEndsAt: null,
+          hasUsedTrial: true,
+        });
+        mockPrismaService.paymentOrder.findFirst.mockResolvedValue(null);
+        mockPrismaService.paymentOrder.create.mockImplementation(({ data }: any) => ({ id: 'o', ...data }));
 
-      const result = await service.createOrder('user-1', 'tenant-active-1', { packageId: 2, months, type: 'renew' });
-      expect(result.amount).toBe(expected);
+        const result = await service.createOrder('user-1', 'tenant-active-1', { packageId: 2, months, type: 'renew' });
+        expect(result.amount).toBe(expected);
+      }
     });
 
     it('rejects when there is an active pending order', async () => {

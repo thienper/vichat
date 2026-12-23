@@ -5,6 +5,8 @@ export interface RateLimitCheckResult {
   allowed: boolean;
   reason?: string;
   retryAfterSeconds?: number;
+  /** Lý do chặn: 'cooldown' là tạm thời (nên hoãn xử lý), các loại còn lại là hạn mức cứng. */
+  kind?: 'cooldown' | 'channel_hourly' | 'tenant_daily';
 }
 
 export interface RateLimitConfig {
@@ -110,6 +112,7 @@ export class AiRateLimiterService implements OnModuleDestroy {
         );
         return {
           allowed: false,
+          kind: 'cooldown',
           reason: `Cuộc hội thoại đang trong thời gian chờ giãn cách (${convTtl}s)`,
           retryAfterSeconds: convTtl,
         };
@@ -211,6 +214,7 @@ export class AiRateLimiterService implements OnModuleDestroy {
         );
         return {
           allowed: false,
+          kind: 'cooldown',
           reason: `Cuộc hội thoại đang trong thời gian chờ giãn cách (${remaining}s)`,
           retryAfterSeconds: remaining,
         };

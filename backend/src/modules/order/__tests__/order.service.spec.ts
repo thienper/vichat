@@ -203,6 +203,36 @@ describe('OrderService', () => {
           }),
         }),
       );
+
+      // Chống trùng đơn: trả lại đơn AI vừa tạo cho cùng hội thoại/SĐT/sản phẩm
+      const dedupParams = {
+        customerName: 'Thiện',
+        customerPhone: '09876166552',
+        customerAddress: 'Hồ Chí Minh',
+        productCode: 'TP-PH-004',
+        productName: 'Gamer G9',
+        price: 14990000,
+        conversationId: 'conv-1',
+      };
+      const existing = { id: 'o-1', orderCode: 'DH-111111', items: [{ productCode: 'TP-PH-004' }] };
+      mockPrismaService.order.findFirst.mockResolvedValueOnce(existing);
+      mockPrismaService.order.create.mockClear();
+
+      const dedupRes = await service.createFromAi('tenant-1', dedupParams);
+      expect(dedupRes).toBe(existing);
+      expect(mockPrismaService.order.create).not.toHaveBeenCalled();
+
+      // Vẫn tạo đơn mới nếu đơn gần nhất là sản phẩm khác
+      mockPrismaService.order.findFirst.mockResolvedValueOnce({
+        id: 'o-1',
+        orderCode: 'DH-111111',
+        items: [{ productCode: 'OTHER' }],
+      });
+      mockPrismaService.order.findUnique.mockResolvedValue(null);
+      mockPrismaService.order.create.mockResolvedValue({ id: 'o-2', orderCode: 'DH-222222' });
+
+      const newRes = await service.createFromAi('tenant-1', dedupParams);
+      expect(newRes).toEqual({ id: 'o-2', orderCode: 'DH-222222' });
     });
   });
 

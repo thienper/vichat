@@ -573,13 +573,20 @@ export class AiEngineService {
             },
           ];
 
-          const secondLlmResult = await provider.generate({
-            apiKey: activeApiKey,
-            model: activeModel,
-            systemPrompt,
-            messages: messagesWithTool,
-            temperature: 0.15,
-          });
+          const secondLlmResult = await this.generateToolFollowUp(
+            provider,
+            {
+              apiKey: activeApiKey,
+              model: activeModel,
+              systemPrompt,
+              messages: messagesWithTool,
+              temperature: 0.15,
+            },
+            matchedProducts.length > 0
+              ? 'Dạ em gửi anh/chị các mẫu phù hợp bên dưới nha.'
+              : 'Dạ em đã kiểm tra kho, anh/chị cho em xin thêm thông tin để em tìm đúng mẫu giúp mình nha.',
+            toolCall.name,
+          );
 
           totalPromptTokens += secondLlmResult.promptTokens;
           totalCompletionTokens += secondLlmResult.completionTokens;
@@ -613,13 +620,18 @@ export class AiEngineService {
             },
           ];
 
-          const secondLlmResult = await provider.generate({
-            apiKey: activeApiKey,
-            model: activeModel,
-            systemPrompt,
-            messages: messagesWithTool,
-            temperature: 0.15,
-          });
+          const secondLlmResult = await this.generateToolFollowUp(
+            provider,
+            {
+              apiKey: activeApiKey,
+              model: activeModel,
+              systemPrompt,
+              messages: messagesWithTool,
+              temperature: 0.15,
+            },
+            'Dạ em đã tra cứu đơn của anh/chị, nhân viên bên em sẽ gửi lại thông tin chi tiết ngay ạ.',
+            toolCall.name,
+          );
 
           totalPromptTokens += secondLlmResult.promptTokens;
           totalCompletionTokens += secondLlmResult.completionTokens;
@@ -656,13 +668,20 @@ export class AiEngineService {
             },
           ];
 
-          const secondLlmResult = await provider.generate({
-            apiKey: activeApiKey,
-            model: activeModel,
-            systemPrompt,
-            messages: messagesWithTool,
-            temperature: 0.15,
-          });
+          const secondLlmResult = await this.generateToolFollowUp(
+            provider,
+            {
+              apiKey: activeApiKey,
+              model: activeModel,
+              systemPrompt,
+              messages: messagesWithTool,
+              temperature: 0.15,
+            },
+            orderRes.success
+              ? `Dạ em đã lên đơn thành công ${orderRes.productName || 'sản phẩm'} cho anh/chị rồi nha (mã đơn ${orderRes.orderCode}). Nhân viên bên em sẽ liên hệ xác nhận và giao hàng sớm nhất ạ.`
+              : 'Dạ em đã ghi nhận thông tin đặt hàng của anh/chị, nhân viên bên em sẽ liên hệ xác nhận đơn ngay ạ.',
+            toolCall.name,
+          );
 
           totalPromptTokens += secondLlmResult.promptTokens;
           totalCompletionTokens += secondLlmResult.completionTokens;
@@ -732,6 +751,38 @@ export class AiEngineService {
       promptDebug: systemPrompt,
       orderCreated,
     };
+  }
+
+  /**
+   * Gọi LLM lần 2 sau khi tool chạy xong. Tool (vd tạo đơn) đã có tác dụng phụ nên nếu lần gọi này
+   * lỗi hoặc trả về rỗng thì dùng câu trả lời dự phòng, tránh khách im lặng dù đơn đã được tạo.
+   */
+  private async generateToolFollowUp(
+    provider: ILlmProvider,
+    params: LLMGenerateParams,
+    fallbackContent: string,
+    toolName: string,
+  ): Promise<LLMGenerateResult> {
+    const startedAt = Date.now();
+    const fallback = (): LLMGenerateResult => ({
+      content: fallbackContent,
+      promptTokens: 0,
+      completionTokens: 0,
+      totalCostUsd: 0,
+      latencyMs: Date.now() - startedAt,
+    });
+    try {
+      const result = await provider.generate(params);
+      if (!result.content?.trim()) {
+        this.logger.warn(`[Tool Follow-up] LLM trả về nội dung rỗng sau tool ${toolName}, dùng câu dự phòng.`);
+        return { ...fallback(), promptTokens: result.promptTokens, completionTokens: result.completionTokens, totalCostUsd: result.totalCostUsd };
+      }
+      return result;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error(`[Tool Follow-up] LLM lỗi sau tool ${toolName}: ${msg}. Dùng câu dự phòng.`);
+      return fallback();
+    }
   }
 
   /**

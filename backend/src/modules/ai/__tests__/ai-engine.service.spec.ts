@@ -163,6 +163,47 @@ describe('AiEngineService', () => {
     expect(result.reply).toContain('Địa chỉ nhận hàng');
     expect(result.promptDebug).toContain('STK Chuyển khoản');
     expect(result.promptDebug).toContain('MB Bank: 9999999999');
+
+    // Kiểm tra fallback xác nhận đơn khi LLM lỗi sau khi create_order đã tạo đơn
+    jest.clearAllMocks();
+    mockPrismaService.aiConfig.findUnique.mockResolvedValue({
+      tenantId: 'tenant-1',
+      masterEnabled: true,
+      provider: 'gemini',
+      model: 'gemini-2.5-flash',
+      encryptedApiKey: encryptApiKey('AIzaSyTestKey'),
+      productSearchEnabled: false,
+    });
+    mockPrismaService.aiScenario.findMany.mockResolvedValue([]);
+    mockPrismaService.aiPersona.findMany.mockResolvedValue([]);
+    mockPrismaService.message.findMany.mockResolvedValue([]);
+
+    mockOrderCreationTool.execute.mockResolvedValueOnce({
+      success: true,
+      orderCode: 'DH-123456',
+      productName: 'Gamer G9',
+      order: { id: 'o-1' },
+    });
+    mockGeminiProvider.generate
+      .mockResolvedValueOnce({
+        content: '',
+        toolCalls: [{ name: 'create_order', args: { customerName: 'Thiện', customerPhone: '0987', productName: 'Gamer G9', price: 1 } }],
+        promptTokens: 10,
+        completionTokens: 5,
+        totalCostUsd: 0,
+        latencyMs: 1,
+      })
+      .mockRejectedValueOnce(new Error('Gemini API error 429'));
+
+    const fallbackResult = await engineService.generateReply({
+      tenantId: 'tenant-1',
+      conversationId: 'conv-1',
+      incomingMessage: 'Thiện 09876166552 Hồ Chí Minh',
+    });
+
+    expect(fallbackResult.orderCreated).toEqual({ id: 'o-1' });
+    expect(fallbackResult.reply).toContain('DH-123456');
+    expect(fallbackResult.reply).toContain('Gamer G9');
   });
 
   it('should handle tool call search_products and generate response with product cards', async () => {

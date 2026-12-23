@@ -240,6 +240,27 @@ export class OrderService {
    * Tạo đơn hàng tự động từ AI Assistant khi chốt đơn thành công
    */
   async createFromAi(tenantId: string, params: CreateOrderFromAiParams) {
+    // Chống tạo trùng: AI có thể gọi create_order lại khi khách nhắn tiếp ("đâu rồi?") mà chưa thấy xác nhận
+    if (params.conversationId) {
+      const duplicate = await this.prisma.order.findFirst({
+        where: {
+          tenantId,
+          source: 'AI',
+          conversationId: params.conversationId,
+          customerPhone: params.customerPhone.trim(),
+          createdAt: { gte: new Date(Date.now() - 10 * 60 * 1000) },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (duplicate) {
+        const dupItems = Array.isArray(duplicate.items) ? (duplicate.items as any[]) : [];
+        if (dupItems.some((i) => i?.productCode === params.productCode)) {
+          this.logger.warn(`AI order duplicate skipped: reuse ${duplicate.orderCode} for conv ${params.conversationId}`);
+          return duplicate;
+        }
+      }
+    }
+
     const orderCode = await this.generateOrderCode(tenantId);
     const qty = Math.max(1, params.quantity || 1);
     const price = Math.max(0, params.price || 0);

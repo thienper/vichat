@@ -2841,6 +2841,36 @@ export class InboxService {
   }
 
   /**
+   * Khách nhắn khi hội thoại còn trong cooldown của AI: đưa lại tin vào buffer và hẹn giờ
+   * xử lý ngay khi cooldown kết thúc (trước đây tin bị bỏ im lặng → khách không được trả lời).
+   */
+  private deferAiUntilCooldownEnds(
+    tenantId: string,
+    channel: any,
+    conversation: any,
+    content: string,
+    retryAfterSeconds?: number,
+  ): void {
+    const convId = conversation.id;
+    const buffer = this.aiDebounceBuffers.get(convId) ?? [];
+    // Tin bị hoãn luôn cũ hơn các tin mới đang chờ trong buffer
+    buffer.unshift(content);
+    this.aiDebounceBuffers.set(convId, buffer);
+    if (!this.aiDebounceFirstArrival.has(convId)) {
+      this.aiDebounceFirstArrival.set(convId, Date.now());
+    }
+
+    // Đã có timer (khách vừa nhắn thêm) → timer đó sẽ xử lý cả buffer, nếu vẫn cooldown thì hoãn tiếp
+    if (this.aiDebounceTimers.has(convId)) return;
+
+    const waitMs = Math.min(Math.max(retryAfterSeconds ?? 5, 1) * 1000 + 500, 120_000);
+    const timer = setTimeout(() => {
+      this.fireAiDebounceBatch(tenantId, channel, conversation);
+    }, waitMs);
+    this.aiDebounceTimers.set(convId, timer);
+  }
+
+  /**
    * Kích hoạt Trợ lý AI (L1 Gợi ý / L2 Tự động gửi) cho tin nhắn mới đến
    */
   private async triggerAiAssistant(
@@ -2925,7 +2955,21 @@ export class InboxService {
           : this.aiRateLimiter.canReply(tenantId, channel?.id, conversation.id, rlConfig);
 
       if (!rateLimitCheck.allowed) {
-        this.logger.warn(`[Anti-Spam] AI Auto-Reply blocked for conv ${conversation.id}: ${rateLimitCheck.reason}`);
+        if (rateLimitCheck.kind === 'cooldown') {
+          // Cooldown chỉ là tạm thời: hoãn tin nhắn đến khi hết cooldown thay vì bỏ rơi khách
+          this.logger.warn(
+            `[Anti-Spam] AI Auto-Reply deferred for conv ${conversation.id}: ${rateLimitCheck.reason}`,
+          );
+          this.deferAiUntilCooldownEnds(
+            tenantId,
+            channel,
+            conversation,
+            incomingContent,
+            rateLimitCheck.retryAfterSeconds,
+          );
+        } else {
+          this.logger.warn(`[Anti-Spam] AI Auto-Reply blocked for conv ${conversation.id}: ${rateLimitCheck.reason}`);
+        }
         return;
       }
     }

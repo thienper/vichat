@@ -1315,26 +1315,23 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       const result = await service.assignConversation('tenant-1', 'conv-1', orgadmin, 'staff-2');
 
       expect(result).toEqual({ id: 'conv-1', assignedUserId: 'staff-2' });
-    });
 
-    it('assignConversation: người nhận KHÔNG có quyền kênh của hội thoại → BadRequest, không ghi gì', async () => {
+      // assignConversation: người nhận KHÔNG có quyền kênh → BadRequest, không ghi gì
+      jest.clearAllMocks();
       mockPrismaService.conversation.findFirst.mockResolvedValue({
         id: 'conv-1',
         tenantId: 'tenant-1',
         channelId: 'chan-A',
         assignedUserId: null,
       });
-      // Nhân viên B chỉ quản lý kênh khác → query lọc theo chan-A trả mảng rỗng.
       mockPrismaService.user.findFirst.mockResolvedValue({
         id: 'staff-B',
         role: { name: 'staff' },
         channelAccess: [],
       });
-
       await expect(
         service.assignConversation('tenant-1', 'conv-1', orgadmin, 'staff-B'),
       ).rejects.toThrow(BadRequestException);
-
       expect(mockPrismaService.user.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
           select: expect.objectContaining({
@@ -1344,9 +1341,9 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       );
       expect(mockPrismaService.conversation.update).not.toHaveBeenCalled();
       expect(mockPrismaService.assignmentHistory.create).not.toHaveBeenCalled();
-    });
 
-    it('assignConversation: người nhận là OrgAdmin được miễn kiểm tra quyền kênh', async () => {
+      // assignConversation: người nhận là OrgAdmin được miễn kiểm tra quyền kênh
+      jest.clearAllMocks();
       mockPrismaService.conversation.findFirst.mockResolvedValue({
         id: 'conv-1',
         tenantId: 'tenant-1',
@@ -1359,16 +1356,13 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         channelAccess: [],
       });
       mockPrismaService.conversation.update.mockResolvedValue({ id: 'conv-1', assignedUserId: 'admin-2' });
+      const adminAssignRes = await service.assignConversation('tenant-1', 'conv-1', orgadmin, 'admin-2');
+      expect(adminAssignRes.assignedUserId).toBe('admin-2');
 
-      const result = await service.assignConversation('tenant-1', 'conv-1', orgadmin, 'admin-2');
-      expect(result.assignedUserId).toBe('admin-2');
-    });
-
-    it('getUnassignedQueue: Staff bị từ chối', async () => {
+      // getUnassignedQueue: Staff bị từ chối & Manager chỉ thấy nhân viên đúng kênh
+      jest.clearAllMocks();
       await expect(service.getUnassignedQueue('tenant-1', staffActor)).rejects.toThrow(ForbiddenException);
-    });
 
-    it('getUnassignedQueue: chỉ liệt kê nhân viên có quyền đúng kênh của từng hội thoại; Manager bị giới hạn theo kênh được cấp', async () => {
       const manager: ActorScope = { id: 'mgr-1', tenantId: 'tenant-1', role: 'manager' };
       mockPrismaService.conversation.count.mockResolvedValueOnce(2);
       mockPrismaService.conversation.findMany.mockResolvedValueOnce([
@@ -1386,10 +1380,7 @@ describe('InboxService - receiveGroupMessages Logic', () => {
       mockPrismaService.conversation.groupBy.mockResolvedValueOnce([
         { assignedUserId: 'sA', _count: { _all: 2 } },
       ]);
-
-      const res = await service.getUnassignedQueue('tenant-1', manager, ['chan-A', 'chan-B']);
-
-      // Scope kênh áp vào where của hàng chờ.
+      const queueRes = await service.getUnassignedQueue('tenant-1', manager, ['chan-A', 'chan-B']);
       expect(mockPrismaService.conversation.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
@@ -1399,23 +1390,22 @@ describe('InboxService - receiveGroupMessages Logic', () => {
           }),
         }),
       );
-      expect(res.total).toBe(2);
-      expect(res.conversations[0].title).toBe('An');
-      const chanA = res.channels.find((c) => c.id === 'chan-A')!;
-      const chanB = res.channels.find((c) => c.id === 'chan-B')!;
+      expect(queueRes.total).toBe(2);
+      expect(queueRes.conversations[0].title).toBe('An');
+      const chanA = queueRes.channels.find((c) => c.id === 'chan-A')!;
+      const chanB = queueRes.channels.find((c) => c.id === 'chan-B')!;
       expect(chanA.assignees.map((a) => a.id)).toEqual(['sA']);
       expect(chanA.assignees[0]).toMatchObject({ openCount: 2, maxConcurrent: 2, isFull: true });
       expect(chanB.assignees.map((a) => a.id)).toEqual(['sB']);
       expect(chanB.assignees[0].displayName).toBe('b');
-    });
 
-    it('bulkAssignUnassigned: báo riêng hội thoại đã có người nhận / sai kênh, vẫn giao các hội thoại hợp lệ', async () => {
+      // bulkAssignUnassigned: báo riêng hội thoại lỗi / sai kênh & chặn Staff
+      jest.clearAllMocks();
       mockPrismaService.conversation.findMany.mockResolvedValueOnce([
         { id: 'c1', assignedUserId: null },
         { id: 'c2', assignedUserId: 'someone' },
         { id: 'c3', assignedUserId: null },
       ]);
-      // assignConversation('c1') ok; assignConversation('c3') → người nhận không có quyền kênh c3.
       mockPrismaService.conversation.findFirst
         .mockResolvedValueOnce({ id: 'c1', tenantId: 'tenant-1', channelId: 'chan-A', assignedUserId: null })
         .mockResolvedValueOnce({ id: 'c3', tenantId: 'tenant-1', channelId: 'chan-B', assignedUserId: null });
@@ -1424,15 +1414,12 @@ describe('InboxService - receiveGroupMessages Logic', () => {
         .mockResolvedValueOnce({ id: 'sA', role: { name: 'staff' }, channelAccess: [] });
       mockPrismaService.conversation.update.mockResolvedValue({ id: 'c1', assignedUserId: 'sA' });
 
-      const res = await service.bulkAssignUnassigned('tenant-1', orgadmin, ['c1', 'c2', 'c3', 'c4'], 'sA');
-
-      expect(res.assignedIds).toEqual(['c1']);
-      expect(res.failed.map((f) => f.id).sort()).toEqual(['c2', 'c3', 'c4']);
-      expect(res.failed.find((f) => f.id === 'c2')!.message).toMatch(/đã có người nhận/);
+      const bulkRes = await service.bulkAssignUnassigned('tenant-1', orgadmin, ['c1', 'c2', 'c3', 'c4'], 'sA');
+      expect(bulkRes.assignedIds).toEqual(['c1']);
+      expect(bulkRes.failed.map((f) => f.id).sort()).toEqual(['c2', 'c3', 'c4']);
+      expect(bulkRes.failed.find((f) => f.id === 'c2')!.message).toMatch(/đã có người nhận/);
       expect(mockPrismaService.conversation.update).toHaveBeenCalledTimes(1);
-    });
 
-    it('bulkAssignUnassigned: Staff bị từ chối', async () => {
       await expect(
         service.bulkAssignUnassigned('tenant-1', staffActor, ['c1'], 'sA'),
       ).rejects.toThrow(ForbiddenException);
